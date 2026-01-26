@@ -112,6 +112,7 @@ describe('useAppStore', () => {
       lastAction: null,
       lastActionAt: 0,
       connectionError: false,
+      triggerClearChatConfirm: false,
     })
     vi.clearAllMocks()
   })
@@ -173,6 +174,11 @@ describe('useAppStore', () => {
       const state = useAppStore.getState()
       expect(state.connectionError).toBe(false)
     })
+
+    it('triggerClearChatConfirm 应为 false', () => {
+      const state = useAppStore.getState()
+      expect(state.triggerClearChatConfirm).toBe(false)
+    })
   })
 
   // ============================================
@@ -196,6 +202,26 @@ describe('useAppStore', () => {
 
       const state = useAppStore.getState()
       expect(state.socket).toBeNull()
+      expect(state.connected).toBe(false)
+    })
+
+    it('connect 不应重复创建 socket', () => {
+      act(() => {
+        useAppStore.getState().connect()
+        const firstSocket = useAppStore.getState().socket
+        useAppStore.getState().connect()
+        const secondSocket = useAppStore.getState().socket
+        expect(firstSocket).toBe(secondSocket)
+      })
+    })
+
+    it('connect 后应设置 socket 实例', () => {
+      act(() => {
+        useAppStore.getState().connect()
+      })
+
+      const state = useAppStore.getState()
+      expect(state.socket).not.toBeNull()
       expect(state.connected).toBe(false)
     })
   })
@@ -280,6 +306,52 @@ describe('useAppStore', () => {
       expect(state.roomId).toBe(roomData.roomId)
       expect(state.users).toEqual(roomData.users)
     })
+
+    it('setRoomInfo 应处理超大历史消息列表', () => {
+      const messageCount = 500
+      const messages = Array.from({ length: messageCount }, (_, i) => ({
+        id: `msg-${i}`,
+        type: 'text' as const,
+        userId: `user-${i}`,
+        username: `User ${i}`,
+        content: `Message ${i}`,
+        timestamp: Date.now() + i,
+      }))
+
+      act(() => {
+        useAppStore.getState().setRoomInfo('room-large', [], messages)
+      })
+
+      const state = useAppStore.getState()
+      expect(state.messages).toHaveLength(messageCount)
+    })
+
+    it('setRoomInfo 应处理空房间 ID', () => {
+      act(() => {
+        useAppStore.getState().setRoomInfo('', [], [])
+      })
+
+      const state = useAppStore.getState()
+      expect(state.roomId).toBe('')
+    })
+
+    it('setRoomInfo 应覆盖之前的房间信息', () => {
+      const roomData1 = createMockRoomData({ roomId: 'room-1' })
+      const roomData2 = createMockRoomData({ roomId: 'room-2' })
+
+      act(() => {
+        useAppStore
+          .getState()
+          .setRoomInfo(roomData1.roomId, roomData1.users, [])
+        useAppStore
+          .getState()
+          .setRoomInfo(roomData2.roomId, roomData2.users, [])
+      })
+
+      const state = useAppStore.getState()
+      expect(state.roomId).toBe('room-2')
+      expect(state.users).toEqual(roomData2.users)
+    })
   })
 
   // ============================================
@@ -313,6 +385,45 @@ describe('useAppStore', () => {
 
       const state = useAppStore.getState()
       expect(state.lastAction).toEqual(actions[2])
+    })
+
+    it('setLastAction 应处理超大时间戳', () => {
+      const maxTimestamp = Number.MAX_SAFE_INTEGER
+
+      act(() => {
+        useAppStore
+          .getState()
+          .setLastAction({ type: 'seek', timestamp: maxTimestamp })
+      })
+
+      const state = useAppStore.getState()
+      expect(state.lastAction?.timestamp).toBe(maxTimestamp)
+      expect(state.lastActionAt).toBeGreaterThan(0)
+    })
+
+    it('setLastAction 应处理零时间戳', () => {
+      act(() => {
+        useAppStore.getState().setLastAction({ type: 'play', timestamp: 0 })
+      })
+
+      const state = useAppStore.getState()
+      expect(state.lastAction?.timestamp).toBe(0)
+      expect(state.lastActionAt).toBeGreaterThan(0)
+    })
+
+    it('setLastAction 应支持所有操作类型', () => {
+      const playAction = { type: 'play' as const, timestamp: 0 }
+      const pauseAction = { type: 'pause' as const, timestamp: 100 }
+      const seekAction = { type: 'seek' as const, timestamp: 50 }
+
+      act(() => {
+        useAppStore.getState().setLastAction(playAction)
+        expect(useAppStore.getState().lastAction?.type).toBe('play')
+        useAppStore.getState().setLastAction(pauseAction)
+        expect(useAppStore.getState().lastAction?.type).toBe('pause')
+        useAppStore.getState().setLastAction(seekAction)
+        expect(useAppStore.getState().lastAction?.type).toBe('seek')
+      })
     })
   })
 
@@ -350,6 +461,34 @@ describe('useAppStore', () => {
       expect(state.users).toHaveLength(0)
     })
 
+    it('setCurrentUser 应处理 undefined 值', () => {
+      const user = createMockUser()
+
+      act(() => {
+        useAppStore.getState().setCurrentUser(user)
+        useAppStore.getState().setCurrentUser(undefined as any)
+      })
+
+      const state = useAppStore.getState()
+      expect(state.currentUser).toBeUndefined()
+    })
+
+    it('addUser 应处理超大用户列表', () => {
+      const userCount = 1000
+      const users = Array.from({ length: userCount }, (_, i) =>
+        createMockUser({ id: `user-${i}`, username: `user${i}` }),
+      )
+
+      act(() => {
+        users.forEach(user => {
+          useAppStore.getState().addUser(user)
+        })
+      })
+
+      const state = useAppStore.getState()
+      expect(state.users).toHaveLength(userCount)
+    })
+
     it('setCurrentUser 应支持设置为 null', () => {
       const user = createMockUser()
 
@@ -372,6 +511,40 @@ describe('useAppStore', () => {
       const state = useAppStore.getState()
       expect(state.roomId).toBe('room-1')
       expect(state.lastAction).toEqual({ type: 'play', timestamp: 0 })
+    })
+  })
+
+  // ============================================
+  // 聊天确认触发器测试
+  // ============================================
+  describe('聊天确认触发器', () => {
+    it('setTriggerClearChatConfirm 应更新状态为 true', () => {
+      act(() => {
+        useAppStore.getState().setTriggerClearChatConfirm(true)
+      })
+
+      const state = useAppStore.getState()
+      expect(state.triggerClearChatConfirm).toBe(true)
+    })
+
+    it('setTriggerClearChatConfirm 应更新状态为 false', () => {
+      act(() => {
+        useAppStore.getState().setTriggerClearChatConfirm(true)
+        useAppStore.getState().setTriggerClearChatConfirm(false)
+      })
+
+      const state = useAppStore.getState()
+      expect(state.triggerClearChatConfirm).toBe(false)
+    })
+
+    it('setTriggerClearChatConfirm 应支持切换状态', () => {
+      act(() => {
+        expect(useAppStore.getState().triggerClearChatConfirm).toBe(false)
+        useAppStore.getState().setTriggerClearChatConfirm(true)
+        expect(useAppStore.getState().triggerClearChatConfirm).toBe(true)
+        useAppStore.getState().setTriggerClearChatConfirm(false)
+        expect(useAppStore.getState().triggerClearChatConfirm).toBe(false)
+      })
     })
   })
 })
