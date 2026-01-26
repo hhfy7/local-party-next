@@ -122,4 +122,22 @@ export const registerSyncHandlers = (
       io.to(room.id).emit('receive_message', msg)
     }
   })
+
+  // --- 清空聊天记录 (仅房主) ---
+  socket.on('clear_chat_history', () => {
+    const room = roomStore.findRoomByUserSocketId(socket.id)
+    if (!room) return
+
+    // 检查是否是房主
+    if (room.hostId !== socket.id) {
+      socket.emit('error', '只有房主可以清空聊天记录')
+      return
+    }
+
+    // 清空消息
+    room.messages = []
+
+    // 广播给房间内所有人
+    io.to(room.id).emit('chat_cleared')
+  })
 }
