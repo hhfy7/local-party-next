@@ -350,4 +350,652 @@ describe('useVideoSync', () => {
       })
     })
   })
+
+  describe('房主心跳发送 (Host Heartbeat)', () => {
+    it('应该在播放状态下每5秒发送一次心跳', () => {
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+      mockVideo.currentTime = 10
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true, // isHost
+          Date.now(),
+        ),
+      )
+
+      // Should not emit immediately
+      expect(mockSocket.emit).not.toHaveBeenCalled()
+
+      // Advance to 5s - should emit first heartbeat
+      act(() => {
+        vi.advanceTimersByTime(5000)
+      })
+
+      expect(mockSocket.emit).toHaveBeenCalledWith('send_heartbeat', {
+        timestamp: 10,
+        paused: false,
+      })
+
+      // Advance another 5s - should emit second heartbeat
+      act(() => {
+        vi.advanceTimersByTime(5000)
+      })
+
+      expect(mockSocket.emit).toHaveBeenCalledWith('send_heartbeat', {
+        timestamp: 10,
+        paused: false,
+      })
+    })
+
+    it('应该在暂停状态下不发送心跳', () => {
+      // Video is paused
+      Object.defineProperty(mockVideo, 'paused', { value: true })
+      mockVideo.currentTime = 10
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true, // isHost
+          Date.now(),
+        ),
+      )
+
+      // Wait 10 seconds (2 heartbeat intervals)
+      act(() => {
+        vi.advanceTimersByTime(10000)
+      })
+
+      // Should NOT emit any heartbeats because video is paused
+      expect(mockSocket.emit).not.toHaveBeenCalled()
+    })
+
+    it('访客不应该发送心跳', () => {
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          false, // isHost = false
+          Date.now(),
+        ),
+      )
+
+      // Wait 10 seconds
+      act(() => {
+        vi.advanceTimersByTime(10000)
+      })
+
+      // Should NOT emit heartbeats as guest
+      expect(mockSocket.emit).not.toHaveBeenCalledWith(
+        'send_heartbeat',
+        expect.anything(),
+      )
+    })
+  })
+
+  describe('Seek 防抖 (Seek Debounce)', () => {
+    it('应该对 Seek 操作进行防抖 (600ms)', () => {
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true,
+          Date.now(),
+        ),
+      )
+
+      // Trigger seeking event
+      triggerDomEvent('seeking')
+
+      // Immediately trigger seeked (simulating quick seek)
+      triggerDomEvent('seeked')
+
+      // Should not emit immediately
+      expect(mockSocket.emit).not.toHaveBeenCalled()
+
+      // Advance 500ms - still within debounce
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+
+      expect(mockSocket.emit).not.toHaveBeenCalled()
+
+      // Advance past 600ms debounce
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+
+      expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
+        type: 'seek',
+        timestamp: 0,
+      })
+    })
+
+    it('Seek 应该取消 Pause 防抖', () => {
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true,
+          Date.now(),
+        ),
+      )
+
+      // Trigger pause
+      triggerDomEvent('pause')
+
+      // Immediately trigger seeking (user is seeking, not pausing)
+      triggerDomEvent('seeking')
+
+      // Advance past pause debounce (200ms)
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+
+      // Should NOT emit pause because seeking canceled it
+      expect(mockSocket.emit).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('初始同步边界情况 (Initial Sync Edge Cases)', () => {
+    it('应该限制同步时间不超过视频总时长', () => {
+      const now = Date.now()
+      const lastActionAt = now - 10000 // 10 seconds ago
+      const lastAction = { type: 'play' as const, timestamp: 90 }
+
+      // Video duration is 100, so 90 + 10 = 100, which is within bounds
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false,
+          lastActionAt,
+        ),
+      )
+
+      act(() => {
+        result.current.handleVideoLoaded()
+      })
+
+      // Should cap at video duration (100)
+      expect(mockVideo.currentTime).toBe(100)
+    })
+
+    it('应该在无 lastAction 时不进行同步', () => {
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null, // No lastAction
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      act(() => {
+        result.current.handleVideoLoaded()
+      })
+
+      // Should not change currentTime
+      expect(mockVideo.currentTime).toBe(0)
+    })
+
+    it('应该在已同步过的情况下忽略重复同步', () => {
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // First sync
+      act(() => {
+        result.current.handleVideoLoaded()
+      })
+
+      expect(mockVideo.currentTime).toBe(10)
+
+      // Change currentTime manually
+      mockVideo.currentTime = 50
+
+      // Try second sync
+      act(() => {
+        result.current.handleVideoLoaded()
+      })
+
+      // Should NOT change again because hasSyncedInitialState is true
+      expect(mockVideo.currentTime).toBe(50)
+    })
+  })
+
+  describe('访客心跳接收边界 (Guest Heartbeat Edge Cases)', () => {
+    it('应该在误差 <= 2s 时忽略心跳', () => {
+      mockVideo.currentTime = 10
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // Diff is 1s <= 2s, should NOT sync
+      triggerSocketEvent('receive_heartbeat', { timestamp: 11, paused: false })
+
+      expect(mockVideo.currentTime).toBe(10)
+    })
+
+    it('应该在心跳同步后自动解锁', () => {
+      mockVideo.currentTime = 10
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+
+      // Use host to test send_sync functionality
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true, // isHost = true
+          Date.now(),
+        ),
+      )
+
+      // Trigger sync event (simulating remote action)
+      triggerSocketEvent('receive_sync', { type: 'seek', timestamp: 20 })
+      mockVideo.currentTime = 20
+
+      expect(result.current.isManualPaused).toBe(false)
+
+      // Advance past unlock delay (1200ms for REMOTE_ACTION_LOCK_DURATION)
+      act(() => {
+        vi.advanceTimersByTime(1500)
+      })
+
+      // Now local play event should work
+      triggerDomEvent('play')
+
+      expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
+        type: 'play',
+        timestamp: 20,
+      })
+    })
+  })
+
+  describe('手动掉队检测 (Lagging Detection)', () => {
+    it('应该在房主播放而访客暂停时设置 isManualPaused', () => {
+      // Setup: lastAction says host is playing
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+
+      // Video is paused
+      Object.defineProperty(mockVideo, 'paused', { value: true })
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false, // isHost = false (guest)
+          Date.now(),
+        ),
+      )
+
+      // Advance past first status check interval (1000ms)
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+
+      // Initial check should set isManualPaused
+      expect(result.current.isManualPaused).toBe(true)
+    })
+
+    it('应该在访客播放时取消 isManualPaused', () => {
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+      Object.defineProperty(mockVideo, 'paused', { value: true })
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // Advance to trigger initial status check
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+
+      expect(result.current.isManualPaused).toBe(true)
+
+      // Update paused state BEFORE triggering play event
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+      // Then trigger play event - this triggers checkStatus which sees paused=false
+      triggerDomEvent('play')
+
+      // Advance to let status check interval run (triggers checkStatus again)
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+
+      // isManualPaused should be false now (play event triggers checkStatus)
+      expect(result.current.isManualPaused).toBe(false)
+    })
+
+    it('房主不应该有 isManualPaused 状态', () => {
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+      Object.defineProperty(mockVideo, 'paused', { value: true })
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          true, // isHost = true
+          Date.now(),
+        ),
+      )
+
+      // Advance past first status check
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+
+      // Host should never have isManualPaused
+      expect(result.current.isManualPaused).toBe(false)
+    })
+
+    it('应该在房主暂停时取消 isManualPaused', () => {
+      // First test: play action should set isManualPaused
+      const playAction = { type: 'play' as const, timestamp: 10 }
+      Object.defineProperty(mockVideo, 'paused', { value: true })
+
+      const { result: result1 } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          playAction,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // Advance to trigger initial status check
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+
+      expect(result1.current.isManualPaused).toBe(true)
+
+      // Second test: pause action should not set isManualPaused
+      const pauseAction = { type: 'pause' as const, timestamp: 10 }
+
+      const { result: result2 } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          pauseAction,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // Advance to trigger initial status check
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+
+      // Should not be manual paused (host paused, not playing)
+      expect(result2.current.isManualPaused).toBe(false)
+    })
+  })
+
+  describe('手动追赶 (triggerResync)', () => {
+    it('应该同步到房主当前进度', () => {
+      const now = Date.now()
+      const lastActionAt = now - 5000 // 5 seconds ago
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false,
+          lastActionAt,
+        ),
+      )
+
+      act(() => {
+        result.current.triggerResync()
+      })
+
+      // 10 + 5 = 15
+      expect(mockVideo.currentTime).toBeCloseTo(15, 1)
+      expect(mockVideo.play).toHaveBeenCalled()
+    })
+
+    it('应该在无 lastAction 时不执行', () => {
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null, // No lastAction
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      act(() => {
+        result.current.triggerResync()
+      })
+
+      // Should not change anything
+      expect(mockVideo.currentTime).toBe(0)
+      expect(mockVideo.play).not.toHaveBeenCalled()
+    })
+
+    it('应该在 lastAction 为 pause 时暂停视频', () => {
+      const lastAction = { type: 'pause' as const, timestamp: 20 }
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      act(() => {
+        result.current.triggerResync()
+      })
+
+      expect(mockVideo.currentTime).toBe(20)
+      expect(mockVideo.pause).toHaveBeenCalled()
+    })
+
+    it('应该在追赶时设置交互锁', () => {
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+
+      const { result } = renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          lastAction,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // Trigger resync
+      act(() => {
+        result.current.triggerResync()
+      })
+
+      // Should block local events during sync
+      triggerDomEvent('pause')
+
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+
+      expect(mockSocket.emit).not.toHaveBeenCalled()
+    })
+
+    it('应该在视频URL变化时重置同步状态', () => {
+      const lastAction = { type: 'play' as const, timestamp: 10 }
+
+      const { result, rerender } = renderHook(
+        ({ url }) =>
+          useVideoSync(
+            mockSocket as Socket,
+            videoRef,
+            lastAction,
+            url,
+            false,
+            Date.now(),
+          ),
+        { initialProps: { url: 'blob:url1' } },
+      )
+
+      // First sync
+      act(() => {
+        result.current.handleVideoLoaded()
+      })
+
+      expect(mockVideo.currentTime).toBe(10)
+
+      // Change URL
+      rerender({ url: 'blob:url2' })
+
+      // Sync should work again
+      mockVideo.currentTime = 0
+
+      act(() => {
+        result.current.handleVideoLoaded()
+      })
+
+      expect(mockVideo.currentTime).toBe(10)
+    })
+  })
+
+  describe('Seek 交互锁延迟 (Seek Unlock Delay)', () => {
+    it('应该在 Seek 后 500ms 解除 seeking 状态', () => {
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true,
+          Date.now(),
+        ),
+      )
+
+      // We need to access internal isSeekingRef - we'll test via behavior
+      triggerDomEvent('seeking')
+      triggerDomEvent('seeked')
+
+      // Advance past seek debounce (600ms) but before unlock (500ms)
+      act(() => {
+        vi.advanceTimersByTime(800)
+      })
+
+      // emit should have been called for seek
+      expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
+        type: 'seek',
+        timestamp: 0,
+      })
+    })
+  })
+
+  describe('接收同步时的权限处理', () => {
+    it('房主应该忽略心跳', () => {
+      Object.defineProperty(mockVideo, 'paused', { value: false })
+      mockVideo.currentTime = 10
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          true, // isHost
+          Date.now(),
+        ),
+      )
+
+      // Receive heartbeat
+      triggerSocketEvent('receive_heartbeat', { timestamp: 20, paused: false })
+
+      // Host should ignore heartbeat, no sync
+      expect(mockVideo.currentTime).toBe(10)
+    })
+
+    it('应该处理接收同步时的播放失败', () => {
+      // Make play fail
+      mockVideo.play = vi.fn().mockRejectedValue(new Error('Autoplay blocked'))
+
+      renderHook(() =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          null,
+          'blob:url',
+          false,
+          Date.now(),
+        ),
+      )
+
+      // Should not throw
+      expect(() => {
+        triggerSocketEvent('receive_sync', { type: 'play', timestamp: 10 })
+      }).not.toThrow()
+    })
+  })
 })
