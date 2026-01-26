@@ -1,5 +1,6 @@
 import { vi, Mock } from 'vitest'
 import { Request, Response, NextFunction } from 'express'
+import type { User, RoomState, VideoMeta } from '@local-party/shared/src/types'
 
 // Mock function with proper typing
 export function createMockFn<T extends (...args: any[]) => any>(): Mock<T> {
@@ -38,56 +39,109 @@ export function createMockNext(): NextFunction {
   return vi.fn()
 }
 
-// Mock socket.io server
-export function createMockServerSocket() {
+// Mock socket.io Socket
+export interface MockSocket {
+  id: string
+  emit: Mock
+  to: Mock
+  join: Mock
+  leave: Mock
+  disconnect: Mock
+  on: Mock
+  handshake: {
+    address: string
+    headers: Record<string, string>
+    query: Record<string, string>
+  }
+  broadcast: {
+    emit: Mock
+  }
+}
+
+export function createMockSocket(overrides?: Partial<MockSocket>): MockSocket {
+  const mockToEmit = vi.fn()
+  const mockTo = vi.fn().mockReturnValue({ emit: mockToEmit })
+
   return {
+    id: 'socket-' + Math.random().toString(36).substring(7),
     emit: vi.fn(),
-    broadcast: {
-      emit: vi.fn(),
-    },
-    to: vi.fn().mockReturnThis(),
+    to: mockTo,
     join: vi.fn(),
     leave: vi.fn(),
     disconnect: vi.fn(),
-    id: 'mock-socket-id',
+    on: vi.fn(),
     handshake: {
-      query: {},
+      address: '127.0.0.1',
       headers: {},
+      query: {},
     },
+    broadcast: {
+      emit: vi.fn(),
+    },
+    ...overrides,
+  }
+}
+
+// Mock socket.io Server
+export interface MockServer {
+  sockets: {
+    sockets: Map<string, MockSocket>
+    get: Mock<(...args: any[]) => MockSocket | undefined>
+  }
+  to: Mock
+  emit: Mock
+}
+
+export function createMockServer(): MockServer {
+  const sockets = new Map<string, MockSocket>()
+
+  // Create a mock for to() that returns an object with emit
+  const mockToReturn = {
+    emit: vi.fn(),
+  }
+  const mockTo = vi.fn().mockReturnValue(mockToReturn)
+
+  return {
+    sockets: {
+      sockets,
+      get: vi.fn((id: string) => sockets.get(id)),
+    },
+    to: mockTo,
+    emit: vi.fn(),
   }
 }
 
 // Test data builders
-export function buildMockRoom(overrides?: Partial<any>) {
+export function buildMockRoom(overrides?: Partial<RoomState>): RoomState {
   return {
     id: 'room-123',
     name: 'Test Room',
     users: [],
-    videoUrl: null,
-    currentTime: 0,
-    isPlaying: false,
-    createdAt: new Date(),
+    videoMeta: { duration: 100, fileSize: 1024 },
+    messages: [],
+    hostId: '',
+    bannedUsers: [],
+    trustedClients: new Set(),
+    bannedClients: new Set(),
+    createdById: '',
     ...overrides,
   }
 }
 
-export function buildMockUser(overrides?: Partial<any>) {
+export function buildMockUser(overrides?: Partial<User>): User {
   return {
-    id: 'user-123',
-    socketId: 'socket-123',
-    name: 'Test User',
-    isHost: false,
-    joinedAt: new Date(),
+    id: 'user-' + Math.random().toString(36).substring(7),
+    username: 'Test User',
+    clientId: 'client-' + Math.random().toString(36).substring(7),
+    roomId: 'room-123',
     ...overrides,
   }
 }
 
-export function buildMockVideoState(overrides?: Partial<any>) {
+export function buildMockVideoState(overrides?: Partial<VideoMeta>): VideoMeta {
   return {
-    currentTime: 0,
     duration: 100,
-    isPlaying: false,
-    playbackRate: 1,
+    fileSize: 1024,
     ...overrides,
   }
 }
