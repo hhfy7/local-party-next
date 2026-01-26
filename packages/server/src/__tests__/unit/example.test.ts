@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildMockRoom,
   buildMockUser,
-  createMockServerSocket,
+  createMockSocket,
 } from '../utils/testUtils'
 
 describe('Example Server Tests', () => {
@@ -11,10 +11,10 @@ describe('Example Server Tests', () => {
   })
 
   it('should create mock user correctly', () => {
-    const user = buildMockUser({ name: 'Test User' })
-    expect(user.name).toBe('Test User')
+    const user = buildMockUser({ username: 'Test User' })
+    expect(user.username).toBe('Test User')
     expect(user.id).toBeDefined()
-    expect(user.isHost).toBe(false)
+    expect(user.clientId).toBeDefined()
   })
 
   it('should create mock room correctly', () => {
@@ -24,10 +24,11 @@ describe('Example Server Tests', () => {
     expect(room.users).toEqual([])
   })
 
-  it('should create mock server socket correctly', () => {
-    const socket = createMockServerSocket()
+  it('should create mock socket correctly', () => {
+    const socket = createMockSocket()
     expect(socket.emit).toBeDefined()
     expect(socket.broadcast.emit).toBeDefined()
     expect(socket.to).toBeDefined()
+    expect(socket.id).toBeDefined()
   })
 })
