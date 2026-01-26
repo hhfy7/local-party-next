@@ -58,7 +58,12 @@ export const DesktopSidebar = ({
   onUploadSubtitle,
   subtitleName,
 }: DesktopSidebarProps) => {
-  const { socket } = useAppStore()
+  const {
+    socket,
+    messages,
+    triggerClearChatConfirm,
+    setTriggerClearChatConfirm,
+  } = useAppStore()
 
   const handleCopyLink = () => {
     if (!socket || !roomId) {
@@ -93,60 +98,108 @@ export const DesktopSidebar = ({
     )
   }
 
+  const handleClearChat = () => {
+    if (!isHost) return
+    setTriggerClearChatConfirm(true)
+  }
+
+  const confirmClearChat = () => {
+    if (!socket) return
+    socket.emit('clear_chat_history')
+    setTriggerClearChatConfirm(false)
+  }
+
+  const cancelClearChat = () => {
+    setTriggerClearChatConfirm(false)
+  }
+
   return (
-    <div
-      className={`relative z-20 hidden flex-col bg-white shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)] transition-all duration-500 md:flex md:shadow-[0_0_40px_-10px_rgba(0,0,0,0.1)] ${
-        isSidebarOpen
-          ? 'md:w-80 md:flex-none md:translate-x-0 md:opacity-100'
-          : 'md:w-0 md:flex-none md:translate-x-20 md:overflow-hidden md:opacity-0'
-      }`}
-    >
-      <div className="flex h-full flex-col">
-        {/* Header */}
-        <SidebarHeader
-          roomId={roomId}
-          currentUser={currentUser}
-          isEditingName={isEditingName}
-          setIsEditingName={setIsEditingName}
-          tempName={tempName}
-          setTempName={setTempName}
-          handleUpdateName={handleUpdateName}
-          onCopyLink={handleCopyLink}
-        />
+    <>
+      {/* 确认对话框 - 基于窗口 */}
+      {triggerClearChatConfirm && isHost && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="animate-in fade-in zoom-in-95 mx-4 w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl duration-200">
+            <p className="mb-5 text-center text-gray-900">
+              确定要清空所有聊天记录吗？
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={cancelClearChat}
+                className="flex-1 rounded-xl bg-gray-100 px-4 py-2.5 text-gray-700 transition-colors hover:bg-gray-200 active:scale-95"
+              >
+                取消
+              </button>
+              <button
+                onClick={confirmClearChat}
+                className="flex-1 rounded-xl bg-red-500 px-4 py-2.5 text-white transition-colors hover:bg-red-600 active:scale-95"
+              >
+                清空
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div
+        className={`relative z-20 hidden flex-col bg-white shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)] transition-all duration-500 md:flex md:shadow-[0_0_40px_-10px_rgba(0,0,0,0.1)] ${
+          isSidebarOpen
+            ? 'md:w-80 md:flex-none md:translate-x-0 md:opacity-100'
+            : 'md:w-0 md:flex-none md:translate-x-20 md:overflow-hidden md:opacity-0'
+        }`}
+      >
+        <div className="flex h-full flex-col">
+          {/* Header */}
+          <SidebarHeader
+            roomId={roomId}
+            currentUser={currentUser}
+            isEditingName={isEditingName}
+            setIsEditingName={setIsEditingName}
+            tempName={tempName}
+            setTempName={setTempName}
+            handleUpdateName={handleUpdateName}
+            onCopyLink={handleCopyLink}
+            isHost={isHost}
+            hasMessages={messages.length > 0}
+            onClearChat={handleClearChat}
+          />
 
-        {/* User List (Horizontal) */}
-        <UserList
-          users={users}
-          currentUser={currentUser}
-          hostId={hostId}
-          isHost={isHost}
-        />
+          {/* User List (Horizontal) */}
+          <UserList
+            users={users}
+            currentUser={currentUser}
+            hostId={hostId}
+            isHost={isHost}
+          />
 
-        <TransferStatusPanel p2p={p2p} />
+          <TransferStatusPanel p2p={p2p} />
 
-        {/* Chat */}
-        <ChatPanel
-          className="min-h-0 flex-1"
-          isHost={isHost}
-          hasFile={!!cachedFileHandle || !!fileObject}
-          onShareClick={() =>
-            p2p.actions.openShareDialog(cachedFileHandle, fileObject, videoUrl)
-          }
-        />
+          {/* Chat */}
+          <ChatPanel
+            className="min-h-0 flex-1"
+            isHost={isHost}
+            hasFile={!!cachedFileHandle || !!fileObject}
+            onShareClick={() =>
+              p2p.actions.openShareDialog(
+                cachedFileHandle,
+                fileObject,
+                videoUrl,
+              )
+            }
+          />
 
-        {/* Change Video Button */}
-        <VideoActions
-          isHost={isHost}
-          videoUrl={videoUrl}
-          isP2PVideo={isP2PVideo}
-          subtitleName={subtitleName}
-          onUploadSubtitle={onUploadSubtitle}
-          p2p={p2p}
-          showSaveFilePicker={showSaveFilePicker}
-          pickFile={pickFile}
-          setIsP2PVideo={setIsP2PVideo}
-        />
+          {/* Change Video Button */}
+          <VideoActions
+            isHost={isHost}
+            videoUrl={videoUrl}
+            isP2PVideo={isP2PVideo}
+            subtitleName={subtitleName}
+            onUploadSubtitle={onUploadSubtitle}
+            p2p={p2p}
+            showSaveFilePicker={showSaveFilePicker}
+            pickFile={pickFile}
+            setIsP2PVideo={setIsP2PVideo}
+          />
+        </div>
       </div>
-    </div>
+    </>
   )
 }

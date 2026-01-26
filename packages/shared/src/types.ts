@@ -51,6 +51,7 @@ export interface ServerToClientEvents {
   receive_message: (msg: ChatMessage) => void
   receive_sync: (action: SyncAction, user: string) => void
   receive_heartbeat: (payload: HeartbeatPayload) => void // 新增
+  chat_cleared: () => void // 聊天记录已清空
   subtitle_synced: (data: {
     content: string
     name: string
@@ -130,6 +131,7 @@ export interface ClientToServerEvents {
     data: { targetUserId: string },
     callback?: (res: { success: boolean; error?: string }) => void,
   ) => void
+  clear_chat_history: () => void // 清空聊天记录 (仅房主)
 
   // P2P视频分享
   send_transfer_offer: (

@@ -20,6 +20,7 @@ interface AppState {
   lastAction: SyncAction | null
   lastActionAt: number
   connectionError: boolean
+  triggerClearChatConfirm: boolean
 
   // Actions
   connect: () => void
@@ -29,6 +30,7 @@ interface AppState {
   setLastAction: (action: SyncAction) => void
   addUser: (user: User) => void
   removeUser: (userId: string) => void
+  setTriggerClearChatConfirm: (value: boolean) => void
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -42,6 +44,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastAction: null,
   lastActionAt: 0,
   connectionError: false,
+  triggerClearChatConfirm: false,
 
   connect: () => {
     if (get().socket) return
@@ -104,6 +107,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       set(state => ({ messages: [...state.messages, msg] }))
     })
 
+    socket.on('chat_cleared', () => {
+      set({ messages: [] })
+    })
+
     // 监听同步事件更新 lastAction
     socket.on('receive_sync', action => {
       set({ lastAction: action, lastActionAt: Date.now() }) // 更新时间戳
@@ -128,4 +135,5 @@ export const useAppStore = create<AppState>((set, get) => ({
   addUser: user => set(state => ({ users: [...state.users, user] })),
   removeUser: userId =>
     set(state => ({ users: state.users.filter(u => u.id !== userId) })),
+  setTriggerClearChatConfirm: value => set({ triggerClearChatConfirm: value }),
 }))
