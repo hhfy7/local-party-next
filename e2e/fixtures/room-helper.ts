@@ -58,7 +58,7 @@ export class RoomHelper {
       await nameInput.waitFor({ state: 'visible', timeout: 3000 })
       await nameInput.fill(username)
       await this.page.getByRole('button', { name: '进入聚会' }).click()
-    } catch (e) {
+    } catch {
       console.log(
         'JoinModal did not appear or timed out, assuming guest is already joined.',
       )

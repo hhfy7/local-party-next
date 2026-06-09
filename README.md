@@ -11,7 +11,9 @@ Local Party Next 是一个全栈 Monorepo Web 应用，支持**异地同屏观�
 - **前端**: React 19, Vite, Tailwind CSS 4.0, Zustand, Socket.io-client
 - **后端**: Node.js, Express, Socket.io
 - **存储**: IndexedDB (idb-keyval)
-- **传输**: WebTorrent (P2P)
+- **传输**: WebRTC DataChannel (P2P 文件直传)，Socket.io 负责信令
+
+详细架构请先读：[`docs/CURRENT_ARCHITECTURE.md`](docs/CURRENT_ARCHITECTURE.md)。
 
 ## 2. 快速开始 (Quick Start)
 

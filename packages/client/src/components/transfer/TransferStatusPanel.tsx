@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React from 'react'
 import type { useP2PManager } from '@/hooks/useP2PManager'
 import {
   checkTransferError,
@@ -34,10 +34,7 @@ export const TransferStatusPanel = ({ p2p }: TransferStatusPanelProps) => {
     }
   }, [shouldRender])
 
-  const displayText = useMemo(
-    () => getStatusText(isReceiving, p2pStep, statusText),
-    [isReceiving, p2pStep, statusText],
-  )
+  const displayText = getStatusText(isReceiving, p2pStep, statusText)
 
   if (!isVisible && !shouldRender) return null
 

@@ -10,8 +10,8 @@
 | 模块       | 状态        | 代码位置                                  | 技术亮点                                          |
 | ---------- | ----------- | ----------------------------------------- | ------------------------------------------------- |
 | 视频同步   | ✅ 已实现   | `hooks/useVideoSync.ts`                   | 房主权威模式、5秒心跳、2秒自动纠偏、304行核心逻辑 |
-| P2P传输    | ✅ 已实现   | `hooks/useP2PTransfer.ts` + `hooks/p2p/`  | WebRTC DataChannel、64KB分块传输、Socket信令      |
-| 房间管理   | ✅ 已实现   | `hooks/useRoomLogic.ts`、`authHandler.ts` | 创建/加入/踢人/黑名单/房主移交、6位房间ID         |
+| P2P传输    | ✅ 已实现   | `hooks/useP2PManager.ts` + `hooks/useP2PTransfer.ts` + `hooks/p2p/` | WebRTC DataChannel、128KB分块传输、Socket信令 |
+| 房间管理   | ✅ 已实现   | `hooks/useRoomLogic.ts`、`authHandler.ts` | 创建/加入/踢人/黑名单/房主移交、5位房间ID、当前上限2人 |
 | 聊天功能   | ✅ 已实现   | `components/chat/ChatPanel.tsx`           | 实时消息、系统消息、历史记录同步、100条消息上限   |
 | 字幕同步   | ✅ 已实现   | `hooks/useSubtitle.ts`                    | SRT/VTT支持、房主上传广播                         |
 | 状态管理   | ✅ 已实现   | `stores/useAppStore.ts`                   | Zustand统一管理、socket/用户/房间/消息            |
