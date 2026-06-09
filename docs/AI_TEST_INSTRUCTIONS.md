@@ -5,30 +5,34 @@
 
 ## 1. 快速开始 (Quick Start)
 
-**不要安装任何东西！** 环境已经配置好了。直接运行以下命令：
+**不要安装任何东西！** 环境已经配置好了。优先使用项目脚本：
 
 ```bash
-# 运行所有测试 (Headless 模式 跳过 p2p相关的)
-npx playwright test --grep-invert "P2P"
-# 运行所有测试
-npx playwright test
+# 运行所有 E2E 测试 (Headless 模式，包含 P2P)
+pnpm test
+
+# 跳过 P2P 相关 E2E 测试
+pnpm test:no-p2p
+
+# 运行单元测试
+pnpm test:unit
 
 # 运行特定测试文件
-npx playwright test e2e/specs/lifecycle.spec.ts
-npx playwright test e2e/specs/mobile-layout.spec.ts
-npx playwright test e2e/specs/p2p.spec.ts
-npx playwright test e2e/specs/video-controls.spec.ts
-npx playwright test e2e/specs/mobile-safe-area.spec.ts
+pnpm exec playwright test e2e/specs/lifecycle.spec.ts
+pnpm exec playwright test e2e/specs/mobile-layout.spec.ts
+pnpm exec playwright test e2e/specs/p2p.spec.ts
+pnpm exec playwright test e2e/specs/video-controls.spec.ts
+pnpm exec playwright test e2e/specs/mobile-safe-area.spec.ts
 
 # 调试模式 (带浏览器界面)
-npx playwright test --ui
+pnpm test:ui
 ```
 
 ## 2. 现有测试资产 (Test Assets)
 
 ### 2.1 目录结构
 
-- **配置**: `playwright.config.ts` (已配置 HTTPS 和 localhost:5173)
+- **配置**: `playwright.config.ts` (已配置 HTTPS 和 localhost:5173；运行 E2E 前需要开发服务已启动)
 - **夹具**: `e2e/fixtures/room-helper.ts` (封装了建房、加入、文件注入逻辑)
 - **素材**: `e2e/test-assets/small-video.mp4` (测试用视频文件)
 
@@ -48,7 +52,7 @@ npx playwright test --ui
 **⚠️ VPN 环境警告**:
 
 - **P2P 测试 (TC-02)**: 在 VPN 环境下会失败，因为 WebRTC 打洞会失败
-- **建议**: 在 VPN 环境下运行测试时，可以跳过 P2P 测试：`npx playwright test --grep-invert "P2P"`
+- **建议**: 在 VPN 环境下运行测试时，可以跳过 P2P 测试：`pnpm test:no-p2p`
 
 ## 3. 重要：测试失败时的处理原则
 
@@ -127,7 +131,7 @@ npx playwright test --ui
 
 ### 6.1 开发完成后
 
-1. **运行所有测试**: `npx playwright test`
+1. **运行所有测试**: `pnpm test`
 2. **分析失败原因**: 根据第3节的流程分析
 3. **更新相关测试**: 只修改受影响的测试文件
 4. **验证修复**: 确保所有测试通过
@@ -155,7 +159,7 @@ npx playwright test --ui
 - **失败容忍**: 由于网络因素，偶尔失败可以接受
 - **跳过选项**: 在 VPN 环境下可跳过：
   ```bash
-  npx playwright test --grep-invert "P2P"
+  pnpm test:no-p2p
   ```
 
 ### 7.2 移动端测试
@@ -174,7 +178,7 @@ npx playwright test --ui
 
 **致 AI**: 读取完本文档后，你应当知道：
 
-1. 如何运行 `npx playwright test` 并根据结果反馈给用户
+1. 如何运行 `pnpm test` / `pnpm test:no-p2p` 并根据结果反馈给用户
 2. 测试失败时优先修改测试代码，而不是功能代码
 3. 在 VPN 环境下如何处理 P2P 测试
 4. 如何记录和更新测试文档

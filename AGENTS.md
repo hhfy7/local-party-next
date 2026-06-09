@@ -8,15 +8,15 @@
 
 ### 这是干什么的？
 
-- **异地同屏**: 多人在不同地点同步观看同一个本地视频文件
+- **异地同屏**: 当前版本支持 1v1 房间，两人在不同地点同步观看同一个本地视频文件
 - **零上传**: 视频文件永远不会上传到服务器，只在本地处理
 - **P2P传输**: 通过WebRTC在浏览器之间直接传输视频文件
-- **实时同步**: 播放、暂停、进度跳转完全同步
+- **实时同步**: 房主控制播放、暂停、进度跳转；成员本地操作不会影响房间
 
 ### 技术亮点
 
 - **隐私保护**: 本地文件处理，无需上传到云端
-- **P2P传输**: WebRTC + WebTorrent技术组合
+- **P2P传输**: WebRTC DataChannel 直传文件，Socket.io 只转发信令
 - **跨平台**: 支持桌面端和移动端
 - **零配置**: 打开浏览器就能用
 
@@ -149,10 +149,11 @@ const SYNC_THRESHOLD = 2000 // 2秒误差容忍
 
 **AI遇到问题时的思考路径**:
 
-1. **这是什么功能？** → 看目录结构就知道
-2. **需要修改哪里？** → 查上面的功能速查表
-3. **是否涉及业务规则？** → 检查是否修改了同步/权限/心跳逻辑
-4. **如何验证？** → 运行 `pnpm lint && pnpm build`
+1. **先读当前事实** → `docs/CURRENT_ARCHITECTURE.md`
+2. **这是什么功能？** → 看目录结构和上面的功能速查表
+3. **需要修改哪里？** → 查上面的功能速查表
+4. **是否涉及业务规则？** → 检查是否修改了同步/权限/心跳/P2P信令逻辑
+5. **如何验证？** → 运行 `pnpm lint && pnpm test:unit && pnpm build`
 
 ## 🧪 测试指南
 
@@ -250,6 +251,6 @@ pnpm test:no-p2p
 
 1. **加入房间**: `JoinModal` → `authHandler` → `RoomPage`
 2. **视频同步**: `VideoPlayer` → `useVideoSync` → `syncHandler` → 广播给所有人
-3. **文件传输**: `TransferProgress` → `useP2PTransfer` → `p2pHandler` → WebRTC直连
+3. **文件传输**: `P2POverlay` / `TransferStatusPanel` → `useP2PManager` → `useP2PTransfer` → `p2pHandler` → WebRTC直连
 
 ---

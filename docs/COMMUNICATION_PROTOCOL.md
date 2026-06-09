@@ -81,7 +81,9 @@ _(保持不变，参考原有逻辑)_
 
 ### 5.1 房主移交
 
-- 若房主断开连接 (`disconnect`)，Server 会自动将 `hostId` 移交给列表中的下一位用户，并广播 `host_updated` 事件。
+- 若房主断开连接 (`disconnect`)，Server 会先启动 **5秒房主保护期**。
+- 保护期内同一 `clientId` 的房主重连，会恢复为原房主并广播 `host_updated`。
+- 保护期结束后如果房主没有恢复，且房间内还有其他成员，Server 才会将 `hostId` 移交给列表中的下一位用户，并广播 `host_updated` 事件。
 
 ### 5.2 房间销毁 (Grace Period)
 

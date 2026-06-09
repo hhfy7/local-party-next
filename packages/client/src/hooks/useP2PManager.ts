@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { useP2PTransfer } from './useP2PTransfer'
 import toast from 'react-hot-toast'
@@ -68,6 +68,7 @@ export const useP2PManager = (
   const cachedHandleRef = useRef<FileSystemFileHandle | null>(null)
   // 新增：临时存储 File 对象（用于 iPad/Fallback 场景）
   const cachedFileRef = useRef<File | null>(null)
+  const processNextInQueueRef = useRef<(file: File) => void>(() => {})
 
   // --- Effects: Transfer Logic ---
 
@@ -266,6 +267,61 @@ export const useP2PManager = (
     cachedFileRef.current = null
   }
 
+  // 开始下一个传输
+  const startNextTransfer = useCallback(
+    async (file: File, targetUser: User) => {
+      setCurrentTargetUser(targetUser)
+      setP2PStatusText(`正在等待 ${targetUser.username} 接受...`)
+      setP2PStep(1)
+      setP2PStepStatus('processing')
+
+      const transferId = await initiateTransfer({
+        name: file.name,
+        size: file.size,
+        type: file.type,
+      })
+
+      if (transferId) {
+        setCurrentFile(file)
+        // 等待对方接受后会自动调用 sendFile（在 useEffect 中）
+      } else {
+        // 传输失败，跳过此人继续下一个
+        toast.error(`发送给 ${targetUser.username} 失败`)
+        processNextInQueueRef.current(file)
+      }
+    },
+    [initiateTransfer],
+  )
+
+  // 处理队列中的下一个用户
+  const processNextInQueue = useCallback(
+    (file: File) => {
+      setTransferQueue(prev => {
+        const remaining = prev.slice(1)
+        if (remaining.length === 0) {
+          // 队列完成
+          setP2PStatusText('全部发送完成')
+          setP2PStepStatus('completed')
+          setTimeout(() => setP2PStatusText(''), STATUS_CLEAR_DELAY)
+          setCurrentTargetUser(null)
+          return []
+        }
+
+        // 开始下一个传输
+        const nextUser = remaining[0]
+        setTimeout(() => {
+          void startNextTransfer(file, nextUser)
+        }, 500)
+        return remaining
+      })
+    },
+    [startNextTransfer],
+  )
+
+  useEffect(() => {
+    processNextInQueueRef.current = processNextInQueue
+  }, [processNextInQueue])
+
   const confirmShare = async () => {
     setIsShareDialogOpen(false)
     const handle = cachedHandleRef.current
@@ -305,51 +361,8 @@ export const useP2PManager = (
       setCurrentFile(fileToSend)
 
       // 开始第一个传输
-      startNextTransfer(fileToSend, members[0])
+      void startNextTransfer(fileToSend, members[0])
     }
-  }
-
-  // 开始下一个传输
-  const startNextTransfer = async (file: File, targetUser: User) => {
-    setCurrentTargetUser(targetUser)
-    setP2PStatusText(`正在等待 ${targetUser.username} 接受...`)
-    setP2PStep(1)
-    setP2PStepStatus('processing')
-
-    const transferId = await initiateTransfer({
-      name: file.name,
-      size: file.size,
-      type: file.type,
-    })
-
-    if (transferId) {
-      setCurrentFile(file)
-      // 等待对方接受后会自动调用 sendFile（在 useEffect 中）
-    } else {
-      // 传输失败，跳过此人继续下一个
-      toast.error(`发送给 ${targetUser.username} 失败`)
-      processNextInQueue(file)
-    }
-  }
-
-  // 处理队列中的下一个用户
-  const processNextInQueue = (file: File) => {
-    setTransferQueue(prev => {
-      const remaining = prev.slice(1)
-      if (remaining.length === 0) {
-        // 队列完成
-        setP2PStatusText('全部发送完成')
-        setP2PStepStatus('completed')
-        setTimeout(() => setP2PStatusText(''), STATUS_CLEAR_DELAY)
-        setCurrentTargetUser(null)
-        return []
-      }
-
-      // 开始下一个传输
-      const nextUser = remaining[0]
-      setTimeout(() => startNextTransfer(file, nextUser), 500)
-      return remaining
-    })
   }
 
   // 监听传输完成，自动处理下一个
@@ -360,11 +373,14 @@ export const useP2PManager = (
       currentFile &&
       currentTargetUser
     ) {
-      // 传输完成
-      toast.success(`已发送给 ${currentTargetUser.username}`)
-      processNextInQueue(currentFile)
+      const timer = setTimeout(() => {
+        toast.success(`已发送给 ${currentTargetUser.username}`)
+        processNextInQueue(currentFile)
+      }, 0)
+
+      return () => clearTimeout(timer)
     }
-  }, [p2pProgress, currentFile, currentTargetUser])
+  }, [p2pProgress, currentFile, currentTargetUser, processNextInQueue])
 
   const handleAcceptTransfer = () => {
     if (confirmModalData) {

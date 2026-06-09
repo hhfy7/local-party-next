@@ -18,11 +18,21 @@ const roomStore = new Map<string, RoomState>()
 
 - **创建 (Birth)**: 第一个用户发起 `create_room` 时，房间对象在内存中生成。
 - **存活 (Life)**: 只要 `room.users.length > 0`，房间就一直存在。
-- **销毁 (Death)**:
+- **空置缓刑 (Grace Period)**:
   - **触发条件**: Socket 收到 `disconnect` 事件。
   - **判定**: 移除用户后，检查 `room.users.length === 0`。
-  - **执行**: `roomStore.delete(roomId)`。
-  - **结果**: 内存立即释放。若此时有人试图加入该 ID，会收到“房间不存在”错误。
+  - **执行**: `roomStore.scheduleCleanup(roomId)`。
+  - **结果**: 房间保留 5 分钟，期间有人重新加入会调用 `roomStore.cancelCleanup(roomId)` 恢复房间。
+- **销毁 (Death)**:
+  - **触发条件**: 空置缓刑期结束后仍无人加入。
+  - **执行**: 从 `rooms` Map 中删除该房间。
+  - **结果**: 内存释放。之后再加入该 ID，会收到“房间不存在”错误。
+
+### 1.3 房主断线保护
+
+- 房主断开后不会立刻移交权限。
+- Server 会启动 5 秒保护倒计时，优先允许同一个 `clientId` 的房主重连并恢复 `hostId`。
+- 5 秒后若房主未恢复且房间还有成员，才把房主移交给当前用户列表中的第一位成员。
 
 > **注意**: 如果服务器进程重启（如部署更新或 Crash），所有房间数据瞬间丢失。
 
@@ -43,6 +53,7 @@ const roomStore = new Map<string, RoomState>()
 | :----------- | :----------- | :------------------- | :----------- | :----------------- | :------- |
 | **用户昵称** | LocalStorage | `lp_username`        | 7 天         | 每次读取时检查     | < 1 KB   |
 | **上次房间** | LocalStorage | `last_visited_room`  | **永久**     | 用户手动清除/覆盖  | < 100 B  |
+| **浏览器ID** | LocalStorage | `lp_client_id`       | **永久**     | 用户清站点数据时清除 | < 100 B |
 | **视频句柄** | IndexedDB    | `lp_video_${roomId}` | 24 小时      | 每次进入房间时检查 | ~ 1 KB   |
 
 ### 2.3 垃圾回收机制 (Client GC)
@@ -80,9 +91,9 @@ const roomStore = new Map<string, RoomState>()
 
 前端播放本地视频使用了 `URL.createObjectURL(file)`。这个 API 会在浏览器内存中创建一个指向文件的引用。如果不释放，即使页面跳转，这块内存（可能高达数 GB）也可能不被回收。
 
-### 4.2 严格释放策略
+### 4.2 当前释放策略
 
-在 `useFileHandler.ts` 中，我们实现了严格的生命周期管理：
+在 `useFileHandler.ts` 中，当前会在切换视频源时释放旧的 Blob URL：
 
 ```typescript
 const loadVideo = (file: File) => {
@@ -93,12 +104,12 @@ const loadVideo = (file: File) => {
 }
 ```
 
-这确保了任意时刻，浏览器内存中**最多只存在一个**视频文件的引用，防止内存泄漏导致的页面崩溃。
+这确保了连续切换视频时不会持续累积旧引用。当前代码还没有在 `useFileHandler` 卸载时主动释放最后一个 `videoUrl`，如果后续改动涉及路由卸载或多播放器实例，应补上对应 cleanup。
 
 ---
 
 ## 5. 总结
 
 - **隐私性**: 视频文件**物理隔离**，仅在用户本地磁盘和浏览器内存中流转，绝不上传服务器。
-- **服务器**: 零持久化，人走房空，自动 GC。
+- **服务器**: 零持久化，房间空置 5 分钟后自动 GC。
 - **客户端**: 惰性缓存清理，兼顾体验与存储空间。

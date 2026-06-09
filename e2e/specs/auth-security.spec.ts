@@ -5,8 +5,6 @@ test.describe('Authentication & Security', () => {
   // 每个测试都使用全新的 Context，确保 Session 隔离
 
   test('TC-01: 强制 4 位数字密码', async ({ page }) => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // const auth = new AuthHelper(page)
     await page.goto('/')
     await page.getByText('创建房间').click()
 
@@ -26,8 +24,6 @@ test.describe('Authentication & Security', () => {
   })
 
   test('TC-02: 密码可见性切换', async ({ page }) => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    // const auth = new AuthHelper(page)
     await page.goto('/')
     await page.getByText('创建房间').click()
 

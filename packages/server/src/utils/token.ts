@@ -48,7 +48,7 @@ export const verifyToken = (token: string, roomId: string): boolean => {
       .substring(0, 10)
 
     return signature === expectedSignature
-  } catch (e) {
+  } catch {
     return false
   }
 }
