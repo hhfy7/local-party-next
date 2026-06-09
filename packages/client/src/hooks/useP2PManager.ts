@@ -19,7 +19,7 @@ export const useP2PManager = (
   setVideoFile: (file: File) => void,
   setIsP2PVideo: (isP2P: boolean) => void,
 ) => {
-  const { socket, currentUser, hostId } = useAppStore()
+  const { socket, currentUser, hostId, users: roomUsers } = useAppStore()
   const isHost = currentUser?.id === hostId
 
   // --- P2P Core Hook ---
@@ -56,8 +56,13 @@ export const useP2PManager = (
     fileSize: number
   }>({ fileName: '', fileSize: 0 })
 
-  // 待发送文件（连接建立后自动发送）
-  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  // --- 传输队列状态 (按顺序发送) ---
+  // 待发送的用户队列
+  const [transferQueue, setTransferQueue] = useState<User[]>([])
+  // 当前正在发送的目标用户
+  const [currentTargetUser, setCurrentTargetUser] = useState<User | null>(null)
+  // 正在传输的文件
+  const [currentFile, setCurrentFile] = useState<File | null>(null)
 
   // 临时存储 cachedHandle 以便在确认分享时读取
   const cachedHandleRef = useRef<FileSystemFileHandle | null>(null)
@@ -111,13 +116,13 @@ export const useP2PManager = (
 
   // 3. 监听连接建立，自动发送文件 (Host)
   useEffect(() => {
-    if (isP2PConnected && pendingFile && isHost) {
+    if (isP2PConnected && currentFile && isHost && currentTargetUser) {
       console.log('[P2P Manager] 连接已建立，开始发送文件')
-      sendFile(pendingFile)
+      sendFile(currentFile)
       // 使用 setTimeout 避免在 Effect 中同步设置状态导致级联更新
-      setTimeout(() => setPendingFile(null), 0)
+      setTimeout(() => setCurrentFile(null), 0)
     }
-  }, [isP2PConnected, isHost, sendFile, pendingFile])
+  }, [isP2PConnected, isHost, sendFile, currentFile, currentTargetUser])
 
   // 4. Socket 信令监听
   useEffect(() => {
@@ -268,7 +273,15 @@ export const useP2PManager = (
 
     if (!handle && !fileObj) return
 
-    setP2PStatusText('正在等待对方接受...')
+    // 获取房间内所有用户（排除自己）
+    const members = roomUsers.filter(u => u.id !== currentUser?.id)
+
+    if (members.length === 0) {
+      toast.error('房间里没有其他用户')
+      return
+    }
+
+    setP2PStatusText('准备开始传输...')
     setP2PStep(1)
     setP2PStepStatus('processing')
 
@@ -287,20 +300,71 @@ export const useP2PManager = (
     }
 
     if (fileToSend) {
-      const transferId = await initiateTransfer({
-        name: fileToSend.name,
-        size: fileToSend.size,
-        type: fileToSend.type,
-      })
-      if (transferId) {
-        setPendingFile(fileToSend)
-      } else {
-        setP2PStatusText('请求发送失败')
-        setP2PStepStatus('error')
-        setTimeout(() => setP2PStatusText(''), STATUS_CLEAR_DELAY)
-      }
+      // 设置队列：按顺序发送给每个用户
+      setTransferQueue(members)
+      setCurrentFile(fileToSend)
+
+      // 开始第一个传输
+      startNextTransfer(fileToSend, members[0])
     }
   }
+
+  // 开始下一个传输
+  const startNextTransfer = async (file: File, targetUser: User) => {
+    setCurrentTargetUser(targetUser)
+    setP2PStatusText(`正在等待 ${targetUser.username} 接受...`)
+    setP2PStep(1)
+    setP2PStepStatus('processing')
+
+    const transferId = await initiateTransfer({
+      name: file.name,
+      size: file.size,
+      type: file.type,
+    })
+
+    if (transferId) {
+      setCurrentFile(file)
+      // 等待对方接受后会自动调用 sendFile（在 useEffect 中）
+    } else {
+      // 传输失败，跳过此人继续下一个
+      toast.error(`发送给 ${targetUser.username} 失败`)
+      processNextInQueue(file)
+    }
+  }
+
+  // 处理队列中的下一个用户
+  const processNextInQueue = (file: File) => {
+    setTransferQueue(prev => {
+      const remaining = prev.slice(1)
+      if (remaining.length === 0) {
+        // 队列完成
+        setP2PStatusText('全部发送完成')
+        setP2PStepStatus('completed')
+        setTimeout(() => setP2PStatusText(''), STATUS_CLEAR_DELAY)
+        setCurrentTargetUser(null)
+        return []
+      }
+
+      // 开始下一个传输
+      const nextUser = remaining[0]
+      setTimeout(() => startNextTransfer(file, nextUser), 500)
+      return remaining
+    })
+  }
+
+  // 监听传输完成，自动处理下一个
+  useEffect(() => {
+    if (
+      p2pProgress &&
+      p2pProgress.percentage === 100 &&
+      currentFile &&
+      currentTargetUser
+    ) {
+      // 传输完成
+      toast.success(`已发送给 ${currentTargetUser.username}`)
+      processNextInQueue(currentFile)
+    }
+  }, [p2pProgress, currentFile, currentTargetUser])
 
   const handleAcceptTransfer = () => {
     if (confirmModalData) {
@@ -351,6 +415,9 @@ export const useP2PManager = (
       isReceiving,
       isConnected: isP2PConnected,
       isHost,
+      // 新增：按顺序发送相关状态
+      transferQueue,
+      currentTargetUser,
     },
   }
 }
