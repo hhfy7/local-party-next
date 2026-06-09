@@ -71,8 +71,7 @@ export const GlobalConnectionAlert = () => {
             </h4>
             <ol className="space-y-3 text-sm text-gray-600">
               <li className="flex gap-3">
-                <span className="shrink-0 text-rose-400">•</span>
-                <span>
+x``                <span>
                   点击下方
                   <span className="font-bold text-gray-900">“去信任证书”</span>
                   按钮

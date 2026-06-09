@@ -12,7 +12,7 @@ interface TransferStatusPanelProps {
 }
 
 export const TransferStatusPanel = ({ p2p }: TransferStatusPanelProps) => {
-  const { progress, isReceiving } = p2p.data
+  const { progress, isReceiving, transferQueue, currentTargetUser } = p2p.data
   const { statusText, p2pStep, p2pStepStatus } = p2p.ui
 
   const isError = checkTransferError(p2pStepStatus, statusText)
@@ -79,9 +79,34 @@ export const TransferStatusPanel = ({ p2p }: TransferStatusPanelProps) => {
 
       <div className="flex items-center justify-between text-[10px] text-gray-500">
         <span className="max-w-[180px] truncate" title={displayText}>
-          {displayText}
+          {currentTargetUser && !isReceiving
+            ? displayText.replace(
+                '正在发送',
+                `发送给 ${currentTargetUser.username}`,
+              )
+            : displayText}
         </span>
       </div>
+
+      {/* 待发送队列显示 */}
+      {transferQueue && transferQueue.length > 0 && (
+        <div className="mt-2 flex items-center gap-1 text-[10px] text-gray-400">
+          <svg
+            className="h-3 w-3"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+            />
+          </svg>
+          <span>待发送：{transferQueue.map(u => u.username).join('、')}</span>
+        </div>
+      )}
 
       {!isError && percentage < 100 && (
         <button

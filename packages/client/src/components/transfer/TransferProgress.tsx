@@ -33,6 +33,8 @@ interface TransferProgressProps {
   onCancel?: () => void
   currentStep?: TransferStep
   stepStatus?: TransferStatus
+  targetUser?: { username: string } | null
+  transferQueue?: { username: string }[]
 }
 
 /**
@@ -180,7 +182,9 @@ export const TransferProgress = React.memo(
     statusText,
     onCancel,
     currentStep = 1,
-    stepStatus = 'processing',
+    stepStatus = 'pending',
+    targetUser,
+    transferQueue = [],
   }: TransferProgressProps) => {
     // 核心状态计算 - 直接计算，避免复杂的useMemo依赖问题
     const isError = checkTransferError(stepStatus, statusText)
@@ -214,6 +218,14 @@ export const TransferProgress = React.memo(
       initialPosition: { x: 0, y: 0 },
     })
 
+    const displayStatusText = React.useMemo(() => {
+      if (!statusText) return ''
+      if (targetUser && !isReceiving) {
+        return statusText.replace('正在发送', `发送给 ${targetUser.username}`)
+      }
+      return statusText
+    }, [statusText, targetUser, isReceiving])
+
     // 提前返回，保持原有行为
     if (!isVisible) return null
 
@@ -236,7 +248,7 @@ export const TransferProgress = React.memo(
         {/* 状态信息 - 独立组件，逻辑清晰 */}
         <TransferStatusInfo
           isError={isError}
-          statusText={statusText}
+          statusText={displayStatusText}
           isReceiving={isReceiving}
           currentStep={currentStep}
           percentage={percentage}
@@ -259,6 +271,31 @@ export const TransferProgress = React.memo(
           {/* 关闭按钮 - 独立组件 */}
           <CloseButton onCancel={onCancel} />
         </div>
+
+        {/* 待发送队列显示 */}
+        {transferQueue.length > 0 && (
+          <div className="mt-3 border-t border-gray-100 pt-2">
+            <div className="flex items-center gap-1 text-xs text-gray-400">
+              <svg
+                className="h-3 w-3"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+              <span>
+                待发送：{transferQueue.map(u => u.username).join('、')} (
+                {transferQueue.length}人)
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     )
   },

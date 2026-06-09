@@ -15,10 +15,14 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Toaster
-        position="top-center"
+        position="bottom-center"
         toastOptions={{
-          className: 'shadow-lg rounded-full font-medium text-sm',
+          className:
+            'shadow-lg rounded-xl font-medium text-sm md:rounded-full max-w-[90vw]',
           duration: 3000,
+          style: {
+            marginBottom: 'calc(8px + env(safe-area-inset-bottom))',
+          },
         }}
       />
       <GlobalConnectionAlert />
