@@ -3,7 +3,6 @@ import { ChatPanel } from '@/components/chat/ChatPanel'
 import { UserItem } from '@/components/chat/UserItem'
 import { RoomInfoPanel } from '@/components/ui/RoomInfoPanel'
 import { useAppStore } from '@/stores/useAppStore'
-import toast from 'react-hot-toast'
 import type { User } from '@local-party/shared/src/types'
 import type { useP2PManager } from '@/hooks/useP2PManager'
 
@@ -15,12 +14,10 @@ interface MobileViewProps {
   hostId: string | null
   isHost: boolean
   roomId: string
-  cachedFileHandle: FileSystemFileHandle | null
   fileObject: File | null
   videoUrl: string | null
   p2p: ReturnType<typeof useP2PManager>
   isP2PVideo: boolean
-  setIsP2PVideo: (isP2P: boolean) => void
   pickFile: () => void
   showSaveFilePicker: (file: File) => void
 }
@@ -33,12 +30,10 @@ export const MobileView = ({
   hostId,
   isHost,
   roomId,
-  cachedFileHandle,
   fileObject,
   videoUrl,
   p2p,
   isP2PVideo,
-  setIsP2PVideo,
   pickFile,
   showSaveFilePicker,
 }: MobileViewProps) => {
@@ -104,14 +99,8 @@ export const MobileView = ({
               <ChatPanel
                 className="h-full"
                 isHost={isHost}
-                hasFile={!!cachedFileHandle || !!fileObject}
-                onShareClick={() =>
-                  p2p.actions.openShareDialog(
-                    cachedFileHandle,
-                    fileObject,
-                    videoUrl,
-                  )
-                }
+                hasFile={!!fileObject}
+                onShareClick={() => p2p.actions.shareFile(fileObject)}
               />
             )}
 
@@ -124,9 +113,7 @@ export const MobileView = ({
                     isHost={u.id === hostId}
                     isMe={u.id === currentUser?.id}
                     amIHost={isHost}
-                    hostDuration={
-                      users.find(user => user.id === hostId)?.videoDuration
-                    }
+                    host={users.find(user => user.id === hostId)}
                     variant="vertical"
                   />
                 ))}
@@ -142,13 +129,9 @@ export const MobileView = ({
                 />
                 <div className="flex flex-col gap-3 p-6">
                   {/* P2P Export Button (Mobile) */}
-                  {isP2PVideo && (
+                  {isP2PVideo && fileObject && (
                     <button
-                      onClick={() => {
-                        const file = p2p.actions.getReceivedFile()
-                        if (file) showSaveFilePicker(file)
-                        else toast.error('文件已失效')
-                      }}
+                      onClick={() => showSaveFilePicker(fileObject)}
                       className="w-full rounded-2xl bg-indigo-600 py-4 font-bold text-white shadow-md active:scale-95"
                     >
                       💾 保存视频到本地
@@ -175,13 +158,7 @@ export const MobileView = ({
                     <div className="flex flex-col gap-3">
                       {isHost && (
                         <button
-                          onClick={() =>
-                            p2p.actions.openShareDialog(
-                              cachedFileHandle,
-                              fileObject,
-                              videoUrl,
-                            )
-                          }
+                          onClick={() => p2p.actions.shareFile(fileObject)}
                           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-50 py-4 font-bold text-indigo-600 shadow-sm transition-all active:scale-95"
                         >
                           <svg
@@ -202,10 +179,7 @@ export const MobileView = ({
                       )}
 
                       <button
-                        onClick={() => {
-                          pickFile()
-                          setIsP2PVideo(false)
-                        }}
+                        onClick={pickFile}
                         className="w-full rounded-2xl border border-gray-200 bg-white py-4 font-bold text-gray-700 shadow-sm"
                       >
                         更换视频源

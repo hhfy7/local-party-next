@@ -3,6 +3,7 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
   SyncAction,
+  PlaybackStatus,
 } from '@local-party/shared/src/types'
 import { roomStore } from '../../state/roomStore'
 import {
@@ -16,13 +17,15 @@ export const registerSyncHandlers = (
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
   // --- 状态更新 ---
-  socket.on('update_status', ({ duration, fileName }) => {
+  socket.on('update_status', ({ duration, fileName, fileSize }) => {
     const room = roomStore.findRoomByUserSocketId(socket.id)
     if (room) {
       const user = room.users.find(u => u.id === socket.id)
       if (user) {
         user.videoDuration = duration
-        user.fileName = fileName.substring(0, 50)
+        user.fileName = fileName
+        user.fileSize = fileSize
+        if (room.hostId === socket.id) room.hostFile = { fileName, fileSize }
         io.to(room.id).emit('user_updated', user)
       }
     }
@@ -32,14 +35,10 @@ export const registerSyncHandlers = (
   socket.on('send_heartbeat', payload => {
     const room = roomStore.findRoomByUserSocketId(socket.id)
     if (room && room.hostId === socket.id) {
-      if (room.lastAction) {
-        room.lastAction.timestamp = payload.timestamp
-        room.lastAction.type = payload.paused ? 'pause' : 'play'
-      } else {
-        room.lastAction = {
-          type: payload.paused ? 'pause' : 'play',
-          timestamp: payload.timestamp,
-        }
+      room.playback = {
+        type: payload.paused ? 'pause' : 'play',
+        timestamp: payload.timestamp,
+        recordedAt: Date.now(),
       }
       socket.to(room.id).emit('receive_heartbeat', payload)
     }
@@ -71,7 +70,17 @@ export const registerSyncHandlers = (
     const room = roomStore.findRoomByUserSocketId(socket.id)
     if (room && room.hostId === socket.id) {
       const user = room.users.find(u => u.id === socket.id)
-      socket.to(room.id).emit('receive_sync', action, user?.username || '未知')
+      const status: PlaybackStatus = {
+        type:
+          action.type === 'seek'
+            ? action.paused
+              ? 'pause'
+              : 'play'
+            : action.type,
+        timestamp: action.timestamp,
+      }
+      room.playback = { ...status, recordedAt: Date.now() }
+      socket.to(room.id).emit('receive_sync', action)
 
       const actionText =
         action.type === 'play'
@@ -95,7 +104,6 @@ export const registerSyncHandlers = (
       if (room.messages.length > MAX_MESSAGES) room.messages.shift()
 
       io.to(room.id).emit('receive_message', sysMsg)
-      room.lastAction = action
     } else if (room) {
       socket.emit('error', '只有房主可以控制视频进度')
     }

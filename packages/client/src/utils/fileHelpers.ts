@@ -21,16 +21,9 @@ export function formatFileSize(bytes: number): string {
  */
 export const showSaveFilePicker = async (file: File) => {
   try {
-    if ('showSaveFilePicker' in window) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const handle = await (window as any).showSaveFilePicker({
+    if (window.showSaveFilePicker) {
+      const handle = await window.showSaveFilePicker({
         suggestedName: file.name,
-        types: [
-          {
-            description: 'Video File',
-            accept: { [file.type]: ['.mp4', '.mkv', '.webm'] },
-          },
-        ],
       })
       const writable = await handle.createWritable()
       await writable.write(file)
@@ -42,8 +35,10 @@ export const showSaveFilePicker = async (file: File) => {
       const a = document.createElement('a')
       a.href = url
       a.download = file.name
+      document.body.appendChild(a)
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
     }
   } catch (err) {
     if ((err as Error).name !== 'AbortError') {

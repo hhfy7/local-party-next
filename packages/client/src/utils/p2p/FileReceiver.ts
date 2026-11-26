@@ -1,102 +1,30 @@
-import type { FileTransferProgress } from '@local-party/shared/src/types'
-
-interface ReceivedFileState {
-  buffer: ArrayBuffer[]
-  size: number
-  name: string
-  type: string
-  receivedBytes: number
-}
+import type { TransferFileInfo } from '@local-party/shared/src/types'
 
 export class FileReceiver {
-  private transferId: string
-  private state: ReceivedFileState | null = null
+  private chunks: ArrayBuffer[] = []
+  private received = 0
+  constructor(private file: TransferFileInfo) {}
 
-  // Callbacks
-  private onProgress: (progress: FileTransferProgress) => void
-  private onComplete: (file: File) => void
-  private onError: (error: Error) => void
-
-  constructor(
-    transferId: string,
-    callbacks: {
-      onProgress: (progress: FileTransferProgress) => void
-      onComplete: (file: File) => void
-      onError: (error: Error) => void
-    },
-  ) {
-    this.transferId = transferId
-    this.onProgress = callbacks.onProgress
-    this.onComplete = callbacks.onComplete
-    this.onError = callbacks.onError
+  get bytesReceived() {
+    return this.received
   }
 
-  public handleData(data: ArrayBuffer | string) {
-    if (typeof data === 'string') {
-      this.handleMetadata(data)
-    } else {
-      this.handleFileChunk(data)
+  append(chunk: ArrayBuffer): File | undefined {
+    if (
+      !(chunk instanceof ArrayBuffer) ||
+      !chunk.byteLength ||
+      this.received + chunk.byteLength > this.file.size
+    ) {
+      throw new Error('收到的分片与文件大小不符，请重新分享')
     }
-  }
-
-  private handleMetadata(json: string) {
-    try {
-      const message = JSON.parse(json)
-      if (message.type === 'file-meta') {
-        this.state = {
-          buffer: [],
-          size: message.data.fileSize,
-          name: message.data.fileName,
-          type: message.data.fileType,
-          receivedBytes: 0,
-        }
-        // Initialize progress
-        this.onProgress({
-          transferId: this.transferId,
-          bytesTransferred: 0,
-          totalBytes: this.state.size,
-          percentage: 0,
-        })
-      }
-    } catch (e) {
-      const originalError = e instanceof Error ? e : new Error(String(e))
-      console.error('Failed to parse metadata:', originalError)
-      this.onError(new Error(`Invalid metadata: ${originalError.message}`))
+    this.chunks.push(chunk)
+    this.received += chunk.byteLength
+    if (this.received === this.file.size) {
+      const file = new File(this.chunks, this.file.name, {
+        type: this.file.type,
+      })
+      this.chunks = []
+      return file
     }
-  }
-
-  private handleFileChunk(chunk: ArrayBuffer) {
-    if (!this.state) {
-      // Metadata missed or arrived late (should handle this better in production, but for now ignore)
-      console.warn('Received chunk before metadata')
-      return
-    }
-
-    this.state.buffer.push(chunk)
-    this.state.receivedBytes += chunk.byteLength
-
-    const progress: FileTransferProgress = {
-      transferId: this.transferId,
-      bytesTransferred: this.state.receivedBytes,
-      totalBytes: this.state.size,
-      percentage: Math.round(
-        (this.state.receivedBytes / this.state.size) * 100,
-      ),
-    }
-
-    this.onProgress(progress)
-
-    if (this.state.receivedBytes >= this.state.size) {
-      this.finish()
-    }
-  }
-
-  private finish() {
-    if (!this.state) return
-
-    const blob = new Blob(this.state.buffer, { type: this.state.type })
-    const file = new File([blob], this.state.name, { type: this.state.type })
-
-    this.onComplete(file)
   }
 }

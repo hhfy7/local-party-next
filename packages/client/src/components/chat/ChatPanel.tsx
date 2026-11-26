@@ -136,16 +136,16 @@ export const ChatPanel = ({
                     : 'rounded-2xl rounded-tl-none border border-gray-100 bg-white text-gray-800'
                 }`}
               >
-                {msg.content}
+                <span>{msg.content}</span>
 
-                {/* 时间戳 (气泡内右下角) */}
-                <div
-                  className={`mt-1 text-right text-[10px] ${
+                <time
+                  dateTime={new Date(msg.timestamp).toISOString()}
+                  className={`mt-1 block text-right text-[10px] ${
                     isMe ? 'text-indigo-200' : 'text-gray-400'
                   }`}
                 >
                   {time}
-                </div>
+                </time>
               </div>
             </div>
           )

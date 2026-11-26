@@ -8,6 +8,7 @@ import {
   getNickname,
   saveNickname,
   getClientId,
+  getRoomSession,
 } from '@/utils/storage'
 import toast from 'react-hot-toast'
 import {
@@ -21,7 +22,7 @@ import {
 
 export const LandingPage = () => {
   const navigate = useNavigate()
-  const { connect, socket, connected } = useAppStore()
+  const { connect, socket, connected, leaveRoom } = useAppStore()
 
   const [view, setView] = useState<'menu' | 'create' | 'join'>('menu')
   const [lastRoom, setLastRoom] = useState(() => getLastRoom())
@@ -34,14 +35,13 @@ export const LandingPage = () => {
   const [showPassword, setShowPassword] = useState(false)
 
   useEffect(() => {
+    leaveRoom()
     connect()
-  }, [connect])
+  }, [connect, leaveRoom])
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault()
     if (!socket || !username) return toast.error('请输入昵称')
-
-    const mockMeta = { duration: 0, fileSize: 0 }
 
     socket.emit(
       'create_room',
@@ -50,7 +50,6 @@ export const LandingPage = () => {
         roomName: roomName || `${username}的房间`,
         clientId: getClientId(),
         password,
-        videoMeta: mockMeta,
       },
       (res: { success: boolean; roomId?: string; error?: string }) => {
         if (res.success && res.roomId) {
@@ -70,16 +69,14 @@ export const LandingPage = () => {
     if (!socket || !username || !targetRoomId)
       return toast.error('请填写完整信息')
 
-    const mockMeta = { duration: 0, fileSize: 0 }
-
     socket.emit(
       'join_room',
       {
         username,
         roomId: targetRoomId,
+        resumeToken: getRoomSession(targetRoomId),
         clientId: getClientId(),
         password,
-        videoMeta: mockMeta,
       },
       (res: { success: boolean; roomId?: string; error?: string }) => {
         if (res.success && res.roomId) {

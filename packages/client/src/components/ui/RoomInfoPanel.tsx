@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { User } from '@local-party/shared/src/types'
 import { saveNickname } from '@/utils/storage'
-import { copyToClipboard } from '@/utils/clipboard'
+import { RoomInviteButton } from '@/components/room/RoomInviteButton'
 import toast from 'react-hot-toast'
-import { useAppStore } from '@/stores/useAppStore'
 
 interface RoomInfoPanelProps {
   roomId: string
@@ -18,7 +17,6 @@ export const RoomInfoPanel = ({
 }: RoomInfoPanelProps) => {
   const [isEditingName, setIsEditingName] = useState(false)
   const [tempName, setTempName] = useState('')
-  const { socket } = useAppStore()
 
   const handleUpdateName = () => {
     const trimmed = tempName.trim()
@@ -28,36 +26,6 @@ export const RoomInfoPanel = ({
     saveNickname(trimmed)
     setIsEditingName(false)
     toast.success('昵称已更新 (刷新后完全同步)')
-  }
-
-  const handleCopyLink = () => {
-    if (!socket || !roomId) {
-      void copyToClipboard(window.location.href)
-      return
-    }
-
-    const toastId = toast.loading('生成邀请链接...')
-    socket.emit(
-      'generate_invite_token',
-      { roomId },
-      (res: { success: boolean; token?: string; error?: string }) => {
-        toast.dismiss(toastId)
-        if (res.success && res.token) {
-          const url = new URL(window.location.href)
-          url.searchParams.set('token', res.token)
-          void copyToClipboard(url.toString())
-          toast.success('已复制临时邀请链接 (3分钟有效)', { icon: '🔗' })
-        } else {
-          // 降级：复制普通链接
-          void copyToClipboard(window.location.href)
-          if (res.error === '无权操作') {
-            toast.error('您不在房间内')
-          } else {
-            toast.success('已复制房间链接')
-          }
-        }
-      },
-    )
   }
 
   return (
@@ -71,24 +39,7 @@ export const RoomInfoPanel = ({
             {roomId}
           </span>
         </h2>
-        <button
-          onClick={handleCopyLink}
-          className="rounded-xl p-2.5 text-gray-400 shadow-sm ring-1 ring-gray-100 transition-all hover:bg-indigo-50 hover:text-indigo-600 active:scale-95"
-        >
-          <svg
-            className="h-5 w-5"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"
-            />
-          </svg>
-        </button>
+        <RoomInviteButton roomId={roomId} />
       </div>
 
       {/* 昵称编辑区 */}

@@ -3,8 +3,8 @@
  * 测试文件大小格式化相关的纯函数
  */
 
-import { describe, it, expect } from 'vitest'
-import { formatFileSize } from '../fileHelpers'
+import { describe, it, expect, vi } from 'vitest'
+import { formatFileSize, showSaveFilePicker } from '../fileHelpers'
 
 describe('formatFileSize', () => {
   // ============================================
@@ -20,7 +20,9 @@ describe('formatFileSize', () => {
     })
 
     it('最大整数安全值', () => {
-      expect(formatFileSize(Number.MAX_SAFE_INTEGER)).toMatch(/^\d+(\.\d)? [PT]B$/)
+      expect(formatFileSize(Number.MAX_SAFE_INTEGER)).toMatch(
+        /^\d+(\.\d)? [PT]B$/,
+      )
     })
   })
 
@@ -126,7 +128,9 @@ describe('formatFileSize', () => {
       // 测试各种大小确保只有一位小数
       expect(formatFileSize(1024 * 1.5)).toMatch(/^\d+\.\d [KMGT]B$/)
       expect(formatFileSize(1024 * 1024 * 1.5)).toMatch(/^\d+\.\d [KMGT]B$/)
-      expect(formatFileSize(1024 * 1024 * 1024 * 1.5)).toMatch(/^\d+\.\d [KMGT]B$/)
+      expect(formatFileSize(1024 * 1024 * 1024 * 1.5)).toMatch(
+        /^\d+\.\d [KMGT]B$/,
+      )
     })
 
     it('整数应不显示小数点', () => {
@@ -160,4 +164,22 @@ describe('formatFileSize', () => {
       expect(formatFileSize(1024 * 1024 * 1024 * 0.5)).toBe('512 MB')
     })
   })
+})
+
+it('收到的视频缺少 MIME 类型时仍可通过文件选择器保存', async () => {
+  const file = new File(['video'], 'movie.mkv')
+  const write = vi.fn()
+  const close = vi.fn()
+  const picker = vi
+    .fn()
+    .mockResolvedValue({ createWritable: async () => ({ write, close }) })
+  vi.stubGlobal('showSaveFilePicker', picker)
+  try {
+    await showSaveFilePicker(file)
+    expect(picker).toHaveBeenCalledWith({ suggestedName: 'movie.mkv' })
+    expect(write).toHaveBeenCalledWith(file)
+    expect(close).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

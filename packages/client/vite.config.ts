@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react-swc'
 import tailwindcss from '@tailwindcss/vite'
-import basicSsl from '@vitejs/plugin-basic-ssl'
 import path from 'path'
 
 // 使用统一的构建信息工具函数
@@ -24,7 +23,7 @@ export default defineConfig(({ command }) => ({
   // 如果是本地开发(serve)，基础路径就是根目录 /
   // 如果是打包发布(build)，基础路径就是你公网子目录 /local-party/
   base: command === 'serve' ? '/' : '/local-party/', // 开发环境用根路径，生产打包用子路径
-  plugins: [react(), tailwindcss(), basicSsl()],
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -32,7 +31,13 @@ export default defineConfig(({ command }) => ({
   },
   server: {
     port: 5173,
-    host: true, // Enable network access for iPad testing
+    host: true,
+    proxy: {
+      '/socket.io': {
+        target: `http://127.0.0.1:${process.env.PORT || 4000}`,
+        ws: true,
+      },
+    },
   },
   // 注入全局变量
   define: {

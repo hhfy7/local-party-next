@@ -4,6 +4,7 @@
   "private": true,
   "main": "./src/types.ts",
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "lint": "eslint src"
   }
 }

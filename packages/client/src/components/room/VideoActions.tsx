@@ -1,4 +1,4 @@
-import toast from 'react-hot-toast'
+import { useRef } from 'react'
 
 interface VideoActionsProps {
   isHost: boolean
@@ -6,14 +6,9 @@ interface VideoActionsProps {
   isP2PVideo: boolean
   subtitleName?: string | null
   onUploadSubtitle?: (file: File) => void
-  p2p: {
-    actions: {
-      getReceivedFile: () => File | null
-    }
-  }
+  fileObject: File | null
   showSaveFilePicker: (file: File) => void
   pickFile: () => void
-  setIsP2PVideo: (isP2P: boolean) => void
 }
 
 export const VideoActions = ({
@@ -22,11 +17,11 @@ export const VideoActions = ({
   isP2PVideo,
   subtitleName,
   onUploadSubtitle,
-  p2p,
+  fileObject,
   showSaveFilePicker,
   pickFile,
-  setIsP2PVideo,
 }: VideoActionsProps) => {
+  const subtitleInput = useRef<HTMLInputElement>(null)
   if (!videoUrl) return null
 
   return (
@@ -35,6 +30,7 @@ export const VideoActions = ({
       {isHost && onUploadSubtitle && (
         <label className="group flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 bg-gray-50/50 py-2.5 text-xs font-medium text-gray-500 transition-all hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600">
           <input
+            ref={subtitleInput}
             type="file"
             accept=".srt,.vtt"
             className="hidden"
@@ -43,16 +39,7 @@ export const VideoActions = ({
               if (file) {
                 onUploadSubtitle(file)
               }
-              setTimeout(() => {
-                const input = e.target as HTMLInputElement
-                input.value = ''
-              }, 0)
-            }}
-            onClick={e => {
-              setTimeout(() => {
-                const input = e.currentTarget as HTMLInputElement
-                input.value = ''
-              }, 0)
+              if (subtitleInput.current) subtitleInput.current.value = ''
             }}
           />
           <svg
@@ -78,13 +65,9 @@ export const VideoActions = ({
 
       <div className="flex justify-center gap-3">
         {/* P2P Video Export Button (Persistent) */}
-        {isP2PVideo && (
+        {isP2PVideo && fileObject && (
           <button
-            onClick={() => {
-              const file = p2p.actions.getReceivedFile()
-              if (file) showSaveFilePicker(file)
-              else toast.error('文件已失效')
-            }}
+            onClick={() => showSaveFilePicker(fileObject)}
             className="group flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-50 px-4 py-3 text-xs font-bold text-indigo-600 transition-all hover:bg-indigo-100 active:scale-95"
           >
             <span className="rounded-lg bg-white p-1.5 text-indigo-600 shadow-sm transition-transform group-hover:scale-110">
@@ -107,10 +90,7 @@ export const VideoActions = ({
         )}
 
         <button
-          onClick={() => {
-            pickFile()
-            setIsP2PVideo(false)
-          }}
+          onClick={pickFile}
           className="group flex flex-1 items-center justify-center gap-2 rounded-2xl border border-gray-100 bg-white px-4 py-3 text-xs font-bold text-gray-500 transition-all hover:bg-indigo-50 hover:text-indigo-600"
         >
           <span className="rounded-lg bg-gray-100 p-1.5 transition-colors group-hover:bg-indigo-200 group-hover:text-indigo-700">

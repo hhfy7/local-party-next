@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -5,6 +6,7 @@ import type {
   User,
   RoomState,
 } from '@local-party/shared/src/types'
+import { endTransferOnLeave } from './p2pHandler'
 import { roomStore } from '../../state/roomStore'
 import { generateRoomId } from '../../utils/idGenerator'
 import { hostTransferTimers } from '../../state/transferState'
@@ -18,11 +20,7 @@ export const registerAuthHandlers = (
   // --- 创建房间 ---
   socket.on(
     'create_room',
-    ({ roomName, username, password, clientId, videoMeta }, callback) => {
-      console.log(
-        `[Create Request] User:${username} Pass:${password} Client:${clientId}`,
-      )
-
+    ({ roomName, username, password, clientId }, callback) => {
       // 校验密码格式：必须为4位数字（如果有设置）
       if (password && !/^\d{4}$/.test(password)) {
         if (callback) callback({ success: false, error: '密码必须是4位数字' })
@@ -39,26 +37,27 @@ export const registerAuthHandlers = (
         roomId,
       }
 
+      const resumeToken = randomUUID()
       const newRoom: RoomState = {
         id: roomId,
         name: roomName.substring(0, 30),
         password,
         hostId: socket.id,
         users: [newUser],
-        videoMeta,
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set([clientId]), // Add creator to trusted
+        resumeTokens: new Map([[clientId, resumeToken]]),
         bannedClients: new Set(),
-        createdById: clientId, // Record creator ID
       }
 
+      leaveCurrentRoom()
       roomStore.createRoom(newRoom)
       socket.join(roomId)
 
       socket.emit('room_joined', {
         roomId,
         hostId: newRoom.hostId,
+        resumeToken,
         history: [],
         users: [newUser],
       })
@@ -71,7 +70,10 @@ export const registerAuthHandlers = (
   // --- 加入房间 ---
   socket.on(
     'join_room',
-    ({ roomId, username, password, token, clientId, videoMeta }, callback) => {
+    (
+      { roomId, username, password, token, clientId, resumeToken },
+      callback,
+    ) => {
       const room = roomStore.getRoom(roomId)
 
       if (!room) {
@@ -84,29 +86,8 @@ export const registerAuthHandlers = (
         return
       }
 
-      // --- 顶号逻辑 (Session Replacement) ---
-      // 检查房间内是否已存在相同 clientId 的用户
-      const duplicateUserIndex = room.users.findIndex(
-        u => u.clientId === clientId,
-      )
-      if (duplicateUserIndex !== -1) {
-        const duplicateUser = room.users[duplicateUserIndex]
-        console.log(
-          `[Session Replacement] Client ${clientId} is replacing socket ${duplicateUser.id}`,
-        )
-
-        // 踢掉旧连接
-        const oldSocket = io.sockets.sockets.get(duplicateUser.id)
-        if (oldSocket) {
-          oldSocket.emit('kicked', '您已在其他标签页或设备登录')
-          oldSocket.disconnect(true)
-        }
-
-        // 从房间移除旧用户 (稍后会作为新用户加入)
-        room.users.splice(duplicateUserIndex, 1)
-        io.to(roomId).emit('user_left', duplicateUser.id)
-      }
-
+      const issuedToken = room.resumeTokens.get(clientId)
+      const isReturning = !!issuedToken && resumeToken === issuedToken
       // --- 黑名单检查 (Ban Check) ---
       // 1. Check Client ID (Strong Ban)
       if (room.bannedClients && room.bannedClients.has(clientId)) {
@@ -120,148 +101,95 @@ export const registerAuthHandlers = (
       const now = Date.now()
       const BAN_DURATION = 5 * 60 * 1000 // 5分钟
 
-      // 2. 惰性清理过期黑名单 (IP/Name)
-      if (room.bannedUsers) {
-        room.bannedUsers = room.bannedUsers.filter(
-          ban => now - ban.bannedAt < BAN_DURATION,
+      room.bannedUsers = room.bannedUsers.filter(
+        ban => now - ban.bannedAt < BAN_DURATION,
+      )
+      if (!isReturning) {
+        const ban = room.bannedUsers.find(
+          record =>
+            (clientIp && record.ip === clientIp) ||
+            record.username === username ||
+            record.clientId === clientId,
         )
-
-        // 3. 检查当前用户是否在黑名单中 (IP 或 用户名匹配)
-        const isBanned = room.bannedUsers.some(
-          ban =>
-            (clientIp && ban.ip === clientIp) ||
-            ban.username === username ||
-            (ban.clientId && ban.clientId === clientId),
-        )
-
-        if (isBanned) {
-          const banRecord = room.bannedUsers.find(
-            ban =>
-              (clientIp && ban.ip === clientIp) ||
-              ban.username === username ||
-              (ban.clientId && ban.clientId === clientId),
+        if (ban) {
+          const remaining = Math.ceil(
+            (BAN_DURATION - (now - ban.bannedAt)) / 60000,
           )
-          if (banRecord) {
-            const remainingTime = Math.ceil(
-              (BAN_DURATION - (now - banRecord.bannedAt)) / 1000 / 60,
-            )
-            if (callback)
-              callback({
-                success: false,
-                error: `您已被移出房间，请等待 ${remainingTime} 分钟后重试`,
-              })
-            return
-          }
+          callback?.({
+            success: false,
+            error: `您已被移出房间，请等待 ${remaining} 分钟后重试`,
+          })
+          return
         }
       }
-
-      // 限制房间人数最多为 2 人 (顶号逻辑已处理重复，这里只校验剩余名额)
-      if (room.users.length >= 2) {
-        if (callback) callback({ success: false, error: '房间已满 (上限2人)' })
+      if (
+        (issuedToken && !isReturning) ||
+        (room.password &&
+          !isReturning &&
+          room.password !== password &&
+          !(token && verifyToken(token, roomId)))
+      ) {
+        callback?.({ success: false, error: '密码错误或链接已失效' })
         return
+      }
+
+      const pendingProtection = hostTransferTimers.get(roomId)
+      const restoringHost =
+        isReturning && pendingProtection?.expectedHostClientId === clientId
+      const duplicate = room.users.find(user => user.clientId === clientId)
+      if (!duplicate && room.users.length >= 2) {
+        callback?.({ success: false, error: '房间已满 (上限2人)' })
+        return
+      }
+
+      if (
+        !duplicate &&
+        pendingProtection &&
+        !restoringHost &&
+        room.users.length === 1
+      ) {
+        callback?.({ success: false, error: '房主正在重连，请稍后再试' })
+        return
+      }
+      const previousRoom = roomStore.findRoomByUserSocketId(socket.id)
+      if (previousRoom && previousRoom.id !== room.id) leaveCurrentRoom()
+
+      const replacingHost = duplicate?.id === room.hostId
+      if (duplicate) {
+        // 先移除被替换的记录，确保同步触发的 disconnect 不会重复移除成员。
+        if (duplicate.id !== socket.id)
+          endTransferOnLeave(io, room.id, duplicate.id)
+        room.users = room.users.filter(user => user.id !== duplicate.id)
+        if (duplicate.id !== socket.id) {
+          const oldSocket = io.sockets.sockets.get(duplicate.id)
+          oldSocket?.emit('kicked', '您已在其他标签页或设备登录')
+          oldSocket?.disconnect(true)
+        }
+        io.to(roomId).emit('user_left', duplicate.id)
       }
 
       roomStore.cancelCleanup(roomId)
-
-      // --- 密码/Token/白名单 验证 ---
-      let isVerified = false
-
-      // 1. 白名单免密 (Trusted Client)
-      if (room.trustedClients && room.trustedClients.has(clientId)) {
-        isVerified = true
-      }
-      // 2. Token 验证
-      else if (token && verifyToken(token, roomId)) {
-        isVerified = true
-        // 验证通过，加入白名单
-        if (!room.trustedClients) room.trustedClients = new Set()
-        room.trustedClients.add(clientId)
-      }
-      // 3. 密码验证
-      else {
-        // 如果房间没有设置密码，或者密码匹配
-        if (!room.password || room.password === password) {
-          isVerified = true
-          // 验证通过，加入白名单
-          if (!room.trustedClients) room.trustedClients = new Set()
-          room.trustedClients.add(clientId)
-        }
-      }
-
-      if (!isVerified) {
-        if (callback)
-          callback({ success: false, error: '密码错误或链接已失效' })
-        return
-      }
-
-      // --- 房主重连检测 (Host Reconnect) ---
-      const pendingProtection = hostTransferTimers.get(roomId)
-      const safeUsername = username.substring(0, MAX_USERNAME_LEN)
-
-      let shouldRecoverHost = false
-
-      // 场景 A: 房主掉线保护期内重连 (优先使用 ClientID 匹配)
-      if (pendingProtection) {
-        // 如果 ClientID 匹配（最安全）
-        if (
-          pendingProtection.expectedHostClientId &&
-          pendingProtection.expectedHostClientId === clientId
-        ) {
-          shouldRecoverHost = true
-        }
-        // 回退兼容：如果没有记录 ClientID (旧数据)，则匹配用户名
-        else if (
-          !pendingProtection.expectedHostClientId &&
-          pendingProtection.expectedHostName === safeUsername
-        ) {
-          shouldRecoverHost = true
-        }
-      }
-
-      // 场景 B: 房间无主，且我是创建者 (兜底策略)
+      const membershipToken = issuedToken ?? randomUUID()
+      room.resumeTokens.set(clientId, membershipToken)
       if (
-        !shouldRecoverHost &&
-        room.createdById === clientId && // 我是创建者
-        !room.users.some(u => u.id === room.hostId) // 且房主不在房间内
+        replacingHost ||
+        restoringHost ||
+        (!pendingProtection && room.users.length === 0)
       ) {
-        shouldRecoverHost = true
-        // 如果有保护倒计时，也清理掉
-        if (hostTransferTimers.has(roomId)) {
-          clearTimeout(hostTransferTimers.get(roomId)!.timer)
-          hostTransferTimers.delete(roomId)
-        }
-      }
-
-      if (shouldRecoverHost) {
-        console.log(
-          `[Host Reconnect] 房主 ${safeUsername} 归位 (ID: ${clientId})`,
-        )
         if (pendingProtection) {
           clearTimeout(pendingProtection.timer)
           hostTransferTimers.delete(roomId)
         }
-
-        // 恢复房主身份
         room.hostId = socket.id
-        io.to(roomId).emit('host_updated', socket.id) // 通知其他人
+        io.to(roomId).emit('host_updated', socket.id)
       }
 
+      const safeUsername = username.substring(0, MAX_USERNAME_LEN)
       const newUser: User = {
         id: socket.id,
         username: safeUsername,
         clientId,
         roomId,
-      }
-
-      if (
-        room.videoMeta &&
-        videoMeta &&
-        Math.abs(room.videoMeta.duration - videoMeta.duration) > 5
-      ) {
-        socket.emit(
-          'video_warning',
-          `检测到视频时长差异: 房主(${room.videoMeta.duration}s) vs 你(${videoMeta.duration}s)`,
-        )
       }
 
       room.users.push(newUser)
@@ -272,7 +200,16 @@ export const registerAuthHandlers = (
         hostId: room.hostId,
         history: room.messages,
         users: room.users,
-        currentStatus: room.lastAction,
+        resumeToken: membershipToken,
+        hostFile: room.hostFile,
+        currentStatus: room.playback && {
+          type: room.playback.type,
+          timestamp:
+            room.playback.timestamp +
+            (room.playback.type === 'play'
+              ? (Date.now() - room.playback.recordedAt) / 1000
+              : 0),
+        },
       })
 
       // 如果房间已有字幕，同步给新用户
@@ -299,7 +236,7 @@ export const registerAuthHandlers = (
     }
 
     if (!room.password) {
-      if (callback) callback({ success: false, error: '房间无密码' })
+      if (callback) callback({ success: true })
       return
     }
 
@@ -359,7 +296,7 @@ export const registerAuthHandlers = (
       if (targetUser.clientId) {
         room.bannedClients.add(targetUser.clientId)
         // 同时也从白名单移除
-        if (room.trustedClients) room.trustedClients.delete(targetUser.clientId)
+        room.resumeTokens.delete(targetUser.clientId)
       }
 
       // 通知被踢用户
@@ -394,7 +331,7 @@ export const registerAuthHandlers = (
   })
 
   // --- 断开连接 ---
-  socket.on('disconnect', () => {
+  function leaveCurrentRoom() {
     const room = roomStore.findRoomByUserSocketId(socket.id)
     if (room) {
       const userIndex = room.users.findIndex(u => u.id === socket.id)
@@ -404,7 +341,9 @@ export const registerAuthHandlers = (
       const clientId = room.users[userIndex].clientId // Get clientId
       const isHost = room.hostId === socket.id
 
+      endTransferOnLeave(io, room.id, socket.id)
       room.users.splice(userIndex, 1)
+      socket.leave(room.id)
       io.to(room.id).emit('user_left', socket.id)
       console.log(`[Left] ${username} left Room:${room.id}`)
 
@@ -458,7 +397,6 @@ export const registerAuthHandlers = (
 
         hostTransferTimers.set(room.id, {
           timer,
-          expectedHostName: username,
           expectedHostClientId: clientId, // Store ClientID for safe recovery
         })
       } else {
@@ -471,5 +409,8 @@ export const registerAuthHandlers = (
         }
       }
     }
-  })
+  }
+
+  socket.on('leave_room', leaveCurrentRoom)
+  socket.on('disconnect', leaveCurrentRoom)
 }

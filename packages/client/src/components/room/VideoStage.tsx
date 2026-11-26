@@ -103,7 +103,7 @@ export const VideoStage = forwardRef<HTMLVideoElement, VideoStageProps>(
     return (
       <div
         className={`relative w-full shrink-0 transition-all duration-700 md:h-full md:flex-1 ${
-          videoUrl ? 'h-[35vh]' : 'h-auto min-h-[35vh]'
+          videoUrl ? 'h-[35dvh]' : 'h-auto'
         } ${leftPanelBg}`}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
@@ -174,19 +174,16 @@ export const VideoStage = forwardRef<HTMLVideoElement, VideoStageProps>(
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75"></span>
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500 md:h-2 md:w-2"></span>
               </span>
-              与房主不同步 (点击追赶)
+              点击同步并播放
             </button>
           )}
 
           {!videoUrl ? (
-            // Empty State (Mobile: Scale 75%)
-            <div className="scale-75 md:scale-100">
-              <VideoEmptyState
-                cachedFileHandle={cachedFileHandle}
-                onRestore={onRestore}
-                onPick={onPick}
-              />
-            </div>
+            <VideoEmptyState
+              cachedFileHandle={cachedFileHandle}
+              onRestore={onRestore}
+              onPick={onPick}
+            />
           ) : (
             <VideoPlayer
               ref={ref}

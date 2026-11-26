@@ -1,4 +1,5 @@
 import { del, get, set } from 'idb-keyval'
+import { createRandomId } from './randomId'
 
 // 配置常量
 const NICNAME_KEY = 'lp_username'
@@ -65,10 +66,18 @@ const CLIENT_ID_KEY = 'lp_client_id'
 export const getClientId = (): string => {
   let clientId = localStorage.getItem(CLIENT_ID_KEY)
   if (!clientId) {
-    clientId = crypto.randomUUID()
+    clientId = createRandomId()
     localStorage.setItem(CLIENT_ID_KEY, clientId)
   }
   return clientId
+}
+
+export function getRoomSession(roomId: string): string | undefined {
+  return localStorage.getItem('lp_session_' + roomId) ?? undefined
+}
+
+export function saveRoomSession(roomId: string, token: string) {
+  localStorage.setItem('lp_session_' + roomId, token)
 }
 
 // --- IndexedDB (Video Handle) ---

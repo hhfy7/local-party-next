@@ -22,6 +22,7 @@ describe('useVideoSync', () => {
 
     // Mock Socket
     mockSocket = {
+      connected: true,
       emit: vi.fn(),
       off: vi.fn(),
     }
@@ -118,6 +119,68 @@ describe('useVideoSync', () => {
       expect(mockVideo.currentTime).toBeCloseTo(15, 1)
       expect(mockVideo.play).toHaveBeenCalled()
     })
+  })
+
+  it('文件传完才挂载播放器时，自动播放受阻会提供手动追赶', async () => {
+    videoRef.current = null
+    const latest = { type: 'play' as const, timestamp: 28 }
+    const observedAt = Date.now()
+    const { result, rerender } = renderHook(
+      ({ src }: { src: string | null }) =>
+        useVideoSync(
+          mockSocket as Socket,
+          videoRef,
+          latest,
+          src,
+          false,
+          observedAt,
+        ),
+      { initialProps: { src: null as string | null } },
+    )
+    mockVideo.play = vi
+      .fn()
+      .mockRejectedValue(new DOMException('Tap to play', 'NotAllowedError'))
+    videoRef.current = mockVideo as HTMLVideoElement
+    act(() => {
+      vi.advanceTimersByTime(11000)
+    })
+    rerender({ src: 'blob:received' })
+    await act(async () => {
+      result.current.handleVideoLoaded()
+    })
+    expect(mockVideo.currentTime).toBe(39)
+    expect(result.current.isManualPaused).toBe(true)
+    mockVideo.play = vi.fn().mockResolvedValue(undefined)
+    await act(async () => {
+      result.current.triggerResync()
+    })
+    expect(mockVideo.play).toHaveBeenCalled()
+  })
+
+  it('房主重入时以仍在本地的播放器为准，成员重入时使用房间快照', () => {
+    mockSocket.id = 'self'
+    Object.defineProperty(mockVideo, 'readyState', { value: 4 })
+    mockVideo.currentTime = 12
+    renderHook(() =>
+      useVideoSync(
+        mockSocket as Socket,
+        videoRef,
+        null,
+        'blob:movie',
+        true,
+        Date.now(),
+      ),
+    )
+    const currentStatus = { type: 'play', timestamp: 48 }
+    triggerSocketEvent('room_joined', { hostId: 'self', currentStatus })
+    expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
+      type: 'pause',
+      timestamp: 12,
+    })
+    expect(mockVideo.currentTime).toBe(12)
+    triggerSocketEvent('room_joined', { hostId: 'other', currentStatus })
+    expect(mockVideo.currentTime).toBe(48)
+    expect(mockVideo.play).toHaveBeenCalled()
   })
 
   describe('接收同步指令 (Receive Sync)', () => {
@@ -330,7 +393,11 @@ describe('useVideoSync', () => {
       )
 
       // 1. Receive remote sync (Seek to 20s)
-      triggerSocketEvent('receive_sync', { type: 'seek', timestamp: 20 })
+      triggerSocketEvent('receive_sync', {
+        type: 'seek',
+        timestamp: 20,
+        paused: false,
+      })
 
       // Update mock video time to reflect the seek
       mockVideo.currentTime = 20
@@ -482,6 +549,7 @@ describe('useVideoSync', () => {
       expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
         type: 'seek',
         timestamp: 0,
+        paused: false,
       })
     })
 
@@ -632,7 +700,11 @@ describe('useVideoSync', () => {
       )
 
       // Trigger sync event (simulating remote action)
-      triggerSocketEvent('receive_sync', { type: 'seek', timestamp: 20 })
+      triggerSocketEvent('receive_sync', {
+        type: 'seek',
+        timestamp: 20,
+        paused: false,
+      })
       mockVideo.currentTime = 20
 
       expect(result.current.isManualPaused).toBe(false)
@@ -922,35 +994,26 @@ describe('useVideoSync', () => {
     })
   })
 
-  describe('Seek 交互锁延迟 (Seek Unlock Delay)', () => {
-    it('应该在 Seek 后 500ms 解除 seeking 状态', () => {
-      Object.defineProperty(mockVideo, 'paused', { value: false })
-
-      renderHook(() =>
-        useVideoSync(
-          mockSocket as Socket,
-          videoRef,
-          null,
-          'blob:url',
-          true,
-          Date.now(),
-        ),
-      )
-
-      // We need to access internal isSeekingRef - we'll test via behavior
-      triggerDomEvent('seeking')
-      triggerDomEvent('seeked')
-
-      // Advance past seek debounce (600ms) but before unlock (500ms)
-      act(() => {
-        vi.advanceTimersByTime(800)
-      })
-
-      // emit should have been called for seek
-      expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
-        type: 'seek',
-        timestamp: 0,
-      })
+  it('拖动结束后立刻点击暂停，仍发送房主的暂停指令', () => {
+    renderHook(() =>
+      useVideoSync(
+        mockSocket as Socket,
+        videoRef,
+        null,
+        'blob:movie',
+        true,
+        Date.now(),
+      ),
+    )
+    triggerDomEvent('seeking')
+    triggerDomEvent('seeked')
+    triggerDomEvent('pause')
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(mockSocket.emit).toHaveBeenCalledWith('send_sync', {
+      type: 'pause',
+      timestamp: 0,
     })
   })
 

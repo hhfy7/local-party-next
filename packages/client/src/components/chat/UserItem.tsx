@@ -4,13 +4,7 @@ import { User } from '@local-party/shared/src/types'
 import { PortalTooltip } from '@/components/ui/PortalTooltip'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
-import {
-  SpinnerIcon,
-  CheckIcon,
-  WarningIcon,
-  KickIcon,
-  CloseIcon,
-} from '@/components/icons'
+import { WarningIcon, KickIcon, CloseIcon } from '@/components/icons'
 
 // 状态类型
 interface StatusInfo {
@@ -23,27 +17,8 @@ interface StatusInfo {
 const getStatusInfo = (
   user: User,
   isHost: boolean,
-  hostDuration: number | undefined,
-  transferStatus: 'pending' | 'completed' | null | undefined,
+  host: User | undefined,
 ): StatusInfo => {
-  // 传输完成状态
-  if (transferStatus === 'completed') {
-    return {
-      color: 'bg-green-500',
-      icon: <CheckIcon className="ml-1 h-3 w-3 text-green-500" />,
-      text: '已接收',
-    }
-  }
-
-  // 传输中状态
-  if (transferStatus === 'pending') {
-    return {
-      color: 'bg-blue-400',
-      icon: <SpinnerIcon className="ml-1 h-3 w-3 animate-spin text-blue-500" />,
-      text: '接收中...',
-    }
-  }
-
   // 无视频时长
   if (!user.videoDuration) {
     return {
@@ -54,7 +29,7 @@ const getStatusInfo = (
   }
 
   // 我有时长且对方是普通成员（未选择视频）
-  if (!hostDuration && !isHost) {
+  if (!host?.videoDuration && !isHost) {
     return {
       color: 'bg-emerald-400',
       icon: null,
@@ -63,8 +38,14 @@ const getStatusInfo = (
   }
 
   // 有 host 时长，比较差异
-  if (hostDuration) {
-    const diff = Math.abs(user.videoDuration - hostDuration)
+  if (!isHost && host?.videoDuration) {
+    const diff = Math.abs(user.videoDuration - host.videoDuration)
+    if (user.fileSize !== host.fileSize)
+      return {
+        color: 'bg-amber-400',
+        icon: <WarningIcon className="ml-1 h-3 w-3 text-amber-500" />,
+        text: '文件大小不符',
+      }
     if (diff < 2) {
       return {
         color: 'bg-emerald-400',
@@ -101,9 +82,8 @@ interface UserItemProps {
   isHost: boolean // 目标用户是房主
   isMe: boolean
   amIHost: boolean // 我(当前视角)是房主
-  hostDuration?: number
+  host?: User
   variant?: 'horizontal' | 'vertical'
-  transferStatus?: 'pending' | 'completed' | null
 }
 
 export const UserItem = ({
@@ -111,9 +91,8 @@ export const UserItem = ({
   isHost,
   isMe,
   amIHost,
-  hostDuration,
+  host,
   variant = 'horizontal',
-  transferStatus,
 }: UserItemProps) => {
   const [isHovered, setIsHovered] = useState(false)
   const itemRef = useRef<HTMLDivElement>(null)
@@ -149,7 +128,7 @@ export const UserItem = ({
   }
 
   // 使用提取的状态判定函数
-  const statusInfo = getStatusInfo(user, isHost, hostDuration, transferStatus)
+  const statusInfo = getStatusInfo(user, isHost, host)
 
   if (variant === 'vertical') {
     return (
