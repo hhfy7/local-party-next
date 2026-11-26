@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '@/stores/useAppStore'
 import {
@@ -6,26 +6,23 @@ import {
   saveNickname,
   saveLastRoom,
   getClientId,
+  getRoomSession,
 } from '@/utils/storage'
 import toast from 'react-hot-toast'
 
 export const useRoomLogic = (roomId?: string) => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  // 提取 token
-  const inviteToken = useMemo(
-    () => searchParams.get('token') || undefined,
-    [searchParams],
-  )
+  const inviteToken = searchParams.get('token') || undefined
 
-  const { currentUser, socket, connect, connected } = useAppStore()
+  const { currentUser, socket, connect, connected, leaveRoom } = useAppStore()
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   // 优化：使用函数式初始化，避免在 effect 中直接设置 state
   const [isAutoJoining, setIsAutoJoining] = useState(() => {
     return !!getNickname() && !useAppStore.getState().currentUser
   })
-  const autoJoinAttempted = useRef(false)
+  const attemptedSocketId = useRef<string | undefined>(undefined)
 
   // 1. 确保连接
   useEffect(() => {
@@ -49,65 +46,27 @@ export const useRoomLogic = (roomId?: string) => {
           clientId: getClientId(),
           password: password || '',
           token: inviteToken, // 优先使用 Token
-          videoMeta: { duration: 0, fileSize: 0 },
+          resumeToken: getRoomSession(roomId),
         },
-        (res: { success: boolean; error?: string }) => {
-          // 成功回调，但不立即结束 AutoJoining
+        res => {
+          setIsAutoJoining(false)
           if (res.success) {
             saveNickname(username)
             saveLastRoom(roomId)
-            if (!isAuto) {
-              toast.success(`欢迎加入, ${username}!`, { icon: '🎉' })
-              setIsAutoJoining(false) // 手动加入立即结束 loading
-            }
-            // Auto Join 的 loading 状态将由 useEffect 监听 currentUser 变化来解除
-          } else {
-            // 失败时，必须解除 loading 状态，否则会卡死在 LoadingScreen
-            setIsAutoJoining(false)
-
-            if (isAuto) {
-              console.warn('[Auto Join Failed]', res.error)
-              if (res.error === '房间不存在') {
-                setErrorMsg('房间不存在')
-                if (!import.meta.env.PROD) {
-                  toast('开发环境提示: 后端可能重启了，房间数据已丢失。', {
-                    icon: '🐛',
-                  })
-                }
-              }
-            } else {
-              toast.error('加入失败: ' + (res.error || '未知错误'))
-              if (res.error === '房间不存在') {
-                setErrorMsg('房间不存在')
-                if (!import.meta.env.PROD) {
-                  toast('开发环境提示: 后端可能重启了，房间数据已丢失。', {
-                    icon: '🐛',
-                  })
-                }
-              }
-            }
+            if (!isAuto) toast.success(`欢迎加入, ${username}!`, { icon: '🎉' })
+            return
           }
+          if (isAuto) leaveRoom()
+          if (res.error === '房间不存在') setErrorMsg(res.error)
+          else if (!isAuto)
+            toast.error('加入失败: ' + (res.error || '未知错误'))
         },
       )
     },
-    [socket, roomId, inviteToken],
+    [socket, roomId, inviteToken, leaveRoom],
   )
 
-  // 4. 监听用户状态，智能解除 Loading
-  useEffect(() => {
-    // 只有当 currentUser 存在且已经在房间内时，才解除 loading
-    // 这避免了 "闪现" JoinModal 的问题
-    if (currentUser && isAutoJoining) {
-      console.log('[RoomLogic] Auto join success, currentUser synced.')
-      // 使用 setTimeout 避免在 Effect 中同步更新状态导致级联渲染 (linter warning)
-      const timer = setTimeout(() => {
-        setIsAutoJoining(false)
-      }, 0)
-      return () => clearTimeout(timer)
-    }
-  }, [currentUser, isAutoJoining])
-
-  // 5. 监听被踢事件
+  // 被移出房间后回到首页。
   useEffect(() => {
     if (!socket) return
 
@@ -124,19 +83,18 @@ export const useRoomLogic = (roomId?: string) => {
     }
   }, [socket, navigate])
 
-  // 3. 自动登录尝试
+  // 同一个房间对每个新连接只自动加入一次。
   useEffect(() => {
     if (
       socket &&
       connected &&
       roomId &&
-      !currentUser &&
-      !autoJoinAttempted.current
+      (currentUser?.id !== socket.id || currentUser?.roomId !== roomId) &&
+      attemptedSocketId.current !== socket.id
     ) {
-      const cachedName = getNickname()
+      const cachedName = currentUser?.username || getNickname()
       if (cachedName) {
-        autoJoinAttempted.current = true
-        // 状态已经在初始化时设置，这里只需调用 handleJoin
+        attemptedSocketId.current = socket.id
         console.log('[Auto Join] Attempting with:', cachedName)
         handleJoin(cachedName, undefined, true)
       }
@@ -155,7 +113,6 @@ export const useRoomLogic = (roomId?: string) => {
         roomName: `${username}的房间`,
         clientId: getClientId(),
         password: '',
-        videoMeta: { duration: 0, fileSize: 0 },
       },
       (res: { success: boolean; roomId?: string; error?: string }) => {
         if (res.success && res.roomId) {

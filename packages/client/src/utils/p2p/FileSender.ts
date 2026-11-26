@@ -1,114 +1,66 @@
-import type { FileTransferProgress } from '@local-party/shared/src/types'
-
-// 配置常量
-const CHUNK_SIZE = 128 * 1024 // 128KB
-const MAX_BUFFERED_AMOUNT = 512 * 1024 // 512KB
+// Keep at most 512 KiB queued. Resume when the browser drains half of it.
+const HIGH_WATER_MARK = 512 * 1024
+const DEFAULT_CHUNK_SIZE = 64 * 1024
 
 export class FileSender {
-  private file: File
-  private dataChannel: RTCDataChannel
-  private transferId: string
   private offset = 0
-  private isAborted = false
-  private fileReader: FileReader
-
-  // Callbacks
-  private onProgress: (progress: FileTransferProgress) => void
-  private onComplete: () => void
-  private onError: (error: Error) => void
+  private stopped = false
+  private reader = new FileReader()
+  private readonly chunkSize: number
 
   constructor(
-    file: File,
-    dataChannel: RTCDataChannel,
-    transferId: string,
-    callbacks: {
-      onProgress: (progress: FileTransferProgress) => void
-      onComplete: () => void
-      onError: (error: Error) => void
-    },
+    private file: File,
+    private channel: RTCDataChannel,
+    maxMessageSize: number | undefined,
+    private onProgress: (bytes: number) => void,
+    private onError: (message: string) => void,
   ) {
-    this.file = file
-    this.dataChannel = dataChannel
-    this.transferId = transferId
-    this.onProgress = callbacks.onProgress
-    this.onComplete = callbacks.onComplete
-    this.onError = callbacks.onError
-
-    this.fileReader = new FileReader()
-    this.fileReader.onerror = this.handleReaderError
-    this.fileReader.onload = this.handleReaderLoad
-  }
-
-  public start() {
-    this.sendMetadata()
-    this.readSlice(0)
-  }
-
-  public abort() {
-    this.isAborted = true
-    this.fileReader.abort()
-  }
-
-  private sendMetadata() {
-    if (this.dataChannel.readyState !== 'open') return
-
-    const fileMeta = {
-      fileName: this.file.name,
-      fileSize: this.file.size,
-      fileType: this.file.type,
-    }
-
-    this.dataChannel.send(
-      JSON.stringify({
-        type: 'file-meta',
-        data: fileMeta,
-      }),
+    this.chunkSize = Math.min(
+      DEFAULT_CHUNK_SIZE,
+      maxMessageSize || DEFAULT_CHUNK_SIZE,
     )
   }
 
-  private readSlice = (o: number) => {
-    if (this.isAborted) return
-
-    // Backpressure control
-    if (this.dataChannel.bufferedAmount > MAX_BUFFERED_AMOUNT) {
-      setTimeout(() => this.readSlice(o), 10)
-      return
+  start() {
+    this.reader.onerror = () => this.onError('无法读取视频文件')
+    this.reader.onload = () => {
+      if (this.stopped) return
+      const chunk = this.reader.result
+      if (!(chunk instanceof ArrayBuffer)) {
+        this.onError('无法读取视频分片')
+        return
+      }
+      try {
+        this.channel.send(chunk)
+      } catch {
+        this.onError('发送失败，请重新分享')
+        return
+      }
+      this.offset += chunk.byteLength
+      this.onProgress(this.offset)
+      this.readNext()
     }
-
-    const slice = this.file.slice(o, o + CHUNK_SIZE)
-    this.fileReader.readAsArrayBuffer(slice)
+    this.channel.bufferedAmountLowThreshold = HIGH_WATER_MARK / 2
+    this.channel.onbufferedamountlow = () => this.readNext()
+    this.readNext()
   }
 
-  private handleReaderLoad = (e: ProgressEvent<FileReader>) => {
-    if (this.isAborted || !e.target?.result) return
-
-    try {
-      this.dataChannel.send(e.target.result as ArrayBuffer)
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err))
-      this.onError(error)
+  private readNext() {
+    if (
+      this.stopped ||
+      this.offset >= this.file.size ||
+      this.reader.readyState === FileReader.LOADING
+    )
       return
-    }
-
-    this.offset += (e.target.result as ArrayBuffer).byteLength
-
-    const progress: FileTransferProgress = {
-      transferId: this.transferId,
-      bytesTransferred: this.offset,
-      totalBytes: this.file.size,
-      percentage: Math.round((this.offset / this.file.size) * 100),
-    }
-
-    this.onProgress(progress)
-
-    if (this.offset < this.file.size) {
-      this.readSlice(this.offset)
-    } else {
-      this.onComplete()
-    }
+    if (this.channel.bufferedAmount >= HIGH_WATER_MARK) return
+    this.reader.readAsArrayBuffer(
+      this.file.slice(this.offset, this.offset + this.chunkSize),
+    )
   }
 
-  private handleReaderError = () => {
-    this.onError(new Error('File reading failed'))
+  stop() {
+    this.stopped = true
+    this.channel.onbufferedamountlow = null
+    this.reader.abort()
   }
 }

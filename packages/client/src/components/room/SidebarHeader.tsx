@@ -1,3 +1,4 @@
+import { RoomInviteButton } from './RoomInviteButton'
 import { NameEditor } from './NameEditor'
 import type { User } from '@local-party/shared/src/types'
 
@@ -9,7 +10,6 @@ interface SidebarHeaderProps {
   tempName: string
   setTempName: (v: string) => void
   handleUpdateName: () => void
-  onCopyLink: () => void
   isHost?: boolean
   hasMessages?: boolean
   onClearChat?: () => void
@@ -23,7 +23,6 @@ export const SidebarHeader = ({
   tempName,
   setTempName,
   handleUpdateName,
-  onCopyLink,
   isHost,
   hasMessages,
   onClearChat,
@@ -70,24 +69,7 @@ export const SidebarHeader = ({
               </svg>
             </button>
           )}
-          <button
-            onClick={onCopyLink}
-            className="rounded-xl p-2.5 text-gray-400 shadow-sm ring-1 ring-gray-100 transition-all hover:bg-indigo-50 hover:text-indigo-600 active:scale-95"
-          >
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"
-              />
-            </svg>
-          </button>
+          <RoomInviteButton roomId={roomId} />
         </div>
       </div>
       <NameEditor

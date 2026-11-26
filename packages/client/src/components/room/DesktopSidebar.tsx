@@ -1,10 +1,7 @@
-import { copyToClipboard } from '@/utils/clipboard'
 import { ChatPanel } from '@/components/chat/ChatPanel'
-import { TransferStatusPanel } from '@/components/transfer/TransferStatusPanel'
 import { SidebarHeader } from './SidebarHeader'
 import { UserList } from './UserList'
 import { VideoActions } from './VideoActions'
-import toast from 'react-hot-toast'
 import type { User } from '@local-party/shared/src/types'
 import type { useP2PManager } from '@/hooks/useP2PManager'
 import { useAppStore } from '@/stores/useAppStore'
@@ -16,12 +13,10 @@ interface DesktopSidebarProps {
   users: User[]
   hostId: string | null
   isHost: boolean
-  cachedFileHandle: FileSystemFileHandle | null
   fileObject: File | null
   videoUrl: string | null
   p2p: ReturnType<typeof useP2PManager>
   isP2PVideo: boolean
-  setIsP2PVideo: (isP2P: boolean) => void
   pickFile: () => void
   showSaveFilePicker: (file: File) => void
   // Name Editor Props
@@ -42,12 +37,10 @@ export const DesktopSidebar = ({
   users,
   hostId,
   isHost,
-  cachedFileHandle,
   fileObject,
   videoUrl,
   p2p,
   isP2PVideo,
-  setIsP2PVideo,
   pickFile,
   showSaveFilePicker,
   isEditingName,
@@ -64,39 +57,6 @@ export const DesktopSidebar = ({
     triggerClearChatConfirm,
     setTriggerClearChatConfirm,
   } = useAppStore()
-
-  const handleCopyLink = () => {
-    if (!socket || !roomId) {
-      void copyToClipboard(window.location.href)
-      toast.success('已复制房间链接', { icon: '🔗' })
-      return
-    }
-
-    const toastId = toast.loading('生成邀请链接...')
-    socket.emit(
-      'generate_invite_token',
-      { roomId },
-      (res: { success: boolean; token?: string; error?: string }) => {
-        toast.dismiss(toastId)
-        if (res.success && res.token) {
-          const url = new URL(window.location.href)
-          url.searchParams.set('token', res.token)
-          void copyToClipboard(url.toString())
-          toast.success('已复制临时邀请链接 (3分钟有效)', { icon: '🔗' })
-        } else if (res.error === '房间无密码') {
-          void copyToClipboard(window.location.href)
-          toast.success('已复制房间链接', { icon: '🔗' })
-        } else {
-          void copyToClipboard(window.location.href)
-          if (res.error === '无权操作') {
-            toast.error('您不在房间内')
-          } else {
-            toast.success('已复制房间链接', { icon: '🔗' })
-          }
-        }
-      },
-    )
-  }
 
   const handleClearChat = () => {
     if (!isHost) return
@@ -156,7 +116,6 @@ export const DesktopSidebar = ({
             tempName={tempName}
             setTempName={setTempName}
             handleUpdateName={handleUpdateName}
-            onCopyLink={handleCopyLink}
             isHost={isHost}
             hasMessages={messages.length > 0}
             onClearChat={handleClearChat}
@@ -170,20 +129,12 @@ export const DesktopSidebar = ({
             isHost={isHost}
           />
 
-          <TransferStatusPanel p2p={p2p} />
-
           {/* Chat */}
           <ChatPanel
             className="min-h-0 flex-1"
             isHost={isHost}
-            hasFile={!!cachedFileHandle || !!fileObject}
-            onShareClick={() =>
-              p2p.actions.openShareDialog(
-                cachedFileHandle,
-                fileObject,
-                videoUrl,
-              )
-            }
+            hasFile={!!fileObject}
+            onShareClick={() => p2p.actions.shareFile(fileObject)}
           />
 
           {/* Change Video Button */}
@@ -193,10 +144,9 @@ export const DesktopSidebar = ({
             isP2PVideo={isP2PVideo}
             subtitleName={subtitleName}
             onUploadSubtitle={onUploadSubtitle}
-            p2p={p2p}
             showSaveFilePicker={showSaveFilePicker}
             pickFile={pickFile}
-            setIsP2PVideo={setIsP2PVideo}
+            fileObject={fileObject}
           />
         </div>
       </div>

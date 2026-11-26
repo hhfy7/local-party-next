@@ -1,21 +1,19 @@
-import type { User } from '@local-party/shared/src/types'
-
-// 活跃的传输会话 (State)
-// 房间ID -> {定时器, 原房主名}
+// 房间ID -> {定时器, 原房主的客户端 ID}
 export const hostTransferTimers = new Map<
   string,
   {
     timer: NodeJS.Timeout
-    expectedHostName: string
-    expectedHostClientId?: string
+    expectedHostClientId: string
   }
 >()
 
-// 传输ID -> {发送者, 接收者列表}
+// 一个两人房间同时只能传一个文件。
 export const activeTransfers = new Map<
   string,
   {
-    fromUser: User
-    toUsers: User[]
+    id: string
+    senderId: string
+    receiverId: string
+    accepted: boolean
   }
 >()

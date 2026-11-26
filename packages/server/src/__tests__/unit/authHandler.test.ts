@@ -6,9 +6,9 @@ import { generateToken } from '../../utils/token'
 import { generateRoomId } from '../../utils/idGenerator'
 import type { User, RoomState } from '@local-party/shared/src/types'
 import {
+  buildMockRoom,
   createMockSocket,
   createMockServer,
-  buildMockVideoState,
 } from '../utils/testUtils'
 import type { MockSocket, MockServer } from '../utils/testUtils'
 
@@ -56,7 +56,6 @@ describe('认证处理器', () => {
       const roomName = 'Test Room'
       const username = 'HostUser'
       const clientId = 'client-123'
-      const videoMeta = buildMockVideoState()
 
       let callbackResult: any = null
       const callback = (result: any) => {
@@ -66,7 +65,7 @@ describe('认证处理器', () => {
       // @ts-ignore - 调用事件处理器
       mockSocket.on.mock.calls.find(
         (call: any[]) => call[0] === 'create_room',
-      )[1]({ roomName, username, clientId, videoMeta }, callback)
+      )[1]({ roomName, username, clientId }, callback)
 
       expect(callbackResult?.success).toBe(true)
       expect(callbackResult?.roomId).toBeDefined()
@@ -80,7 +79,7 @@ describe('认证处理器', () => {
       expect(room?.hostId).toBe(mockSocket.id)
       expect(room?.users).toHaveLength(1)
       expect(room?.users[0].username).toBe(username)
-      expect(room?.trustedClients.has(clientId)).toBe(true)
+      expect(room?.resumeTokens.has(clientId)).toBe(true)
 
       // 验证 socket 加入房间
       expect(mockSocket.join).toHaveBeenCalledWith(callbackResult?.roomId)
@@ -106,7 +105,6 @@ describe('认证处理器', () => {
       const username = 'HostUser'
       const password = '1234'
       const clientId = 'client-123'
-      const videoMeta = buildMockVideoState()
 
       let callbackResult: any = null
       const callback = (result: any) => {
@@ -116,7 +114,7 @@ describe('认证处理器', () => {
       // @ts-ignore
       mockSocket.on.mock.calls.find(
         (call: any[]) => call[0] === 'create_room',
-      )[1]({ roomName, username, password, clientId, videoMeta }, callback)
+      )[1]({ roomName, username, password, clientId }, callback)
 
       expect(callbackResult?.success).toBe(true)
 
@@ -141,7 +139,6 @@ describe('认证处理器', () => {
           username: 'User',
           password: '123',
           clientId: 'c1',
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -169,7 +166,6 @@ describe('认证处理器', () => {
           username: 'User',
           password: '12ab',
           clientId: 'c1',
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -188,7 +184,6 @@ describe('认证处理器', () => {
 
       const longUsername = 'A'.repeat(20)
       const clientId = 'client-123'
-      const videoMeta = buildMockVideoState()
 
       let callbackResult: any = null
       const callback = (result: any) => {
@@ -198,10 +193,7 @@ describe('认证处理器', () => {
       // @ts-ignore
       mockSocket.on.mock.calls.find(
         (call: any[]) => call[0] === 'create_room',
-      )[1](
-        { roomName: 'Test', username: longUsername, clientId, videoMeta },
-        callback,
-      )
+      )[1]({ roomName: 'Test', username: longUsername, clientId }, callback)
 
       const room = roomStore.getRoom(callbackResult!.roomId)
       expect(room?.users[0].username).toHaveLength(12)
@@ -215,7 +207,6 @@ describe('认证处理器', () => {
 
       const longRoomName = 'B'.repeat(50)
       const clientId = 'client-123'
-      const videoMeta = buildMockVideoState()
 
       let callbackResult: any = null
       const callback = (result: any) => {
@@ -225,10 +216,7 @@ describe('认证处理器', () => {
       // @ts-ignore
       mockSocket.on.mock.calls.find(
         (call: any[]) => call[0] === 'create_room',
-      )[1](
-        { roomName: longRoomName, username: 'Host', clientId, videoMeta },
-        callback,
-      )
+      )[1]({ roomName: longRoomName, username: 'Host', clientId }, callback)
 
       const room = roomStore.getRoom(callbackResult!.roomId)
       expect(room?.name).toHaveLength(30)
@@ -254,7 +242,6 @@ describe('认证处理器', () => {
           roomId: 'nonexistent',
           username: 'User',
           clientId: 'c1',
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -281,12 +268,10 @@ describe('认证处理器', () => {
         name: 'Full Room',
         users: existingUsers,
         hostId: 'user-1',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-1',
       }
       roomStore.createRoom(room)
 
@@ -300,7 +285,6 @@ describe('认证处理器', () => {
           roomId,
           username: 'NewUser',
           clientId: 'client-3',
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -323,12 +307,11 @@ describe('认证处理器', () => {
         name: 'Private Room',
         users: [],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-host',
+
         password,
       }
       roomStore.createRoom(room)
@@ -348,7 +331,6 @@ describe('认证处理器', () => {
           username: 'NewUser',
           password,
           clientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -357,7 +339,7 @@ describe('认证处理器', () => {
 
       const roomAfter = roomStore.getRoom(roomId)
       expect(roomAfter?.users).toHaveLength(1)
-      expect(roomAfter?.trustedClients.has(clientId)).toBe(true)
+      expect(roomAfter?.resumeTokens.has(clientId)).toBe(true)
     })
 
     it('应该拒绝错误密码', () => {
@@ -372,12 +354,11 @@ describe('认证处理器', () => {
         name: 'Private Room',
         users: [],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-host',
+
         password,
       }
       roomStore.createRoom(room)
@@ -393,7 +374,6 @@ describe('认证处理器', () => {
           username: 'NewUser',
           password: '5678',
           clientId: 'client-new',
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -415,12 +395,10 @@ describe('认证处理器', () => {
         name: 'Public Room',
         users: [],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-host',
       }
       roomStore.createRoom(room)
 
@@ -438,7 +416,6 @@ describe('认证处理器', () => {
           roomId,
           username: 'NewUser',
           clientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -458,12 +435,11 @@ describe('认证处理器', () => {
         name: 'Private Room',
         users: [],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-host',
+
         password,
       }
       roomStore.createRoom(room)
@@ -485,13 +461,12 @@ describe('认证处理器', () => {
           username: 'NewUser',
           token,
           clientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
 
       expect(callbackResult?.success).toBe(true)
-      expect(roomStore.getRoom(roomId)?.trustedClients.has(clientId)).toBe(true)
+      expect(roomStore.getRoom(roomId)?.resumeTokens.has(clientId)).toBe(true)
     })
 
     it('应该拒绝在黑名单中的 clientId', () => {
@@ -506,12 +481,10 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set([bannedClientId]),
-        createdById: 'client-host',
       }
       roomStore.createRoom(room)
 
@@ -525,7 +498,6 @@ describe('认证处理器', () => {
           roomId,
           username: 'User',
           clientId: bannedClientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -536,7 +508,7 @@ describe('认证处理器', () => {
       })
     })
 
-    it('应该相同 clientId 加入时替换现有会话', () => {
+    it('持有恢复凭据的新标签页只替换自己，保留另一位成员', () => {
       mockServer = createMockServer()
       mockSocket = createMockSocket()
       registerAuthHandlers(mockServer as any, mockSocket as any)
@@ -549,17 +521,34 @@ describe('认证处理器', () => {
       const oldSocket = createMockSocket({ id: oldSocketId })
       mockServer.sockets.sockets.set(oldSocketId, oldSocket)
 
+      registerAuthHandlers(
+        mockServer as unknown as Parameters<typeof registerAuthHandlers>[0],
+        oldSocket as unknown as Parameters<typeof registerAuthHandlers>[1],
+      )
+      oldSocket.disconnect.mockImplementation(() =>
+        oldSocket.on.mock.calls.find(
+          ([event]) => event === 'disconnect',
+        )?.[1](),
+      )
+      const peer = {
+        id: 'peer',
+        username: 'Peer',
+        clientId: 'peer-client',
+        roomId,
+      }
+
       const room: RoomState = {
         id: roomId,
         name: 'Room',
-        users: [{ id: oldSocketId, username: 'OldUser', clientId, roomId }],
+        users: [
+          { id: oldSocketId, username: 'OldUser', clientId, roomId },
+          peer,
+        ],
         hostId: oldSocketId,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set([clientId]),
+        resumeTokens: new Map([[clientId, 'resume-key']]),
         bannedClients: new Set(),
-        createdById: clientId,
       }
       roomStore.createRoom(room)
 
@@ -575,8 +564,8 @@ describe('认证处理器', () => {
         {
           roomId,
           username: 'NewUser',
+          resumeToken: 'resume-key',
           clientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -592,8 +581,11 @@ describe('认证处理器', () => {
 
       // 验证房间中用户被替换
       const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(1)
-      expect(roomAfter?.users[0].id).toBe(mockSocket.id)
+      expect(roomAfter?.users.map(user => user.id)).toEqual([
+        peer.id,
+        mockSocket.id,
+      ])
+      expect(roomAfter?.hostId).toBe(mockSocket.id)
     })
 
     it('应该在保护期内通过 clientId 恢复房主身份', () => {
@@ -611,12 +603,10 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [],
         hostId: hostSocketId,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set([clientId]),
+        resumeTokens: new Map([[clientId, 'resume-key']]),
         bannedClients: new Set(),
-        createdById: clientId,
       }
       roomStore.createRoom(room)
 
@@ -624,7 +614,6 @@ describe('认证处理器', () => {
       const timer = setTimeout(() => {}, 5000)
       hostTransferTimers.set(roomId, {
         timer,
-        expectedHostName: 'HostUser',
         expectedHostClientId: clientId,
       })
 
@@ -640,8 +629,8 @@ describe('认证处理器', () => {
         {
           roomId,
           username: 'HostUser',
+          resumeToken: 'resume-key',
           clientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -654,7 +643,100 @@ describe('认证处理器', () => {
       expect(roomAfter?.hostId).toBe(mockSocket.id)
     })
 
-    it('应该通过用户名（遗留方式）在保护期内恢复房主身份', () => {
+    it('同一连接创建另一个房间时先离开旧房间', () => {
+      const io = createMockServer()
+      const browser = createMockSocket()
+      registerAuthHandlers(
+        io as unknown as Parameters<typeof registerAuthHandlers>[0],
+        browser as unknown as Parameters<typeof registerAuthHandlers>[1],
+      )
+      const create = browser.on.mock.calls.find(
+        ([name]) => name === 'create_room',
+      )?.[1]
+      const first = vi.fn()
+      const second = vi.fn()
+      const options = { roomName: '房间', username: '房主', clientId: 'client' }
+      create(options, first)
+      create(options, second)
+      const oldRoom = roomStore.getRoom(first.mock.calls[0][0].roomId)
+      expect(oldRoom?.users).toEqual([])
+      expect(browser.leave).toHaveBeenCalledWith(oldRoom?.id)
+      expect(roomStore.findRoomByUserSocketId(browser.id)?.id).toBe(
+        second.mock.calls[0][0].roomId,
+      )
+    })
+
+    it('保护期留一个房主席位，五秒内未归则把房主交给后来加入的成员', () => {
+      const io = createMockServer()
+      const host = createMockSocket()
+      const guest = createMockSocket()
+      const another = createMockSocket()
+      for (const browser of [host, guest, another]) {
+        registerAuthHandlers(
+          io as unknown as Parameters<typeof registerAuthHandlers>[0],
+          browser as unknown as Parameters<typeof registerAuthHandlers>[1],
+        )
+      }
+      const create = vi.fn()
+      host.on.mock.calls.find(([name]) => name === 'create_room')?.[1](
+        { roomName: 'room', username: 'Host', clientId: 'host-client' },
+        create,
+      )
+      const roomId = create.mock.calls[0][0].roomId
+      host.on.mock.calls.find(([name]) => name === 'disconnect')?.[1]()
+      const room = roomStore.getRoom(roomId)
+      const enter = (browser: MockSocket) => {
+        const ack = vi.fn()
+        browser.on.mock.calls.find(([name]) => name === 'join_room')?.[1](
+          { roomId, username: browser.id, clientId: browser.id },
+          ack,
+        )
+        return ack.mock.calls[0][0]
+      }
+      expect(enter(guest).success).toBe(true)
+      expect(enter(another).success).toBe(false)
+      expect(room?.hostId).toBe(host.id)
+      vi.advanceTimersByTime(5000)
+      expect(room?.hostId).toBe(guest.id)
+      expect(enter(another).success).toBe(true)
+    })
+
+    it('密码房恢复需要本人的房间凭据，缺失凭据不替换已有成员', () => {
+      const io = createMockServer()
+      const browser = createMockSocket()
+      registerAuthHandlers(
+        io as unknown as Parameters<typeof registerAuthHandlers>[0],
+        browser as unknown as Parameters<typeof registerAuthHandlers>[1],
+      )
+      const roomId = generateRoomId()
+      const host = {
+        id: 'active-host',
+        username: 'Host',
+        clientId: 'browser-id',
+        roomId,
+      }
+      const room = buildMockRoom({
+        id: roomId,
+        password: '1234',
+        users: [host],
+        hostId: host.id,
+        resumeTokens: new Map([[host.clientId, 'private-key']]),
+      })
+      roomStore.createRoom(room)
+      const ack = vi.fn()
+      const join = browser.on.mock.calls.find(
+        ([name]) => name === 'join_room',
+      )?.[1]
+      join({ roomId, username: 'Host', clientId: host.clientId }, ack)
+      expect(ack).toHaveBeenCalledWith({
+        success: false,
+        error: '密码错误或链接已失效',
+      })
+      expect(room.users).toEqual([host])
+      expect(room.hostId).toBe(host.id)
+    })
+
+    it('相同昵称的新用户在保护期内无法取得房主身份', () => {
       mockServer = createMockServer()
       mockSocket = createMockSocket()
       registerAuthHandlers(mockServer as any, mockSocket as any)
@@ -668,21 +750,18 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [],
         hostId: hostSocketId,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'old-client-id', // 不同的 createdById
       }
       roomStore.createRoom(room)
 
-      // 模拟房主断开连接，使用遗留计时器（无 clientId）
+      // 原房主正处于保护期。
       const timer = setTimeout(() => {}, 5000)
       hostTransferTimers.set(roomId, {
         timer,
-        expectedHostName: 'HostUser',
-        // expectedHostClientId 为遗留情况
+        expectedHostClientId: 'host-client',
       })
 
       let callbackResult: any = null
@@ -698,13 +777,13 @@ describe('认证处理器', () => {
           roomId,
           username: 'HostUser',
           clientId,
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
 
       expect(callbackResult?.success).toBe(true)
-      expect(hostTransferTimers.has(roomId)).toBe(false)
+      expect(hostTransferTimers.has(roomId)).toBe(true)
+      expect(room.hostId).toBe(hostSocketId)
     })
 
     it('应该添加用户到房间并向其他人广播 user_joined', () => {
@@ -726,12 +805,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(['host-client']),
+        resumeTokens: new Map([['host-client', 'resume-key']]),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -751,7 +828,6 @@ describe('认证处理器', () => {
           roomId,
           username: 'NewUser',
           clientId: 'new-client',
-          videoMeta: buildMockVideoState(),
         },
         callback,
       )
@@ -790,12 +866,11 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [], // 空房间，socket 不在房间中
         hostId: 'other-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-host',
+
         password: '1234',
       }
       roomStore.createRoom(room)
@@ -813,7 +888,7 @@ describe('认证处理器', () => {
       })
     })
 
-    it('应该拒绝无密码房间', () => {
+    it('无密码房间直接生成普通链接', () => {
       mockServer = createMockServer()
       mockSocket = createMockSocket()
 
@@ -827,12 +902,11 @@ describe('认证处理器', () => {
           { id: mockSocket.id, username: 'User', clientId: 'c1', roomId },
         ],
         hostId: mockSocket.id,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'c1',
+
         // 无密码
       }
       roomStore.createRoom(room)
@@ -845,8 +919,7 @@ describe('认证处理器', () => {
       )[1]({ roomId }, callback)
 
       expect(callback).toHaveBeenCalledWith({
-        success: false,
-        error: '房间无密码',
+        success: true,
       })
     })
 
@@ -864,12 +937,11 @@ describe('认证处理器', () => {
           { id: mockSocket.id, username: 'User', clientId: 'c1', roomId },
         ],
         hostId: mockSocket.id,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'c1',
+
         password: '1234',
       }
       roomStore.createRoom(room)
@@ -936,12 +1008,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -977,12 +1047,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1018,12 +1086,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1067,12 +1133,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1103,8 +1167,8 @@ describe('认证处理器', () => {
       // 验证目标添加到 bannedClients
       expect(roomAfter?.bannedClients.has('target-client')).toBe(true)
 
-      // 验证目标从 trustedClients 移除
-      expect(roomAfter?.trustedClients.has('target-client')).toBe(false)
+      // 验证踢人后撤销恢复凭据
+      expect(roomAfter?.resumeTokens.has('target-client')).toBe(false)
     })
 
     it('应该踢出时断开所有相同 clientId 的连接', () => {
@@ -1142,12 +1206,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1217,12 +1279,10 @@ describe('认证处理器', () => {
           { id: 'socket-2', username: 'User2', clientId: 'client-2', roomId },
         ],
         hostId: 'socket-1',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-1',
       }
       roomStore.createRoom(room)
 
@@ -1255,12 +1315,11 @@ describe('认证处理器', () => {
           { id: mockSocket.id, username: 'User', clientId: 'client-1', roomId },
         ],
         hostId: 'other-host', // 非断开连接的用户
-        videoMeta: buildMockVideoState(),
+
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'client-host',
       }
       roomStore.createRoom(room)
 
@@ -1293,12 +1352,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1310,7 +1367,6 @@ describe('认证处理器', () => {
       // 验证保护计时器已设置
       expect(hostTransferTimers.has(roomId)).toBe(true)
       const protection = hostTransferTimers.get(roomId)
-      expect(protection?.expectedHostName).toBe('Host')
       expect(protection?.expectedHostClientId).toBe('host-client')
     })
 
@@ -1341,12 +1397,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1395,12 +1449,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map([['host-client', 'resume-key']]),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 
@@ -1419,7 +1471,7 @@ describe('认证处理器', () => {
           roomId,
           username: 'Host',
           clientId: 'host-client',
-          videoMeta: buildMockVideoState(),
+          resumeToken: 'resume-key',
         },
         vi.fn(),
       )
@@ -1451,12 +1503,10 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
-        videoMeta: buildMockVideoState(),
         messages: [],
         bannedUsers: [],
-        trustedClients: new Set(),
+        resumeTokens: new Map(),
         bannedClients: new Set(),
-        createdById: 'host-client',
       }
       roomStore.createRoom(room)
 

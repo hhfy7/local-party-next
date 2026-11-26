@@ -1,5 +1,5 @@
 # --- Build Stage ---
-FROM node:20-alpine AS builder
+FROM node:22.23.5-alpine AS builder
 
 # 构建参数（用于版本信息注入）
 ARG GIT_COMMIT_HASH=unknown
@@ -14,13 +14,12 @@ ENV GIT_BRANCH=$GIT_BRANCH
 ENV GIT_HAS_CHANGES=$GIT_HAS_CHANGES
 
 WORKDIR /app
-RUN npm install -g pnpm
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/client/package.json ./packages/client/
 
-RUN pnpm install --frozen-lockfile
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')" && pnpm install --frozen-lockfile
 
 COPY packages/shared ./packages/shared
 COPY packages/client ./packages/client
@@ -30,6 +29,7 @@ RUN pnpm run build
 
 # --- Production Stage (Nginx) ---
 FROM nginx:alpine
+LABEL org.opencontainers.image.title="local-party-next"
 
 # 复制构建产物到 Nginx 目录
 COPY --from=builder /app/packages/client/dist /usr/share/nginx/html/local-party

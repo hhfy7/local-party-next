@@ -14,7 +14,7 @@ export const UserList = ({
   hostId,
   isHost,
 }: UserListProps) => {
-  const hostDuration = users.find(user => user.id === hostId)?.videoDuration
+  const host = users.find(user => user.id === hostId)
 
   return (
     <div className="scrollbar-hide flex shrink-0 gap-2.5 overflow-x-auto border-b border-gray-100 bg-white px-6 py-4">
@@ -25,7 +25,7 @@ export const UserList = ({
           isHost={u.id === hostId}
           isMe={u.id === currentUser?.id}
           amIHost={isHost}
-          hostDuration={hostDuration}
+          host={host}
           variant="horizontal"
         />
       ))}

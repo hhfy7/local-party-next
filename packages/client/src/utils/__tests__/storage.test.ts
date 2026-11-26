@@ -164,11 +164,11 @@ describe('storage - Client ID', () => {
       expect(getClientId()).toBe(storedId)
     })
 
-    it('无存储时应生成新的 UUID', () => {
+    it('在局域网 HTTP 下也能生成新的客户端 ID', () => {
       const clientId = getClientId()
 
       expect(clientId).toBeDefined()
-      expect(clientId.length).toBe(36) // UUID 格式
+      expect(clientId).toMatch(/^[0-9a-f]{32}$/)
       expect(localStorage.getItem(CLIENT_ID_KEY)).toBe(clientId)
     })
 

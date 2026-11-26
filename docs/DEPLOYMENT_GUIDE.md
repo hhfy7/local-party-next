@@ -1,139 +1,50 @@
-# Local Party Next 全流程部署与运维手册
+# Docker 部署
 
-本文档是项目的**终极运维指南**。它将指导你从零开始在服务器上部署应用，并涵盖日常的停止、重启、更新和故障排查。
+仓库使用 Docker Compose 启动 Node.js 房间服务和 Nginx 前端。前端容器在 `/local-party/` 提供静态页面，并将同源的 `/socket.io/` 请求转发到后端服务。两端的 WebRTC 文件传输直接在浏览器之间进行。
 
----
+## 构建与启动
 
-## 1. 核心原理 (必读)
-
-### 1.1 架构图解
-
-```
-[用户浏览器]
-    | (https)
-    v
-[宿主机 Nginx (网关)] --(端口转发)--> [Docker 容器群]
-    |                                     |
-    +--- /local-party/ ---> [前端容器 (lp-frontend:80)] (Nginx 托管静态文件)
-    |
-    +--- /socket.io/   ---> [后端容器 (lp-backend:4000)] (Node.js 服务)
-```
-
-### 1.2 镜像版本控制 (Versioning)
-
-我们在 `docker-compose.yml` 中使用了 `${TAG:-latest}` 变量。
-你可以用 Git Commit Hash 来标记镜像，方便回滚。
-
----
-
-## 2. 初次部署流程 (Step-by-Step)
-
-### Step 1: 环境准备
-
-登录你的服务器，确保安装了 Git, Docker, Docker Compose。
-
-### Step 2: 获取代码
+在装有 Git、Docker 和 Docker Compose 的服务器上，进入仓库根目录运行部署脚本。
 
 ```bash
-git clone https://github.com/your-repo/local-party-next.git
-cd local-party-next
-```
-
-### Step 3: 构建镜像 (Build)
-
-**推荐方式：使用 Git Hash 作为版本号**
-
-```bash
-# 生成 .env 文件，Docker Compose 会自动读取
-echo "TAG=$(git rev-parse --short HEAD)" > .env
-
-# 构建
-docker-compose build
-
-# 查看生成的镜像 (例如 local-party-backend:a1b2c3d)
-docker images
-```
-
-### Step 4: 启动服务 (Up)
-
-```bash
-# 启动 (会自动读取 .env 中的 TAG)
-docker-compose up -d
-
-# 检查容器状态
-docker-compose ps
-```
-
----
-
-## 3. 日常运维操作 (自动化脚本)
-
-我们提供了一个 `deploy.sh` 脚本，封装了所有常用操作。
-
-### 场景 A: 一键发布 (最常用)
-
-自动拉取代码、构建镜像、重启服务、清理垃圾。
-
-```bash
-
 ./deploy.sh
-
 ```
 
-### 场景 B: 仅构建 (不重启)
+脚本通过 `git pull --ff-only origin master` 更新代码，以当前提交的短哈希标记两个镜像，再启动服务并等待健康检查通过。前端入口是 [http://localhost:3000/local-party/](http://localhost:3000/local-party/)。本机 4000 端口保留给需要分别转发后端的部署。
 
-```bash
+| 操作 | 命令 |
+| --- | --- |
+| 只更新代码并构建镜像 | `./deploy.sh build` |
+| 切换到本机已有的镜像版本 | `./deploy.sh rollback <提交短哈希>` |
+| 查看容器和日志 | `docker compose ps`、`docker compose logs` |
+| 清理本项目的悬空镜像 | `./deploy.sh clean` |
 
-./deploy.sh build
+在本机验证当前工作树时，可用 `TAG=local docker compose up --build -d --wait` 构建并启动。脚本和工作流会重启后端，内存中的房间会随之结束。
 
+## HTTPS 入口
+
+公网部署由域名入口提供浏览器信任的 HTTPS。入口可以将网页和 `/socket.io/` 一起转发至前端容器的 3000 端口。已有宿主机 Nginx 也可以将 `/local-party/` 转给 3000，单独将 `/socket.io/` 转给 4000。对 Socket.IO 路径同时支持长轮询和 WebSocket 升级。示例放在宿主机现有的 HTTPS `server` 块内。
+
+```nginx
+location /local-party/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+}
+
+location /socket.io/ {
+    proxy_pass http://127.0.0.1:4000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+}
 ```
 
-### 场景 C: 版本回滚
+在同一 Nginx 的 `http` 块内定义升级头。
 
-如果你需要回退到某个历史版本（前提是该镜像还存在）：
-
-```bash
-
-# ./deploy.sh rollback <COMMIT_HASH>
-
-./deploy.sh rollback a1b2c3d
-
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
 ```
-
-### 场景 D: 手动清理
-
-```bash
-
-./deploy.sh clean
-
-```
-
-### (备用) 手动操作流程
-
-如果脚本无法使用，可以手动执行：
-
-```bash
-
-git pull
-
-echo "TAG=$(git rev-parse --short HEAD)" > .env
-
-docker compose build
-
-docker compose up -d
-
-```
-
----
-
-## 4. 宿主机 Nginx 配置指南
-
-_请参考之前的配置，此处省略重复内容_
-
-## 5. 常见故障排查
-
-- **问题**: `pull access denied`。
-  - **解决**: 配置 Docker 镜像加速器 (参考 `daemon.json` 配置)。
-
-- **问题**: 启动报错 `image not found`。
-  - **检查**: 你的 `.env` 文件里的 `TAG` 和你 `build` 时的 `TAG` 是否一致？如果不一致，重新 build 一次。

@@ -123,10 +123,7 @@ test.describe('Authentication & Security', () => {
     })
 
     // 点击复制链接
-    await host.page
-      .locator('button:has(svg path[d*="M8 5H6a2 2"])')
-      .first()
-      .click()
+    await host.page.getByRole('button', { name: '复制房间邀请链接' }).click()
     await expect(host.page.getByText('已复制临时邀请链接')).toBeVisible()
 
     // 获取链接

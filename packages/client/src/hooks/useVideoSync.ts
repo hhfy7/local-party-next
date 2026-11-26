@@ -1,5 +1,9 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react'
-import { SyncAction, HeartbeatPayload } from '@local-party/shared/src/types'
+import type {
+  SyncAction,
+  HeartbeatPayload,
+  PlaybackStatus,
+} from '@local-party/shared/src/types'
 import { Socket } from 'socket.io-client'
 import toast from 'react-hot-toast'
 import {
@@ -11,14 +15,13 @@ import {
   SYNC_THRESHOLD_SECONDS,
   REMOTE_ACTION_UNLOCK_DELAY,
   INITIAL_SYNC_DELAY,
-  SEEK_UNLOCK_DELAY,
   STATUS_CHECK_INTERVAL,
 } from '@/utils/timingConstants'
 
 export const useVideoSync = (
   socket: Socket | null,
   videoRef: RefObject<HTMLVideoElement | null>,
-  lastAction: SyncAction | null,
+  lastAction: PlaybackStatus | null,
   videoUrl: string | null,
   isHost: boolean,
   lastActionAt: number,
@@ -29,7 +32,6 @@ export const useVideoSync = (
   const seekDebounceTimer = useRef<number | null>(null)
   const isSeekingRef = useRef(false)
 
-  // 新增：手动暂停状态检测
   const [isManualPaused, setIsManualPaused] = useState(false)
 
   // 定期检测是否处于“主动掉队”状态 (房主 Play，我 Pause)
@@ -53,7 +55,7 @@ export const useVideoSync = (
       videoEl.removeEventListener('pause', checkStatus)
       videoEl.removeEventListener('play', checkStatus)
     }
-  }, [lastAction, isHost, videoRef])
+  }, [lastAction, isHost, videoRef, videoUrl])
 
   // 当视频文件变化时，重置初始同步状态
   useEffect(() => {
@@ -66,7 +68,7 @@ export const useVideoSync = (
 
     const sendHeartbeat = () => {
       const video = videoRef.current
-      if (!video || video.paused) return // 暂停时不发心跳，节省流量
+      if (!socket.connected || !video || video.paused) return // 暂停时不发心跳，节省流量
 
       const payload: HeartbeatPayload = {
         timestamp: video.currentTime,
@@ -79,6 +81,52 @@ export const useVideoSync = (
     const timer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL)
     return () => clearInterval(timer)
   }, [socket, isHost, videoUrl, videoRef])
+
+  const playForSync = useCallback((video: HTMLVideoElement) => {
+    return video.play().then(
+      () => {
+        setIsManualPaused(false)
+        return true
+      },
+      (err: Error) => {
+        if (err.name === 'NotAllowedError') setIsManualPaused(true)
+        else console.warn('Play failed:', err)
+        return false
+      },
+    )
+  }, [])
+
+  const applyRoomStatus = useCallback(
+    (status: PlaybackStatus, observedAt: number, restoringHost = false) => {
+      const video = videoRef.current
+      if (!video) return
+      isRemoteAction.current = true
+      const elapsed =
+        status.type === 'play' ? (Date.now() - observedAt) / 1000 : 0
+      const target = status.timestamp + Math.max(elapsed, 0)
+      video.currentTime = Number.isFinite(video.duration)
+        ? Math.min(target, video.duration)
+        : target
+      if (status.type === 'play') {
+        void playForSync(video).then(playing => {
+          if (
+            restoringHost &&
+            socket?.connected &&
+            videoRef.current === video
+          ) {
+            socket.emit('send_sync', {
+              type: playing ? 'play' : 'pause',
+              timestamp: video.currentTime,
+            })
+          }
+        })
+      } else video.pause()
+      setTimeout(() => {
+        isRemoteAction.current = false
+      }, INITIAL_SYNC_DELAY)
+    },
+    [videoRef, playForSync, socket],
+  )
 
   // --- 2. [Guest] 监听心跳与同步指令 ---
   useEffect(() => {
@@ -99,9 +147,12 @@ export const useVideoSync = (
       }
 
       // 状态同步
-      if (action.type === 'play') {
-        video.play().catch(err => console.warn('Play failed:', err))
-      } else if (action.type === 'pause') {
+      if (
+        action.type === 'play' ||
+        (action.type === 'seek' && !action.paused)
+      ) {
+        void playForSync(video)
+      } else {
         video.pause()
       }
 
@@ -149,94 +200,78 @@ export const useVideoSync = (
       }
     }
 
+    const publishHostStatus = (hostId: string) => {
+      const video = videoRef.current
+      if (socket.id === hostId && video && video.readyState >= 1) {
+        socket.emit('send_sync', {
+          type: video.paused ? 'pause' : 'play',
+          timestamp: video.currentTime,
+        })
+      }
+    }
+    const handleRejoin = ({
+      hostId,
+      currentStatus,
+    }: {
+      hostId: string
+      currentStatus?: PlaybackStatus
+    }) => {
+      const video = videoRef.current
+      if (!video || video.readyState < 1) return
+      if (socket.id === hostId) publishHostStatus(hostId)
+      else if (currentStatus) applyRoomStatus(currentStatus, Date.now())
+    }
+    socket.on('host_updated', publishHostStatus)
+    socket.on('room_joined', handleRejoin)
     socket.on('receive_sync', handleReceiveSync)
     socket.on('receive_heartbeat', handleHeartbeat)
 
     return () => {
+      socket.off('host_updated', publishHostStatus)
+      socket.off('room_joined', handleRejoin)
       socket.off('receive_sync', handleReceiveSync)
       socket.off('receive_heartbeat', handleHeartbeat)
     }
-  }, [socket, videoRef, isHost])
+  }, [socket, videoRef, isHost, applyRoomStatus, playForSync])
 
   // --- 3. 初始同步 (Handle Refresh/Join) ---
   const handleVideoLoaded = () => {
     const video = videoRef.current
     if (!video || !lastAction || hasSyncedInitialState.current) return
 
-    console.log('[Initial Sync]', lastAction)
     hasSyncedInitialState.current = true
-    isRemoteAction.current = true
-
-    // 初始同步：加上时间补偿
-    let targetTime = lastAction.timestamp
-    if (lastAction.type === 'play') {
-      const elapsed = (Date.now() - lastActionAt) / 1000
-      // 防御性检查：如果计算出的 elapsed 极大（比如电脑休眠了），可能导致 targetTime 溢出
-      // 但一般 lastActionAt 是 Date.now() 初始化，所以通常是准的
-      targetTime += elapsed
-    }
-
-    // 防御：不要超过视频总时长
-    if (video.duration && targetTime > video.duration) {
-      targetTime = video.duration
-    }
-
-    video.currentTime = targetTime
-
-    if (lastAction.type === 'play') {
-      video.play().catch(e => {
-        console.warn('Autoplay prevented:', e)
-      })
-    } else {
-      video.pause()
-    }
-
-    setTimeout(() => {
-      isRemoteAction.current = false
-    }, INITIAL_SYNC_DELAY)
+    applyRoomStatus(lastAction, lastActionAt, isHost)
   }
 
   // --- 4. 发送指令 (Client -> Server) ---
   const sendSync = useCallback(
     (type: SyncAction['type']) => {
       const video = videoRef.current
-      if (!video || !socket || isRemoteAction.current) return
+      if (!video || !socket?.connected || isRemoteAction.current) return
 
-      // 权限拦截 (Plan C: 允许本地操作，不发 socket)
+      // 成员的操作只影响自己的播放器。
       if (!isHost) return
 
       if (isSeekingRef.current && type !== 'seek') return
 
-      socket.emit('send_sync', { type, timestamp: video.currentTime })
+      const action: SyncAction =
+        type === 'seek'
+          ? { type, timestamp: video.currentTime, paused: video.paused }
+          : { type, timestamp: video.currentTime }
+      socket.emit('send_sync', action)
     },
     [socket, videoRef, isHost],
   )
 
   // 手动追赶 (保留给暂停状态的用户用)
   const triggerResync = useCallback(() => {
-    const video = videoRef.current
-    if (!video || !lastAction) return
-
-    isRemoteAction.current = true
-
-    let targetTime = lastAction.timestamp
-    if (lastAction.type === 'play') {
-      const elapsed = (Date.now() - lastActionAt) / 1000
-      targetTime += elapsed
-    }
-
-    video.currentTime = targetTime
-    if (lastAction.type === 'play') {
-      video.play().catch(err => console.warn('Play failed:', err))
-    } else {
-      video.pause()
-    }
-
-    setTimeout(() => {
+    if (isHost && videoRef.current) {
       isRemoteAction.current = false
-    }, INITIAL_SYNC_DELAY)
-    toast.success('已同步到房主进度')
-  }, [lastAction, lastActionAt, videoRef])
+      void playForSync(videoRef.current)
+    } else if (lastAction) {
+      applyRoomStatus(lastAction, lastActionAt)
+    }
+  }, [isHost, videoRef, playForSync, lastAction, lastActionAt, applyRoomStatus])
 
   // --- 5. DOM 监听 ---
   useEffect(() => {
@@ -275,12 +310,10 @@ export const useVideoSync = (
     }
 
     const onSeekedWithDebounce = () => {
+      isSeekingRef.current = false
       if (seekDebounceTimer.current) clearTimeout(seekDebounceTimer.current)
       seekDebounceTimer.current = window.setTimeout(() => {
         sendSync('seek')
-        setTimeout(() => {
-          isSeekingRef.current = false
-        }, SEEK_UNLOCK_DELAY)
       }, SEEK_DEBOUNCE_DELAY)
     }
 

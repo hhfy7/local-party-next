@@ -1,6 +1,6 @@
 import { vi, Mock } from 'vitest'
 import { Request, Response, NextFunction } from 'express'
-import type { User, RoomState, VideoMeta } from '@local-party/shared/src/types'
+import type { User, RoomState } from '@local-party/shared/src/types'
 
 // Mock function with proper typing
 export function createMockFn<T extends (...args: any[]) => any>(): Mock<T> {
@@ -117,13 +117,11 @@ export function buildMockRoom(overrides?: Partial<RoomState>): RoomState {
     id: 'room-123',
     name: 'Test Room',
     users: [],
-    videoMeta: { duration: 100, fileSize: 1024 },
     messages: [],
     hostId: '',
     bannedUsers: [],
-    trustedClients: new Set(),
+    resumeTokens: new Map(),
     bannedClients: new Set(),
-    createdById: '',
     ...overrides,
   }
 }
@@ -134,14 +132,6 @@ export function buildMockUser(overrides?: Partial<User>): User {
     username: 'Test User',
     clientId: 'client-' + Math.random().toString(36).substring(7),
     roomId: 'room-123',
-    ...overrides,
-  }
-}
-
-export function buildMockVideoState(overrides?: Partial<VideoMeta>): VideoMeta {
-  return {
-    duration: 100,
-    fileSize: 1024,
     ...overrides,
   }
 }

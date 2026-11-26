@@ -1,66 +1,101 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type WebSocketRoute } from '@playwright/test'
+import { AuthHelper } from '../fixtures/auth-helper'
 import { RoomHelper } from '../fixtures/room-helper'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath } from 'node:url'
 
-// 获取 __dirname 的替代方案 (ESM)
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+const videoPath = fileURLToPath(
+  new URL('../test-assets/small-video.mp4', import.meta.url),
+)
 
-// 测试素材路径
-const VIDEO_PATH = path.join(__dirname, '../test-assets/small-video.mp4')
-
-test.describe('Room Lifecycle & Sync', () => {
-  test('TC-01: Host creates room, Guest joins, Video syncs', async ({
-    browser,
-  }) => {
-    // 1. 创建两个隔离的浏览器上下文 (Context)
-    const hostContext = await browser.newContext()
-    const guestContext = await browser.newContext()
-
-    const hostPage = await hostContext.newPage()
-    const guestPage = await guestContext.newPage()
-
-    const host = new RoomHelper(hostPage)
-    const guest = new RoomHelper(guestPage)
-
-    // --- 步骤1: 房主创建房间 ---
-    console.log('房主正在创建房间...')
+test('房主播放中跳转，成员随后打开同一文件并跟随播放、暂停', async ({
+  browser,
+}) => {
+  const hostContext = await browser.newContext()
+  const guestContext = await browser.newContext()
+  try {
+    const host = new RoomHelper(await hostContext.newPage())
+    const guest = new RoomHelper(await guestContext.newPage())
     const { url } = await host.createRoom('房主用户')
-    console.log(`房间已创建于: ${url}`)
-
-    // --- 步骤2: 房主注入视频 ---
-    console.log('房主正在注入视频文件...')
-    await host.injectVideoFile(VIDEO_PATH)
-
-    // 验证房主播放器出现且处于暂停状态
-    const hostVideo = hostPage.locator('video')
-    await expect(hostVideo).toBeVisible()
-    await expect(hostVideo).toHaveJSProperty('paused', true)
-
-    // --- 步骤3: 访客加入房间 ---
-    console.log('访客正在加入房间...')
+    await host.injectVideoFile(videoPath)
     await guest.joinRoom(url, '访客用户')
-
-    // 验证访客也能看到(或等待)同步状态
-    await expect(guestPage.getByText('房主用户')).toBeVisible()
-
-    // --- 步骤4: 房主播放视频 (同步) ---
-    console.log('房主正在按下播放按钮...')
-    // 修正: 使用 evaluate 调用原生 play 方法
-    await hostVideo.evaluate((v: HTMLVideoElement) => v.play())
-
-    // 验证房主播放器状态
-    await expect(hostVideo).toHaveJSProperty('paused', false)
-
-    // 验证房主当前播放时间大于 0 (确实在播放)
-    // 稍等一小会儿让视频走几帧
-    await hostPage.waitForTimeout(1000)
-    const currentTime = await hostVideo.evaluate(
+    const hostVideo = host.page.locator('video')
+    await hostVideo.evaluate(async (video: HTMLVideoElement) => {
+      await video.play()
+      video.currentTime = 8
+    })
+    await expect(
+      guest.page.getByText(/跳转到了 00:0[89]/).filter({ visible: true }),
+    ).toBeVisible()
+    await guest.injectVideoFile(videoPath)
+    const guestVideo = guest.page.locator('video')
+    await expect(guestVideo).toHaveJSProperty('paused', false)
+    await expect
+      .poll(() => guestVideo.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThanOrEqual(8)
+    await hostVideo.evaluate((v: HTMLVideoElement) => v.pause())
+    await expect(guestVideo).toHaveJSProperty('paused', true)
+    const hostTime = await hostVideo.evaluate(
       (v: HTMLVideoElement) => v.currentTime,
     )
-    expect(currentTime).toBeGreaterThan(0)
+    expect(
+      Math.abs(
+        hostTime -
+          (await guestVideo.evaluate((v: HTMLVideoElement) => v.currentTime)),
+      ),
+    ).toBeLessThan(1)
 
-    console.log('房间生命周期与同步测试通过！')
-  })
+    await hostVideo.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(guestVideo).toHaveJSProperty('paused', false)
+    const nextFile = fileURLToPath(
+      new URL('../test-assets/video2.mp4', import.meta.url),
+    )
+    await host.injectVideoFile(nextFile)
+    await expect(guestVideo).toHaveJSProperty('paused', true)
+    await guest.injectVideoFile(nextFile)
+    await expect(guestVideo).toHaveJSProperty('paused', true)
+    await expect(guestVideo).toHaveJSProperty('currentTime', 0)
+  } finally {
+    await hostContext.close()
+    await guestContext.close()
+  }
+})
+
+test('密码房的房主在 WebSocket 短断后保留文件，重入后可以再次控制成员播放', async ({
+  browser,
+}) => {
+  const hostContext = await browser.newContext()
+  const guestContext = await browser.newContext()
+  try {
+    const host = new AuthHelper(await hostContext.newPage())
+    const guest = new AuthHelper(await guestContext.newPage())
+    const connections: Array<{
+      client: WebSocketRoute
+      server: WebSocketRoute
+    }> = []
+    await host.page.routeWebSocket(/\/socket\.io\//, client => {
+      connections.push({ client, server: client.connectToServer() })
+    })
+    const { url } = await host.createProtectedRoom('房主用户', '3141')
+    await guest.joinProtectedRoom(url, 'Guest', '3141')
+    await host.injectVideoFile(videoPath)
+    await guest.injectVideoFile(videoPath)
+    const hostName = guest.page
+      .getByText('房主用户', { exact: true })
+      .filter({ visible: true })
+      .first()
+    await expect(hostName).toBeVisible()
+    await expect.poll(() => connections.length).toBe(1)
+    await Promise.all([
+      connections[0].server.close(),
+      connections[0].client.close(),
+    ])
+    await expect(hostName).toHaveCount(0)
+    await expect(hostName).toBeVisible({ timeout: 10000 })
+    await host.verifyIdentity(true)
+    await host.page.locator('video').evaluate((v: HTMLVideoElement) => v.play())
+    await expect(guest.page.locator('video')).toHaveJSProperty('paused', false)
+  } finally {
+    await hostContext.close()
+    await guestContext.close()
+  }
 })

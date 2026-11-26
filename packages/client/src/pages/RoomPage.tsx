@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAppStore } from '@/stores/useAppStore'
 import { saveNickname } from '@/utils/storage'
@@ -28,6 +28,10 @@ import { MobileView } from '@/components/room/MobileView'
 
 export const RoomPage = () => {
   const { roomId: paramRoomId } = useParams<{ roomId: string }>()
+  return <Room key={paramRoomId} paramRoomId={paramRoomId} />
+}
+
+const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
   const navigate = useNavigate()
 
   // UI State
@@ -36,24 +40,23 @@ export const RoomPage = () => {
   const [tempName, setTempName] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
 
-  // P2P UI State
-  const [isP2PVideo, setIsP2PVideo] = useState(false)
-
   // Mobile UI State
   const [activeTab, setActiveTab] = useState<'chat' | 'users' | 'info'>('chat')
 
   // 从 Store 获取全局状态
   const {
-    currentUser,
+    currentUser: joinedUser,
     socket,
     roomId,
     users,
     hostId,
     lastAction,
     lastActionAt,
+    hostFileAtJoin,
   } = useAppStore()
 
-  const isHost = currentUser?.id === hostId
+  const currentUser = joinedUser?.roomId === paramRoomId ? joinedUser : null
+  const isHost = !!currentUser && currentUser.id === hostId
 
   // 房间业务逻辑
   const { errorMsg, isAutoJoining, handleJoin, handleCreate, inviteToken } =
@@ -63,16 +66,21 @@ export const RoomPage = () => {
   const {
     cachedFileHandle,
     fileObject,
+    isP2PVideo,
     handleInputSelect,
     restoreCachedVideo,
     pickFile,
     videoUrl,
     setVideoFile,
-  } = useFileHandler(roomId || undefined)
+  } = useFileHandler(paramRoomId)
 
   // --- P2P Manager ---
   // 将 P2P 逻辑完全委托给 useP2PManager
-  const p2p = useP2PManager(setVideoFile, setIsP2PVideo)
+  const receiveFile = useCallback(
+    (file: File) => setVideoFile(file, true),
+    [setVideoFile],
+  )
+  const p2p = useP2PManager(receiveFile)
 
   // --- 同步逻辑 ---
   const { handleVideoLoaded, triggerResync, isManualPaused } = useVideoSync(
@@ -84,16 +92,53 @@ export const RoomPage = () => {
     lastActionAt,
   )
 
+  const previousVideoUrl = useRef<string | null>(null)
+  const handleMetadata = () => {
+    const replaced =
+      previousVideoUrl.current !== null && previousVideoUrl.current !== videoUrl
+    const selectedOtherFile =
+      hostFileAtJoin &&
+      fileObject &&
+      (hostFileAtJoin.fileName !== fileObject.name ||
+        hostFileAtJoin.fileSize !== fileObject.size)
+    previousVideoUrl.current = videoUrl
+    if (isHost && (replaced || selectedOtherFile)) {
+      // 新加载的视频从头暂停。成员晚到时也要获得这部视频的状态。
+      if (socket?.connected)
+        socket.emit('send_sync', { type: 'pause', timestamp: 0 })
+    } else {
+      handleVideoLoaded()
+    }
+  }
+
   // --- 字幕逻辑 ---
   const { subtitleUrl, subtitleName, handleUploadSubtitle } = useSubtitle()
 
   // --- 状态上报逻辑 ---
-  const handleDurationChange = (duration: number) => {
-    if (!socket || !duration) return
-    const fileName = cachedFileHandle?.name || 'Local File'
-    console.log('[Status Report]', { duration, fileName })
-    socket.emit('update_status', { duration, fileName })
-  }
+  const handleDurationChange = useCallback(
+    (duration: number) => {
+      if (
+        !fileObject ||
+        !Number.isFinite(duration) ||
+        !socket?.connected ||
+        currentUser?.id !== socket.id
+      )
+        return
+      socket.emit('update_status', {
+        duration,
+        fileName: fileObject.name,
+        fileSize: fileObject.size,
+      })
+    },
+    [fileObject, socket, currentUser?.id],
+  )
+
+  // 重入房间时原来的播放器仍在，浏览器不会再次触发 loadedmetadata。
+  useEffect(() => {
+    const video = videoRef.current
+    if (video && video.currentSrc === videoUrl && video.readyState >= 1)
+      handleDurationChange(video.duration)
+  }, [handleDurationChange, videoUrl, isHost])
 
   // --- 拖拽处理逻辑 ---
   const handleFileDrop = (file: File) => {
@@ -176,7 +221,14 @@ export const RoomPage = () => {
       className={`relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-700 ease-in-out md:flex-row ${bgColor}`}
     >
       {/* --- Global P2P Components --- */}
-      <P2POverlay p2p={p2p} recipientCount={users.length - 1} />
+      <P2POverlay
+        p2p={p2p}
+        onRetry={
+          isHost && fileObject
+            ? () => p2p.actions.shareFile(fileObject)
+            : undefined
+        }
+      />
 
       {/* --- 区域 A: 视频舞台 (Video Stage) --- */}
       <VideoStage
@@ -189,7 +241,7 @@ export const RoomPage = () => {
         cachedFileHandle={cachedFileHandle}
         onRestore={restoreCachedVideo}
         onPick={pickFile}
-        handleVideoLoaded={handleVideoLoaded}
+        handleVideoLoaded={handleMetadata}
         handleDurationChange={handleDurationChange}
         subtitleUrl={subtitleUrl}
         onFileDrop={handleFileDrop}
@@ -204,12 +256,10 @@ export const RoomPage = () => {
         hostId={hostId}
         isHost={isHost}
         roomId={roomId || ''}
-        cachedFileHandle={cachedFileHandle}
         fileObject={fileObject}
         videoUrl={videoUrl}
         p2p={p2p}
         isP2PVideo={isP2PVideo}
-        setIsP2PVideo={setIsP2PVideo}
         pickFile={pickFile}
         showSaveFilePicker={showSaveFilePicker}
       />
@@ -221,12 +271,10 @@ export const RoomPage = () => {
         users={users}
         hostId={hostId}
         isHost={isHost}
-        cachedFileHandle={cachedFileHandle}
         fileObject={fileObject}
         videoUrl={videoUrl}
         p2p={p2p}
         isP2PVideo={isP2PVideo}
-        setIsP2PVideo={setIsP2PVideo}
         pickFile={pickFile}
         showSaveFilePicker={showSaveFilePicker}
         isEditingName={isEditingName}

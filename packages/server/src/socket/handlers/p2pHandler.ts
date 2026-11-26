@@ -1,211 +1,147 @@
-import { Server, Socket } from 'socket.io'
+import { randomUUID } from 'node:crypto'
+import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-  FileTransferMetadata,
-  RTCIceCandidateInit,
+  TransferResult,
 } from '@local-party/shared/src/types'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
 import { MAX_MESSAGES } from '../../utils/socketHelpers'
 
+export const endTransferOnLeave = (
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  roomId: string,
+  socketId: string,
+) => {
+  const transfer = activeTransfers.get(roomId)
+  if (
+    !transfer ||
+    (socketId !== transfer.senderId && socketId !== transfer.receiverId)
+  )
+    return
+  activeTransfers.delete(roomId)
+  const peerId =
+    socketId === transfer.senderId ? transfer.receiverId : transfer.senderId
+  io.to(peerId).emit('transfer_ended', transfer.id, {
+    status: 'failed',
+    reason: '对方已离开房间，请重新分享',
+  })
+}
+
 export const registerP2PHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
-  // 1. 房主发送传输请求 (增加 fileInfo 参数)
-  socket.on('send_transfer_offer', (transferId, offer, fileInfo) => {
+  const currentSession = (id: string) => {
     const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (!room || room.hostId !== socket.id) return
-
-    const hostUser = room.users.find(u => u.id === socket.id)
-    if (!hostUser) return
-
-    const targetUsers = room.users.filter(u => u.id !== socket.id)
-    if (targetUsers.length === 0) return
-
-    // 优先使用前端传来的 fileInfo，如果没有则回退到旧逻辑
-    const fileMeta: FileTransferMetadata = {
-      fileName: fileInfo?.fileName || hostUser.fileName || 'Unknown Video',
-      fileSize: fileInfo?.fileSize || 0,
-      fileType: fileInfo?.fileType || 'video/*',
-      senderId: socket.id,
-      senderName: hostUser.username,
-      transferId: transferId,
-      roomId: room.id,
-    }
-
-    activeTransfers.set(transferId, {
-      fromUser: hostUser,
-      toUsers: targetUsers,
-    })
-
-    // 广播给所有其他成员
-    socket.to(room.id).emit('receive_transfer_offer', {
-      fromUser: hostUser,
-      fileMeta,
-      offer, // 这里我们转发原始 offer
-    })
-
-    console.log(
-      `[Transfer] Offer sent from ${hostUser.username} in room ${room.id} for transfer ${transferId} (Size: ${fileMeta.fileSize})`,
-    )
-
-    // 广播系统消息
-    const sysMsg = {
-      id: `sys_${Date.now()}`,
-      userId: 'system',
-      username: 'System',
-      content: `房主 ${hostUser.username} 发起了视频分享: ${fileMeta.fileName}`,
-      timestamp: Date.now(),
-      type: 'system' as const,
-    }
-
-    // 存入历史消息
-    room.messages.push(sysMsg)
-    if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-
-    // 发送给所有人（包括房主自己）
-    io.to(room.id).emit('receive_message', sysMsg)
-  })
-
-  // 2. 成员接受传输
-  socket.on('accept_transfer', (transferId, answer) => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      // 直接转发给房主
-      io.to(room.hostId).emit('transfer_accepted', transferId, answer)
-      console.log(
-        `[Transfer] Answer from ${socket.id} forwarded to host ${room.hostId} for transfer ${transferId}`,
-      )
-
-      // 广播接受消息
-      const user = room.users.find(u => u.id === socket.id)
-      if (user) {
-        const sysMsg = {
-          id: `sys_${Date.now()}`,
-          userId: 'system',
-          username: 'System',
-          content: `${user.username} 接受了视频分享`,
-          timestamp: Date.now(),
-          type: 'system' as const,
-        }
-        room.messages.push(sysMsg)
-        if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-        io.to(room.id).emit('receive_message', sysMsg)
-      }
-    }
-  })
-
-  // 3. ICE candidate 转发
-  socket.on(
-    'send_ice_candidate',
-    (candidate: RTCIceCandidateInit, transferId: string) => {
-      const room = roomStore.findRoomByUserSocketId(socket.id)
-      if (room) {
-        // 简单粗暴：直接广播给房间里的其他人
-        socket.to(room.id).emit('ice_candidate', candidate, transferId)
-      }
-    },
-  )
-
-  // 4. 传输完成/失败/取消等事件的清理
-  const cleanupTransfer = (transferId: string) => {
-    if (activeTransfers.has(transferId)) {
-      activeTransfers.delete(transferId)
-      console.log(`[Transfer] Cleaned up transfer session ${transferId}`)
-    }
+    if (!room) return
+    const transfer = activeTransfers.get(room.id)
+    if (!transfer || transfer.id !== id) return
+    const peerId =
+      socket.id === transfer.senderId ? transfer.receiverId : transfer.senderId
+    if (socket.id !== transfer.senderId && socket.id !== transfer.receiverId)
+      return
+    return { room, transfer, peerId }
   }
 
-  socket.on('transfer_completed', transferId => {
+  socket.on('send_transfer_offer', (id, file) => {
     const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      // 广播完成消息
-      const user = room.users.find(u => u.id === socket.id)
-      if (user) {
-        const sysMsg = {
-          id: `sys_${Date.now()}`,
-          userId: 'system',
-          username: 'System',
-          content: `视频传输完成`,
-          timestamp: Date.now(),
-          type: 'system' as const,
-        }
-        room.messages.push(sysMsg)
-        if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-        io.to(room.id).emit('receive_message', sysMsg)
-      }
+    const receiver = room?.users.find(user => user.id !== socket.id)
+    const host = room?.users.find(user => user.id === room.hostId)
+    let reason: string | undefined
+    if (!room || socket.id !== room.hostId) reason = '只有房主可以分享视频'
+    else if (!receiver) reason = '房间里没有其他用户'
+    else if (activeTransfers.has(room.id)) reason = '已有文件正在传输'
+    else if (
+      !file ||
+      typeof file.name !== 'string' ||
+      !file.name ||
+      typeof file.type !== 'string' ||
+      !Number.isSafeInteger(file.size) ||
+      file.size <= 0
+    )
+      reason = '文件信息无效'
+    if (reason || !room || !receiver || !host) {
+      socket.emit('transfer_ended', id, {
+        status: 'failed',
+        reason: reason ?? '房间已关闭',
+      })
+      return
     }
-    cleanupTransfer(transferId)
+    activeTransfers.set(room.id, {
+      id,
+      senderId: socket.id,
+      receiverId: receiver.id,
+      accepted: false,
+    })
+    io.to(receiver.id).emit('receive_transfer_offer', id, file, host.username)
   })
 
-  socket.on('transfer_failed', (transferId, reason) => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      // 广播失败消息
-      const user = room.users.find(u => u.id === socket.id)
-      if (user) {
-        const sysMsg = {
-          id: `sys_${Date.now()}`,
-          userId: 'system',
-          username: 'System',
-          content: `传输失败: ${reason}`,
-          timestamp: Date.now(),
-          type: 'system' as const,
-        }
-        room.messages.push(sysMsg)
-        if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-        io.to(room.id).emit('receive_message', sysMsg)
-      }
-    }
-    cleanupTransfer(transferId)
+  socket.on('accept_transfer', id => {
+    const session = currentSession(id)
+    if (
+      !session ||
+      socket.id !== session.transfer.receiverId ||
+      session.transfer.accepted
+    )
+      return
+    session.transfer.accepted = true
+    io.to(session.peerId).emit('transfer_accepted', id)
   })
 
-  socket.on('cancel_transfer_offer', transferId => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      socket.to(room.id).emit('transfer_offer_cancelled', transferId)
-
-      // 广播取消消息
-      const user = room.users.find(u => u.id === socket.id)
-      if (user) {
-        const sysMsg = {
-          id: `sys_${Date.now()}`,
-          userId: 'system',
-          username: 'System',
-          content: `${user.username} 取消了视频分享`,
-          timestamp: Date.now(),
-          type: 'system' as const,
-        }
-        room.messages.push(sysMsg)
-        if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-        io.to(room.id).emit('receive_message', sysMsg)
-      }
-
-      cleanupTransfer(transferId)
-    }
+  socket.on('send_transfer_description', (id, description) => {
+    const session = currentSession(id)
+    if (!session?.transfer.accepted) return
+    const expected =
+      socket.id === session.transfer.senderId ? 'offer' : 'answer'
+    if (description?.type === expected)
+      io.to(session.peerId).emit('transfer_description', id, description)
   })
-  socket.on('reject_transfer', transferId => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      io.to(room.hostId).emit('transfer_rejected', transferId)
-      // Note: We don't cleanup here, host might retry with another peer.
 
-      // 广播拒绝消息
-      const user = room.users.find(u => u.id === socket.id)
-      if (user) {
-        const sysMsg = {
-          id: `sys_${Date.now()}`,
-          userId: 'system',
-          username: 'System',
-          content: `${user.username} 拒绝了视频分享`,
-          timestamp: Date.now(),
-          type: 'system' as const,
-        }
-        room.messages.push(sysMsg)
-        if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-        io.to(room.id).emit('receive_message', sysMsg)
-      }
-    }
+  socket.on('send_ice_candidate', (id, candidate) => {
+    const session = currentSession(id)
+    if (session?.transfer.accepted)
+      io.to(session.peerId).emit('ice_candidate', id, candidate)
   })
+
+  const finish = (id: string, result: TransferResult) => {
+    const session = currentSession(id)
+    if (
+      !session ||
+      !result ||
+      !['cancelled', 'rejected', 'completed', 'failed'].includes(result.status)
+    )
+      return
+    if (result.status === 'failed' && typeof result.reason !== 'string') return
+    const { room, transfer, peerId } = session
+    if (
+      result.status === 'completed' &&
+      (!transfer.accepted || socket.id !== transfer.receiverId)
+    )
+      return
+    if (
+      result.status === 'rejected' &&
+      (transfer.accepted || socket.id !== transfer.receiverId)
+    )
+      return
+    activeTransfers.delete(room.id)
+    // Both peers observe the first result accepted for this transfer.
+    io.to(peerId).emit('transfer_ended', id, result)
+    socket.emit('transfer_ended', id, result)
+    if (result.status === 'completed') {
+      const message = {
+        id: randomUUID(),
+        userId: 'system',
+        username: 'System',
+        content: '视频传输完成',
+        timestamp: Date.now(),
+        type: 'system' as const,
+      }
+      room.messages.push(message)
+      if (room.messages.length > MAX_MESSAGES) room.messages.shift()
+      io.to(room.id).emit('receive_message', message)
+    }
+  }
+  socket.on('end_transfer', finish)
 }

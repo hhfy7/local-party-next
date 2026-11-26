@@ -35,7 +35,8 @@ export class RoomHelper {
 
     // 返回房间 ID
     const url = this.page.url()
-    const roomId = url.split('/').pop()
+    const { pathname } = new URL(url)
+    const roomId = pathname.slice(pathname.lastIndexOf('/') + 1)
     return { roomId, url }
   }
 
@@ -79,48 +80,14 @@ export class RoomHelper {
    * [Host] 分享视频
    */
   async shareVideo() {
-    // 1. 点击 "分享当前视频给成员" 按钮
-    // 根据错误截图，按钮文字是 "分享当前视频给成员"
-    const shareBtn = this.page.getByRole('button', {
-      name: /分享当前视频给成员/i,
-    })
-    await expect(shareBtn).toBeVisible()
-    await shareBtn.click()
-
-    // 2. 在弹出的确认对话框中点击 "确认分享"
-    // 根据错误截图，确认对话框中有 "确认分享" 按钮
-    const confirmBtn = this.page.getByRole('button', { name: '确认分享' })
-    await expect(confirmBtn).toBeVisible({ timeout: 5000 })
-    await confirmBtn.click()
-
-    console.log('Host: Share invitation sent.')
+    await this.page.getByRole('button', { name: '分享当前视频给成员' }).click()
   }
 
-  /**
-   * [Guest] 接受传输
-   */
   async acceptTransfer() {
-    // 1. 等待状态从 "准备中..." 变为可操作状态
-    // 根据错误截图，Guest 会显示状态指示器和 "正在等待对方接受..."
-    // 我们需要等待直到出现接收按钮或状态变化
-
-    // 首先等待 "正在等待对方接受..." 文本消失，表示状态已更新
     await this.page
-      .getByText('正在等待对方接受...')
-      .waitFor({ state: 'hidden', timeout: 15000 })
-
-    // 2. 现在查找 "接收" 按钮
-    // 按钮通常叫 "接收" 或 "接受"
-    const acceptBtn = this.page.getByRole('button', {
-      name: /接收|接受|Accept/i,
-    })
-    await expect(acceptBtn).toBeVisible({ timeout: 10000 })
-    await acceptBtn.click()
-
-    // 3. 验证进入传输状态 (可选检查)
-    // P2P 连接建立可能需要时间，我们不一味等待进度条
-    // 直接等待 blob URL 出现会更可靠
-    console.log('Guest: Waiting for P2P connection to establish...')
+      .getByRole('dialog', { name: '收到视频分享' })
+      .getByRole('button', { name: '接受' })
+      .click()
   }
 
   /**

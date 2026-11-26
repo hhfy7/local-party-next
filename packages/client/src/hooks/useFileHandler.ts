@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   clearVideoHandle,
   getVideoHandle,
@@ -7,29 +7,37 @@ import {
 import toast from 'react-hot-toast'
 
 export const useFileHandler = (roomId?: string) => {
-  const [videoUrl, setVideoUrl] = useState<string | null>(null)
+  const [source, setSource] = useState<{
+    file: File
+    url: string
+    received: boolean
+  } | null>(null)
   const [cachedFileHandle, setCachedFileHandle] =
     useState<FileSystemFileHandle | null>(null)
-  // 新增：直接存储 File 对象（用于 iPad/Fallback 场景）
-  const [fileObject, setFileObject] = useState<File | null>(null)
+  const videoUrl = source?.url ?? null
 
-  // 1. 初始化检查缓存
   useEffect(() => {
-    if (roomId) {
-      // 每次 roomId 变化都尝试读取，不依赖 videoUrl
-      console.log('[FileHandler] Checking cache for room:', roomId)
-      getVideoHandle(roomId).then(handle => {
-        console.log('[FileHandler] Cache result:', handle ? 'Found' : 'Empty')
-        if (handle) setCachedFileHandle(handle)
+    let active = true
+    if (roomId && !source) {
+      void getVideoHandle(roomId).then(handle => {
+        if (active) setCachedFileHandle(handle)
       })
     }
-  }, [roomId])
+    return () => {
+      active = false
+    }
+  }, [roomId, source])
 
-  // Helper: 加载文件对象
-  const loadVideo = (file: File) => {
-    if (videoUrl) URL.revokeObjectURL(videoUrl)
-    setVideoUrl(URL.createObjectURL(file))
-  }
+  useEffect(
+    () => () => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl)
+    },
+    [videoUrl],
+  )
+
+  const loadVideo = useCallback((file: File, received = false) => {
+    setSource({ file, url: URL.createObjectURL(file), received })
+  }, [])
 
   // Action: 选择文件 (支持 File System Access API)
   const pickFile = async () => {
@@ -57,30 +65,21 @@ export const useFileHandler = (roomId?: string) => {
           multiple: false,
         })
         const file = await handle.getFile()
-        if (roomId) await saveVideoHandle(roomId, handle)
         loadVideo(file)
 
         // 保存句柄和文件对象
         setCachedFileHandle(handle)
-        setFileObject(file)
-      } else {
-        // 降级方案 (iPad / Firefox / Insecure)
-        console.warn(
-          '[FileHandler] File System Access API not available. Fallback to input.',
-        )
-        // 检查安全上下文（需要 HTTPS 或 localhost）
-        const win = window as Window & typeof globalThis
-        if (!win.isSecureContext) {
-          console.warn(
-            '[FileHandler] Reason: Insecure context (HTTP). Please use HTTPS or localhost.',
+        if (roomId)
+          await saveVideoHandle(roomId, handle).catch(() =>
+            toast.error('文件已打开，但无法记住本次选择'),
           )
-        }
+      } else {
         document.getElementById('hidden-file-input')?.click()
       }
     } catch (err) {
       // 用户取消选择，不做处理
       if (err instanceof Error && err.name === 'AbortError') return
-      console.log('File pick cancelled:', err)
+      toast.error('无法打开所选文件')
     }
   }
 
@@ -102,7 +101,6 @@ export const useFileHandler = (roomId?: string) => {
 
       const file = await cachedFileHandle.getFile()
       loadVideo(file)
-      setFileObject(file) // 恢复缓存时也设置 fileObject
       toast.success('视频已恢复', { icon: '💿' })
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return
@@ -110,34 +108,32 @@ export const useFileHandler = (roomId?: string) => {
       toast.error('无法访问上次的文件，可能已被移动或删除。')
       if (roomId) await clearVideoHandle(roomId)
       setCachedFileHandle(null)
-      setFileObject(null)
     }
   }
 
-  // Action: 直接设置文件 (用于 P2P 接收)
-  const setVideoFile = (file: File) => {
-    loadVideo(file)
-    setFileObject(file)
-    setCachedFileHandle(null) // P2P 接收的文件没有持久化句柄
-  }
-
-  // Action: Input降级处理
-  const handleInputSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      loadVideo(file)
-      setFileObject(file) // 关键：保存 File 对象
-
-      // Input 选择的文件没有 FileHandle
-      if (roomId) clearVideoHandle(roomId)
+  const setVideoFile = useCallback(
+    (file: File, received = false) => {
+      loadVideo(file, received)
       setCachedFileHandle(null)
-    }
+      if (roomId)
+        void clearVideoHandle(roomId).catch(() =>
+          toast.error('无法更新上次的文件记录'),
+        )
+    },
+    [roomId, loadVideo],
+  )
+
+  const handleInputSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0]
+    if (file) setVideoFile(file)
+    e.currentTarget.value = ''
   }
 
   return {
     videoUrl,
     cachedFileHandle,
-    fileObject, // 暴露给外部使用
+    fileObject: source?.file ?? null,
+    isP2PVideo: source?.received ?? false,
     pickFile,
     restoreCachedVideo,
     handleInputSelect,

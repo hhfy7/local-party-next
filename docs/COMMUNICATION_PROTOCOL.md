@@ -1,124 +1,21 @@
-# Local Party Next 通信协议与交互流程文档
+# 房间与文件传输协议
 
-本文档详细描述了客户端 (`Client`) 与服务端 (`Server`) 之间的实时通信机制。本项目完全基于 **WebSocket (Socket.io)** 协议。
+Socket.IO 承载房间事件、播放状态和信令。开发与部署均向网页所在源的 `/socket.io/` 建立连接。服务端支持 HTTP 长轮询和 WebSocket 升级。事件名称与参数以[共享类型](../packages/shared/src/types.ts)为准。
 
-> **核心架构变更 (2026-01)**: 系统已从“P2P 民主同步”迁移至 **“房主权威 (Host-Authoritative) + 心跳同步”** 模式。
+## 加入与播放
 
----
+- 密码房使用 4 位数字密码。房内用户可以生成 3 分钟有效的邀请链接。加入凭据和断线后恢复原成员的凭据分别校验。
+- 创建或加入房间成功后，服务端发送 `room_joined`，返回成员列表、房主、聊天历史和该成员的重连凭据。如果房间已有播放状态，一并返回当前进度。断线重连后，客户端重新加入房间。
+- 选片或接收视频后，客户端通过 `update_status` 上报文件名、大小和时长。服务端通过 `user_updated` 更新成员信息。
+- 房主通过 `send_sync` 提交播放、暂停或跳转，通过 `send_heartbeat` 更新进度。服务端检查房主身份后转发 `receive_sync` 或 `receive_heartbeat`。成员可以在本机暂停和恢复同步。
+- 房主通过 `sync_subtitle` 提交字幕。服务端向房间发送 `subtitle_synced`。新加入的成员也能取得房间已有的字幕。
 
-## 1. 连接建立 (Connection)
+## 传文件
 
-- **协议**: WebSocket (`wss` 推荐 / `ws`)
-- **环境**: 开发环境需配置自签名证书以支持 HTTPS。
-- **流程**: Client 连接 -> Server 分配 `socket.id` -> 监听 `connect`。
+每次传输都使用独立的传输 ID。房间同一时间只处理一次传输。
 
----
-
-## 2. 房间管理 (Room Management)
-
-### 2.1 创建/加入房间 (`create_room` / `join_room`)
-
-- **Server 响应**:
-  ```typescript
-  {
-    roomId: string,
-    hostId: string, // 关键：告知客户端谁是房主
-    currentStatus: SyncAction, // 房间当前的静态状态
-    // ...
-  }
-  ```
-- **初始化同步**:
-  - 前端收到 `currentStatus` 后，结合本地时间戳 `lastActionAt` 计算流逝时间，直接跳转到最新进度。
-
-### 2.2 状态上报 (`update_status`)
-
-- **Payload**: `{ duration: number, fileName: string }`
-- **用途**: 用于在成员列表中显示“红绿灯”状态（检查文件是否一致）。
-
----
-
-## 3. 同步引擎 (Sync Engine) - 核心机制
-
-### 3.1 权限模型
-
-- **房主 (Host)**: 唯一有权发送 `send_sync` 和 `send_heartbeat` 的用户。
-- **成员 (Guest)**: 只接收指令。本地操作（暂停/拖拽）**不会**发送给服务器，仅影响本地（允许暂时掉队）。
-
-### 3.2 动作指令 (`send_sync` / `receive_sync`)
-
-- **触发**: 房主进行 Play/Pause/Seek 操作。
-- **Payload**: `{ type: 'play'|'pause'|'seek', timestamp: number }`
-- **处理**: 成员收到后，立即执行对应动作，并校准时间。
-
-### 3.3 心跳机制 (`send_heartbeat` / `receive_heartbeat`)
-
-- **方向**: Host -> Server -> Guests
-- **频率**: 每 **5秒** 一次 (仅当房主在播放时)。
-- **Payload**:
-  ```typescript
-  {
-    timestamp: number, // 房主当前的精确时间
-    paused: boolean
-  }
-  ```
-- **Server 处理**: 更新内存中的 `lastAction`，并广播给房间内所有人。
-- **Guest 处理 (自动纠偏策略)**:
-  1.  **若 Guest 处于暂停状态**: 忽略心跳（认为是用户主动暂停查看细节）。
-  2.  **若 Guest 也在播放**:
-      - 计算误差 `diff = abs(localTime - heartbeatTime)`。
-      - 若 `diff > 2s`: **强制跳转** 到心跳时间，并弹出绿色 Toast 提示“已自动同步”。
-      - 若 `diff < 2s`: 忽略（避免频繁跳变）。
-
----
-
-## 4. 即时通讯 (Chat)
-
-_(保持不变，参考原有逻辑)_
-
----
-
-## 5. 异常与生命周期
-
-### 5.1 房主移交
-
-- 若房主断开连接 (`disconnect`)，Server 会先启动 **5秒房主保护期**。
-- 保护期内同一 `clientId` 的房主重连，会恢复为原房主并广播 `host_updated`。
-- 保护期结束后如果房主没有恢复，且房间内还有其他成员，Server 才会将 `hostId` 移交给列表中的下一位用户，并广播 `host_updated` 事件。
-
-### 5.2 房间销毁 (Grace Period)
-
-- 房间空置后进入 **5分钟缓刑期**，期间若有人重连则恢复，否则销毁。
-
----
-
-## 6. 数据流向总结图 (Host Mode)
-
-```mermaid
-sequenceDiagram
-    participant H as Host
-    participant S as Server
-    participant G as Guest
-
-    Note over H, G: 1. 播放流程
-    H->>S: send_sync {type: "play", time: 10}
-    S->>G: receive_sync {type: "play", time: 10}
-    G->>G: Video Play
-
-    Note over H, G: 2. 心跳校准 (每5秒)
-    H->>S: send_heartbeat {time: 15.5}
-    S->>G: receive_heartbeat {time: 15.5}
-
-    alt Guest 误差 < 2s
-        G->>G: 无操作
-    else Guest 误差 > 2s (卡顿/掉队)
-        G->>G: 强制 Seek 到 15.5
-        G->>G: Toast "自动同步"
-    end
-
-    Note over H, G: 3. Guest 主动暂停
-    G->>G: Pause (不发请求)
-    H->>S: send_heartbeat {time: 20.5}
-    S->>G: receive_heartbeat {time: 20.5}
-    G->>G: 忽略心跳 (保持暂停)
-    G->>G: UI 显示 "点击追赶" 按钮
-```
+1. 房主发送 `send_transfer_offer`，包含传输 ID 和文件名、大小、类型。服务端把 `receive_transfer_offer` 发给当前成员。
+2. 成员发送 `accept_transfer`。服务端通知房主 `transfer_accepted`。
+3. 双方通过 `send_transfer_description` / `transfer_description` 交换 SDP，通过 `send_ice_candidate` / `ice_candidate` 交换 ICE 候选。WebRTC DataChannel 建立后，房主开始发送文件。两端根据本地已传输的字节数更新进度。
+4. 成员收齐文件后发送 `end_transfer`，结果为 `completed`。服务端结束本次传输并通过 `transfer_ended` 通知双方。成员可以在房间中播放收到的文件。
+5. 拒绝、取消或失败也使用 `end_transfer`，并携带对应结果。双方释放该传输的资源后才能重新开始。

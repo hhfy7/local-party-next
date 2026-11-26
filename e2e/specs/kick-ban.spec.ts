@@ -90,6 +90,11 @@ test.describe('踢人与权限控制 (Kick & Ban)', () => {
 
     // 7. 验证 Host 端列表更新
     await expect(hostPage.getByText('GuestUser')).toHaveCount(0)
+
+    // 代理后两人可能显示为同一 IP，房主的有效恢复凭据仍然可用。
+    await hostPage.reload()
+    await roomHelperHost.injectVideoFile('e2e/test-assets/small-video.mp4')
+    await expect(hostPage.getByText('上传字幕 (CC)')).toBeVisible()
   })
 
   test('TC-Kick-02: 移动端房主踢人流程 (Mobile)', async ({ browser }) => {
