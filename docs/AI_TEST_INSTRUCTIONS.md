@@ -1,6 +1,6 @@
 # 验证房间与文件传输
 
-按 [AGENTS.md](../AGENTS.md) 的顺序运行检查。首次运行 E2E 前执行 `pnpm test:install` 安装 Playwright 浏览器。Playwright 会启动开发服务。本地已启动服务时，它会复用当前服务。CI 使用独立服务。
+按 [AGENTS.md](../AGENTS.md) 的顺序运行检查。首次运行 E2E 前执行 `pnpm test:install` 安装项目固定版本的 Chromium。P2P 用例在完整 Chromium 的无头模式下使用真实 DataChannel，其他用例使用 Chromium Headless Shell。Playwright 会启动开发服务。本地已启动服务时，它会复用当前服务。CI 使用独立服务。
 
 | 命令 | 检查内容 |
 | --- | --- |

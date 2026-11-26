@@ -13,6 +13,9 @@ import { hostTransferTimers } from '../../state/transferState'
 import { MAX_USERNAME_LEN } from '../../utils/socketHelpers'
 import { generateToken, verifyToken } from '../../utils/token'
 
+const findRoomByCode = (code: string) =>
+  typeof code === 'string' ? roomStore.getRoom(code.toUpperCase()) : undefined
+
 export const registerAuthHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
@@ -28,7 +31,8 @@ export const registerAuthHandlers = (
       }
 
       const safeUsername = username.substring(0, MAX_USERNAME_LEN)
-      const roomId = generateRoomId()
+      let roomId = generateRoomId()
+      while (roomStore.getRoom(roomId)) roomId = generateRoomId()
 
       const newUser: User = {
         id: socket.id,
@@ -71,21 +75,17 @@ export const registerAuthHandlers = (
   socket.on(
     'join_room',
     (
-      { roomId, username, password, token, clientId, resumeToken },
+      { roomId: code, username, password, token, clientId, resumeToken },
       callback,
     ) => {
-      const room = roomStore.getRoom(roomId)
+      const room = findRoomByCode(code)
 
       if (!room) {
-        // Use getAllRooms for debugging log only
-        const availableRooms = Object.keys(roomStore.getAllRooms()).join(', ')
-        console.warn(
-          `[Join Failed] Room not found: "${roomId}". Available rooms: [${availableRooms}]`,
-        )
         if (callback) callback({ success: false, error: '房间不存在' })
         return
       }
 
+      const roomId = room.id
       const issuedToken = room.resumeTokens.get(clientId)
       const isReturning = !!issuedToken && resumeToken === issuedToken
       // --- 黑名单检查 (Ban Check) ---
@@ -122,15 +122,26 @@ export const registerAuthHandlers = (
           return
         }
       }
-      if (
-        (issuedToken && !isReturning) ||
-        (room.password &&
-          !isReturning &&
-          room.password !== password &&
-          !(token && verifyToken(token, roomId)))
-      ) {
-        callback?.({ success: false, error: '密码错误或链接已失效' })
+      if (issuedToken && !isReturning) {
+        callback?.({ success: false, error: '无法恢复原成员身份' })
         return
+      }
+      if (room.password && !isReturning && room.password !== password) {
+        if (!token) {
+          callback?.({
+            success: false,
+            error: password ? '密码错误' : '请输入房间密码',
+          })
+          return
+        }
+        if (!verifyToken(token, roomId)) {
+          callback?.({
+            success: false,
+            code: 'invalid_invite',
+            error: '免密邀请已失效，请输入房间密码',
+          })
+          return
+        }
       }
 
       const pendingProtection = hostTransferTimers.get(roomId)
@@ -229,7 +240,7 @@ export const registerAuthHandlers = (
   // --- 生成邀请 Token ---
   socket.on('generate_invite_token', ({ roomId }, callback) => {
     // 只有房内的用户可以生成 Token
-    const room = roomStore.getRoom(roomId)
+    const room = findRoomByCode(roomId)
     if (!room || !room.users.some(u => u.id === socket.id)) {
       if (callback) callback({ success: false, error: '无权操作' })
       return
@@ -240,7 +251,7 @@ export const registerAuthHandlers = (
       return
     }
 
-    const token = generateToken(roomId)
+    const token = generateToken(room.id)
     if (callback) callback({ success: true, token })
   })
 

@@ -1,4 +1,4 @@
-FROM node:22.23.5-alpine
+FROM node:24.22.3-alpine
 LABEL org.opencontainers.image.title="local-party-next"
 
 WORKDIR /app

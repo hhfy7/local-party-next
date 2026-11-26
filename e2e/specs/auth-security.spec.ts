@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { AuthHelper } from '../fixtures/auth-helper'
+import { RoomHelper } from '../fixtures/room-helper'
 
 test.describe('Authentication & Security', () => {
   // 每个测试都使用全新的 Context，确保 Session 隔离
@@ -59,6 +60,54 @@ test.describe('Authentication & Security', () => {
       'type',
       'password',
     )
+  })
+
+  test('访客可从首页输入小写房间号加入', async ({ page, browser }) => {
+    const { roomId } = await new RoomHelper(page).createRoom('房主')
+    expect(roomId).toMatch(/^[A-Z0-9]{5}$/)
+    const guest = await browser.newPage()
+    try {
+      await guest.goto('/')
+      await guest.getByText('加入房间', { exact: true }).click()
+      await guest.getByPlaceholder('例如: Rose').fill('房号访客')
+      await guest.getByPlaceholder('输入5位代码').fill(roomId.toLowerCase())
+      await guest.getByRole('button', { name: '加入房间', exact: true }).click()
+      await expect(guest).toHaveURL(new RegExp('/room/' + roomId + '$'))
+      await expect(
+        page.getByText('房号访客', { exact: true }).first(),
+      ).toBeVisible()
+    } finally {
+      await guest.close()
+    }
+  })
+
+  test('免密邀请失效后可保留昵称并在原页面输入密码', async ({
+    page,
+    browser,
+  }) => {
+    const { url } = await new AuthHelper(page).createProtectedRoom(
+      '房主',
+      '8888',
+    )
+    const guest = await browser.newPage()
+    try {
+      await guest.goto(url + '?token=invalid')
+      const name = guest.getByPlaceholder('例如: Jack')
+      await name.fill('邀请访客')
+      const join = guest.getByRole('button', { name: '进入聚会' })
+      await join.click()
+      await expect(guest.getByRole('alert')).toHaveText(
+        '免密邀请已失效，请输入房间密码',
+      )
+      await expect(name).toHaveValue('邀请访客')
+      await guest.getByPlaceholder('输入 4 位房间密码').fill('8888')
+      await join.click()
+      await expect(
+        page.getByText('邀请访客', { exact: true }).first(),
+      ).toBeVisible()
+    } finally {
+      await guest.close()
+    }
   })
 
   test('TC-03: 有密码房间的加入流程', async ({ browser }) => {
@@ -124,7 +173,9 @@ test.describe('Authentication & Security', () => {
 
     // 点击复制链接
     await host.page.getByRole('button', { name: '复制房间邀请链接' }).click()
-    await expect(host.page.getByText('已复制临时邀请链接')).toBeVisible()
+    await expect(
+      host.page.getByText('已复制免密邀请链接（3 分钟有效）'),
+    ).toBeVisible()
 
     // 获取链接
     const tokenUrl = await host.page.evaluate(
@@ -134,10 +185,11 @@ test.describe('Authentication & Security', () => {
     expect(tokenUrl).toContain('?token=')
 
     // 3. 访客使用 Token 链接加入
-    await guest.page.goto(tokenUrl)
-
-    // 验证 UI 显示 "邀请链接已激活"
-    await expect(guest.page.getByText('邀请链接已激活')).toBeVisible()
+    const invitation = new URL(tokenUrl)
+    invitation.pathname = invitation.pathname.toLowerCase()
+    await guest.page.goto(invitation.href)
+    await expect(guest.page).toHaveURL(tokenUrl)
+    await expect(guest.page.getByText('使用免密邀请')).toBeVisible()
     await expect(guest.page.locator('input[type="password"]')).toBeHidden()
 
     // 输入昵称直接加入

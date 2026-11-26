@@ -68,10 +68,8 @@ export class AuthHelper extends RoomHelper {
 
     // 2. 填写密码 (如果需要)
     if (password) {
-      // 检查是否处于 "Token 激活" 模式 (绿色框)
-      const tokenActive = await this.page
-        .getByText('邀请链接已激活')
-        .isVisible()
+      // 有免密邀请时可直接提交昵称。
+      const tokenActive = await this.page.getByText('使用免密邀请').isVisible()
 
       if (!tokenActive) {
         // 只有在非 Token 模式下才填密码

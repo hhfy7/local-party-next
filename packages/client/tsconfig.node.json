@@ -1,10 +1,16 @@
 {
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "allowJs": true,
+    "types": ["node"],
     "composite": true,
-    "skipLibCheck": true,
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "allowSyntheticDefaultImports": true
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "outDir": "./node_modules/.cache/vite-types"
   },
-  "include": ["vite.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "scripts/build-info-utils.js"
+  ]
 }

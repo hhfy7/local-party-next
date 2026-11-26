@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   getLastRoom,
@@ -348,6 +348,7 @@ export const LandingPage = () => {
                     type="text"
                     required
                     maxLength={5}
+                    pattern="[A-Za-z0-9]{5}"
                     className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-5 text-center font-mono text-3xl font-black tracking-[0.2em] text-emerald-600 uppercase shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                     placeholder="输入5位代码"
                     value={targetRoomId}

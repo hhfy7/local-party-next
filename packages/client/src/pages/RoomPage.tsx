@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import { saveNickname } from '@/utils/storage'
 import toast from 'react-hot-toast'
@@ -28,6 +28,15 @@ import { MobileView } from '@/components/room/MobileView'
 
 export const RoomPage = () => {
   const { roomId: paramRoomId } = useParams<{ roomId: string }>()
+  const { search, hash } = useLocation()
+  if (paramRoomId && paramRoomId !== paramRoomId.toUpperCase()) {
+    return (
+      <Navigate
+        replace
+        to={{ pathname: `/room/${paramRoomId.toUpperCase()}`, search, hash }}
+      />
+    )
+  }
   return <Room key={paramRoomId} paramRoomId={paramRoomId} />
 }
 
@@ -59,7 +68,7 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
   const isHost = !!currentUser && currentUser.id === hostId
 
   // 房间业务逻辑
-  const { errorMsg, isAutoJoining, handleJoin, handleCreate, inviteToken } =
+  const { errorMsg, isAutoJoining, handleJoin, handleCreate, inviteStatus } =
     useRoomLogic(paramRoomId)
 
   // --- File Handler ---
@@ -210,7 +219,7 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
       <JoinModal
         roomId={paramRoomId}
         onJoin={(name, password) => handleJoin(name, password)}
-        hasToken={!!inviteToken}
+        inviteStatus={inviteStatus}
       />
     )
 

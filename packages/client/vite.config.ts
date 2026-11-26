@@ -1,11 +1,9 @@
 import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react-swc'
+import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
-// 使用统一的构建信息工具函数
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { getBuildInfo } = require('./scripts/build-info-utils.js')
+import { getBuildInfo } from './scripts/build-info-utils.js'
 
 // 获取构建信息
 const buildInfo = getBuildInfo()
@@ -26,7 +24,7 @@ export default defineConfig(({ command }) => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   server: {
