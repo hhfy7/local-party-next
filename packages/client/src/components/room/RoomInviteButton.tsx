@@ -6,11 +6,11 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
   const socket = useAppStore(state => state.socket)
   const connected = useAppStore(state => state.connected)
   const [pending, setPending] = useState(false)
-  const [manualLink, setManualLink] = useState('')
+  const [manualLink, setManualLink] = useState<URL | null>(null)
 
   const copyInvite = async () => {
     if (!socket) return
-    setManualLink('')
+    setManualLink(null)
     setPending(true)
     try {
       const reply = await socket
@@ -28,11 +28,13 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       try {
         await navigator.clipboard.writeText(url.href)
         toast.success(
-          reply.token ? '已复制临时邀请链接（3 分钟有效）' : '已复制房间链接',
+          reply.token
+            ? '已复制免密邀请链接（3 分钟有效）'
+            : '已复制房间链接（房间关闭前有效）',
         )
       } catch {
         // 局域网 HTTP 或剪贴板权限受限时，显示可手动复制的完整链接。
-        setManualLink(url.href)
+        setManualLink(url)
       }
     } catch {
       toast.error('无法生成邀请链接，请检查房间连接后重试')
@@ -68,13 +70,15 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       </button>
       {manualLink && (
         <label className="absolute top-full right-0 z-30 mt-2 block w-64 rounded-xl bg-white p-3 text-sm text-gray-700 shadow-lg ring-1 ring-gray-200">
-          手动复制邀请链接
+          {manualLink.searchParams.has('token')
+            ? '手动复制免密邀请链接（3 分钟有效）'
+            : '手动复制房间链接（房间关闭前有效）'}
           <input
             autoFocus
             readOnly
-            value={manualLink}
+            value={manualLink.href}
             onFocus={event => event.currentTarget.select()}
-            onBlur={() => setManualLink('')}
+            onBlur={() => setManualLink(null)}
             className="mt-2 w-full rounded border border-gray-300 p-2"
           />
         </label>

@@ -60,7 +60,7 @@ it.each(['unavailable', 'denied'])(
     else copy.mockRejectedValue(new Error('Permission denied'))
     invite()
     const input = await screen.findByRole('textbox', {
-      name: '手动复制邀请链接',
+      name: '手动复制房间链接（房间关闭前有效）',
     })
     expect(input).toHaveValue(
       `${window.location.origin}/local-party/room/ab123`,

@@ -127,14 +127,14 @@ export const VideoStage = forwardRef<HTMLVideoElement, VideoStageProps>(
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeWidth={2}
-                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+                d="M3 7V5a1 1 0 011-1h5l2 3h9a1 1 0 011 1v2M3 7v12a1 1 0 001 1h15l3-10H7L4 20"
               />
             </svg>
             <h3 className="text-2xl font-bold tracking-tight">
-              释放文件以上传
+              松开以打开文件
             </h3>
             <p className="mt-2 text-white/80">
-              支持视频 (.mp4, .mkv) 或字幕 (.srt)
+              视频将在本机打开。房主也可以拖入 SRT 或 VTT 字幕同步给成员。
             </p>
           </div>
         </div>

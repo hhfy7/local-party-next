@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   getNickname,
@@ -14,6 +14,12 @@ export const useRoomLogic = (roomId?: string) => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const inviteToken = searchParams.get('token') || undefined
+  const [rejectedInvite, setRejectedInvite] = useState<string>()
+  const inviteStatus = !inviteToken
+    ? 'none'
+    : inviteToken === rejectedInvite
+      ? 'invalid'
+      : 'pending'
 
   const { currentUser, socket, connect, connected, leaveRoom } = useAppStore()
 
@@ -44,8 +50,11 @@ export const useRoomLogic = (roomId?: string) => {
           username,
           roomId,
           clientId: getClientId(),
-          password: password || '',
-          token: inviteToken, // 优先使用 Token
+          password,
+          token:
+            password === undefined && inviteStatus === 'pending'
+              ? inviteToken
+              : undefined,
           resumeToken: getRoomSession(roomId),
         },
         res => {
@@ -57,13 +66,14 @@ export const useRoomLogic = (roomId?: string) => {
             return
           }
           if (isAuto) leaveRoom()
-          if (res.error === '房间不存在') setErrorMsg(res.error)
+          if (res.code === 'invalid_invite') setRejectedInvite(inviteToken)
+          else if (res.error === '房间不存在') setErrorMsg(res.error)
           else if (!isAuto)
             toast.error('加入失败: ' + (res.error || '未知错误'))
         },
       )
     },
-    [socket, roomId, inviteToken, leaveRoom],
+    [socket, roomId, inviteToken, inviteStatus, leaveRoom],
   )
 
   // 被移出房间后回到首页。
@@ -134,6 +144,6 @@ export const useRoomLogic = (roomId?: string) => {
     handleJoin,
     handleCreate,
     navigate,
-    inviteToken,
-  }
+    inviteStatus,
+  } as const
 }

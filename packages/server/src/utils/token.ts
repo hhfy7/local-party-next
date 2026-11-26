@@ -35,7 +35,7 @@ export const verifyToken = (token: string, roomId: string): boolean => {
     if (isNaN(timestamp)) return false
 
     // 1. Check validity period
-    if (Date.now() - timestamp > TOKEN_VALIDITY_MS) {
+    if (Date.now() - timestamp >= TOKEN_VALIDITY_MS) {
       return false
     }
 

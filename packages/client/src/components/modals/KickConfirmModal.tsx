@@ -32,7 +32,8 @@ export const KickConfirmModal = ({
             移出房间吗？
           </p>
           <p className="mt-2 text-xs font-medium text-red-400">
-            该用户将被强制断开连接，且 5 分钟内无法重连。
+            对方将立即离开，当前浏览器在本房间关闭前都无法重新加入。使用相同昵称或
+            IP 地址的新成员也需等待 5 分钟。
           </p>
         </div>
 

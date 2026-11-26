@@ -1,5 +1,5 @@
 # --- Build Stage ---
-FROM node:22.23.5-alpine AS builder
+FROM node:24.22.3-alpine AS builder
 
 # 构建参数（用于版本信息注入）
 ARG GIT_COMMIT_HASH=unknown

@@ -4,25 +4,18 @@ import { getNickname } from '@/utils/storage'
 interface JoinModalProps {
   roomId: string
   onJoin: (name: string, password?: string) => void
-  hasToken?: boolean
+  inviteStatus: 'none' | 'pending' | 'invalid'
 }
 
-export const JoinModal = ({
-  roomId,
-  onJoin,
-  hasToken = false,
-}: JoinModalProps) => {
+export const JoinModal = ({ roomId, onJoin, inviteStatus }: JoinModalProps) => {
   const [name, setName] = useState(getNickname() || '')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [forcePasswordMode, setForcePasswordMode] = useState(false)
 
-  // 如果有 Token 且没强制手动输入，则认为使用 Token
-  const useToken = hasToken && !forcePasswordMode
+  const useToken = inviteStatus === 'pending' && !forcePasswordMode
 
   const handleJoin = () => {
-    // 如果使用 Token，传空密码（Hook会处理Token）
-    // 否则传输入的密码
     if (name) onJoin(name, useToken ? undefined : password)
   }
 
@@ -72,8 +65,15 @@ export const JoinModal = ({
           <div>
             <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
               房间密码
-              <span className="ml-1 font-normal text-gray-400">(可选)</span>
+              {inviteStatus === 'none' && (
+                <span className="ml-1 font-normal text-gray-400">(可选)</span>
+              )}
             </label>
+            {inviteStatus === 'invalid' && (
+              <p role="alert" className="mb-2 text-sm text-amber-700">
+                免密邀请已失效，请输入房间密码
+              </p>
+            )}
             {useToken ? (
               <div className="relative">
                 <div className="flex w-full items-center justify-between rounded-2xl border-2 border-emerald-100 bg-emerald-50 px-5 py-4.5">
@@ -95,10 +95,10 @@ export const JoinModal = ({
                     </div>
                     <div>
                       <div className="text-sm font-bold text-emerald-900">
-                        邀请链接已激活
+                        使用免密邀请
                       </div>
                       <div className="text-xs text-emerald-600">
-                        无需密码即可进入
+                        生成后 3 分钟内可免输密码
                       </div>
                     </div>
                   </div>
@@ -119,7 +119,11 @@ export const JoinModal = ({
                   pattern="[0-9]*"
                   autoComplete="off"
                   className="w-full rounded-2xl border-0 bg-gray-50 px-6 py-4.5 text-lg font-bold text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-indigo-600"
-                  placeholder="若有密码请填写"
+                  placeholder={
+                    inviteStatus === 'none'
+                      ? '若有密码请填写'
+                      : '输入 4 位房间密码'
+                  }
                   value={password}
                   onChange={e =>
                     setPassword(e.target.value.replace(/\D/g, '').slice(0, 4))

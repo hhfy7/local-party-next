@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
 import { roomStore } from '../../state/roomStore'
 import { hostTransferTimers } from '../../state/transferState'
-import { generateToken } from '../../utils/token'
+import { generateToken, verifyToken } from '../../utils/token'
 import { generateRoomId } from '../../utils/idGenerator'
 import type { User, RoomState } from '@local-party/shared/src/types'
 import {
@@ -69,7 +69,7 @@ describe('认证处理器', () => {
 
       expect(callbackResult?.success).toBe(true)
       expect(callbackResult?.roomId).toBeDefined()
-      expect(callbackResult?.roomId).toHaveLength(5) // generateRoomId 默认长度
+      expect(callbackResult?.roomId).toMatch(/^[A-Z0-9]{5}$/)
 
       // 验证房间已创建到存储中
       const room = roomStore.getRoom(callbackResult!.roomId)
@@ -380,7 +380,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
-        error: '密码错误或链接已失效',
+        error: '密码错误',
       })
     })
 
@@ -428,7 +428,7 @@ describe('认证处理器', () => {
       mockSocket = createMockSocket()
       registerAuthHandlers(mockServer as any, mockSocket as any)
 
-      const roomId = generateRoomId()
+      const roomId = 'AB12C'
       const password = '1234'
       const room: RoomState = {
         id: roomId,
@@ -457,7 +457,7 @@ describe('认证处理器', () => {
         (call: any[]) => call[0] === 'join_room',
       )[1](
         {
-          roomId,
+          roomId: 'aB12c',
           username: 'NewUser',
           token,
           clientId,
@@ -466,7 +466,37 @@ describe('认证处理器', () => {
       )
 
       expect(callbackResult?.success).toBe(true)
+      expect(callbackResult?.roomId).toBe(roomId)
+      expect(mockSocket.join).toHaveBeenCalledWith(roomId)
       expect(roomStore.getRoom(roomId)?.resumeTokens.has(clientId)).toBe(true)
+    })
+
+    it('免密邀请在三分钟到期时返回可改用密码的错误', () => {
+      const room = buildMockRoom({ id: 'AB12C', password: '1234' })
+      roomStore.createRoom(room)
+      const guest = createMockSocket()
+      registerAuthHandlers(
+        createMockServer() as unknown as Parameters<
+          typeof registerAuthHandlers
+        >[0],
+        guest as unknown as Parameters<typeof registerAuthHandlers>[1],
+      )
+      const token = generateToken(room.id)
+      vi.advanceTimersByTime(179_999)
+      expect(verifyToken(token, room.id)).toBe(true)
+      vi.advanceTimersByTime(1)
+      const join = guest.on.mock.calls.find(
+        ([name]) => name === 'join_room',
+      )?.[1]
+      const ack = vi.fn()
+      const member = { roomId: room.id, username: '成员', clientId: 'guest' }
+      join({ ...member, token }, ack)
+      expect(ack).toHaveBeenLastCalledWith(
+        expect.objectContaining({ success: false, code: 'invalid_invite' }),
+      )
+      expect(room.users).toHaveLength(0)
+      join({ ...member, password: '1234' }, ack)
+      expect(ack).toHaveBeenLastCalledWith({ success: true, roomId: room.id })
     })
 
     it('应该拒绝在黑名单中的 clientId', () => {
@@ -730,7 +760,7 @@ describe('认证处理器', () => {
       join({ roomId, username: 'Host', clientId: host.clientId }, ack)
       expect(ack).toHaveBeenCalledWith({
         success: false,
-        error: '密码错误或链接已失效',
+        error: '无法恢复原成员身份',
       })
       expect(room.users).toEqual([host])
       expect(room.hostId).toBe(host.id)

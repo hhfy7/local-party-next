@@ -91,6 +91,7 @@ export interface ClientToServerEvents {
       success: boolean
       roomId?: string
       error?: string
+      code?: 'invalid_invite'
     }) => void,
   ) => void
   generate_invite_token: (
