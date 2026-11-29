@@ -35,7 +35,7 @@ test.describe('踢人与权限控制 (Kick & Ban)', () => {
 
     // 3. 验证两人都在房间内
     await expect(hostPage.getByText('GuestUser')).toBeVisible()
-    await expect(guestPage.getByText('HostUser')).toBeVisible()
+    await expect(guestPage.getByText('HostUser', { exact: true })).toBeVisible()
 
     // 4. 房主执行踢人操作 (Desktop Horizontal List)
     // 桌面端通常需要悬停才能看到踢人按钮

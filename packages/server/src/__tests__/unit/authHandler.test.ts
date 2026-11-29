@@ -89,6 +89,7 @@ describe('认证处理器', () => {
         'room_joined',
         expect.objectContaining({
           roomId: callbackResult?.roomId,
+          roomName,
           hostId: mockSocket.id,
           users: expect.any(Array),
         }),
@@ -879,6 +880,53 @@ describe('认证处理器', () => {
       const roomAfter = roomStore.getRoom(roomId)
       expect(roomAfter?.users).toHaveLength(2)
     })
+  })
+
+  it('校验昵称并只更新当前成员，向整个房间广播结果', () => {
+    mockServer = createMockServer()
+    mockSocket = createMockSocket()
+    registerAuthHandlers(mockServer as any, mockSocket as any)
+    const rename = mockSocket.on.mock.calls.find(
+      ([event]) => event === 'update_nickname',
+    )![1]
+    const callback = vi.fn()
+    rename('新昵称', callback)
+    expect(callback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ success: false }),
+    )
+
+    const room = roomStore.createRoom(
+      buildMockRoom({
+        hostId: 'host',
+        users: [
+          {
+            id: 'host',
+            username: '房主',
+            clientId: 'host-client',
+            roomId: 'room-123',
+          },
+          {
+            id: mockSocket.id,
+            username: '成员',
+            clientId: 'member-client',
+            roomId: 'room-123',
+          },
+        ],
+      }),
+    )
+    rename('   ', callback)
+    expect(callback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ success: false }),
+    )
+    expect(room.users[1].username).toBe('成员')
+    rename(' 新昵称 ', callback)
+    expect(callback).toHaveBeenLastCalledWith({ success: true })
+    expect(room.users.map(user => user.username)).toEqual(['房主', '新昵称'])
+    expect(mockServer.to).toHaveBeenCalledWith(room.id)
+    expect(mockServer.to.mock.results[0].value.emit).toHaveBeenCalledWith(
+      'user_updated',
+      room.users[1],
+    )
   })
 
   // ==================== 生成邀请令牌测试 ====================

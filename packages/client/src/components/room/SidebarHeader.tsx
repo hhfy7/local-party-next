@@ -4,12 +4,8 @@ import type { User } from '@local-party/shared/src/types'
 
 interface SidebarHeaderProps {
   roomId: string
+  roomName: string
   currentUser: User | null
-  isEditingName: boolean
-  setIsEditingName: (v: boolean) => void
-  tempName: string
-  setTempName: (v: string) => void
-  handleUpdateName: () => void
   isHost?: boolean
   hasMessages?: boolean
   onClearChat?: () => void
@@ -17,12 +13,8 @@ interface SidebarHeaderProps {
 
 export const SidebarHeader = ({
   roomId,
+  roomName,
   currentUser,
-  isEditingName,
-  setIsEditingName,
-  tempName,
-  setTempName,
-  handleUpdateName,
   isHost,
   hasMessages,
   onClearChat,
@@ -34,21 +26,27 @@ export const SidebarHeader = ({
 
   return (
     <div className="sticky top-0 z-10 shrink-0 border-b border-gray-100 bg-white/50 p-6 backdrop-blur-xl">
-      <div className="mb-5 flex items-center justify-between">
-        <h2 className="text-xl font-black tracking-tight text-gray-900">
-          Room{' '}
-          <span className="ml-1 rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-lg text-indigo-600">
-            {roomId}
-          </span>
-        </h2>
-        <div className="flex items-center gap-2">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold break-words text-gray-900">
+            {roomName}
+          </h2>
+          <p className="mt-0.5 text-xs font-medium text-gray-600">
+            房间号{' '}
+            <span className="font-mono font-semibold text-indigo-700">
+              {roomId}
+            </span>
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
           {/* 清空聊天记录按钮（仅房主可见） */}
           {isHost && (
             <button
               onClick={handleClickClear}
+              disabled={!hasMessages}
               className={`group rounded-xl p-2.5 shadow-sm ring-1 ring-gray-100 transition-all active:scale-95 ${
                 hasMessages
-                  ? 'text-gray-400 hover:bg-red-50 hover:text-red-600'
+                  ? 'text-gray-600 hover:bg-red-50 hover:text-red-600'
                   : 'cursor-not-allowed text-gray-200'
               }`}
               title={hasMessages ? '清空聊天记录' : '暂无聊天记录'}
@@ -72,14 +70,7 @@ export const SidebarHeader = ({
           <RoomInviteButton roomId={roomId} />
         </div>
       </div>
-      <NameEditor
-        currentUser={currentUser}
-        isEditing={isEditingName}
-        setIsEditing={setIsEditingName}
-        tempName={tempName}
-        setTempName={setTempName}
-        onConfirm={handleUpdateName}
-      />
+      {currentUser && <NameEditor nickname={currentUser.username} />}
     </div>
   )
 }

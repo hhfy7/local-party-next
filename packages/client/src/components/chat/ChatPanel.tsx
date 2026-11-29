@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 
 interface ChatPanelProps {
@@ -6,6 +6,8 @@ interface ChatPanelProps {
   isHost?: boolean
   hasFile?: boolean
   onShareClick?: () => void
+  draft: string
+  onDraftChange: (value: string) => void
 }
 
 const formatTime = (timestamp: number) => {
@@ -21,24 +23,26 @@ export const ChatPanel = ({
   isHost,
   hasFile,
   onShareClick,
+  draft,
+  onDraftChange,
 }: ChatPanelProps) => {
   const { messages, currentUser, socket } = useAppStore()
-  const [input, setInput] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const followMessages = useRef(true)
 
-  // 自动滚动到底部
-  useEffect(() => {
-    if (scrollRef.current) {
+  useLayoutEffect(() => {
+    if (scrollRef.current && (followMessages.current || !messages.length)) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
   }, [messages])
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim() || !socket) return
+    if (!draft.trim() || !socket) return
 
-    socket.emit('send_message', input)
-    setInput('')
+    followMessages.current = true
+    socket.emit('send_message', draft)
+    onDraftChange('')
   }
 
   return (
@@ -49,9 +53,14 @@ export const ChatPanel = ({
       <div
         className="flex-1 space-y-4 overflow-y-auto p-4 md:pb-4"
         ref={scrollRef}
+        onScroll={event => {
+          const el = event.currentTarget
+          followMessages.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 48
+        }}
       >
         {messages.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-end space-y-2 pb-8 text-gray-400 md:justify-center md:pb-0">
+          <div className="flex h-full flex-col items-center justify-end space-y-2 pb-8 text-gray-600 md:justify-center md:pb-0">
             <span className="text-4xl">👋</span>
             <span className="text-sm">暂无消息，打个招呼吧！</span>
           </div>
@@ -76,7 +85,7 @@ export const ChatPanel = ({
             return (
               <div
                 key={msg.id}
-                className="animate-message-in my-4 flex justify-center opacity-85"
+                className="animate-message-in my-4 flex justify-center"
               >
                 <span
                   className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs shadow-sm ${
@@ -87,7 +96,7 @@ export const ChatPanel = ({
                 >
                   <span
                     className={`mr-1 font-mono text-[10px] ${
-                      isHighlight ? 'text-indigo-400' : 'text-gray-400'
+                      isHighlight ? 'text-indigo-700' : 'text-gray-600'
                     }`}
                   >
                     {time}
@@ -141,7 +150,7 @@ export const ChatPanel = ({
                 <time
                   dateTime={new Date(msg.timestamp).toISOString()}
                   className={`mt-1 block text-right text-[10px] ${
-                    isMe ? 'text-indigo-200' : 'text-gray-400'
+                    isMe ? 'text-white' : 'text-gray-600'
                   }`}
                 >
                   {time}
@@ -191,15 +200,15 @@ export const ChatPanel = ({
           <input
             type="text"
             maxLength={200}
-            className="flex-1 rounded-full border-0 bg-gray-100 py-3 pr-12 pl-5 text-gray-900 transition-all outline-none focus:bg-white focus:ring-2 focus:ring-indigo-600 sm:text-sm"
+            className="min-w-0 flex-1 rounded-full border-0 bg-gray-100 py-3 pr-12 pl-5 text-gray-900 outline-none placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-indigo-600 sm:text-sm"
             placeholder="聊点什么..."
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.stopPropagation()}
+            value={draft}
+            onChange={e => onDraftChange(e.target.value)}
           />
           <button
             type="submit"
-            disabled={!input.trim()}
+            aria-label="发送消息"
+            disabled={!draft.trim()}
             className="absolute right-2 rounded-full bg-indigo-600 p-2 text-white shadow-sm transition-all hover:bg-indigo-700 disabled:bg-transparent disabled:text-gray-400 disabled:shadow-none"
           >
             <svg

@@ -25,12 +25,12 @@ test('手机在聊天、成员、设置之间切换', async ({ page }) => {
   await expect(page).toHaveScreenshot('mobile-members.png')
 
   await page.getByRole('button', { name: '设置', exact: true }).click()
-  const heading = page.getByRole('heading', { name: `Room ${roomId}` })
+  const heading = page.getByRole('heading', { name: '移动端用户的房间' })
   await expect(heading).toBeInViewport()
   await expect(
     page.getByRole('button', { name: '复制房间邀请链接' }),
   ).toBeInViewport()
   await expect(page).toHaveScreenshot('mobile-settings.png', {
-    mask: [heading.getByText(roomId)],
+    mask: [page.getByText(roomId, { exact: true })],
   })
 })

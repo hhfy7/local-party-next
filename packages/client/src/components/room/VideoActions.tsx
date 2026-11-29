@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { SubtitlePicker } from './SubtitlePicker'
 
 interface VideoActionsProps {
   isHost: boolean
@@ -21,46 +21,13 @@ export const VideoActions = ({
   showSaveFilePicker,
   pickFile,
 }: VideoActionsProps) => {
-  const subtitleInput = useRef<HTMLInputElement>(null)
   if (!videoUrl) return null
 
   return (
     <div className="flex shrink-0 flex-col gap-3 border-t border-gray-100 bg-white p-4 pb-6">
       {/* Subtitle Section (Host Only) */}
       {isHost && onUploadSubtitle && (
-        <label className="group flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 bg-gray-50/50 py-2.5 text-xs font-medium text-gray-500 transition-all hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600">
-          <input
-            ref={subtitleInput}
-            type="file"
-            accept=".srt,.vtt"
-            className="hidden"
-            onChange={e => {
-              const file = e.target.files?.[0]
-              if (file) {
-                onUploadSubtitle(file)
-              }
-              if (subtitleInput.current) subtitleInput.current.value = ''
-            }}
-          />
-          <svg
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"
-            />
-          </svg>
-          {subtitleName ? (
-            <span className="max-w-[180px] truncate">{subtitleName}</span>
-          ) : (
-            '上传字幕 (CC)'
-          )}
-        </label>
+        <SubtitlePicker name={subtitleName} onSelect={onUploadSubtitle} />
       )}
 
       <div className="flex justify-center gap-3">

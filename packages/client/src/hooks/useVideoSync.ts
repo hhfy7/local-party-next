@@ -3,9 +3,12 @@ import type {
   SyncAction,
   HeartbeatPayload,
   PlaybackStatus,
+  FileIdentity,
 } from '@local-party/shared/src/types'
 import { Socket } from 'socket.io-client'
 import toast from 'react-hot-toast'
+import { useAppStore } from '@/stores/useAppStore'
+import { matchesRoomVideo } from '@/utils/videoIdentity'
 import {
   HEARTBEAT_INTERVAL,
   TIME_SYNC_TOLERANCE,
@@ -25,6 +28,8 @@ export const useVideoSync = (
   videoUrl: string | null,
   isHost: boolean,
   lastActionAt: number,
+  fileIdentity: FileIdentity | null = null,
+  publishVideo?: (duration: number) => void,
 ) => {
   const isRemoteAction = useRef(false)
   const hasSyncedInitialState = useRef(false)
@@ -33,11 +38,13 @@ export const useVideoSync = (
   const isSeekingRef = useRef(false)
 
   const [isManualPaused, setIsManualPaused] = useState(false)
+  const hostFile = useAppStore(state => state.hostFile)
+  const canFollowRoom = matchesRoomVideo(fileIdentity, hostFile)
 
   // 定期检测是否处于“主动掉队”状态 (房主 Play，我 Pause)
   useEffect(() => {
     const videoEl = videoRef.current
-    if (!videoEl || isHost) return
+    if (!videoEl || isHost || !canFollowRoom) return
 
     const checkStatus = () => {
       // 房主在放，我停了 -> 显示追赶按钮
@@ -55,7 +62,7 @@ export const useVideoSync = (
       videoEl.removeEventListener('pause', checkStatus)
       videoEl.removeEventListener('play', checkStatus)
     }
-  }, [lastAction, isHost, videoRef, videoUrl])
+  }, [lastAction, isHost, videoRef, videoUrl, canFollowRoom])
 
   // 当视频文件变化时，重置初始同步状态
   useEffect(() => {
@@ -135,7 +142,11 @@ export const useVideoSync = (
     // 处理常规指令 (Play/Pause/Seek)
     const handleReceiveSync = (action: SyncAction) => {
       const video = videoRef.current
-      if (!video) return
+      if (
+        !video ||
+        !matchesRoomVideo(fileIdentity, useAppStore.getState().hostFile)
+      )
+        return
 
       isRemoteAction.current = true
 
@@ -164,7 +175,12 @@ export const useVideoSync = (
     // 处理心跳 (自动微调)
     const handleHeartbeat = (payload: HeartbeatPayload) => {
       const video = videoRef.current
-      if (!video || isHost) return // 房主忽略心跳
+      if (
+        !video ||
+        isHost ||
+        !matchesRoomVideo(fileIdentity, useAppStore.getState().hostFile)
+      )
+        return
 
       // 策略：如果我暂停了，说明我可能在手动操作，忽略自动同步
       if (video.paused) return
@@ -203,6 +219,7 @@ export const useVideoSync = (
     const publishHostStatus = (hostId: string) => {
       const video = videoRef.current
       if (socket.id === hostId && video && video.readyState >= 1) {
+        publishVideo?.(video.duration)
         socket.emit('send_sync', {
           type: video.paused ? 'pause' : 'play',
           timestamp: video.currentTime,
@@ -212,32 +229,58 @@ export const useVideoSync = (
     const handleRejoin = ({
       hostId,
       currentStatus,
+      hostFile,
     }: {
       hostId: string
       currentStatus?: PlaybackStatus
+      hostFile?: FileIdentity
     }) => {
       const video = videoRef.current
       if (!video || video.readyState < 1) return
       if (socket.id === hostId) publishHostStatus(hostId)
+      else if (!matchesRoomVideo(fileIdentity, hostFile ?? null)) video.pause()
       else if (currentStatus) applyRoomStatus(currentStatus, Date.now())
+    }
+    const handleHostVideoChange = (file: FileIdentity | null) => {
+      const video = videoRef.current
+      if (!file || !video || socket.id === useAppStore.getState().hostId) return
+      video.pause()
+      if (video.readyState >= 1 && matchesRoomVideo(fileIdentity, file))
+        video.currentTime = 0
     }
     socket.on('host_updated', publishHostStatus)
     socket.on('room_joined', handleRejoin)
+    socket.on('host_video_changed', handleHostVideoChange)
     socket.on('receive_sync', handleReceiveSync)
     socket.on('receive_heartbeat', handleHeartbeat)
 
     return () => {
       socket.off('host_updated', publishHostStatus)
       socket.off('room_joined', handleRejoin)
+      socket.off('host_video_changed', handleHostVideoChange)
       socket.off('receive_sync', handleReceiveSync)
       socket.off('receive_heartbeat', handleHeartbeat)
     }
-  }, [socket, videoRef, isHost, applyRoomStatus, playForSync])
+  }, [
+    socket,
+    videoRef,
+    isHost,
+    applyRoomStatus,
+    playForSync,
+    fileIdentity,
+    publishVideo,
+  ])
 
   // --- 3. 初始同步 (Handle Refresh/Join) ---
   const handleVideoLoaded = () => {
     const video = videoRef.current
-    if (!video || !lastAction || hasSyncedInitialState.current) return
+    if (
+      !video ||
+      !lastAction ||
+      !canFollowRoom ||
+      hasSyncedInitialState.current
+    )
+      return
 
     hasSyncedInitialState.current = true
     applyRoomStatus(lastAction, lastActionAt, isHost)
@@ -268,10 +311,18 @@ export const useVideoSync = (
     if (isHost && videoRef.current) {
       isRemoteAction.current = false
       void playForSync(videoRef.current)
-    } else if (lastAction) {
+    } else if (lastAction && canFollowRoom) {
       applyRoomStatus(lastAction, lastActionAt)
     }
-  }, [isHost, videoRef, playForSync, lastAction, lastActionAt, applyRoomStatus])
+  }, [
+    isHost,
+    videoRef,
+    playForSync,
+    lastAction,
+    lastActionAt,
+    applyRoomStatus,
+    canFollowRoom,
+  ])
 
   // --- 5. DOM 监听 ---
   useEffect(() => {
@@ -332,5 +383,9 @@ export const useVideoSync = (
     }
   }, [videoUrl, sendSync, videoRef])
 
-  return { handleVideoLoaded, triggerResync, isManualPaused }
+  return {
+    handleVideoLoaded,
+    triggerResync,
+    isManualPaused: canFollowRoom && isManualPaused,
+  }
 }

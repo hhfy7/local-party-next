@@ -71,10 +71,11 @@ export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
         <button
           key={tab.id}
           onClick={() => onTabChange(tab.id)}
+          aria-pressed={activeTab === tab.id}
           className={`relative flex flex-1 items-center justify-center gap-2 py-3 text-sm font-bold transition-colors ${
             activeTab === tab.id
-              ? 'bg-indigo-50/50 text-indigo-600'
-              : 'text-gray-400 hover:bg-gray-50 hover:text-gray-600'
+              ? 'bg-indigo-50 text-indigo-700'
+              : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
           }`}
         >
           <span>{tab.icon}</span>

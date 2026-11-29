@@ -8,7 +8,7 @@ import type {
   PlaybackStatus,
   User,
 } from '@local-party/shared/src/types'
-import { saveRoomSession } from '@/utils/storage'
+import { saveNickname, saveRoomSession } from '@/utils/storage'
 
 interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
@@ -16,28 +16,27 @@ interface AppState {
   connectionError: boolean
   currentUser: User | null
   roomId: string | null
+  roomName: string
   hostId: string | null
   users: User[]
   messages: ChatMessage[]
-  hostFileAtJoin: FileIdentity | null
+  hostFile: FileIdentity | null
   lastAction: PlaybackStatus | null
   lastActionAt: number
-  triggerClearChatConfirm: boolean
   connect: () => void
   leaveRoom: () => void
-  setTriggerClearChatConfirm: (value: boolean) => void
 }
 
 const emptyRoom = {
   currentUser: null,
   roomId: null,
+  roomName: '',
   hostId: null,
   users: [],
   messages: [],
-  hostFileAtJoin: null,
+  hostFile: null,
   lastAction: null,
   lastActionAt: 0,
-  triggerClearChatConfirm: false,
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -66,19 +65,34 @@ export const useAppStore = create<AppState>((set, get) => ({
       saveRoomSession(data.roomId, data.resumeToken)
       set({
         roomId: data.roomId,
+        roomName: data.roomName,
         hostId: data.hostId,
         users: data.users,
         messages: data.history,
         currentUser: data.users.find(u => u.id === socket.id) ?? null,
-        hostFileAtJoin: data.hostFile ?? null,
+        hostFile: data.hostFile ?? null,
         lastAction: data.currentStatus ?? null,
         lastActionAt: Date.now(),
       })
     })
     socket.on('host_updated', hostId => set({ hostId }))
     socket.on('user_joined', user => set(s => ({ users: [...s.users, user] })))
-    socket.on('user_updated', user =>
-      set(s => ({ users: s.users.map(u => (u.id === user.id ? user : u)) })),
+    socket.on('user_updated', user => {
+      const currentUser = get().currentUser
+      const isSelf = currentUser?.id === user.id
+      if (isSelf && currentUser.username !== user.username)
+        saveNickname(user.username)
+      set(s => ({
+        users: s.users.map(member => (member.id === user.id ? user : member)),
+        currentUser: isSelf ? user : s.currentUser,
+      }))
+    })
+    socket.on('host_video_changed', hostFile =>
+      set({
+        hostFile,
+        lastAction: hostFile ? { type: 'pause', timestamp: 0 } : null,
+        lastActionAt: Date.now(),
+      }),
     )
     socket.on('user_left', id =>
       set(s => ({ users: s.users.filter(u => u.id !== id) })),
@@ -113,5 +127,4 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (roomId && socket?.connected) socket.emit('leave_room')
     set(emptyRoom)
   },
-  setTriggerClearChatConfirm: value => set({ triggerClearChatConfirm: value }),
 }))

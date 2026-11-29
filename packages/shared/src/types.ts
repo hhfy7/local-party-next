@@ -6,6 +6,7 @@ export interface User {
   videoDuration?: number // 视频时长 (秒)
   fileName?: string // 文件名
   fileSize?: number
+  fileHash?: string
 }
 
 export interface ChatMessage {
@@ -20,6 +21,7 @@ export interface ChatMessage {
 export interface FileIdentity {
   fileName: string
   fileSize: number
+  fileHash: string
 }
 
 export interface PlaybackStatus {
@@ -28,8 +30,7 @@ export interface PlaybackStatus {
 }
 
 export type SyncAction =
-  | PlaybackStatus
-  | { type: 'seek'; timestamp: number; paused: boolean }
+  PlaybackStatus | { type: 'seek'; timestamp: number; paused: boolean }
 
 // 房主心跳
 export interface HeartbeatPayload {
@@ -41,6 +42,7 @@ export interface HeartbeatPayload {
 export interface ServerToClientEvents {
   room_joined: (data: {
     roomId: string
+    roomName: string
     hostId: string
     history: ChatMessage[]
     users: User[]
@@ -52,6 +54,7 @@ export interface ServerToClientEvents {
   user_left: (userId: string) => void
   user_updated: (user: User) => void
   host_updated: (newHostId: string) => void
+  host_video_changed: (file: FileIdentity | null) => void
   receive_message: (msg: ChatMessage) => void
   receive_sync: (action: SyncAction) => void
   receive_heartbeat: (payload: HeartbeatPayload) => void
@@ -87,7 +90,7 @@ export interface ClientToServerEvents {
       token?: string
       resumeToken?: string
     },
-    callback?: (res: {
+    callback: (res: {
       success: boolean
       roomId?: string
       error?: string
@@ -116,6 +119,10 @@ export interface ClientToServerEvents {
     }) => void,
   ) => void
   leave_room: () => void
+  update_nickname: (
+    nickname: string,
+    callback: (res: { success: boolean; error?: string }) => void,
+  ) => void
   send_message: (content: string) => void
   send_sync: (action: SyncAction) => void
   send_heartbeat: (payload: HeartbeatPayload) => void
@@ -124,11 +131,7 @@ export interface ClientToServerEvents {
     name: string
     type: 'vtt' | 'srt'
   }) => void
-  update_status: (data: {
-    duration: number
-    fileName: string
-    fileSize: number
-  }) => void
+  update_status: (data: FileIdentity & { duration: number }) => void
   kick_user: (
     data: { targetUserId: string },
     callback?: (res: { success: boolean; error?: string }) => void,

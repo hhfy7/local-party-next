@@ -1,5 +1,6 @@
 import { renderHook, act } from '@testing-library/react'
 import { useVideoSync } from '../useVideoSync'
+import { useAppStore } from '@/stores/useAppStore'
 import { Socket } from 'socket.io-client'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 
@@ -48,8 +49,37 @@ describe('useVideoSync', () => {
   })
 
   afterEach(() => {
+    useAppStore.setState(useAppStore.getInitialState(), true)
     vi.clearAllMocks()
     vi.useRealTimers()
+  })
+
+  it('房主换片时停止旧视频，拒绝后续播放、心跳和手动同步', () => {
+    const previous = { fileName: 'movie.mp4', fileSize: 100, fileHash: 'old' }
+    const current = { ...previous, fileHash: 'new' }
+    useAppStore.setState({ hostFile: previous })
+    const { result } = renderHook(() =>
+      useVideoSync(
+        mockSocket as Socket,
+        videoRef,
+        { type: 'play', timestamp: 20 },
+        'blob:old',
+        false,
+        Date.now(),
+        previous,
+      ),
+    )
+    // Socket.IO 的两个事件可以在 React 完成重渲染前连续到达。
+    act(() => {
+      useAppStore.setState({ hostFile: current })
+      triggerSocketEvent('host_video_changed', current)
+      triggerSocketEvent('receive_sync', { type: 'play', timestamp: 30 })
+      triggerSocketEvent('receive_heartbeat', { paused: false, timestamp: 40 })
+    })
+    act(() => result.current.triggerResync())
+    expect(mockVideo.pause).toHaveBeenCalled()
+    expect(mockVideo.play).not.toHaveBeenCalled()
+    expect(mockVideo.currentTime).toBe(0)
   })
 
   // Helper to trigger socket events

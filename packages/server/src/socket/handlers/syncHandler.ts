@@ -17,7 +17,20 @@ export const registerSyncHandlers = (
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
   // --- 状态更新 ---
-  socket.on('update_status', ({ duration, fileName, fileSize }) => {
+  socket.on('update_status', data => {
+    if (!data) return
+    const { duration, fileName, fileSize, fileHash } = data
+    if (
+      !Number.isFinite(duration) ||
+      duration < 0 ||
+      typeof fileName !== 'string' ||
+      !fileName ||
+      !Number.isSafeInteger(fileSize) ||
+      fileSize <= 0 ||
+      typeof fileHash !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(fileHash)
+    )
+      return
     const room = roomStore.findRoomByUserSocketId(socket.id)
     if (room) {
       const user = room.users.find(u => u.id === socket.id)
@@ -25,7 +38,20 @@ export const registerSyncHandlers = (
         user.videoDuration = duration
         user.fileName = fileName
         user.fileSize = fileSize
-        if (room.hostId === socket.id) room.hostFile = { fileName, fileSize }
+        user.fileHash = fileHash
+        if (
+          room.hostId === socket.id &&
+          (room.hostFile?.fileHash !== fileHash ||
+            room.hostFile?.fileName !== fileName)
+        ) {
+          room.hostFile = { fileName, fileSize, fileHash }
+          room.playback = {
+            type: 'pause',
+            timestamp: 0,
+            recordedAt: Date.now(),
+          }
+          io.to(room.id).emit('host_video_changed', room.hostFile)
+        }
         io.to(room.id).emit('user_updated', user)
       }
     }

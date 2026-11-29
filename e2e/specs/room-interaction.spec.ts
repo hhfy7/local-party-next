@@ -1,0 +1,149 @@
+import { expect, test } from '@playwright/test'
+import { RoomHelper } from '../fixtures/room-helper'
+import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
+
+const videoPath = fileURLToPath(
+  new URL('../test-assets/small-video.mp4', import.meta.url),
+)
+
+test('房间名称、昵称修改和刷新在两端一致', async ({ page, browser }) => {
+  await page.goto('/')
+  await page.getByText('创建房间', { exact: true }).click()
+  await page.getByLabel('你的昵称').fill('原房主')
+  await page.getByLabel('房间名称').fill('夜场放映')
+  await page.getByRole('button', { name: '立即创建' }).click()
+  await expect(page.getByRole('heading', { name: '夜场放映' })).toBeVisible()
+
+  const guest = await browser.newPage()
+  try {
+    await new RoomHelper(guest).joinRoom(page.url(), '成员', true)
+    await expect(guest.getByRole('heading', { name: '夜场放映' })).toBeVisible()
+    const edit = page.getByRole('button', { name: '修改昵称' })
+    await edit.click()
+    const field = page.getByRole('textbox', { name: '昵称', exact: true })
+    await field.fill('放映员')
+    await field.press('Enter')
+    await expect(edit).toBeFocused()
+    await expect(guest.getByText('放映员', { exact: true })).toBeVisible()
+
+    await page.reload()
+    await expect(
+      page.getByText('放映员', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(guest.getByText('放映员', { exact: true })).toBeVisible()
+    const chat = page.getByPlaceholder('聊点什么...').filter({ visible: true })
+    await chat.fill('新昵称发送的消息')
+    await chat.press('Enter')
+    await expect(
+      guest.getByText('新昵称发送的消息').filter({ visible: true }),
+    ).toBeVisible()
+    await expect(
+      guest.getByText('放映员', { exact: true }).filter({ visible: true }),
+    ).toHaveCount(2)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('短屏成员可加入，手机可改昵称且聊天草稿保留', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主')
+  const mobile = await browser.newPage({
+    viewport: { width: 320, height: 270 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: 'reduce',
+  })
+  const connection = Promise.withResolvers<void>()
+  await mobile.route(/\/socket\.io\/\?.*transport=polling/, async route => {
+    await connection.promise
+    await route.continue()
+  })
+  try {
+    await mobile.goto(url)
+    await mobile.getByRole('textbox', { name: '你的昵称' }).fill('原成员')
+    await expect(
+      mobile.getByRole('button', { name: '正在连接…' }),
+    ).toBeDisabled()
+    connection.resolve()
+    await mobile.getByRole('button', { name: '进入聚会' }).click()
+    await mobile.setViewportSize({ width: 390, height: 844 })
+    const chat = mobile
+      .getByPlaceholder('聊点什么...')
+      .filter({ visible: true })
+    await chat.fill('尚未发送的草稿')
+    await mobile.getByRole('button', { name: '设置', exact: true }).click()
+    const edit = mobile.getByRole('button', { name: '修改昵称' })
+    await expect(edit).toHaveCSS('opacity', '1')
+    await edit.click()
+    const field = mobile.getByRole('textbox', { name: '昵称', exact: true })
+    await field.fill('手机成员')
+    await mobile.getByRole('button', { name: '保存昵称' }).click()
+    await expect(page.getByText('手机成员', { exact: true })).toBeVisible()
+    await mobile.getByRole('button', { name: '聊天', exact: true }).click()
+    await expect(chat).toHaveValue('尚未发送的草稿')
+  } finally {
+    connection.resolve()
+    await mobile.close()
+  }
+})
+
+test('手机房主能通过字幕按钮选择文件并同步给成员', async ({ browser }) => {
+  const host = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const guest = await browser.newPage()
+  try {
+    const helper = new RoomHelper(host)
+    const { url } = await helper.createRoom('房主')
+    await new RoomHelper(guest).joinRoom(url, '成员', true)
+    await helper.injectVideoFile(videoPath)
+    await host.getByRole('button', { name: '设置', exact: true }).click()
+    const [chooser] = await Promise.all([
+      host.waitForEvent('filechooser'),
+      host.getByRole('button', { name: '上传字幕 (CC)' }).click(),
+    ])
+    await chooser.setFiles({
+      name: 'test.SRT',
+      mimeType: 'text/plain',
+      buffer: await readFile(
+        new URL('../test-assets/test.srt', import.meta.url),
+      ),
+    })
+    await expect(
+      guest.getByText('已加载字幕: test.SRT', { exact: true }),
+    ).toBeVisible()
+  } finally {
+    await Promise.all([host.close(), guest.close()])
+  }
+})
+
+test('按空格激活邀请按钮，同时保留播放器快捷键', async ({ page }) => {
+  const helper = new RoomHelper(page)
+  await helper.createRoom('房主')
+  await helper.injectVideoFile(videoPath)
+  const player = page.getByRole('region', { name: '视频播放器' })
+  const video = player.locator('video')
+  await expect(video).toBeVisible()
+  await page.getByRole('button', { name: '复制房间邀请链接' }).press('Space')
+  await expect(page.getByText(/已复制房间链接|手动复制房间链接/)).toBeVisible()
+  await expect(video).toHaveJSProperty('paused', true)
+  await player.press('Space')
+  await expect(video).toHaveJSProperty('paused', false)
+
+  const clear = page.getByRole('button', { name: '清空聊天记录' })
+  await clear.click()
+  const dialog = page.getByRole('dialog', {
+    name: '确定要清空所有聊天记录吗？',
+  })
+  await expect(dialog).toHaveCount(1)
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(clear).toBeFocused()
+})

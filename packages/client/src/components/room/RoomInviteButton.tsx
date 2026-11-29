@@ -51,7 +51,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
         title="复制房间邀请链接"
         disabled={!connected || pending}
         onClick={copyInvite}
-        className="rounded-xl p-2.5 text-gray-400 shadow-sm ring-1 ring-gray-100 transition-all hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-50"
+        className="rounded-xl p-2.5 text-gray-600 shadow-sm ring-1 ring-gray-100 transition-all hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-50"
       >
         <svg
           aria-hidden="true"

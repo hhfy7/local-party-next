@@ -44,7 +44,7 @@ export const registerAuthHandlers = (
       const resumeToken = randomUUID()
       const newRoom: RoomState = {
         id: roomId,
-        name: roomName.substring(0, 30),
+        name: roomName.trim().substring(0, 30) || `${safeUsername}的房间`,
         password,
         hostId: socket.id,
         users: [newUser],
@@ -60,6 +60,7 @@ export const registerAuthHandlers = (
 
       socket.emit('room_joined', {
         roomId,
+        roomName: newRoom.name,
         hostId: newRoom.hostId,
         resumeToken,
         history: [],
@@ -208,6 +209,7 @@ export const registerAuthHandlers = (
 
       socket.emit('room_joined', {
         roomId,
+        roomName: room.name,
         hostId: room.hostId,
         history: room.messages,
         users: room.users,
@@ -236,6 +238,23 @@ export const registerAuthHandlers = (
       if (callback) callback({ success: true, roomId })
     },
   )
+
+  socket.on('update_nickname', (nickname, callback) => {
+    const room = roomStore.findRoomByUserSocketId(socket.id)
+    const user = room?.users.find(member => member.id === socket.id)
+    if (!room || !user) {
+      callback?.({ success: false, error: '房间尚未连接' })
+      return
+    }
+    const name = typeof nickname === 'string' ? nickname.trim() : ''
+    if (!name || name.length > MAX_USERNAME_LEN) {
+      callback?.({ success: false, error: '昵称需为 1–12 个字符' })
+      return
+    }
+    user.username = name
+    io.to(room.id).emit('user_updated', user)
+    callback?.({ success: true })
+  })
 
   // --- 生成邀请 Token ---
   socket.on('generate_invite_token', ({ roomId }, callback) => {
@@ -382,7 +401,12 @@ export const registerAuthHandlers = (
             if (currentRoom.users.length > 0) {
               const newHost = currentRoom.users[0]
               currentRoom.hostId = newHost.id
+              const hadHostFile = Boolean(currentRoom.hostFile)
+              currentRoom.hostFile = undefined
+              currentRoom.playback = undefined
               io.to(currentRoom.id).emit('host_updated', newHost.id)
+              if (hadHostFile)
+                io.to(currentRoom.id).emit('host_video_changed', null)
 
               const sysMsg = {
                 id: Date.now().toString(),
