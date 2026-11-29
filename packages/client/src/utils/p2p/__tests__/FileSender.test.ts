@@ -7,27 +7,25 @@ function makeSender(size: number, maxMessageSize: number) {
     bufferedAmount: 0,
     onbufferedamountlow: null as (() => void) | null,
   }
-  const onProgress = vi.fn()
   const onError = vi.fn()
   const sender = new FileSender(
     new File([new Uint8Array(size)], 'movie.mp4'),
     channel as unknown as RTCDataChannel,
     maxMessageSize,
-    onProgress,
     onError,
   )
-  return { sender, channel, onProgress, onError }
+  return { sender, channel, onError }
 }
 
 describe('FileSender', () => {
-  it('按协商上限分片，并报告实际入队字节', async () => {
-    const { sender, channel, onProgress } = makeSender(10, 4)
+  it('按协商上限分片，最后一片发送后才全部入队', async () => {
+    const { sender, channel } = makeSender(10, 4)
+    expect(sender.allQueued).toBe(false)
     sender.start()
-    await vi.waitFor(() => expect(onProgress).toHaveBeenLastCalledWith(10))
+    await vi.waitFor(() => expect(sender.allQueued).toBe(true))
     expect(channel.send.mock.calls.map(([chunk]) => chunk.byteLength)).toEqual([
       4, 4, 2,
     ])
-    expect(onProgress.mock.calls.flat()).toEqual([4, 8, 10])
   })
   it('积压时停读，浏览器通知后继续', async () => {
     const { sender, channel } = makeSender(3, 2)
@@ -42,13 +40,13 @@ describe('FileSender', () => {
     const cancelled = makeSender(3, 2)
     cancelled.sender.start()
     cancelled.sender.stop()
-    const { sender, channel, onError, onProgress } = makeSender(3, 2)
+    const { sender, channel, onError } = makeSender(3, 2)
     channel.send.mockImplementation(() => {
       throw new Error('closed')
     })
     sender.start()
     await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
-    expect(onProgress).not.toHaveBeenCalled()
+    expect(sender.allQueued).toBe(false)
     expect(cancelled.channel.send).not.toHaveBeenCalled()
   })
 })

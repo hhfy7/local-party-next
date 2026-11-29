@@ -10,7 +10,7 @@ class Channel {
   binaryType = 'arraybuffer'
   onopen: (() => void) | null = null
   onclose: (() => void) | null = null
-  onmessage: ((event: { data: ArrayBuffer }) => void) | null = null
+  onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
   send = vi.fn()
   bufferedAmount = 0
 }
@@ -69,7 +69,10 @@ const candidate = {
 
 describe('TransferSession', () => {
   beforeEach(() => vi.stubGlobal('RTCPeerConnection', Peer))
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
   it('接受后建连，先到的 ICE 等 SDP 就绪再应用一次', async () => {
     const { session, socket } = setup('receive')
     session.accept()
@@ -113,7 +116,8 @@ describe('TransferSession', () => {
       ordered: true,
     })
     channel.onopen?.()
-    await vi.waitFor(() => expect(session.view.phase).toBe('confirming'))
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+    expect(session.view).toMatchObject({ bytes: 0, phase: 'transferring' })
     channel.onclose?.()
     expect(session.view.phase).toBe('confirming')
     expect(socket.emit).not.toHaveBeenCalledWith('end_transfer', 't1', {
@@ -122,14 +126,40 @@ describe('TransferSession', () => {
     session.settle({ status: 'completed' })
     expect(session.view.phase).toBe('completed')
   })
+  it('本地全部入队后，按成员的接收进度续期，接收停滞 60 秒才超时', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('send')
+    await session.startSending()
+    const { channel } = Peer.last
+    channel.onopen?.()
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+    vi.advanceTimersByTime(40_000)
+    channel.onmessage?.({ data: '1' })
+    vi.advanceTimersByTime(40_000)
+    channel.onmessage?.({ data: '2' })
+    expect(session.view).toMatchObject({ bytes: 2, phase: 'transferring' })
+    vi.advanceTimersByTime(59_999)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.anything(),
+    )
+    vi.advanceTimersByTime(1)
+    expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
+      status: 'failed',
+      reason: '传输长时间没有进展，请重新分享',
+    })
+  })
   it('接收满额后只确认一次，并传出文件给播放器', () => {
     const { session, socket, received, end } = setup('receive')
     session.accept()
     const peer = Peer.last
     peer.ondatachannel?.({ channel: peer.channel })
     peer.channel.onmessage?.({ data: new ArrayBuffer(2) })
+    expect(peer.channel.send).toHaveBeenCalledExactlyOnceWith('2')
     expect(received).not.toHaveBeenCalled()
     peer.channel.onmessage?.({ data: new ArrayBuffer(1) })
+    expect(peer.channel.send).toHaveBeenCalledOnce()
     expect(received).not.toHaveBeenCalled()
     session.settle({ status: 'completed' })
     expect(received).toHaveBeenCalledOnce()

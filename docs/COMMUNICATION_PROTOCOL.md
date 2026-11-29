@@ -19,6 +19,6 @@ Socket.IO 承载房间事件、播放状态和信令。开发与部署均向网�
 
 1. 房主发送 `send_transfer_offer`，包含传输 ID 和文件名、大小、类型。服务端把 `receive_transfer_offer` 发给当前成员。
 2. 成员发送 `accept_transfer`。服务端通知房主 `transfer_accepted`。
-3. 双方通过 `send_transfer_description` / `transfer_description` 交换 SDP，通过 `send_ice_candidate` / `ice_candidate` 交换 ICE 候选。WebRTC DataChannel 建立后，房主开始发送文件。两端根据本地已传输的字节数更新进度。
+3. 双方通过 `send_transfer_description` / `transfer_description` 交换 SDP，通过 `send_ice_candidate` / `ice_candidate` 交换 ICE 候选。WebRTC DataChannel 建立后，房主发送二进制分片。成员通过同一通道用十进制文本回报累计已收到的字节数。双方按接收进度更新面板，连续 60 秒没有进展才触发传输停滞超时。
 4. 成员收齐文件后发送 `end_transfer`，结果为 `completed`。服务端结束本次传输并通过 `transfer_ended` 通知双方。成员可以在房间中播放收到的文件。
 5. 拒绝、取消或失败也使用 `end_transfer`，并携带对应结果。双方释放该传输的资源后才能重新开始。

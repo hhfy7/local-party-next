@@ -70,6 +70,20 @@ export class TransferSession {
       const pc = this.openPeer()
       const channel = pc.createDataChannel('file', { ordered: true })
       this.watchChannel(channel)
+      channel.onmessage = ({ data }) => {
+        if (this.stopped) return
+        const bytes = typeof data === 'string' ? Number(data) : NaN
+        if (
+          !Number.isSafeInteger(bytes) ||
+          bytes <= this.view.bytes ||
+          bytes >= this.view.file.size
+        ) {
+          this.fail('收到的文件进度无效，请重新分享')
+          return
+        }
+        this.update({ bytes })
+        this.watchProgress()
+      }
       channel.onopen = () => {
         if (this.stopped || !this.sendSource) return
         this.connected()
@@ -77,7 +91,6 @@ export class TransferSession {
           this.sendSource,
           channel,
           pc.sctp?.maxMessageSize,
-          bytes => this.progress(bytes),
           reason => this.fail(reason),
         )
         this.sender.start()
@@ -112,8 +125,8 @@ export class TransferSession {
       })
     }
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && this.view.phase !== 'confirming')
-        this.fail('P2P 连接中断，请重新分享')
+      if (pc.connectionState === 'failed')
+        this.connectionLost('P2P 连接中断，请重新分享')
     }
     if (this.view.direction === 'receive') {
       pc.ondatachannel = ({ channel }) => {
@@ -132,7 +145,7 @@ export class TransferSession {
               this.update({ bytes: file.size, phase: 'confirming' })
               this.requestEnd({ status: 'completed' })
             } else {
-              this.progress(receiver.bytesReceived)
+              this.reportProgress(channel, receiver.bytesReceived)
             }
           } catch (error) {
             this.fail(error instanceof Error ? error.message : '接收文件失败')
@@ -150,11 +163,16 @@ export class TransferSession {
 
   private watchChannel(channel: RTCDataChannel) {
     this.channel = channel
-    // The receiver may close WebRTC before its completion signal arrives over Socket.IO.
     channel.onclose = channel.onerror = () => {
-      if (this.view.phase !== 'confirming')
-        this.fail('文件传输中断，请重新分享')
+      this.connectionLost('文件传输中断，请重新分享')
     }
+  }
+
+  private connectionLost(reason: string) {
+    if (this.stopped) return
+    // 最后一片入队后，对端可能已收齐并关闭通道，房间的完成通知仍在路上。
+    if (this.sender?.allQueued) this.update({ phase: 'confirming' })
+    else this.fail(reason)
   }
 
   private async sendDescription(
@@ -210,17 +228,13 @@ export class TransferSession {
     this.startTimer(60_000, '传输长时间没有进展，请重新分享')
   }
 
-  private progress(bytes: number) {
-    if (this.stopped) return
+  private reportProgress(channel: RTCDataChannel, bytes: number) {
     const now = performance.now()
-    if (bytes === this.view.file.size) {
-      this.update({ bytes, phase: 'confirming' })
-      this.startTimer(60_000, '等待对方确认接收超时，请重新分享')
-    } else if (now - this.lastUpdate >= 150 || this.view.bytes === 0) {
-      this.lastUpdate = now
-      this.update({ bytes })
-      this.watchProgress()
-    }
+    if (this.view.bytes > 0 && now - this.lastUpdate < 150) return
+    this.lastUpdate = now
+    channel.send(String(bytes))
+    this.update({ bytes })
+    this.watchProgress()
   }
 
   private update(change: Partial<TransferView>) {
