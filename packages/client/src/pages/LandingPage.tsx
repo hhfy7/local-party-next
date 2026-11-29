@@ -220,7 +220,8 @@ export const LandingPage = () => {
             <div className="mb-8 flex items-center gap-4">
               <button
                 onClick={() => setView('menu')}
-                className="rounded-full bg-white p-2 text-gray-400 shadow-sm ring-1 ring-gray-100 transition hover:bg-gray-100 hover:text-gray-900"
+                aria-label="返回首页菜单"
+                className="rounded-full bg-white p-2 text-gray-600 shadow-sm ring-1 ring-gray-100 transition hover:bg-gray-100 hover:text-gray-900"
               >
                 <BackIcon />
               </button>
@@ -229,54 +230,66 @@ export const LandingPage = () => {
 
             <form
               onSubmit={handleCreate}
-              className="rounded-[2.5rem] bg-white p-10 shadow-2xl ring-1 shadow-gray-200/50 ring-gray-100"
+              className="rounded-[2.5rem] bg-white p-5 shadow-2xl ring-1 shadow-gray-200/50 ring-gray-100 sm:p-8"
             >
-              <div className="space-y-6">
+              <div className="space-y-4">
                 <div>
-                  <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
+                  <label
+                    htmlFor="landing-create-nickname"
+                    className="mb-2.5 ml-1 block text-sm font-bold text-gray-700"
+                  >
                     你的昵称
                   </label>
                   <input
+                    id="landing-create-nickname"
                     type="text"
                     required
                     maxLength={12}
-                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-indigo-600"
+                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-indigo-600"
                     placeholder="例如: Jack"
                     value={username}
                     onChange={e => setUsername(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
+                  <label
+                    htmlFor="landing-create-name"
+                    className="mb-2.5 ml-1 block text-sm font-bold text-gray-700"
+                  >
                     房间名称{' '}
-                    <span className="ml-1 font-normal text-gray-400">
+                    <span className="ml-1 font-normal text-gray-600">
                       (可选)
                     </span>
                   </label>
                   <input
+                    id="landing-create-name"
                     type="text"
                     maxLength={30}
-                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-indigo-600"
+                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-indigo-600"
                     placeholder={`默认: ${username ? username : '我'}的房间`}
                     value={roomName}
                     onChange={e => setRoomName(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
+                  <label
+                    htmlFor="landing-create-password"
+                    className="mb-2.5 ml-1 block text-sm font-bold text-gray-700"
+                  >
                     房间密码{' '}
-                    <span className="ml-1 font-normal text-gray-400">
+                    <span className="ml-1 font-normal text-gray-600">
                       (可选)
                     </span>
                   </label>
                   <div className="relative">
                     <input
+                      id="landing-create-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       maxLength={4}
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-indigo-600"
+                      className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-indigo-600"
                       value={password}
                       onChange={e =>
                         setPassword(
@@ -286,8 +299,9 @@ export const LandingPage = () => {
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute top-1/2 right-4 -translate-y-1/2 p-2 text-gray-400 transition-colors hover:text-gray-600"
+                      className="absolute top-1/2 right-4 -translate-y-1/2 p-2 text-gray-600 transition-colors hover:text-gray-600"
                     >
                       {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
@@ -295,7 +309,7 @@ export const LandingPage = () => {
                 </div>
               </div>
 
-              <div className="mt-10">
+              <div className="mt-6">
                 <button
                   type="submit"
                   disabled={!connected}
@@ -314,7 +328,8 @@ export const LandingPage = () => {
             <div className="mb-8 flex items-center gap-4">
               <button
                 onClick={() => setView('menu')}
-                className="rounded-full bg-white p-2 text-gray-400 shadow-sm ring-1 ring-gray-100 transition hover:bg-gray-100 hover:text-gray-900"
+                aria-label="返回首页菜单"
+                className="rounded-full bg-white p-2 text-gray-600 shadow-sm ring-1 ring-gray-100 transition hover:bg-gray-100 hover:text-gray-900"
               >
                 <BackIcon />
               </button>
@@ -323,33 +338,41 @@ export const LandingPage = () => {
 
             <form
               onSubmit={handleJoin}
-              className="rounded-[2.5rem] bg-white p-10 shadow-2xl ring-1 shadow-gray-200/50 ring-gray-100"
+              className="rounded-[2.5rem] bg-white p-5 shadow-2xl ring-1 shadow-gray-200/50 ring-gray-100 sm:p-8"
             >
-              <div className="space-y-6">
+              <div className="space-y-4">
                 <div>
-                  <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
+                  <label
+                    htmlFor="landing-join-nickname"
+                    className="mb-2.5 ml-1 block text-sm font-bold text-gray-700"
+                  >
                     你的昵称
                   </label>
                   <input
+                    id="landing-join-nickname"
                     type="text"
                     required
                     maxLength={12}
-                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-emerald-600"
+                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                     placeholder="例如: Rose"
                     value={username}
                     onChange={e => setUsername(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
+                  <label
+                    htmlFor="landing-join-code"
+                    className="mb-2.5 ml-1 block text-sm font-bold text-gray-700"
+                  >
                     房间代码
                   </label>
                   <input
+                    id="landing-join-code"
                     type="text"
                     required
                     maxLength={5}
                     pattern="[A-Za-z0-9]{5}"
-                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-5 text-center font-mono text-3xl font-black tracking-[0.2em] text-emerald-600 uppercase shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-emerald-600"
+                    className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-5 text-center font-mono text-3xl font-black tracking-[0.2em] text-emerald-600 uppercase shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                     placeholder="输入5位代码"
                     value={targetRoomId}
                     onChange={e =>
@@ -358,20 +381,24 @@ export const LandingPage = () => {
                   />
                 </div>
                 <div>
-                  <label className="mb-2.5 ml-1 block text-sm font-bold text-gray-700">
+                  <label
+                    htmlFor="landing-join-password"
+                    className="mb-2.5 ml-1 block text-sm font-bold text-gray-700"
+                  >
                     房间密码{' '}
-                    <span className="ml-1 font-normal text-gray-400">
+                    <span className="ml-1 font-normal text-gray-600">
                       (可选)
                     </span>
                   </label>
                   <div className="relative">
                     <input
+                      id="landing-join-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
                       maxLength={4}
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:ring-emerald-600"
+                      className="w-full rounded-2xl border-0 bg-gray-50 px-5 py-4 text-gray-900 shadow-sm ring-1 ring-gray-200 transition-all outline-none placeholder:text-gray-600 focus:bg-white focus:ring-2 focus:ring-emerald-600"
                       value={password}
                       onChange={e =>
                         setPassword(
@@ -381,8 +408,9 @@ export const LandingPage = () => {
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute top-1/2 right-4 -translate-y-1/2 p-2 text-gray-400 transition-colors hover:text-gray-600"
+                      className="absolute top-1/2 right-4 -translate-y-1/2 p-2 text-gray-600 transition-colors hover:text-gray-600"
                     >
                       {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
@@ -390,7 +418,7 @@ export const LandingPage = () => {
                 </div>
               </div>
 
-              <div className="mt-10">
+              <div className="mt-6">
                 <button
                   type="submit"
                   disabled={!connected}

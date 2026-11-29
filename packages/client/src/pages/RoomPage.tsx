@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
-import { saveNickname } from '@/utils/storage'
 import toast from 'react-hot-toast'
 import { showSaveFilePicker } from '@/utils/fileHelpers'
+import { matchesRoomVideo } from '@/utils/videoIdentity'
 
 // Hooks
 import { useRoomLogic } from '@/hooks/useRoomLogic'
@@ -14,6 +14,7 @@ import { useSubtitle } from '@/hooks/useSubtitle'
 
 // Components
 import { JoinModal } from '@/components/modals/JoinModal'
+import { ClearChatDialog } from '@/components/modals/ClearChatDialog'
 import {
   ErrorScreen,
   LoadingScreen,
@@ -45,8 +46,8 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
 
   // UI State
   const [isSidebarOpen, setSidebarOpen] = useState(true)
-  const [isEditingName, setIsEditingName] = useState(false)
-  const [tempName, setTempName] = useState('')
+  const [chatDraft, setChatDraft] = useState('')
+  const [showClearChat, setShowClearChat] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   // Mobile UI State
@@ -56,25 +57,36 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
   const {
     currentUser: joinedUser,
     socket,
+    connected,
     roomId,
+    roomName,
     users,
     hostId,
     lastAction,
     lastActionAt,
-    hostFileAtJoin,
+    hostFile,
   } = useAppStore()
 
   const currentUser = joinedUser?.roomId === paramRoomId ? joinedUser : null
   const isHost = !!currentUser && currentUser.id === hostId
 
   // 房间业务逻辑
-  const { errorMsg, isAutoJoining, handleJoin, handleCreate, inviteStatus } =
-    useRoomLogic(paramRoomId)
+  const {
+    errorMsg,
+    isAutoJoining,
+    handleJoin,
+    handleCreate,
+    inviteStatus,
+    joinError,
+    joining,
+  } = useRoomLogic(paramRoomId)
 
   // --- File Handler ---
   const {
     cachedFileHandle,
     fileObject,
+    fileIdentity,
+    isReading,
     isP2PVideo,
     handleInputSelect,
     restoreCachedVideo,
@@ -86,10 +98,24 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
   // --- P2P Manager ---
   // 将 P2P 逻辑完全委托给 useP2PManager
   const receiveFile = useCallback(
-    (file: File) => setVideoFile(file, true),
+    (file: File) => void setVideoFile(file, true),
     [setVideoFile],
   )
   const p2p = useP2PManager(receiveFile)
+
+  const handleDurationChange = useCallback(
+    (duration: number) => {
+      if (
+        !fileIdentity ||
+        !Number.isFinite(duration) ||
+        !socket?.connected ||
+        useAppStore.getState().currentUser?.id !== socket.id
+      )
+        return
+      socket.emit('update_status', { duration, ...fileIdentity })
+    },
+    [fileIdentity, socket],
+  )
 
   // --- 同步逻辑 ---
   const { handleVideoLoaded, triggerResync, isManualPaused } = useVideoSync(
@@ -99,55 +125,38 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
     videoUrl,
     isHost,
     lastActionAt,
+    fileIdentity,
+    handleDurationChange,
   )
 
   const previousVideoUrl = useRef<string | null>(null)
   const handleMetadata = () => {
     const replaced =
       previousVideoUrl.current !== null && previousVideoUrl.current !== videoUrl
-    const selectedOtherFile =
-      hostFileAtJoin &&
-      fileObject &&
-      (hostFileAtJoin.fileName !== fileObject.name ||
-        hostFileAtJoin.fileSize !== fileObject.size)
     previousVideoUrl.current = videoUrl
-    if (isHost && (replaced || selectedOtherFile)) {
-      // 新加载的视频从头暂停。成员晚到时也要获得这部视频的状态。
-      if (socket?.connected)
+    if (isHost) {
+      if (
+        !matchesRoomVideo(fileIdentity, hostFile) ||
+        fileIdentity?.fileName !== hostFile?.fileName
+      )
+        return
+      if (replaced && socket?.connected) {
         socket.emit('send_sync', { type: 'pause', timestamp: 0 })
-    } else {
-      handleVideoLoaded()
+        return
+      }
     }
+    handleVideoLoaded()
   }
 
   // --- 字幕逻辑 ---
   const { subtitleUrl, subtitleName, handleUploadSubtitle } = useSubtitle()
-
-  // --- 状态上报逻辑 ---
-  const handleDurationChange = useCallback(
-    (duration: number) => {
-      if (
-        !fileObject ||
-        !Number.isFinite(duration) ||
-        !socket?.connected ||
-        currentUser?.id !== socket.id
-      )
-        return
-      socket.emit('update_status', {
-        duration,
-        fileName: fileObject.name,
-        fileSize: fileObject.size,
-      })
-    },
-    [fileObject, socket, currentUser?.id],
-  )
 
   // 重入房间时原来的播放器仍在，浏览器不会再次触发 loadedmetadata。
   useEffect(() => {
     const video = videoRef.current
     if (video && video.currentSrc === videoUrl && video.readyState >= 1)
       handleDurationChange(video.duration)
-  }, [handleDurationChange, videoUrl, isHost])
+  }, [handleDurationChange, videoUrl, isHost, currentUser?.id])
 
   // --- 拖拽处理逻辑 ---
   const handleFileDrop = (file: File) => {
@@ -179,24 +188,12 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
       videoExtensions.some(ext => name.endsWith(ext)) ||
       file.type.startsWith('video/')
     ) {
-      setVideoFile(file)
-      toast.success('已切换视频源 (若黑屏请检查编码)', { icon: '🎬' })
+      void setVideoFile(file)
       return
     }
 
     // 3. 其他文件
     toast.error('不支持的文件格式')
-  }
-
-  // --- Handlers ---
-  const handleUpdateName = () => {
-    const trimmed = tempName.trim()
-    if (!trimmed) return setIsEditingName(false)
-    if (trimmed === currentUser?.username) return setIsEditingName(false)
-
-    saveNickname(trimmed)
-    setIsEditingName(false)
-    toast.success('昵称已更新 (刷新后完全同步)')
   }
 
   // --- Render ---
@@ -220,14 +217,22 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
         roomId={paramRoomId}
         onJoin={(name, password) => handleJoin(name, password)}
         inviteStatus={inviteStatus}
+        error={joinError}
+        pending={joining}
+        connected={connected}
+        onBack={() => navigate('/')}
       />
     )
 
-  const bgColor = videoUrl ? 'bg-gray-900' : 'bg-gray-50'
+  const requiredVideo =
+    !isHost && !matchesRoomVideo(fileIdentity, hostFile)
+      ? hostFile?.fileName
+      : undefined
+  const bgColor = videoUrl && !requiredVideo ? 'bg-gray-900' : 'bg-gray-50'
 
   return (
     <div
-      className={`relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-700 ease-in-out md:flex-row ${bgColor}`}
+      className={`relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-150 md:flex-row ${bgColor}`}
     >
       {/* --- Global P2P Components --- */}
       <P2POverlay
@@ -238,11 +243,22 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
             : undefined
         }
       />
+      {showClearChat && isHost && (
+        <ClearChatDialog
+          onClose={() => setShowClearChat(false)}
+          onConfirm={() => {
+            socket?.emit('clear_chat_history')
+            setShowClearChat(false)
+          }}
+        />
+      )}
 
       {/* --- 区域 A: 视频舞台 (Video Stage) --- */}
       <VideoStage
         ref={videoRef}
         videoUrl={videoUrl}
+        requiredVideo={requiredVideo}
+        isReading={isReading}
         isSidebarOpen={isSidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!isSidebarOpen)}
         isManualPaused={isManualPaused}
@@ -265,6 +281,12 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
         hostId={hostId}
         isHost={isHost}
         roomId={roomId || ''}
+        roomName={roomName}
+        chatDraft={chatDraft}
+        onChatDraftChange={setChatDraft}
+        onClearChat={() => setShowClearChat(true)}
+        onUploadSubtitle={handleUploadSubtitle}
+        subtitleName={subtitleName}
         fileObject={fileObject}
         videoUrl={videoUrl}
         p2p={p2p}
@@ -276,6 +298,10 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
       <DesktopSidebar
         isSidebarOpen={isSidebarOpen}
         roomId={roomId || ''}
+        roomName={roomName}
+        chatDraft={chatDraft}
+        onChatDraftChange={setChatDraft}
+        onClearChat={() => setShowClearChat(true)}
         currentUser={currentUser}
         users={users}
         hostId={hostId}
@@ -286,11 +312,6 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
         isP2PVideo={isP2PVideo}
         pickFile={pickFile}
         showSaveFilePicker={showSaveFilePicker}
-        isEditingName={isEditingName}
-        setIsEditingName={setIsEditingName}
-        tempName={tempName}
-        setTempName={setTempName}
-        handleUpdateName={handleUpdateName}
         onUploadSubtitle={handleUploadSubtitle}
         subtitleName={subtitleName}
       />

@@ -1,4 +1,4 @@
- import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { srtToVtt, createSubtitleUrl } from '@/utils/subtitle'
 import toast from 'react-hot-toast'
@@ -52,14 +52,17 @@ export const useSubtitle = () => {
   const handleUploadSubtitle = useCallback(
     async (file: File) => {
       if (!socket || !isHost) return
+      const type = file.name.toLowerCase().match(/\.(srt|vtt)$/)?.[1]
+      if (type !== 'srt' && type !== 'vtt') {
+        toast.error('请选择 SRT 或 VTT 字幕文件')
+        return
+      }
 
       try {
         const text = await file.text()
-        const isSrt = file.name.endsWith('.srt')
-        const type = isSrt ? 'srt' : 'vtt'
 
         // 立即在本地生效
-        const vttContent = isSrt ? srtToVtt(text) : text
+        const vttContent = type === 'srt' ? srtToVtt(text) : text
         const url = createSubtitleUrl(vttContent)
 
         setSubtitleUrl(prev => {

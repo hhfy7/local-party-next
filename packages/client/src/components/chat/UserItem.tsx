@@ -19,52 +19,20 @@ const getStatusInfo = (
   isHost: boolean,
   host: User | undefined,
 ): StatusInfo => {
-  // 无视频时长
-  if (!user.videoDuration) {
+  if (!user.fileHash) {
+    return { color: 'bg-gray-500', icon: null, text: '等待选择' }
+  }
+  if (!isHost && host?.fileHash && user.fileHash !== host.fileHash) {
     return {
-      color: 'bg-gray-300',
-      icon: null,
-      text: '等待选择',
+      color: 'bg-amber-700',
+      icon: <WarningIcon className="ml-1 h-3 w-3 text-amber-700" />,
+      text: '视频不匹配',
     }
   }
-
-  // 我有时长且对方是普通成员（未选择视频）
-  if (!host?.videoDuration && !isHost) {
-    return {
-      color: 'bg-emerald-400',
-      icon: null,
-      text: '已就绪',
-    }
-  }
-
-  // 有 host 时长，比较差异
-  if (!isHost && host?.videoDuration) {
-    const diff = Math.abs(user.videoDuration - host.videoDuration)
-    if (user.fileSize !== host.fileSize)
-      return {
-        color: 'bg-amber-400',
-        icon: <WarningIcon className="ml-1 h-3 w-3 text-amber-500" />,
-        text: '文件大小不符',
-      }
-    if (diff < 2) {
-      return {
-        color: 'bg-emerald-400',
-        icon: null,
-        text: '已就绪',
-      }
-    }
-    return {
-      color: 'bg-amber-400',
-      icon: <WarningIcon className="ml-1 h-3 w-3 text-amber-500" />,
-      text: '时长不符',
-    }
-  }
-
-  // 我是房主且我有时长（我是基准）
   return {
-    color: 'bg-emerald-400',
+    color: 'bg-emerald-700',
     icon: null,
-    text: '基准',
+    text: isHost ? '已选片' : host?.fileHash ? '已就绪' : '已选择本地视频',
   }
 }
 
@@ -145,16 +113,16 @@ export const UserItem = ({
               <span className="font-bold text-gray-900">{user.username}</span>
               {isHost && (
                 <span className="rounded-md bg-yellow-100 px-1.5 py-0.5 text-[10px] font-bold text-yellow-700">
-                  HOST
+                  房主
                 </span>
               )}
               {isMe && (
                 <span className="rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                  ME
+                  我
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-gray-400">
+            <div className="flex items-center gap-1.5 text-xs text-gray-600">
               <span>{statusInfo.text}</span>
               {user.videoDuration && (
                 <>
@@ -169,7 +137,7 @@ export const UserItem = ({
         </div>
         <div className="flex items-center gap-2">
           {user.fileName && (
-            <div className="max-w-[100px] truncate rounded-lg bg-gray-50 px-2 py-1 text-[10px] font-medium text-gray-500">
+            <div className="max-w-[100px] truncate rounded-lg bg-gray-50 px-2 py-1 text-[10px] font-medium text-gray-700">
               {user.fileName}
             </div>
           )}
@@ -211,8 +179,8 @@ export const UserItem = ({
         </span>
 
         {isHost && (
-          <span className="ml-0.5 rounded-full border border-yellow-100 bg-yellow-50 px-1.5 py-0.5 text-[9px] font-bold tracking-tight text-yellow-600">
-            HOST
+          <span className="ml-0.5 rounded-full border border-yellow-100 bg-yellow-50 px-1.5 py-0.5 text-[9px] font-bold tracking-tight text-yellow-800">
+            房主
           </span>
         )}
 

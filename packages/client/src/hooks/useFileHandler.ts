@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FileIdentity } from '@local-party/shared/src/types'
+import { readVideoIdentity } from '@/utils/videoIdentity'
 import {
   clearVideoHandle,
   getVideoHandle,
@@ -11,10 +13,15 @@ export const useFileHandler = (roomId?: string) => {
     file: File
     url: string
     received: boolean
+    identity: FileIdentity
   } | null>(null)
   const [cachedFileHandle, setCachedFileHandle] =
     useState<FileSystemFileHandle | null>(null)
   const videoUrl = source?.url ?? null
+  const reading = useRef<AbortController | null>(null)
+  const [isReading, setIsReading] = useState(false)
+
+  useEffect(() => () => reading.current?.abort(), [])
 
   useEffect(() => {
     let active = true
@@ -35,8 +42,25 @@ export const useFileHandler = (roomId?: string) => {
     [videoUrl],
   )
 
-  const loadVideo = useCallback((file: File, received = false) => {
-    setSource({ file, url: URL.createObjectURL(file), received })
+  const loadVideo = useCallback(async (file: File, received = false) => {
+    reading.current?.abort()
+    const controller = new AbortController()
+    reading.current = controller
+    setIsReading(true)
+    try {
+      const identity = await readVideoIdentity(file, controller.signal)
+      if (controller.signal.aborted) return false
+      setSource({ file, url: URL.createObjectURL(file), received, identity })
+      return true
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.error('Video read failed:', error)
+        toast.error('无法读取所选视频')
+      }
+      return false
+    } finally {
+      if (!controller.signal.aborted) setIsReading(false)
+    }
   }, [])
 
   // Action: 选择文件 (支持 File System Access API)
@@ -65,7 +89,7 @@ export const useFileHandler = (roomId?: string) => {
           multiple: false,
         })
         const file = await handle.getFile()
-        loadVideo(file)
+        if (!(await loadVideo(file))) return
 
         // 保存句柄和文件对象
         setCachedFileHandle(handle)
@@ -100,8 +124,7 @@ export const useFileHandler = (roomId?: string) => {
       }
 
       const file = await cachedFileHandle.getFile()
-      loadVideo(file)
-      toast.success('视频已恢复', { icon: '💿' })
+      if (await loadVideo(file)) toast.success('视频已恢复', { icon: '💿' })
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return
       console.error('Video Restore Failed:', err)
@@ -112,8 +135,8 @@ export const useFileHandler = (roomId?: string) => {
   }
 
   const setVideoFile = useCallback(
-    (file: File, received = false) => {
-      loadVideo(file, received)
+    async (file: File, received = false) => {
+      if (!(await loadVideo(file, received))) return
       setCachedFileHandle(null)
       if (roomId)
         void clearVideoHandle(roomId).catch(() =>
@@ -125,7 +148,7 @@ export const useFileHandler = (roomId?: string) => {
 
   const handleInputSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.currentTarget.files?.[0]
-    if (file) setVideoFile(file)
+    if (file) void setVideoFile(file)
     e.currentTarget.value = ''
   }
 
@@ -133,6 +156,8 @@ export const useFileHandler = (roomId?: string) => {
     videoUrl,
     cachedFileHandle,
     fileObject: source?.file ?? null,
+    fileIdentity: source?.identity ?? null,
+    isReading,
     isP2PVideo: source?.received ?? false,
     pickFile,
     restoreCachedVideo,

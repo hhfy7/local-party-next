@@ -97,7 +97,9 @@ test.describe('Subtitle Sync', () => {
     // 5. Verify Sync Logic (Optional but requested)
     // 验证跳转后字幕时间轴是否匹配 (逻辑上 video.currentTime 变了，native player 就会显示对应字幕)
     // 这里我们只验证“跳转”动作本身没有报错，且字幕 track 依然存在
-    await hostPage.keyboard.press('ArrowRight') // Seek +5s
+    await hostPage
+      .getByRole('region', { name: '视频播放器' })
+      .press('ArrowRight')
     await expect(hostTrack).toBeAttached()
   })
 })

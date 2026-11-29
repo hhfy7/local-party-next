@@ -14,6 +14,7 @@ test.describe('Video Playback Controls', () => {
     await helper.injectVideoFile(VIDEO_PATH)
 
     const video = page.locator('video')
+    await expect(video).toBeVisible()
     const isPaused = await video.evaluate((v: HTMLVideoElement) => v.paused)
     if (isPaused) {
       const playBtn = page.getByRole('button', { name: /播放|play/i })
@@ -90,6 +91,7 @@ test.describe('Video Playback Controls', () => {
 
     // 2. 按右箭头（预期跳转 +5 秒）
     console.log('[测试] 按下右箭头...')
+    await page.getByRole('region', { name: '视频播放器' }).focus()
     await page.keyboard.press('ArrowRight')
 
     // 3. 等待跳转完成

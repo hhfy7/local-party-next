@@ -2,6 +2,7 @@ import { test, expect, type WebSocketRoute } from '@playwright/test'
 import { AuthHelper } from '../fixtures/auth-helper'
 import { RoomHelper } from '../fixtures/room-helper'
 import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
 
 const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
@@ -46,14 +47,41 @@ test('房主播放中跳转，成员随后打开同一文件并跟随播放、�
 
     await hostVideo.evaluate((v: HTMLVideoElement) => v.play())
     await expect(guestVideo).toHaveJSProperty('paused', false)
-    const nextFile = fileURLToPath(
-      new URL('../test-assets/video2.mp4', import.meta.url),
-    )
-    await host.injectVideoFile(nextFile)
+    const original = await readFile(videoPath)
+    // 同名同大小，内容有差异。末尾的 free box 不改变视频的可播放性。
+    const file = (marker: number) => ({
+      name: 'small-video.mp4',
+      mimeType: 'video/mp4',
+      buffer: Buffer.concat([
+        original,
+        Buffer.from([0, 0, 0, 9, 102, 114, 101, 101, marker]),
+      ]),
+    })
+    const nextVideo = file(2)
+    const hostInput = host.page.locator('#hidden-file-input')
+    const guestInput = guest.page.locator('#hidden-file-input')
+    await hostInput.setInputFiles(file(1))
+    await expect(
+      guest.page.getByRole('heading', { name: '选择房主的视频' }),
+    ).toBeVisible()
     await expect(guestVideo).toHaveJSProperty('paused', true)
-    await guest.injectVideoFile(nextFile)
+    await guestInput.setInputFiles(file(1))
+    await expect(guestVideo).toBeVisible()
+    await hostInput.setInputFiles(nextVideo)
+    await expect(
+      guest.page.getByRole('heading', { name: '选择房主的视频' }),
+    ).toBeVisible()
+    await expect(hostVideo).toHaveJSProperty('currentTime', 0)
+    const playMessages = guest.page
+      .getByText('开始了播放', { exact: true })
+      .filter({ visible: true })
+    const previousPlays = await playMessages.count()
+    await hostVideo.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(playMessages).toHaveCount(previousPlays + 1)
     await expect(guestVideo).toHaveJSProperty('paused', true)
-    await expect(guestVideo).toHaveJSProperty('currentTime', 0)
+    await guestInput.setInputFiles(nextVideo)
+    await expect(guestVideo).toBeVisible()
+    await expect(guestVideo).toHaveJSProperty('paused', false)
   } finally {
     await hostContext.close()
     await guestContext.close()

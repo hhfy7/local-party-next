@@ -24,6 +24,8 @@ export const useRoomLogic = (roomId?: string) => {
   const { currentUser, socket, connect, connected, leaveRoom } = useAppStore()
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [joinError, setJoinError] = useState('')
+  const [joining, setJoining] = useState(false)
   // 优化：使用函数式初始化，避免在 effect 中直接设置 state
   const [isAutoJoining, setIsAutoJoining] = useState(() => {
     return !!getNickname() && !useAppStore.getState().currentUser
@@ -36,15 +38,10 @@ export const useRoomLogic = (roomId?: string) => {
   }, [connect])
 
   // 2. 核心加入逻辑 (使用 useCallback 优化)
-  const handleJoin = useCallback(
+  const requestJoin = useCallback(
     (username: string, password?: string, isAuto = false) => {
-      if (!socket || !roomId) return
-
-      console.log(
-        `[Client] Joining room: "${roomId}" with username: "${username}"`,
-      )
-
-      socket.emit(
+      if (!roomId || !socket?.connected) return
+      socket.timeout(8000).emit(
         'join_room',
         {
           username,
@@ -57,10 +54,18 @@ export const useRoomLogic = (roomId?: string) => {
               : undefined,
           resumeToken: getRoomSession(roomId),
         },
-        res => {
+        (error, res) => {
           setIsAutoJoining(false)
+          if (!isAuto) setJoining(false)
+          if (error) {
+            if (isAuto) leaveRoom()
+            setJoinError('连接超时，请重新加入房间')
+            return
+          }
           if (res.success) {
-            saveNickname(username)
+            const nickname =
+              useAppStore.getState().currentUser?.username ?? username
+            saveNickname(nickname)
             saveLastRoom(roomId)
             if (!isAuto) toast.success(`欢迎加入, ${username}!`, { icon: '🎉' })
             return
@@ -68,13 +73,21 @@ export const useRoomLogic = (roomId?: string) => {
           if (isAuto) leaveRoom()
           if (res.code === 'invalid_invite') setRejectedInvite(inviteToken)
           else if (res.error === '房间不存在') setErrorMsg(res.error)
-          else if (!isAuto)
-            toast.error('加入失败: ' + (res.error || '未知错误'))
+          else if (!isAuto) setJoinError(res.error || '无法加入房间')
         },
       )
     },
     [socket, roomId, inviteToken, inviteStatus, leaveRoom],
   )
+  const handleJoin = (username: string, password?: string) => {
+    if (!socket?.connected) {
+      setJoinError('正在连接服务器，请稍后再试')
+      return
+    }
+    setJoinError('')
+    setJoining(true)
+    requestJoin(username, password)
+  }
 
   // 被移出房间后回到首页。
   useEffect(() => {
@@ -106,10 +119,10 @@ export const useRoomLogic = (roomId?: string) => {
       if (cachedName) {
         attemptedSocketId.current = socket.id
         console.log('[Auto Join] Attempting with:', cachedName)
-        handleJoin(cachedName, undefined, true)
+        requestJoin(cachedName, undefined, true)
       }
     }
-  }, [socket, connected, roomId, currentUser, handleJoin])
+  }, [socket, connected, roomId, currentUser, requestJoin])
 
   // 3. 核心创建逻辑 (用于重生)
   const handleCreate = useCallback(() => {
@@ -145,5 +158,7 @@ export const useRoomLogic = (roomId?: string) => {
     handleCreate,
     navigate,
     inviteStatus,
+    joinError,
+    joining,
   } as const
 }

@@ -22,10 +22,12 @@ it('连接变更时使用房间恢复凭据重入，每个新连接尝试一次'
   }
   const socket = {
     id: 'old',
+    connected: true,
     active: true,
     on: vi.fn(),
     off: vi.fn(),
     emit: vi.fn(),
+    timeout: vi.fn().mockReturnThis(),
   }
   localStorage.setItem('lp_client_id', oldUser.clientId)
   saveRoomSession(roomId, 'private-resume-token')
