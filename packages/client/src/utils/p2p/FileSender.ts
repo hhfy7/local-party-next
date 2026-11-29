@@ -12,13 +12,16 @@ export class FileSender {
     private file: File,
     private channel: RTCDataChannel,
     maxMessageSize: number | undefined,
-    private onProgress: (bytes: number) => void,
     private onError: (message: string) => void,
   ) {
     this.chunkSize = Math.min(
       DEFAULT_CHUNK_SIZE,
       maxMessageSize || DEFAULT_CHUNK_SIZE,
     )
+  }
+
+  get allQueued() {
+    return this.offset === this.file.size
   }
 
   start() {
@@ -37,7 +40,6 @@ export class FileSender {
         return
       }
       this.offset += chunk.byteLength
-      this.onProgress(this.offset)
       this.readNext()
     }
     this.channel.bufferedAmountLowThreshold = HIGH_WATER_MARK / 2
