@@ -30,9 +30,10 @@ export class PlaybackController {
   private blocked = false
   private waiting = false
   private remoteSeek: number | null = null
-  private remotePause = false
+  private remotePauseEvents = 0
   private appliedRate = 1
-  private remotePlay = false
+  private remotePlayEvents = 0
+  private playRequest = 0
   private latencyTimer?: ReturnType<typeof setInterval>
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
@@ -176,6 +177,7 @@ export class PlaybackController {
     const first = !this.sessionKey
     const promoted = !first && !this.host && host
     if (newSession) {
+      this.playRequest++
       this.sessionKey = sessionKey
       this.host = host
       this.lastSequence = -1
@@ -276,12 +278,18 @@ export class PlaybackController {
     if (Math.abs(video.currentTime - target) > 0.15) this.seekRemote(target)
     if (snapshot.state !== 'playing') this.pauseRemote()
     else if (video.paused) {
-      this.remotePlay = true
-      void video.play().then(this.publishFollowState, () => {
-        this.remotePlay = false
+      const request = ++this.playRequest
+      this.remotePlayEvents++
+      void video.play().then(this.publishFollowState, (error: unknown) => {
+        if (this.disposed || this.host || request !== this.playRequest) return
+        // A newer pause, seeking or source replacement can interrupt a pending
+        // native play promise. It is not an autoplay permission failure.
+        if (error instanceof DOMException && error.name === 'AbortError') return
         this.blocked = true
         this.publishFollowState()
       })
+      // A policy rejection never changes paused or queues a native play event.
+      if (video.paused) this.remotePlayEvents--
     }
   }
 
@@ -358,8 +366,9 @@ export class PlaybackController {
     this.video.currentTime = time
   }
   private pauseRemote() {
+    this.playRequest++
     if (!this.video.paused) {
-      this.remotePause = true
+      this.remotePauseEvents++
       this.video.pause()
     }
   }
@@ -389,18 +398,14 @@ export class PlaybackController {
   }
   private onPlay = () => {
     clearTimeout(this.pauseTimer)
-    if (!this.host) {
-      if (this.remotePlay) this.remotePlay = false
-      else this.detached = true
-    }
+    if (this.remotePlayEvents > 0) this.remotePlayEvents--
+    else if (!this.host) this.detached = true
     this.publishFollowState()
     if (!this.video.seeking && !this.restoration) this.send('play')
   }
   private onPause = () => {
-    if (!this.host) {
-      if (this.remotePause) this.remotePause = false
-      else if (!this.video.ended) this.detached = true
-    }
+    if (this.remotePauseEvents > 0) this.remotePauseEvents--
+    else if (!this.host && !this.video.ended) this.detached = true
     this.publishFollowState()
     if (this.restoration) {
       this.restoration.pause = false
