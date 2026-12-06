@@ -1,6 +1,6 @@
 # Docker 部署
 
-Docker Compose 启动精简 Node.js 房间服务与固定版本的 Nginx 前端。前端在 `/local-party/` 提供静态页面，将同源 `/socket.io/` 请求转发给后端；视频字节不会上传到服务器。
+Docker Compose 启动精简 Node.js 房间服务与固定版本的 Nginx 前端。前端在 `/local-party/` 提供静态页面（入口 HTML 不缓存，带内容哈希的 assets 长期缓存；不存在的资源返回 404），将同源 `/socket.io/` 请求转发给后端；视频字节不会上传到服务器。
 
 ## 质量门禁与发布
 

@@ -1,14 +1,6 @@
 # --- Build Stage ---
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS builder
 
-# 构建参数（用于版本信息注入）
-ARG GIT_COMMIT_HASH=unknown
-ARG GIT_HAS_CHANGES=false
-
-# 设置环境变量
-ENV GIT_COMMIT_HASH=$GIT_COMMIT_HASH
-ENV GIT_HAS_CHANGES=$GIT_HAS_CHANGES
-
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
@@ -19,6 +11,12 @@ RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 
 COPY packages/shared ./packages/shared
 COPY packages/client ./packages/client
+
+# Inject revision after dependency installation so releases share the frozen dependency layer.
+ARG GIT_COMMIT_HASH=unknown
+ARG GIT_HAS_CHANGES=false
+ENV GIT_COMMIT_HASH=$GIT_COMMIT_HASH
+ENV GIT_HAS_CHANGES=$GIT_HAS_CHANGES
 
 WORKDIR /app/packages/client
 RUN pnpm run build
