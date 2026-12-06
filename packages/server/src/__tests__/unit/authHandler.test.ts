@@ -147,6 +147,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'invalid_password',
         error: '密码必须是4位数字',
       })
     })
@@ -174,6 +175,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'invalid_password',
         error: '密码必须是4位数字',
       })
     })
@@ -250,6 +252,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'room_missing',
         error: '房间不存在',
       })
     })
@@ -297,6 +300,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'room_full',
         error: '房间已满 (上限8人)',
       })
     })
@@ -390,6 +394,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'wrong_password',
         error: '密码错误',
       })
     })
@@ -550,6 +555,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'banned',
         error: '您已被禁止进入此房间',
       })
     })
@@ -781,6 +787,7 @@ describe('认证处理器', () => {
       join({ roomId, username: 'Host', clientId: host.clientId }, ack)
       expect(ack).toHaveBeenCalledWith({
         success: false,
+        code: 'identity_conflict',
         error: '无法恢复原成员身份',
       })
       expect(room.users).toEqual([host])
@@ -989,6 +996,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'forbidden',
         error: '无权操作',
       })
     })
@@ -1088,6 +1096,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'room_missing',
         error: '房间不存在',
       })
     })
@@ -1135,6 +1144,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'forbidden',
         error: '权限不足：只有房主可以踢人',
       })
     })
@@ -1176,6 +1186,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'member_missing',
         error: '目标用户不存在',
       })
     })
@@ -1217,6 +1228,7 @@ describe('认证处理器', () => {
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
+        code: 'forbidden',
         error: '不能踢自己',
       })
     })

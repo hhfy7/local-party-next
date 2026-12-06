@@ -4,6 +4,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { getNickname, clearLastRoom } from '@/utils/storage'
 import { requestRoom, cancelRoomRequest } from '@/features/room/roomRequests'
 import toast from 'react-hot-toast'
+import type { Failure } from '@local-party/shared'
 
 export function useRoomLogic(roomId: string) {
   const navigate = useNavigate()
@@ -20,7 +21,7 @@ export function useRoomLogic(roomId: string) {
   const connected = useAppStore(s => s.connected)
   const currentUser = useAppStore(s => s.currentUser)
   const leaveRoom = useAppStore(s => s.leaveRoom)
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [roomError, setRoomError] = useState<Failure | null>(null)
   const [joinError, setJoinError] = useState('')
   const [joining, setJoining] = useState(false)
   const [isAutoJoining, setIsAutoJoining] = useState(
@@ -72,7 +73,7 @@ export function useRoomLogic(roomId: string) {
       if (reply.success) return
       if (auto) leaveRoom()
       if (reply.code === 'invalid_invite') setRejectedInvite(inviteToken)
-      else if (reply.error === '房间不存在') setErrorMsg(reply.error)
+      else if (reply.code === 'room_missing') setRoomError(reply)
       else setJoinError(reply.error || '无法加入房间')
     },
     [roomId, inviteToken, inviteStatus, leaveRoom],
@@ -115,7 +116,7 @@ export function useRoomLogic(roomId: string) {
   }
   return {
     isAutoJoining,
-    errorMsg,
+    roomError,
     handleJoin,
     handleCreate,
     inviteStatus,

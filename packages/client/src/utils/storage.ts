@@ -2,8 +2,8 @@ import { del, get, set } from 'idb-keyval'
 import { createRandomId } from './randomId'
 
 // 配置常量
-const NICNAME_KEY = 'lp_username'
-const NICNAME_EXPIRE_DAYS = 7
+const NICKNAME_KEY = 'lp_username'
+const NICKNAME_EXPIRE_DAYS = 7
 const VIDEO_EXPIRE_HOURS = 24
 
 interface StoredNickname {
@@ -22,24 +22,24 @@ interface StoredVideoHandle {
 export const saveNickname = (name: string) => {
   const data: StoredNickname = {
     value: name,
-    expiresAt: Date.now() + NICNAME_EXPIRE_DAYS * 24 * 60 * 60 * 1000,
+    expiresAt: Date.now() + NICKNAME_EXPIRE_DAYS * 24 * 60 * 60 * 1000,
   }
-  localStorage.setItem(NICNAME_KEY, JSON.stringify(data))
+  localStorage.setItem(NICKNAME_KEY, JSON.stringify(data))
 }
 
 export const getNickname = (): string | null => {
   try {
-    const raw = localStorage.getItem(NICNAME_KEY)
+    const raw = localStorage.getItem(NICKNAME_KEY)
     if (!raw) return null
     const data: StoredNickname = JSON.parse(raw)
 
     if (Date.now() > data.expiresAt) {
-      localStorage.removeItem(NICNAME_KEY)
+      localStorage.removeItem(NICKNAME_KEY)
       return null
     }
     return data.value
-  } catch (e) {
-    console.error('Failed to get nickname from localStorage:', e)
+  } catch {
+    localStorage.removeItem(NICKNAME_KEY)
     return null
   }
 }
@@ -74,6 +74,10 @@ export const getClientId = (): string => {
 
 export function getRoomSession(roomId: string): string | undefined {
   return localStorage.getItem('lp_session_' + roomId) ?? undefined
+}
+
+export function clearRoomSession(roomId: string) {
+  localStorage.removeItem('lp_session_' + roomId)
 }
 
 export function saveRoomSession(roomId: string, token: string) {

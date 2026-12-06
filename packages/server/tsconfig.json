@@ -5,7 +5,7 @@
     "moduleResolution": "NodeNext",
     "outDir": "./dist",
     "rootDir": "./src",
-    "noEmit": false,
+    "noEmit": true,
     "allowImportingTsExtensions": false,
     "esModuleInterop": true,
     "types": ["node"]

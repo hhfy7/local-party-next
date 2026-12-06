@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { FileIdentity } from '@local-party/shared'
+import type { FileIdentity, FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { PlaybackController } from './playback/PlaybackController'
 
@@ -9,7 +9,7 @@ export function useVideoSync(
   identity: FileIdentity | null,
 ) {
   const socket = useAppStore(s => s.socket)
-  const [manualPause, setManualPause] = useState(false)
+  const [followState, setFollowState] = useState<FollowState>('unmatched')
   const current = useRef<PlaybackController | null>(null)
   const previousUrl = useRef<string | null>(null)
 
@@ -33,7 +33,7 @@ export function useVideoSync(
       video,
       identity,
       socket,
-      setManualPause,
+      setFollowState,
     )
     current.current = controller
     controller.start()
@@ -44,5 +44,8 @@ export function useVideoSync(
   }, [videoRef, videoUrl, identity, socket])
 
   const triggerResync = useCallback(() => current.current?.resync(), [])
-  return { isManualPaused: !!identity && manualPause, triggerResync }
+  return {
+    followState: identity ? followState : ('unmatched' as const),
+    triggerResync,
+  }
 }

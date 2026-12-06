@@ -14,13 +14,11 @@ build() {
     fi
     TAG=$(git rev-parse --short HEAD)
     GIT_COMMIT_HASH=$TAG
-    GIT_COMMIT_MESSAGE=$(git log -1 --format=%s)
-    GIT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
     GIT_HAS_CHANGES=false
     if [[ -n "$(git status --porcelain)" ]]; then
         GIT_HAS_CHANGES=true
     fi
-    export TAG GIT_COMMIT_HASH GIT_COMMIT_MESSAGE GIT_BRANCH GIT_HAS_CHANGES
+    export TAG GIT_COMMIT_HASH GIT_HAS_CHANGES
     docker compose build
     echo "镜像已构建，版本 $TAG"
 }

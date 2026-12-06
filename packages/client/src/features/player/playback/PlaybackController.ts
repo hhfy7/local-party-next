@@ -3,6 +3,7 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
   FileIdentity,
+  FollowState,
   PlaybackCommand,
   PlaybackSnapshot,
 } from '@local-party/shared'
@@ -23,6 +24,7 @@ export class PlaybackController {
   private lastSequence = -1
   private lastDuration = -1
   private latencyMs = 0
+  private publishedFollow: FollowState | null = null
   private detached = false
   private blocked = false
   private waiting = false
@@ -42,7 +44,7 @@ export class PlaybackController {
     private video: HTMLVideoElement,
     private identity: FileIdentity,
     private socket: RoomSocket,
-    private onManualPause: (value: boolean) => void,
+    private onFollowState: (value: FollowState) => void,
   ) {}
 
   start() {
@@ -153,11 +155,14 @@ export class PlaybackController {
   private refresh = () => {
     if (
       this.disposed ||
-      !this.joined() ||
       this.video.readyState < 1 ||
       !Number.isFinite(this.video.duration)
     )
       return
+    if (!this.joined()) {
+      this.publishFollowState()
+      return
+    }
     const state = useAppStore.getState()
     const { media } = state
     const host = state.hostId === this.socket.id
@@ -169,6 +174,7 @@ export class PlaybackController {
       this.sessionKey = sessionKey
       this.host = host
       this.lastSequence = -1
+      this.publishedFollow = null
       this.restoration = null
       if (!host) this.video.playbackRate = 1
       this.measureLatency()
@@ -205,7 +211,7 @@ export class PlaybackController {
         else this.send('restore')
         this.promotion = false
       }
-      this.updateManualPause()
+      this.publishFollowState()
       return
     }
     const changed = this.lastRevision !== media.revision
@@ -220,7 +226,7 @@ export class PlaybackController {
       if (media.file || (changed && media.revision > 0)) this.pauseRemote()
       this.detached = false
       this.blocked = false
-      this.onManualPause(false)
+      this.publishFollowState()
       return
     }
     const snapshot = media.playback
@@ -228,7 +234,7 @@ export class PlaybackController {
     const initial = newSession || changed || this.lastSequence < 0
     this.lastSequence = snapshot.sequence
     if (this.detached || this.blocked) {
-      this.updateManualPause()
+      this.publishFollowState()
       return
     }
     if (
@@ -248,7 +254,7 @@ export class PlaybackController {
         this.seekRemote(change.time)
       } else this.video.playbackRate = change.rate
     } else this.apply(snapshot)
-    this.updateManualPause()
+    this.publishFollowState()
   }
 
   private target(snapshot: PlaybackSnapshot) {
@@ -269,10 +275,10 @@ export class PlaybackController {
     if (snapshot.state !== 'playing') this.pauseRemote()
     else if (video.paused) {
       this.remotePlay = true
-      void video.play().then(this.updateManualPause, () => {
+      void video.play().then(this.publishFollowState, () => {
         this.remotePlay = false
         this.blocked = true
-        this.updateManualPause()
+        this.publishFollowState()
       })
     }
   }
@@ -306,7 +312,7 @@ export class PlaybackController {
     if (!flags || flags.seek || flags.play || flags.pause) return
     this.restoration = null
     this.send('restore')
-    this.updateManualPause()
+    this.publishFollowState()
   }
 
   resync = () => {
@@ -316,18 +322,34 @@ export class PlaybackController {
     if (hostId === this.socket.id)
       void this.video
         .play()
-        .then(this.updateManualPause, this.updateManualPause)
+        .then(this.publishFollowState, this.publishFollowState)
     else {
       this.detached = false
       this.blocked = false
       this.apply(media.playback)
-      this.updateManualPause()
+      this.publishFollowState()
     }
   }
 
-  private updateManualPause = () => {
+  private publishFollowState = () => {
     if (this.disposed) return
-    this.onManualPause(!this.host && (this.detached || this.blocked))
+    const state = useAppStore.getState()
+    const follow: FollowState = !this.joined()
+      ? 'offline'
+      : !matchesRoomVideo(this.identity, state.media.file)
+        ? 'unmatched'
+        : this.detached
+          ? 'local'
+          : this.blocked
+            ? 'blocked'
+            : this.waiting || state.media.playback?.state === 'waiting'
+              ? 'waiting'
+              : 'following'
+    this.onFollowState(follow)
+    if (!this.host && this.joined() && this.publishedFollow !== follow) {
+      this.publishedFollow = follow
+      this.socket.emit('update_follow_state', follow)
+    }
   }
   private seekRemote(time: number) {
     this.remoteSeek = time
@@ -345,10 +367,12 @@ export class PlaybackController {
   private onWaiting = () => {
     this.waiting = true
     if (this.host) this.send('waiting')
+    else this.publishFollowState()
   }
   private onPlaying = () => {
     this.waiting = false
     if (this.host) this.send('heartbeat')
+    else this.publishFollowState()
   }
   private onEnded = () => {
     if (this.host) this.send('ended')
@@ -359,7 +383,7 @@ export class PlaybackController {
       if (this.remotePlay) this.remotePlay = false
       else this.detached = true
     }
-    this.updateManualPause()
+    this.publishFollowState()
     if (!this.video.seeking && !this.restoration) this.send('play')
   }
   private onPause = () => {
@@ -367,7 +391,7 @@ export class PlaybackController {
       if (this.remotePause) this.remotePause = false
       else if (!this.video.ended) this.detached = true
     }
-    this.updateManualPause()
+    this.publishFollowState()
     if (this.restoration) {
       this.restoration.pause = false
       this.finishRestore()
@@ -386,7 +410,7 @@ export class PlaybackController {
         Math.abs(this.video.currentTime - this.remoteSeek) > 0.05)
     ) {
       this.detached = true
-      this.updateManualPause()
+      this.publishFollowState()
     }
   }
   private onSeeked = () => {

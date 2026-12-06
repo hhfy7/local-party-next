@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, memo, type Ref } from 'react'
-import type { Subtitle } from '@local-party/shared'
+import type { Subtitle, FollowState } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
 import { VideoEmptyState } from '@/features/player/VideoEmptyState'
 
@@ -13,7 +13,7 @@ interface VideoStageProps {
   ref: Ref<HTMLVideoElement>
   isSidebarOpen: boolean
   onToggleSidebar: () => void
-  isManualPaused: boolean
+  followState: FollowState
   triggerResync: () => void
   cachedFileHandle: FileSystemFileHandle | null
   onRestore: () => void
@@ -31,7 +31,7 @@ export const VideoStage = memo(function VideoStage({
   verificationFailed,
   isSidebarOpen,
   onToggleSidebar,
-  isManualPaused,
+  followState,
   triggerResync,
   cachedFileHandle,
   onRestore,
@@ -176,17 +176,19 @@ export const VideoStage = memo(function VideoStage({
 
       <div className="relative flex h-full w-full items-center justify-center p-4 md:p-8">
         {/* --- 掉队提示按钮 (仅在手动暂停掉队时显示) --- */}
-        {isManualPaused && showVideo && (
-          <button
-            onClick={triggerResync}
-            className="absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-orange-200 bg-orange-100/90 px-3 py-1.5 text-[10px] font-bold text-orange-700 shadow-sm transition-colors hover:bg-orange-200 md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
-          >
-            <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500 md:h-2 md:w-2"></span>
-            </span>
-            本地观看 · 点击同步并播放
-          </button>
-        )}
+        {(followState === 'local' || followState === 'blocked') &&
+          showVideo && (
+            <button
+              onClick={triggerResync}
+              className="absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-orange-200 bg-orange-100/90 px-3 py-1.5 text-[10px] font-bold text-orange-700 shadow-sm transition-colors hover:bg-orange-200 md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
+            >
+              <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500 md:h-2 md:w-2"></span>
+              </span>
+              {followState === 'blocked' ? '播放受限' : '本地观看'} ·
+              点击同步并播放
+            </button>
+          )}
 
         {!showVideo && (
           <VideoEmptyState

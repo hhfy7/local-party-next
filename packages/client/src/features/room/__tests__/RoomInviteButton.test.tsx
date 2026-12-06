@@ -70,7 +70,11 @@ it.each(['unavailable', 'denied'])(
 )
 
 it('服务端拒绝时显示错误', async () => {
-  emitWithAck.mockResolvedValue({ success: false, error: '无权操作' })
+  emitWithAck.mockResolvedValue({
+    success: false,
+    code: 'forbidden',
+    error: '无权操作',
+  })
   invite()
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('无权操作'))
   expect(copy).not.toHaveBeenCalled()

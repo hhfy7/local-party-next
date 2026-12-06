@@ -1,8 +1,12 @@
+export type FollowState =
+  'following' | 'local' | 'blocked' | 'waiting' | 'offline' | 'unmatched'
+
 export interface User {
   id: string
   username: string
   clientId: string // 浏览器唯一ID
   roomId: string
+  followState?: FollowState
   videoDuration?: number // 视频时长 (秒)
   fileName?: string // 文件名
   fileSize?: number
@@ -10,6 +14,8 @@ export interface User {
 }
 
 export const MAX_MESSAGES = 100
+export const MAX_USERNAME_LEN = 12
+export const MAX_CONTENT_LEN = 200
 export const ROOM_CAPACITY = 8
 export const MAX_PARALLEL_TRANSFERS = 2
 
@@ -105,9 +111,28 @@ export interface ServerToClientEvents {
   transfer_ended: (id: string, result: TransferResult) => void
 }
 
-export type RoomReply =
-  | { success: true; roomId: string }
-  | { success: false; error: string; code?: 'invalid_invite' }
+export type ErrorCode =
+  | 'invalid_input'
+  | 'invalid_password'
+  | 'password_required'
+  | 'wrong_password'
+  | 'invalid_invite'
+  | 'room_missing'
+  | 'room_full'
+  | 'banned'
+  | 'identity_conflict'
+  | 'not_connected'
+  | 'forbidden'
+  | 'member_missing'
+  | 'busy'
+  | 'cancelled'
+  | 'timeout'
+  | 'invalid_media'
+
+export type Failure = { success: false; code: ErrorCode; error: string }
+export type Reply<T extends object = Record<never, never>> =
+  ({ success: true } & T) | Failure
+export type RoomReply = Reply<{ roomId: string }>
 
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {
@@ -124,11 +149,7 @@ export interface ClientToServerEvents {
   ) => void
   generate_invite_token: (
     data: { roomId: string },
-    callback: (res: {
-      success: boolean
-      token?: string
-      error?: string
-    }) => void,
+    callback: (res: Reply<{ token?: string }>) => void,
   ) => void
   create_room: (
     data: {
@@ -140,24 +161,22 @@ export interface ClientToServerEvents {
     callback: (res: RoomReply) => void,
   ) => void
   leave_room: () => void
-  update_nickname: (
-    nickname: string,
-    callback: (res: { success: boolean; error?: string }) => void,
-  ) => void
+  update_nickname: (nickname: string, callback: (res: Reply) => void) => void
   send_message: (
     data: { id: string; content: string },
     reply: (result: { success: boolean }) => void,
   ) => void
   update_media: (data: { file: FileIdentity | null; duration?: number }) => void
+  update_follow_state: (status: FollowState) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (
     data: { revision: number; subtitle: Subtitle | null },
-    callback: (reply: { success: boolean; error?: string }) => void,
+    callback: (reply: Reply) => void,
   ) => void
   measure_latency: (callback: () => void) => void
   kick_user: (
     data: { targetUserId: string },
-    callback: (res: { success: boolean; error?: string }) => void,
+    callback: (res: Reply) => void,
   ) => void
   clear_chat_history: () => void // 清空聊天记录 (仅房主)
 
@@ -200,3 +219,11 @@ export interface TransferFileInfo {
 export type TransferResult =
   | { status: 'completed' | 'rejected' | 'cancelled' }
   | { status: 'failed'; reason: string }
+
+export const formatDuration = (seconds: number) => {
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = Math.floor(seconds % 60)
+  const pad = (n: number) => n.toString().padStart(2, '0')
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+}

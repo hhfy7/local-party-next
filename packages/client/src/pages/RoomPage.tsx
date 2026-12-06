@@ -43,7 +43,7 @@ function RoomGate({ roomId }: { roomId: string }) {
   const joined = useAppStore(s => s.currentUser?.roomId === roomId)
   const connected = useAppStore(s => s.connected)
   const {
-    errorMsg,
+    roomError,
     isAutoJoining,
     handleJoin,
     handleCreate,
@@ -51,7 +51,7 @@ function RoomGate({ roomId }: { roomId: string }) {
     joinError,
     joining,
   } = useRoomLogic(roomId)
-  if (errorMsg === '房间不存在')
+  if (roomError?.code === 'room_missing')
     return (
       <RoomNotFoundScreen
         roomId={roomId}
@@ -60,8 +60,10 @@ function RoomGate({ roomId }: { roomId: string }) {
         pending={joining}
       />
     )
-  if (errorMsg)
-    return <ErrorScreen message={errorMsg} onBack={() => navigate('/')} />
+  if (roomError)
+    return (
+      <ErrorScreen message={roomError.error} onBack={() => navigate('/')} />
+    )
   if (isAutoJoining && !joined)
     return <LoadingScreen onBack={() => navigate('/')} />
   if (!joined)
@@ -109,7 +111,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     videoUrl,
     setVideoFile,
   } = useFileHandler(roomId)
-  const { isManualPaused, triggerResync } = useVideoSync(
+  const { followState, triggerResync } = useVideoSync(
     videoRef,
     videoUrl,
     fileIdentity,
@@ -188,7 +190,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
         verificationFailed={verificationFailed}
         isSidebarOpen={sidebarOpen}
         onToggleSidebar={toggleSidebar}
-        isManualPaused={isManualPaused}
+        followState={followState}
         triggerResync={triggerResync}
         cachedFileHandle={cachedFileHandle}
         onRestore={restoreCachedVideo}

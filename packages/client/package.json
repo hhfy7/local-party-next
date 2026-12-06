@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "eslint . ",
+    "build": "vite build",
+    "lint": "eslint . && tsc -b",
     "preview": "vite preview",
     "test:unit": "vitest",
     "test:unit:run": "vitest run",
