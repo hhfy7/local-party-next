@@ -1,0 +1,105 @@
+// Capture real production UI with independent local members and a repository test video.
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { chromium, expect } from '@playwright/test'
+import { root, startProductionServer } from '../fixtures/production-server.mjs'
+
+const directory =
+  process.env.CINEMA_SCREENSHOTS ?? join(root, 'test-results/cinema')
+await mkdir(directory, { recursive: true })
+const server = await startProductionServer()
+const browser = await chromium.launch({
+  headless: true,
+  ...(process.env.PLAYWRIGHT_CHROMIUM
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM }
+    : {}),
+})
+try {
+  const host = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    colorScheme: 'dark',
+  })
+  const theme = host.getByRole('combobox', { name: '放映室主题' })
+  const capture = async name => {
+    await host.waitForTimeout(250)
+    await host.screenshot({ path: join(directory, name + '.png') })
+  }
+  await host.goto(server.base)
+  await theme.selectOption('dark')
+  await host.waitForTimeout(500)
+  await capture('night-home')
+  await theme.selectOption('light')
+  await capture('light-home')
+  await host.getByText('创建房间', { exact: true }).click()
+  await host.getByPlaceholder('例如: Jack').fill('林')
+  await host.getByPlaceholder('例如: 周末电影').fill('周末放映室')
+  await host.getByRole('button', { name: '立即创建' }).click()
+  await host.waitForURL('**/room/*')
+  const members = []
+  for (const name of ['苏', '陈', '宁']) {
+    const guest = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    })
+    await guest.goto(host.url())
+    await guest.getByPlaceholder('例如: Jack').fill(name)
+    await guest.getByRole('button', { name: '进入聚会' }).click()
+    await expect(guest.getByRole('textbox', { name: '聊天消息' })).toBeVisible()
+    members.push(guest)
+  }
+  await expect(host.getByRole('article')).toHaveCount(4)
+  await theme.selectOption('dark')
+  await capture('night-lobby')
+  await theme.selectOption('light')
+  await capture('light-lobby')
+  const path = join(root, 'e2e/test-assets/small-video.mp4')
+  for (const page of [host, members[0], members[1]]) {
+    await page.locator('#hidden-file-input').setInputFiles(path)
+    await expect(page.locator('[data-frame-ready="true"]')).toBeVisible()
+  }
+  await expect(host.getByText('3/4 就绪')).toBeVisible()
+  const video = host.locator('video')
+  await video.evaluate(async v => {
+    v.muted = true
+    await v.play()
+    v.currentTime = 8
+  })
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(8)
+  await video.evaluate(v => v.pause())
+  for (const [page, message] of [
+    [members[0], '今晚就看这部吧。'],
+    [host, '准备好了，开始放映。'],
+    [members[1], '这段画面真好看。'],
+  ]) {
+    await page.getByRole('textbox', { name: '聊天消息' }).fill(message)
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await expect(host.getByText(message, { exact: true })).toBeVisible()
+  }
+  await capture('light-watch')
+  await theme.selectOption('dark')
+  await capture('night-watch')
+  await host.getByRole('button', { name: '收起房间侧栏' }).click()
+  await capture('night-immersive')
+  await host.keyboard.press('Escape')
+  await host.getByRole('button', { name: '分享当前视频给成员' }).click()
+  await expect(host.getByRole('dialog', { name: '分享影片' })).toBeVisible()
+  await capture('night-share')
+  await host.keyboard.press('Escape')
+  await theme.selectOption('light')
+  await host.getByRole('button', { name: '分享当前视频给成员' }).click()
+  await capture('light-share')
+  await host.keyboard.press('Escape')
+  await host.setViewportSize({ width: 390, height: 844 })
+  await theme.selectOption('dark')
+  await capture('night-mobile')
+  await theme.selectOption('light')
+  await capture('light-mobile')
+  await host.setViewportSize({ width: 320, height: 270 })
+  await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeInViewport({
+    ratio: 1,
+  })
+  await capture('short-screen')
+  console.log('Actual production screenshots:', directory)
+} finally {
+  await browser.close()
+  await server.close()
+}

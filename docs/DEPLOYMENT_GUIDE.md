@@ -1,31 +1,30 @@
 # Docker 部署
 
-Docker Compose 启动 Node.js 房间服务与 Nginx 前端。前端在 `/local-party/` 提供静态页面，将同源 `/socket.io/` 请求转发给后端。视频不会通过业务服务器传输。
+Docker Compose 启动精简 Node.js 房间服务与固定版本的 Nginx 前端。前端在 `/local-party/` 提供静态页面，将同源 `/socket.io/` 请求转发给后端；视频字节不会上传到服务器。
 
-## 构建与启动
+## 质量门禁与发布
 
-已安装 Git、Docker、Docker Compose 的服务器在仓库根目录运行：
+GitHub 工作流在 work 和 master 分支验证代码、生产 bundle 及实际容器；只有 master 的完整提交通过全部质量检查才触发 SSH 发布。服务器需要 Git、Docker、Docker Compose及 `flock`。在干净的 master 工作区，手动发布已通过相同质量门禁的完整提交：
 
 ```bash
-./deploy.sh
+DEPLOY_COMMIT=<40位通过检查的提交哈希> ./deploy.sh
 ```
 
-脚本快进更新 master，使用 Git 提交短哈希标记镜像，启动容器并等待健康检查。前端入口为 [http://localhost:3000/local-party/](http://localhost:3000/local-party/)。
+脚本使用进程锁避免并发发布，快进更新 master，核对完整提交且拒绝 dirty 工作树。按完整提交哈希标记镜像，并保留已有带标签版本。构建完成后，先请求现有后端进入排空：禁止新建房间，已有成员继续观影。如果检测到活动房间（包括房主恢复期），自动取消发布并恢复接入。首次部署至不支持排空的旧服务或明确计划维护时，先通知用户并确认会话影响，再由运维显式设置 `ALLOW_ACTIVE_ROOMS=1`。后端内存房间仍会在实际服务重启时失效。
 
-| 操作                 | 命令                                            |
-| -------------------- | ----------------------------------------------- |
-| 只更新代码并构建镜像 | `./deploy.sh build`                             |
-| 启动已存在的镜像版本 | `./deploy.sh rollback <提交短哈希>`             |
-| 查看状态和日志       | `docker compose ps`、`docker compose logs`      |
-| 清理悬空镜像         | `./deploy.sh clean`                             |
-| 测试当前本地工作树   | `TAG=local docker compose up --build -d --wait` |
+新旧前后端作为同一版本一起切换，等待两服务健康检查；失败时自动尝试恢复先前同标签镜像。发布入口 [http://localhost:3000/local-party/](http://localhost:3000/local-party/)。
 
-GitHub 工作流先执行质量检查，只在 master 对应提交检查通过后 SSH 部署；若检查期间 master 已前进，跳过本次部署，等待新提交通过检查。后端内存房间在部署、停止或崩溃后失效；两位成员需要重新进入新的房间。前后端共享当前协议，部署时一起更新。
+| 操作             | 命令                                                 |
+| ---------------- | ---------------------------------------------------- |
+| 只构建已验证版本 | `DEPLOY_COMMIT=<hash> ./deploy.sh build`             |
+| 回滚已有镜像     | `./deploy.sh rollback <TAG>`                         |
+| 查看状态和日志   | `docker compose ps`、`docker compose logs`           |
+| 清理项目悬空镜像 | `./deploy.sh clean`                                  |
+| 本机开发镜像     | `TAG=local docker compose build`（不通过发布脚本）   |
+| 独立容器 smoke   | `pnpm smoke:container <TAG>`（需项目浏览器测试环境） |
 
 ## HTTPS 与网络
 
-远程访问应使用可信 HTTPS（例如已有反向代理或 Caddy），将 `/local-party/` 与 `/socket.io/` 一起转发至前端端口 3000，并支持 WebSocket 升级。后端 4000 只供本机/容器服务，避免直接对外暴露。实际域名、证书、防火墙和适用地区的合规要求由部署环境确定。
+远程访问应使用可信 HTTPS（例如已有反向代理或 Caddy），将 `/local-party/` 与 `/socket.io/` 一起转发到前端端口 3000，并支持 WebSocket 升级。后端端口 4000 仅绑定主机回环，维护控制接口仅接收容器本机请求，不由 Nginx 对外代理。
 
-大文件 OPFS 暂存、Web Locks 与系统文件句柄要求浏览器支持相应 API 和安全上下文。普通局域网 HTTP 可以使用普通文件选择及小文件传输，但不能假定大文件磁盘接收可用。
-
-跨网络 P2P 依赖双方可用的 ICE 直连路径。当前版本不提供 TURN 中继；部署成功不意味着任意运营商、代理或防火墙都能建立直连。按 [测试与验收](TESTING.md)验证浏览器功能与可控网络场景。
+大文件 OPFS 暂存、Web Locks 与系统文件句柄要求相应浏览器能力及安全上下文。普通局域网 HTTP 可使用普通文件选择及小文件传输。跨网络 P2P 依赖可用的 ICE 直连路径；目前不提供 TURN 中继。部署成功不意味着所有 NAT、代理或防火墙环境都能直连。按[测试规范](TESTING.md)验证浏览器及可控网络场景。
