@@ -24,8 +24,16 @@ try {
   for (const asset of assets) {
     const response = await fetch(new URL(asset, base))
     assert.equal(response.status, 200)
+    assert.match(
+      response.headers.get('content-type') ?? '',
+      asset.endsWith('.css') ? /text\/css/ : /javascript/,
+    )
     assert.ok((await response.text()).length > 100)
   }
+  assert.equal(
+    (await fetch(new URL('assets/does-not-exist.js', base))).status,
+    404,
+  )
   const host = await browser.newPage(),
     member = await browser.newPage()
   const errors = []
