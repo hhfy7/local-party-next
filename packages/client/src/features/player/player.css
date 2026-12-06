@@ -192,6 +192,16 @@
   transform: translateX(-50%);
   padding: 4px 8px;
 }
+@media (max-width: 767px) and (min-height: 561px) {
+  .room-layout .video-stage-active:has(.player-captions[aria-pressed='true']) {
+    height: min(40dvh, calc(54vw + 64px));
+  }
+}
+@container (max-width: 460px) and (min-height: 128px) {
+  video::cue {
+    font-size: max(0.875rem, 4cqh);
+  }
+}
 @container (max-width: 460px) {
   .player-volume {
     width: 44px;

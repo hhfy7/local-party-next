@@ -139,7 +139,11 @@ test('ASS 双语对白在晚加入成员的当前帧显示，个人开关独立�
   page,
   browser,
 }) => {
-  const guest = await browser.newPage()
+  const guest = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
   try {
     const host = new RoomHelper(page)
     const { url } = await host.createRoom('房主')
