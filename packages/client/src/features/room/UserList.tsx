@@ -1,3 +1,4 @@
+import { ROOM_CAPACITY } from '@local-party/shared'
 import { UserItem } from '@/features/room/UserItem'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -13,7 +14,9 @@ export function UserList() {
     >
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">放映室成员</h3>
-        <span className="text-muted text-xs">{users.length}/8 在线</span>
+        <span className="text-muted text-xs">
+          {users.length}/{ROOM_CAPACITY} 在线
+        </span>
       </div>
       {users.map(user => (
         <UserItem

@@ -636,8 +636,8 @@ describe('认证处理器', () => {
       // 验证房间中用户被替换
       const roomAfter = roomStore.getRoom(roomId)
       expect(roomAfter?.users.map(user => user.id)).toEqual([
-        peer.id,
         mockSocket.id,
+        peer.id,
       ])
       expect(roomAfter?.hostId).toBe(mockSocket.id)
     })
@@ -1601,4 +1601,31 @@ describe('认证处理器', () => {
       expect(finalRoom).toBeUndefined()
     })
   })
+})
+
+it('排空维护拒绝创建新房间且保留已存在的成员', () => {
+  const browser = createMockSocket()
+  const io = createMockServer()
+  registerAuthHandlers(
+    io as unknown as Parameters<typeof registerAuthHandlers>[0],
+    browser as unknown as Parameters<typeof registerAuthHandlers>[1],
+  )
+  const create = browser.on.mock.calls.find(
+    ([name]) => name === 'create_room',
+  )?.[1]
+  const ack = vi.fn()
+  roomStore.setDraining(true)
+  try {
+    create({ roomName: '新房间', username: '用户', clientId: 'id' }, ack)
+    expect(ack).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, code: 'maintenance' }),
+    )
+  } finally {
+    roomStore.setDraining(false)
+  }
+  create({ roomName: '新房间', username: '用户', clientId: 'id' }, ack)
+  expect(ack).toHaveBeenLastCalledWith(
+    expect.objectContaining({ success: true }),
+  )
+  roomStore.deleteRoom(ack.mock.calls[ack.mock.calls.length - 1][0].roomId)
 })

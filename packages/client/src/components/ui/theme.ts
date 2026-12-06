@@ -1,7 +1,9 @@
 export type ThemePreference = 'system' | 'light' | 'dark'
 const KEY = 'lp_theme'
+let activePreference: ThemePreference | undefined
 
 export function getTheme(): ThemePreference {
+  if (activePreference) return activePreference
   try {
     const value = localStorage.getItem(KEY)
     return value === 'light' || value === 'dark' ? value : 'system'
@@ -20,6 +22,7 @@ export function applyTheme(preference: ThemePreference) {
 }
 
 export function setTheme(preference: ThemePreference) {
+  activePreference = preference
   try {
     localStorage.setItem(KEY, preference)
   } catch {

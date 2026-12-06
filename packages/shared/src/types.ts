@@ -128,6 +128,7 @@ export type ErrorCode =
   | 'cancelled'
   | 'timeout'
   | 'invalid_media'
+  | 'maintenance'
 
 export type Failure = { success: false; code: ErrorCode; error: string }
 export type Reply<T extends object = Record<never, never>> =

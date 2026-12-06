@@ -10,6 +10,7 @@ import {
   activeTransfers,
   finishTransfer,
   promoteTransfers,
+  enqueueTransfer,
 } from '../../state/transferState'
 import { appendMessage } from '../../state/chat'
 
@@ -110,7 +111,7 @@ export const registerP2PHandlers = (
       session.transfer.phase !== 'invited'
     )
       return
-    session.transfer.phase = 'queued'
+    enqueueTransfer(session.transfer)
     io.to(session.peerId).emit('transfer_queued', id)
     socket.emit('transfer_queued', id)
     promoteTransfers(io, session.room.id)

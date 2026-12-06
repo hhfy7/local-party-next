@@ -155,8 +155,7 @@ export const VideoStage = memo(function VideoStage({
               <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
                 <span className="bg-attention relative inline-flex h-1.5 w-1.5 rounded-full md:h-2 md:w-2"></span>
               </span>
-              {followState === 'blocked' ? '播放受限' : '本地观看'} ·
-              点击同步并播放
+              {followState === 'blocked' ? '播放受限' : '本地观看'} · 追赶房主
             </button>
           )}
 

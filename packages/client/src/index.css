@@ -719,6 +719,7 @@
 }
 
 .room-layout {
+  height: var(--usable-viewport-height, 100dvh);
   --sidebar-width: 330px;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
@@ -1248,6 +1249,7 @@
   outline-offset: 2px;
 }
 .immersion-button {
+  min-width: 116px;
   min-height: 38px;
   padding: 7px 12px;
   font-size: 12px;
@@ -1364,5 +1366,23 @@
   .player-rate select {
     font-size: 10px;
     padding: 3px 6px;
+  }
+}
+
+@media (max-width: 767px) and (max-height: 360px) {
+  .transfer-overlay {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    right: 4px;
+    max-height: calc(20dvh + 26px);
+    z-index: 35;
+  }
+  .transfer-overlay .room-transfer {
+    margin: 0;
+    padding: 4px 8px;
+  }
+  .transfer-overlay .room-transfer .transfer-details {
+    display: none;
   }
 }

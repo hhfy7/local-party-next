@@ -190,7 +190,20 @@ export function registerSyncHandlers(
       return
     }
     const id = user.clientId + ':' + data.id
-    if (!room.messages.some(message => message.id === id)) {
+    const receipts = (room.chatReceipts ??= new Map())
+    const now = Date.now()
+    // Keep acknowledgement IDs beyond the visible history; retries do not duplicate messages.
+    for (const [key, time] of receipts) {
+      if (now - time > 15 * 60_000) receipts.delete(key)
+      else break
+    }
+    if (
+      !receipts.has(id) &&
+      !room.messages.some(message => message.id === id)
+    ) {
+      receipts.set(id, now)
+      while (receipts.size > 2048)
+        receipts.delete(receipts.keys().next().value!)
       appendMessage(
         io,
         room,

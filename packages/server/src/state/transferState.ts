@@ -14,8 +14,14 @@ interface Transfer {
   senderId: string
   receiverId: string
   phase: 'invited' | 'queued' | 'active'
+  queueOrder?: number
 }
 export const activeTransfers = new Map<string, Transfer>()
+let queueSequence = 0
+export function enqueueTransfer(transfer: Transfer) {
+  transfer.phase = 'queued'
+  transfer.queueOrder = ++queueSequence
+}
 
 export function promoteTransfers(io: RoomServer, roomId: string) {
   const sessions = [...activeTransfers.values()].filter(
@@ -24,7 +30,9 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
   let slots =
     MAX_PARALLEL_TRANSFERS -
     sessions.filter(session => session.phase === 'active').length
-  for (const session of sessions) {
+  for (const session of sessions.sort(
+    (a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0),
+  )) {
     if (slots <= 0) break
     if (session.phase !== 'queued') continue
     slots--

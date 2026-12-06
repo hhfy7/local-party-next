@@ -3,6 +3,7 @@ import { RECEIVE_WINDOW } from './FileReceiver'
 // Bound both the browser queue and bytes not yet written by the receiver.
 const HIGH_WATER_MARK = 512 * 1024
 const DEFAULT_CHUNK_SIZE = 64 * 1024
+const MAX_NEGOTIATED_CHUNK_SIZE = 256 * 1024
 
 export class FileSender {
   private offset = 0
@@ -17,10 +18,9 @@ export class FileSender {
     maxMessageSize: number | undefined,
     private onError: (message: string) => void,
   ) {
-    this.chunkSize = Math.min(
-      DEFAULT_CHUNK_SIZE,
-      maxMessageSize || DEFAULT_CHUNK_SIZE,
-    )
+    this.chunkSize = maxMessageSize
+      ? Math.min(MAX_NEGOTIATED_CHUNK_SIZE, maxMessageSize)
+      : DEFAULT_CHUNK_SIZE
   }
 
   acknowledge(bytes: number) {
@@ -81,6 +81,7 @@ export class FileSender {
           Math.min(
             this.chunkSize,
             RECEIVE_WINDOW - (this.offset - this.acknowledged),
+            HIGH_WATER_MARK - this.channel.bufferedAmount,
           ),
       ),
     )

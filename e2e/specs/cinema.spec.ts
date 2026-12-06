@@ -63,3 +63,51 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     }
   })
 }
+
+test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page }) => {
+  await page.goto('/')
+  const theme = page.getByRole('combobox', { name: '放映室主题' })
+  for (const mode of ['light', 'dark']) {
+    await theme.selectOption(mode)
+    const scores = await page.evaluate(() => {
+      const css = getComputedStyle(document.documentElement)
+      const luminance = (color: string) => {
+        const channels = color
+          .trim()
+          .slice(1)
+          .match(/.{2}/g)!
+          .map(part => parseInt(part, 16) / 255)
+          .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        return (
+          0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+        )
+      }
+      const pairs = [
+        ['body', 'page'],
+        ['muted', 'page'],
+        ['body', 'panel'],
+        ['muted', 'raised'],
+        ['on-accent', 'accent'],
+        ['accent', 'accent-soft'],
+        ['ready', 'ready-soft'],
+        ['attention', 'attention-soft'],
+        ['danger', 'danger-soft'],
+      ]
+      return pairs.map(([fg, bg]) => {
+        const [a, b] = [fg, bg].map(name =>
+          luminance(css.getPropertyValue('--' + name)),
+        )
+        return {
+          fg,
+          bg,
+          ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        }
+      })
+    })
+    for (const score of scores)
+      expect(
+        score.ratio,
+        `${mode} ${score.fg}/${score.bg}`,
+      ).toBeGreaterThanOrEqual(4.5)
+  }
+})

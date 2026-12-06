@@ -1,3 +1,4 @@
+import { MAX_USERNAME_LEN } from '@local-party/shared'
 import { useState, type FormEvent } from 'react'
 import { BackIcon, EyeIcon, EyeOffIcon } from '@/components/icons'
 import { getNickname } from '@/utils/storage'
@@ -81,7 +82,7 @@ export function JoinModal({
             <input
               id="join-nickname"
               type="text"
-              maxLength={12}
+              maxLength={MAX_USERNAME_LEN}
               autoComplete="nickname"
               className={fieldStyle}
               placeholder="例如: Jack"

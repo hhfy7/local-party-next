@@ -2,6 +2,7 @@ import type { RoomState } from './RoomState'
 import { ROOM_CAPACITY, type User } from '@local-party/shared'
 
 const rooms = new Map<string, RoomState>()
+let draining = false
 const membership = new Map<string, string>()
 const cleanupTimers = new Map<string, NodeJS.Timeout>()
 export const hostTransferTimers = new Map<
@@ -11,6 +12,14 @@ export const hostTransferTimers = new Map<
 const EMPTY_ROOM_TTL = 5 * 60 * 1000
 
 export const roomStore = {
+  isDraining: () => draining,
+  setDraining: (value: boolean) => {
+    draining = value
+  },
+  activeRoomCount: () =>
+    [...rooms.values()].filter(
+      room => room.users.length > 0 || hostTransferTimers.has(room.id),
+    ).length,
   getRoom: (roomId: string) => rooms.get(roomId),
 
   createRoom(room: RoomState) {
@@ -22,6 +31,9 @@ export const roomStore = {
     )
       throw new Error('Invalid room members')
     roomStore.deleteRoom(room.id)
+    room.memberOrder = new Map(
+      room.users.map((user, index) => [user.clientId, index]),
+    )
     rooms.set(room.id, room)
     for (const user of room.users) membership.set(user.id, room.id)
     return room
@@ -34,7 +46,12 @@ export const roomStore = {
       membership.has(user.id)
     )
       throw new Error('Invalid room membership')
+    const order = (room.memberOrder ??= new Map())
+    if (!order.has(user.clientId)) order.set(user.clientId, order.size)
     room.users.push(user)
+    room.users.sort(
+      (a, b) => (order.get(a.clientId) ?? 0) - (order.get(b.clientId) ?? 0),
+    )
     membership.set(user.id, room.id)
   },
 

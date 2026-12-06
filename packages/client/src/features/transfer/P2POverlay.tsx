@@ -14,7 +14,7 @@ export function P2POverlay({
   const views = useStore(viewStore, state => state.views)
   if (!views.length) return null
   return (
-    <div className="z-30 flex max-h-[30dvh] shrink-0 flex-col gap-2 overflow-y-auto md:absolute md:top-4 md:left-4 md:max-h-[80dvh]">
+    <div className="transfer-overlay z-30 flex max-h-[30dvh] shrink-0 flex-col gap-2 overflow-y-auto md:absolute md:top-4 md:left-4 md:max-h-[80dvh]">
       {views.map(view =>
         view.phase === 'invited' ? (
           <TransferConfirmModal

@@ -183,7 +183,10 @@ export const VideoPlayer = memo(function VideoPlayer({
         controls
         playsInline
         controlsList="nodownload"
-        preload="auto"
+        preload="metadata"
+        onLoadedMetadata={event => {
+          event.currentTarget.preload = 'auto'
+        }}
         onLoadedData={() => setFrameReady(true)}
         onError={onError}
       >
