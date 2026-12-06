@@ -23,7 +23,6 @@
   --animate-fade-in-up: fadeInUp 0.18s var(--ease-smooth) forwards;
 
   --animate-message-in: messageIn 0.15s var(--ease-smooth) forwards;
-  --animate-video-ping: videoPing 0.3s ease-out forwards;
 
   @keyframes fadeIn {
     0% {
@@ -54,22 +53,6 @@
     100% {
       opacity: 1;
       transform: translateY(0) scale(1);
-    }
-  }
-
-  /* 视频点击反馈 (放大淡出) */
-  @keyframes videoPing {
-    0% {
-      opacity: 0;
-      transform: scale(0.5);
-    }
-    30% {
-      opacity: 1;
-      transform: scale(1.1);
-    }
-    100% {
-      opacity: 0;
-      transform: scale(1.5);
     }
   }
 }
@@ -853,34 +836,6 @@
 .cinema-player[data-frame-ready='true'] .player-curtain::after {
   transform: scaleY(0);
 }
-.player-rate {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  z-index: 25;
-  background: #101210dc;
-  color: #f5f2ed;
-  border: 1px solid #ffffff30;
-  border-radius: 8px;
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-}
-.player-rate select {
-  padding: 7px 10px;
-  color: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  background: transparent;
-}
-.player-rate option {
-  background: #1c1f1b;
-  color: #f5f2ed;
-}
-.player-rate:focus-within {
-  outline: 2px solid #f5c586;
-  outline-offset: 2px;
-}
 .room-transfer[data-phase='connecting']::before {
   content: '';
   position: absolute;
@@ -960,18 +915,6 @@
     opacity: 0;
   }
 }
-@media (max-width: 767px) and (max-height: 360px) {
-  .player-rate {
-    top: 4px;
-    right: 4px;
-    min-height: 24px;
-  }
-  .player-rate select {
-    font-size: 10px;
-    padding: 3px 6px;
-  }
-}
-
 @media (max-width: 767px) and (max-height: 360px) {
   .transfer-overlay {
     position: absolute;
