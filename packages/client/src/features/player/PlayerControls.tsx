@@ -165,6 +165,7 @@ export function PlayerControls({
         </select>
         {captions !== null && (
           <Tool
+            className="player-captions"
             icon="captions"
             label="显示字幕"
             pressed={captions}

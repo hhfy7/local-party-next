@@ -27,6 +27,17 @@ test.describe('Video Playback Controls', () => {
   }) => {
     const guest = await browser.newPage()
     try {
+      for (const client of [page, guest]) {
+        const cdp = await client.context().newCDPSession(client)
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+        await cdp.send('Network.enable')
+        await cdp.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: 80,
+          downloadThroughput: 5 * 1024 ** 2,
+          uploadThroughput: 2 * 1024 ** 2,
+        })
+      }
       const member = new RoomHelper(guest)
       await member.joinRoom(page.url(), '成员', true)
       await member.injectVideoFile(testVideo)
@@ -64,8 +75,13 @@ test.describe('Video Playback Controls', () => {
       await expect(seeks).toHaveCount(count + 1)
       await expect(video).toHaveAttribute('data-seeks', String(initial + 1))
       await expect
-        .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
-        .toBeGreaterThan(19)
+        .poll(() =>
+          gv.evaluate(
+            (v: HTMLVideoElement) =>
+              !v.seeking && v.readyState >= 3 && v.currentTime > 19,
+          ),
+        )
+        .toBe(true)
       for (const element of [video, gv]) {
         await expect(element).toHaveJSProperty('paused', false)
         await expect(element).toHaveAttribute('data-toggles', '0')

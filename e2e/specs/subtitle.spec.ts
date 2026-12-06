@@ -174,6 +174,15 @@ Dialogue: 0,0:00:05.12,0:00:09.50,Default,,0,0,0,,{\an8}你好, 世界\NHello, w
         )
         .toEqual([5.12, 9.5, 5, '你好, 世界\nHello, world'])
     }
+    await page.getByRole('button', { name: '暂停', exact: true }).click()
+    for (const p of [page, guest]) {
+      const controls = p.getByRole('group', { name: '播放控制' })
+      const captions = p.getByRole('button', { name: '显示字幕' })
+      await captions.hover()
+      const bar = (await controls.boundingBox())!
+      const movie = (await p.locator('video').boundingBox())!
+      expect(movie.y + movie.height).toBeLessThanOrEqual(bar.y + 1)
+    }
     await guest.getByRole('button', { name: '显示字幕' }).click()
     await expect(
       guest.getByRole('button', { name: '显示字幕' }),

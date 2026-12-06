@@ -1,5 +1,7 @@
 .cinema-player {
   container-type: size;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   --player-ink: #faf9f5;
   --player-accent: #f5cd8c;
 }
@@ -53,6 +55,22 @@
   background: linear-gradient(transparent, #090b0ada 55%, #090b0af5);
   color: var(--player-ink);
   transition: opacity 160ms ease;
+  pointer-events: none;
+}
+.cinema-player > video {
+  grid-row: 1;
+  min-height: 0;
+}
+/* Keep the native cue area clear, including multiline and positioned cues. */
+.cinema-player:has(.player-captions[aria-pressed='true']) .player-controls {
+  position: relative;
+  grid-row: 2;
+  padding-top: 0;
+  background: #090b0a;
+}
+.cinema-player[data-idle='true']:has(.player-captions[aria-pressed='true'])
+  .player-controls:not(:has(:focus-visible)):not(:has(:active)):not(:hover) {
+  position: absolute;
 }
 .cinema-player[data-idle='true'] .player-picture {
   cursor: none;
@@ -66,6 +84,11 @@
   display: flex;
   align-items: center;
   gap: 3px;
+}
+.player-tools button,
+.player-tools select,
+.player-controls input {
+  pointer-events: auto;
 }
 .player-tools button,
 .player-tools select {
@@ -181,7 +204,7 @@
     min-width: 29px;
   }
 }
-@container (max-height: 125px) {
+@container (max-height: 170px) {
   .player-controls {
     display: flex;
     align-items: center;
