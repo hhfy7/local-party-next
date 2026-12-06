@@ -1,35 +1,18 @@
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { getTheme, setTheme, type ThemePreference } from './theme'
 
-export function Brand({ compact = false }: { compact?: boolean }) {
+export function Brand() {
   return (
     <div className="cinema-brand" aria-label="Local Party · Private Cinema">
       <span className="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 32 32" fill="none">
-          <rect
-            x="5"
-            y="8"
-            width="22"
-            height="17"
-            rx="3"
-            stroke="currentColor"
-            strokeWidth="2"
-          />
-          <path
-            d="m5 17 22-9M11 21h10"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          <path d="m15 12 4 3-4 3z" fill="currentColor" />
+          <path d="M3 8h11l-4 16H0L3 8Z" fill="#D78450" />
+          <path d="M14 8h9l-4 16h-9l4-16Z" fill="#E9BA72" />
+          <path d="M23 8h9l-4 16h-9l4-16Z" fill="#669788" />
         </svg>
       </span>
-      {!compact && (
-        <span>
-          <strong>Local Party</strong>
-          <small>PRIVATE CINEMA</small>
-        </span>
-      )}
+      <strong>Local Party</strong>
     </div>
   )
 }
@@ -38,15 +21,10 @@ export function ThemeControl() {
   const [theme, changeTheme] = useState(getTheme)
   return (
     <label className="theme-control" title="放映室主题">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path
-          d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-        <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.5" />
-      </svg>
+      <ControlIcon
+        key={theme}
+        name={theme === 'system' ? 'system' : theme === 'dark' ? 'moon' : 'sun'}
+      />
       <select
         aria-label="放映室主题"
         value={theme}

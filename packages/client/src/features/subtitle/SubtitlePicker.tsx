@@ -1,3 +1,4 @@
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useRef } from 'react'
 
 export function SubtitlePicker({
@@ -27,13 +28,12 @@ export function SubtitlePicker({
         type="button"
         disabled={disabled}
         onClick={() => input.current?.click()}
-        className="border-line bg-panel text-body hover:border-accent hover:text-accent min-h-11 w-full rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50"
+        className="media-tool"
+        aria-label={name ? `更换字幕 · ${name}` : '上传字幕 (CC)'}
+        title={name ? `更换字幕 · ${name}` : '上传字幕 (CC)'}
       >
-        {name ? (
-          <span className="block truncate">更换字幕 · {name}</span>
-        ) : (
-          '上传字幕 (CC)'
-        )}
+        <ControlIcon name="captions" />
+        <span>{name || '字幕'}</span>
       </button>
     </>
   )

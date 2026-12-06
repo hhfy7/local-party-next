@@ -39,7 +39,9 @@ for (const scenario of [
       await helper.injectVideoFile('e2e/test-assets/small-video.mp4')
       if (scenario.viewport.width < 768)
         await host.getByRole('button', { name: '设置', exact: true }).click()
-      await expect(host.getByText('上传字幕 (CC)')).toBeVisible()
+      await expect(
+        host.getByRole('button', { name: '上传字幕 (CC)' }),
+      ).toBeVisible()
     } finally {
       await Promise.all([host.close(), guest.close()])
     }

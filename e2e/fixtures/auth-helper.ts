@@ -97,10 +97,14 @@ export class AuthHelper extends RoomHelper {
   async verifyIdentity(isHost: boolean) {
     if (isHost) {
       // 房主应该能看到特定的控制元素，比如 "上传字幕"
-      await expect(this.page.getByText('上传字幕 (CC)')).toBeVisible()
+      await expect(
+        this.page.getByRole('button', { name: '上传字幕 (CC)' }),
+      ).toBeVisible()
     } else {
       // 访客不应该看到
-      await expect(this.page.getByText('上传字幕 (CC)')).toBeHidden()
+      await expect(
+        this.page.getByRole('button', { name: '上传字幕 (CC)' }),
+      ).toBeHidden()
     }
   }
 }

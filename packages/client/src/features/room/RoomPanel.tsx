@@ -3,7 +3,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { MobileTabs } from '@/features/room/MobileTabs'
 import { UserList } from './UserList'
-import { NameEditor } from './NameEditor'
+import { NameEditor, EditNameButton } from './NameEditor'
 import { VideoActions } from '@/features/player/VideoActions'
 
 const desktopQuery = '(min-width: 768px)'
@@ -42,6 +42,8 @@ export function RoomPanel({
   onSave,
 }: Props) {
   const [tab, setTab] = useState<'chat' | 'users' | 'info'>('chat')
+  const [editingName, setEditingName] = useState(false)
+  const editName = () => setEditingName(true)
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop)
   const user = useAppStore(s => s.currentUser)
   const host = useAppStore(s => s.hostId)
@@ -59,21 +61,23 @@ export function RoomPanel({
       <div
         className={`panel-content pb-safe flex min-h-0 flex-1 flex-col ${tab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'} md:overflow-y-auto`}
       >
-        {user && (
+        {user && !desktop && (
           <div
             className={`${showInfo ? 'block' : 'hidden'} shrink-0 px-4 pt-3 md:block`}
           >
-            <NameEditor nickname={user.username} />
+            <div className="border-line flex items-center justify-between border-b py-1">
+              <span>{user.username}</span>
+              <EditNameButton onClick={editName} />
+            </div>
           </div>
         )}
         <div
           className={`${tab === 'users' ? 'block' : 'hidden'} md:block md:max-h-[36%] md:overflow-y-auto`}
         >
-          <UserList />
+          <UserList editName={desktop ? editName : undefined} />
         </div>
         <div className="border-line hidden items-center justify-between border-t px-4 py-2 md:flex">
           <h3 className="text-sm font-semibold">聊天</h3>
-          <span className="text-muted text-xs">私密消息</span>
         </div>
         <ChatPanel
           className={`${tab === 'chat' ? 'flex' : 'hidden'} flex-1 md:flex md:min-h-24`}
@@ -92,10 +96,15 @@ export function RoomPanel({
             showSaveFilePicker={onSave}
             pickFile={onPick}
             fileObject={file}
-            onShare={onShare}
           />
         </div>
       </div>
+      {user && editingName && (
+        <NameEditor
+          nickname={user.username}
+          close={() => setEditingName(false)}
+        />
+      )}
     </aside>
   )
 }

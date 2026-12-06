@@ -147,3 +147,40 @@ test('中文输入法组合时 Enter 不提交，完成输入后只发送一次'
   await expect(page.getByText('今晚', { exact: true })).toBeVisible()
   await expect(page.locator('[data-message-id]')).toHaveCount(1)
 })
+
+test('首页切换候场画面，选择随本标签进入放映室，选片后交还舞台', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const dune = page.getByRole('button', { name: '选择沙丘候场画面' })
+  await dune.focus()
+  await dune.press('Enter')
+  await expect(dune).toHaveAttribute('aria-pressed', 'true')
+  const image = await dune.locator('img').getAttribute('src')
+  const helper = new RoomHelper(page)
+  await helper.createRoom('观众')
+  await expect(page.locator('.lobby-still')).toHaveAttribute('src', image!)
+  await helper.injectVideoFile(videoPath)
+  await expect(page.locator('.lobby-still')).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: '更换视频', exact: true }),
+  ).toHaveCount(1)
+  await expect(
+    page.getByRole('button', { name: '分享当前视频给成员' }),
+  ).toHaveCount(1)
+  await expect(
+    page.locator('.cinema-main').getByRole('button', { name: /换片|分享/ }),
+  ).toHaveCount(0)
+})
+
+test('编辑昵称时改变布局，草稿与保存操作仍可用', async ({ page }) => {
+  await new RoomHelper(page).createRoom('原昵称')
+  await page.getByRole('button', { name: '修改昵称' }).click()
+  const field = page.getByRole('textbox', { name: '昵称', exact: true })
+  await field.fill('新昵称')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(field).toHaveValue('新昵称')
+  await page.getByRole('button', { name: '保存昵称' }).click()
+  await page.getByRole('button', { name: '成员', exact: true }).click()
+  await expect(page.getByRole('article', { name: '新昵称' })).toBeVisible()
+})
