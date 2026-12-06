@@ -1,6 +1,6 @@
 # 测试与验收
 
-首次运行浏览器测试前执行 `pnpm test:install`。测试使用项目固定版本的 Chromium；P2P 使用完整 Chromium 无头模式，其他 E2E 使用 headless shell。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
+首次运行浏览器测试前执行 `pnpm test:install`。测试使用项目固定版本的 Chromium；所有浏览器 E2E 使用项目固定的完整 Chromium 无头模式。默认单 worker，避免并行的八人解码与性能测试互相影响稳定播放采样。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
 
 | 命令                               | 验证                                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------------ |
@@ -31,4 +31,6 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 - `pnpm smoke:production` 使用真实生产 bundle，验证入口及 JS/CSS、深链路、Socket 建房/加入、聊天确认、刷新恢复；环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
 - 构建同标签的两张 Docker 镜像后，`pnpm smoke:container <TAG>` 启动独立临时网络、随机本机端口和测试容器，使用真实 Nginx 与 Node 服务执行同一 smoke，完成后只删除测试容器及网络。
 - `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf:room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf:combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。
-- 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 指定用于非 P2P 浏览器测试；真实 P2P 使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。
+- 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试；质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。
+
+`pnpm review:cinema` 从生产包创建真实四人房间、加载本地影片并拍摄双主题入口、候场、观影、分享、沉浸、手机及极短屏。可通过 `CINEMA_SCREENSHOTS` 指定输出目录、`CINEMA_VIDEO` 指定本地演示视频（默认工程的测试 MP4）。截图是实际浏览器结果，不作为跨系统像素比对门禁。

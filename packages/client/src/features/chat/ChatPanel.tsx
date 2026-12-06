@@ -138,6 +138,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   const input = useRef<HTMLInputElement>(null)
   const [hasText, setHasText] = useState(false)
   const pendingGuard = useRef(false)
+  const composing = useRef(false)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const retry = useRef<{ id: string; content: string } | null>(null)
@@ -155,7 +156,8 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
       !draft.trim() ||
       !socket?.connected ||
       !connected ||
-      pendingGuard.current
+      pendingGuard.current ||
+      composing.current
     )
       return
     pendingGuard.current = true
@@ -218,8 +220,17 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
           maxLength={MAX_CONTENT_LEN}
           ref={input}
           onChange={e => setHasText(Boolean(e.currentTarget.value.trim()))}
+          onCompositionStart={() => {
+            composing.current = true
+          }}
+          onCompositionEnd={() => {
+            composing.current = false
+          }}
           onKeyDown={event => {
-            if (event.key === 'Enter' && event.nativeEvent.isComposing)
+            if (
+              event.key === 'Enter' &&
+              (event.nativeEvent.isComposing || composing.current)
+            )
               event.preventDefault()
           }}
           placeholder="聊点什么..."

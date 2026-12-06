@@ -5,9 +5,6 @@ import { fileURLToPath } from 'node:url'
 import { RoomHelper } from '../fixtures/room-helper'
 import { sizedVideo } from '../fixtures/sized-video'
 
-// 文件传输使用完整 Chromium 的 WebRTC 网络栈。
-test.use({ channel: 'chromium' })
-
 const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )

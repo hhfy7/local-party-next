@@ -113,8 +113,22 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，主动本地观看�
       await expect
         .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
         .toBeCloseTo(2, 1)
+      await expect
+        .poll(() =>
+          gv.evaluate((v: HTMLVideoElement) => v.readyState >= 3 && !v.seeking),
+        )
+        .toBe(true)
       await hv.evaluate((v: HTMLVideoElement) => v.play())
       await expect(gv).toHaveJSProperty('paused', false)
+      await expect
+        .poll(async () => {
+          const [a, b] = await Promise.all([
+            hv.evaluate((v: HTMLVideoElement) => v.currentTime),
+            gv.evaluate((v: HTMLVideoElement) => v.currentTime),
+          ])
+          return Math.abs(a - b)
+        })
+        .toBeLessThanOrEqual(0.25)
       await gv.evaluate((v: HTMLVideoElement) => {
         v.dataset.seeks = '0'
         v.onseeking = () => {

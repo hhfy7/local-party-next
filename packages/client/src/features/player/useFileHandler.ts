@@ -62,18 +62,21 @@ export function useFileHandler(roomId?: string) {
   const intent = useRef(0)
   const generation = useRef(0)
   const getGeneration = useCallback(() => generation.current, [])
+  const invalidateSource = useCallback(() => {
+    intent.current++
+    generation.current++
+  }, [])
 
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      intent.current++
-      generation.current++
+      invalidateSource()
       resource.current?.controller.abort()
       if (resource.current) retire(resource.current)
       resource.current = null
     }
-  }, [])
+  }, [invalidateSource])
 
   useEffect(() => {
     let active = true
@@ -219,13 +222,12 @@ export function useFileHandler(roomId?: string) {
   }
 
   const cancelVerification = useCallback(() => {
-    intent.current++
-    generation.current++
+    invalidateSource()
     if (resource.current) retire(resource.current)
     resource.current = null
     setSource(null)
     setVerifiedBytes(0)
-  }, [])
+  }, [invalidateSource])
   const saveFile = useCallback(async (file: File) => {
     const current = resource.current
     if (!current || current.file !== file) return
