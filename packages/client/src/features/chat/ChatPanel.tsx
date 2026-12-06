@@ -26,7 +26,7 @@ const Message = memo(function Message({
         className={`flex justify-center ${animate ? 'animate-message-in' : ''}`}
       >
         <span
-          className={`flex flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1 text-xs ${highlighted ? 'border-line bg-accent-soft text-accent' : 'border-line bg-raised text-muted'}`}
+          className={`flex flex-wrap items-center gap-1.5 px-2 py-1 text-xs ${highlighted ? 'text-accent' : 'text-muted'}`}
         >
           <span className="font-mono text-[10px]">{time}</span>
           {message.username && (
@@ -49,12 +49,12 @@ const Message = memo(function Message({
         </span>
       )}
       <div
-        className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words shadow-sm ${own ? 'bg-accent text-on-accent rounded-tr-none' : 'border-line bg-panel text-body rounded-tl-none border'}`}
+        className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words ${own ? 'bg-accent-soft text-accent rounded-tr-none' : 'border-line bg-panel text-body rounded-tl-none border'}`}
       >
         <span>{message.content}</span>
         <time
           dateTime={new Date(message.timestamp).toISOString()}
-          className={`mt-1 block text-right text-[10px] ${own ? 'text-on-accent' : 'text-muted'}`}
+          className={`mt-1 block text-right text-[10px] ${own ? 'text-accent' : 'text-muted'}`}
         >
           {time}
         </time>

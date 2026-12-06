@@ -1,3 +1,4 @@
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 
 interface Props {
@@ -11,7 +12,6 @@ interface Props {
   fileObject: File | null
   showSaveFilePicker: (file: File) => void
   pickFile: () => void
-  onShare: () => void
 }
 
 export function VideoActions({
@@ -25,16 +25,10 @@ export function VideoActions({
   fileObject,
   showSaveFilePicker,
   pickFile,
-  onShare,
 }: Props) {
   if (!hasVideo) return null
-  const action =
-    'min-h-11 w-full rounded-xl border border-line bg-panel px-3 text-sm font-semibold text-body transition-colors hover:bg-accent-soft hover:text-accent disabled:text-disabled'
   return (
-    <section
-      aria-label="视频操作"
-      className="border-line bg-panel flex shrink-0 flex-col gap-2 border-t p-4"
-    >
+    <section aria-label="视频操作" className="media-tools">
       {isHost && (
         <SubtitlePicker
           name={subtitleName}
@@ -43,34 +37,30 @@ export function VideoActions({
         />
       )}
       {isHost && subtitleName && (
-        <button type="button" className={action} onClick={onRemoveSubtitle}>
+        <button type="button" className="media-tool" onClick={onRemoveSubtitle}>
           移除字幕
         </button>
       )}
-      {isHost && (
+      {isP2PVideo && fileObject && (
         <button
           type="button"
-          disabled={!canShare}
-          onClick={onShare}
-          className={action + ' md:hidden'}
+          onClick={() => showSaveFilePicker(fileObject)}
+          className="media-tool"
         >
-          分享视频给成员
+          <ControlIcon name="download" />
+          保存视频
         </button>
       )}
-      <div className="flex flex-col gap-2 md:flex-row">
-        {isP2PVideo && fileObject && (
-          <button
-            type="button"
-            onClick={() => showSaveFilePicker(fileObject)}
-            className={action}
-          >
-            保存视频
-          </button>
-        )}
-        <button type="button" onClick={pickFile} className={action}>
-          更换视频
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={pickFile}
+        title="更换视频"
+        aria-label="更换视频"
+        className="media-tool"
+      >
+        <ControlIcon name="replace" />
+        换片
+      </button>
     </section>
   )
 }

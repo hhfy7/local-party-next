@@ -73,9 +73,7 @@ export function LandingPage() {
       <header className="cinema-topbar">
         <Brand />
         <div className="flex items-center gap-3">
-          <StatusBadge tone={connected ? 'ready' : 'attention'}>
-            {connected ? '服务器已就绪' : '正在连接'}
-          </StatusBadge>
+          {!connected && <StatusBadge tone="attention">正在连接</StatusBadge>}
           <ThemeControl />
         </div>
       </header>
@@ -83,18 +81,13 @@ export function LandingPage() {
         <div className="home-content">
           {view === 'menu' ? (
             <section className="home-intro">
-              <p className="cinema-eyebrow">
-                <span /> A CINEMA OF YOUR OWN
-              </p>
-              <h1 className="home-title">
-                隔着距离，
+              <h1 className="home-title" lang="en">
+                Private
                 <br />
-                <em>共享一帧。</em>
+                <em>cinema.</em>
               </h1>
               <p className="home-description">
-                和想一起看电影的人，开启一间私人的放映室。
-                <br className="hidden sm:block" />
-                原始画质、本地播放、同步观影。距离不再是散场的理由。
+                选一部本地影片，和朋友同步观看。
               </p>
               <div className="home-actions">
                 <Button variant="primary" onClick={() => switchView('create')}>
@@ -134,18 +127,6 @@ export function LandingPage() {
                   </button>
                 </div>
               )}
-              <div className="home-promises">
-                <span>
-                  01 <b>私密房间</b>
-                </span>
-                <span>
-                  02 <b>原始画质</b>
-                </span>
-                <span>
-                  03 <b>最多 {ROOM_CAPACITY} 人</b>
-                </span>
-              </div>
-              <p className="home-note">影片留在设备上，不上传至业务服务器。</p>
             </section>
           ) : (
             <section className="home-form border-line bg-panel w-full max-w-md rounded-2xl border p-5 shadow-sm md:p-8">
@@ -265,8 +246,8 @@ export function LandingPage() {
         <CinemaArtwork />
       </div>
       <footer className="home-footer">
-        <span>LOCAL PARTY NEXT</span>
-        <span>为每一场相聚而设计 · 私人影院</span>
+        <span>影片仅在设备之间分享</span>
+        <span>每间放映室最多 {ROOM_CAPACITY} 人</span>
       </footer>
     </main>
   )

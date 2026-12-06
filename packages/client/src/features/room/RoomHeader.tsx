@@ -1,3 +1,4 @@
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import {
@@ -70,9 +71,10 @@ export function RoomHeader({ onLeave }: { onLeave: () => void }) {
           variant="quiet"
           className="leave-button"
           aria-label="离开房间"
+          title="离开房间"
           onClick={onLeave}
         >
-          离开
+          <ControlIcon name="leave" />
         </Button>
       </div>
       {clear && host && (

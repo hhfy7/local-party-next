@@ -28,17 +28,11 @@ export function SharePicker({
   const targets = eligible.filter(u => selected.has(u.id)).map(u => u.id)
   return (
     <Dialog title="分享影片" onCancel={onCancel} sheet>
-      <p className="cinema-eyebrow mb-2">DIRECT SHARE · 原始画质</p>
       <p className="font-semibold break-all">{file.fileName}</p>
       <p className="text-muted mt-1 text-xs">
         {formatFileSize(file.fileSize)} · 完整身份已验证
       </p>
-      <div className="share-connection" aria-hidden="true">
-        <span>我</span>
-        <i />
-        <span>{targets.length}</span>
-      </div>
-      <div className="mb-2 flex items-center justify-between text-sm">
+      <div className="mt-5 mb-2 flex items-center justify-between text-sm">
         <span className="font-semibold">请选择接收成员</span>
         <button
           className="text-accent text-xs font-semibold"

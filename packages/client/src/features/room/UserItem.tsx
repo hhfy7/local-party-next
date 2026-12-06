@@ -3,6 +3,7 @@ import { KickConfirmModal } from '@/features/room/KickConfirmModal'
 import { formatDuration, type User } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
+import { EditNameButton } from './NameEditor'
 import { KickIcon } from '@/components/icons'
 
 function status(user: User, isHost: boolean, host?: User) {
@@ -26,6 +27,7 @@ function status(user: User, isHost: boolean, host?: User) {
 }
 
 interface Props {
+  editName?: () => void
   user: User
   isHost: boolean
   isMe: boolean
@@ -33,7 +35,14 @@ interface Props {
   host?: User
 }
 
-export function UserItem({ user, isHost, isMe, amIHost, host }: Props) {
+export function UserItem({
+  user,
+  isHost,
+  isMe,
+  amIHost,
+  host,
+  editName,
+}: Props) {
   const socket = useAppStore(s => s.socket)
   const [confirm, setConfirm] = useState(false)
   const [pending, setPending] = useState(false)
@@ -86,13 +95,14 @@ export function UserItem({ user, isHost, isMe, amIHost, host }: Props) {
           </p>
         </div>
       </div>
+      {isMe && editName && <EditNameButton onClick={editName} />}
       {amIHost && !isMe && (
         <button
           type="button"
           aria-label={`移除成员 ${user.username}`}
           title="移出房间"
           onClick={() => setConfirm(true)}
-          className="bg-danger-soft text-danger hover:bg-danger-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors md:h-7 md:w-7"
+          className="text-muted hover:text-danger hover:bg-danger-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors md:h-7 md:w-7"
         >
           <KickIcon className="h-4 w-4" />
         </button>

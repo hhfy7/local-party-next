@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
-import { ROOM_CAPACITY } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { Dialog } from '@/components/ui/Dialog'
@@ -24,7 +23,7 @@ import { SharePicker } from '@/features/transfer/SharePicker'
 import { P2POverlay } from '@/features/transfer/P2POverlay'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
-import { Button, StatusBadge } from '@/components/ui/CinemaUI'
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { RoomPanel } from '@/features/room/RoomPanel'
 import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
 
@@ -213,6 +212,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const requiredVideo =
     !isHost &&
     !isReading &&
+    !verificationFailed &&
     hostFile &&
     !matchesRoomVideo(fileIdentity, hostFile)
       ? hostFile.fileName
@@ -228,41 +228,30 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       >
         <section className="cinema-main flex min-w-0 flex-col md:flex-1">
           <div className="stage-heading">
-            <div>
-              <p className="cinema-eyebrow">PRIVATE SCREENING</p>
-              <h1 className="truncate font-semibold">
-                {fileObject?.name || '放映舞台'}
-              </h1>
+            <div className="stage-filename">
+              <ControlIcon name="film" />
+              <h1 className="truncate">{fileObject?.name || '候场'}</h1>
+              {fileObject && <small>{formatFileSize(fileObject.size)}</small>}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {' '}
-              <StatusBadge tone={canShare ? 'ready' : 'attention'}>
-                {canShare ? '影片已验证' : isReading ? '正在验证' : '等待选片'}
-              </StatusBadge>
-              <Button
-                variant="secondary"
-                className="immersion-button"
-                aria-label={sidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
-                aria-expanded={sidebarOpen}
-                onClick={toggleSidebar}
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M4 4h6M4 4v6M20 4h-6M20 4v6M4 20h6M4 20v-6M20 20h-6M20 20v-6"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                {sidebarOpen ? '沉浸模式' : '退出沉浸'}
-              </Button>
-            </div>
+            <button
+              type="button"
+              className="tool-icon"
+              aria-label={sidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
+              title={sidebarOpen ? '沉浸模式' : '退出沉浸模式'}
+              aria-expanded={sidebarOpen}
+              onClick={toggleSidebar}
+            >
+              <ControlIcon name="sidebar" />
+            </button>
           </div>
           <VideoStage
             ref={videoRef}
             videoUrl={videoUrl}
             requiredVideo={requiredVideo}
             isReading={isReading}
+            verificationFraction={
+              fileObject?.size ? verifiedBytes / fileObject.size : 0
+            }
             verificationText={
               fileObject
                 ? formatFileSize(verifiedBytes) +
@@ -280,85 +269,6 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             subtitle={subtitle}
             onFileDrop={handleFileDrop}
           />
-          <div className="room-status-strip">
-            <div className="status-strip-text">
-              <span
-                className="status-dot"
-                style={{
-                  color: canShare ? 'var(--ready)' : 'var(--attention)',
-                }}
-              />
-              <div>
-                <strong>
-                  {!hostFile
-                    ? '等待房主选择影片'
-                    : followState === 'local'
-                      ? '本地观看'
-                      : followState === 'blocked'
-                        ? '等待手动播放'
-                        : followState === 'offline'
-                          ? '连接中断'
-                          : followState === 'waiting'
-                            ? '缓冲等待'
-                            : canShare
-                              ? '同步就绪'
-                              : '等待匹配影片'}
-                </strong>
-                <small>
-                  {hostFile
-                    ? '原始画质 · 文件身份验证'
-                    : '影片不会上传至服务器'}
-                </small>
-              </div>
-            </div>
-            <div className="ready-avatars" aria-label="影片匹配人数">
-              {users.slice(0, ROOM_CAPACITY).map(user => (
-                <span
-                  key={user.clientId}
-                  title={user.username}
-                  data-ready={
-                    !!hostFile &&
-                    user.fileHash === hostFile.fileHash &&
-                    user.fileSize === hostFile.fileSize
-                  }
-                >
-                  {user.username.slice(0, 1)}
-                </span>
-              ))}
-              <b>
-                {
-                  users.filter(
-                    user =>
-                      hostFile &&
-                      user.fileHash === hostFile.fileHash &&
-                      user.fileSize === hostFile.fileSize,
-                  ).length
-                }
-                /{users.length} 就绪
-              </b>
-            </div>
-          </div>
-          <div className="stage-footer">
-            <span>
-              {fileObject
-                ? formatFileSize(fileObject.size) + ' · 本地文件'
-                : '安全直连 · 原始画质'}
-            </span>
-            {fileObject && (
-              <div className="flex gap-2">
-                <Button onClick={requestPick}>换片</Button>
-                {isHost && (
-                  <Button
-                    variant="primary"
-                    disabled={!canShare}
-                    onClick={share}
-                  >
-                    分享影片
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
         </section>
         <P2POverlay
           p2p={p2p}

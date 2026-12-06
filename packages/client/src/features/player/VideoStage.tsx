@@ -7,6 +7,7 @@ interface VideoStageProps {
   videoUrl: string | null
   requiredVideo?: string
   isReading: boolean
+  verificationFraction: number
   verificationText: string
   onCancelVerification: () => void
   verificationFailed: boolean
@@ -25,6 +26,7 @@ export const VideoStage = memo(function VideoStage({
   requiredVideo,
   isReading,
   verificationText,
+  verificationFraction,
   onCancelVerification,
   verificationFailed,
   followState,
@@ -119,7 +121,7 @@ export const VideoStage = memo(function VideoStage({
     >
       {/* --- 拖拽遮罩层 --- */}
       {isDragging && (
-        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-indigo-950/70">
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-black/75">
           <div className="rounded-[2rem] border-4 border-dashed border-white/50 bg-white/10 p-8 text-center text-white shadow-xl">
             <svg
               className="mx-auto mb-4 h-16 w-16"
@@ -159,6 +161,12 @@ export const VideoStage = memo(function VideoStage({
             </button>
           )}
 
+        {showVideo &&
+          (followState === 'waiting' || followState === 'offline') && (
+            <span role="status" className="playback-notice">
+              {followState === 'offline' ? '连接中断' : '缓冲等待'}
+            </span>
+          )}
         {!showVideo && (
           <VideoEmptyState
             cachedFileHandle={cachedFileHandle}
@@ -183,12 +191,26 @@ export const VideoStage = memo(function VideoStage({
                     ? '视频验证失败，请重新选择'
                     : '正在验证视频 · ' + verificationText}
                 {isReading && (
-                  <button
-                    onClick={onCancelVerification}
-                    className="ml-2 underline"
-                  >
-                    取消验证
-                  </button>
+                  <>
+                    <div
+                      className="verification-track"
+                      role="progressbar"
+                      aria-label="影片验证"
+                      aria-valuenow={Math.round(verificationFraction * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i
+                        style={{ transform: `scaleX(${verificationFraction})` }}
+                      />
+                    </div>
+                    <button
+                      onClick={onCancelVerification}
+                      className="ml-2 underline"
+                    >
+                      取消验证
+                    </button>
+                  </>
                 )}
                 {(verificationFailed || mediaError?.url === videoUrl) && (
                   <button onClick={onPick} className="ml-2 underline">
