@@ -12,7 +12,11 @@ const server = await startProductionServer()
 const browser = await chromium.launch({ channel: 'chromium', headless: true })
 const cases = [
   { width: 1920, height: 1080, mib: 132, cpu: 1, latency: 0 },
-  { width: 3840, height: 2160, mib: 516, cpu: 4, latency: 80 },
+  { width: 3840, height: 2160, mib: 516, cpu: 1, latency: 0 },
+  { width: 3840, height: 2160, mib: 132, cpu: 4, latency: 80 },
+  ...(process.env.PERF_STRESS_ALL === '1'
+    ? [{ width: 3840, height: 2160, mib: 516, cpu: 4, latency: 80 }]
+    : []),
 ]
 const results = []
 function percentile(samples, p) {
