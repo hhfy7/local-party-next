@@ -1,0 +1,213 @@
+.cinema-player {
+  container-type: size;
+  --player-ink: #faf9f5;
+  --player-accent: #f5cd8c;
+}
+.cinema-player:fullscreen {
+  border-radius: 0;
+}
+.player-picture {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  touch-action: manipulation;
+  cursor: pointer;
+  user-select: none;
+}
+.player-feedback,
+.player-scrub-time {
+  color: var(--player-ink);
+  background: #141511eb;
+  border: 1px solid #ffffff38;
+  border-radius: 999px;
+  font:
+    600 13px/1.2 system-ui,
+    sans-serif;
+  padding: 9px 15px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.player-feedback {
+  animation: player-feedback 440ms ease-out both;
+}
+@keyframes player-feedback {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  25%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.player-controls {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  padding: 20px clamp(8px, 2.5cqw, 22px) max(6px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #090b0ada 55%, #090b0af5);
+  color: var(--player-ink);
+  transition: opacity 160ms ease;
+}
+.cinema-player[data-idle='true'] .player-picture {
+  cursor: none;
+}
+.cinema-player[data-idle='true']
+  .player-controls:not(:has(:focus-visible)):not(:has(:active)):not(:hover) {
+  opacity: 0;
+}
+.player-tools,
+.player-timeline {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.player-tools button,
+.player-tools select {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: inherit;
+  font-size: 12px;
+}
+.player-tools button:hover,
+.player-tools select:hover {
+  background: #ffffff26;
+}
+.player-tools button[aria-pressed='true'] {
+  color: var(--player-accent);
+}
+.player-controls :focus-visible {
+  outline: 2px solid var(--player-accent);
+  outline-offset: -2px;
+}
+.player-tools small {
+  position: absolute;
+  font: bold 8px/1 system-ui;
+}
+.player-tools svg {
+  height: 19px;
+  width: 19px;
+}
+.player-tools select {
+  padding: 0 4px;
+}
+.player-tools option {
+  background: #222420;
+  color: var(--player-ink);
+}
+.player-spacer {
+  flex: 1;
+}
+.player-volume {
+  width: 64px;
+  accent-color: var(--player-ink);
+  cursor: pointer;
+}
+.player-timeline {
+  position: relative;
+  gap: 12px;
+}
+.player-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.player-clock {
+  font: 500 11px/1.2 system-ui;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.player-clock i {
+  color: #b0b1a8;
+  font-style: normal;
+}
+.player-timeline input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 24px;
+  appearance: none;
+  background: linear-gradient(
+      to right,
+      var(--player-accent) var(--progress),
+      #ffffff59 var(--progress)
+    )
+    left center / 100% 3px no-repeat;
+  cursor: pointer;
+  touch-action: none;
+}
+.player-timeline input::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--player-accent);
+}
+.player-timeline input::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--player-accent);
+}
+.player-scrub-time {
+  position: absolute;
+  bottom: 100%;
+  left: clamp(32px, var(--progress), calc(100% - 32px));
+  transform: translateX(-50%);
+  padding: 4px 8px;
+}
+@container (max-width: 460px) {
+  .player-volume {
+    width: 44px;
+  }
+  .player-tools {
+    gap: 0;
+  }
+  .player-tools button,
+  .player-tools select {
+    min-width: 29px;
+  }
+}
+@container (max-height: 125px) {
+  .player-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px;
+  }
+  .player-timeline {
+    flex: 1;
+    min-width: 40px;
+  }
+  .player-tools .player-skip,
+  .player-volume,
+  .player-clock {
+    display: none;
+  }
+  .player-tools button,
+  .player-tools select {
+    height: 25px;
+    min-width: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-feedback {
+    animation: none;
+  }
+  .player-controls {
+    transition: none;
+  }
+}

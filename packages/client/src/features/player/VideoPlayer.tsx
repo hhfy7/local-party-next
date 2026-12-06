@@ -1,49 +1,10 @@
-import { memo, useRef, useEffect, useState, useCallback, type Ref } from 'react'
+import './player.css'
+import { memo, useCallback, useEffect, useRef, useState, type Ref } from 'react'
 import type { Subtitle, FollowState } from '@local-party/shared'
-import { createSubtitleUrl } from '@/features/subtitle/subtitle'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
-
-function SubtitleTrack({ subtitle }: { subtitle: Subtitle }) {
-  const ref = useRef<HTMLTrackElement>(null)
-  useEffect(() => {
-    const track = ref.current
-    if (!track) return
-    const url = createSubtitleUrl(subtitle.content)
-    const video = track.parentElement as HTMLVideoElement | null
-    track.src = url
-    const key = 'lp_subtitles_visible'
-    let show = true
-    try {
-      show = localStorage.getItem(key) !== 'false'
-    } catch {
-      /* default to visible */
-    }
-    track.track.mode = show ? 'showing' : 'hidden'
-    const remember = () => {
-      try {
-        localStorage.setItem(key, String(track.track.mode === 'showing'))
-      } catch {
-        /* optional preference */
-      }
-    }
-    video?.textTracks.addEventListener('change', remember)
-    return () => {
-      video?.textTracks.removeEventListener('change', remember)
-      track.removeAttribute('src')
-      URL.revokeObjectURL(url)
-    }
-  }, [subtitle.content])
-  return (
-    <track
-      ref={ref}
-      kind="subtitles"
-      label={subtitle.name}
-      srcLang="zh"
-      onError={() => toast.error('字幕无法显示，请检查字幕文件')}
-    />
-  )
-}
+import { PlayerControls } from './PlayerControls'
+import { SubtitleTrack } from './SubtitleTrack'
 
 interface Props {
   ref: Ref<HTMLVideoElement>
@@ -52,6 +13,8 @@ interface Props {
   onError: React.ReactEventHandler<HTMLVideoElement>
   followState: FollowState
 }
+type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
+type Zone = 'left' | 'center' | 'right'
 
 export const VideoPlayer = memo(function VideoPlayer({
   ref,
@@ -60,29 +23,30 @@ export const VideoPlayer = memo(function VideoPlayer({
   onError,
   followState,
 }: Props) {
-  const video = useRef<HTMLVideoElement | null>(null)
+  const mediaRef = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
   const [frameReady, setFrameReady] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
   const [localRate, setLocalRate] = useState(1)
   const roomRate = useAppStore(s => s.media.playback?.rate ?? 1)
   const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
   const rate = !isHost && followState === 'following' ? roomRate : localRate
-  const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
-  if (!rates.includes(rate)) rates.push(rate)
   const [feedback, setFeedback] = useState<{
-    kind: 'play' | 'pause' | 'back' | 'forward'
-    id: number
+    label: string
+    key: number
   } | null>(null)
   const feedbackId = useRef(0)
   const pendingPlay = useRef(0)
-  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const tap = useRef<{
+    zone: Zone
+    timer: ReturnType<typeof setTimeout>
+  } | null>(null)
 
   const captureRef = useCallback(
     (element: HTMLVideoElement | null) => {
-      video.current = element
+      mediaRef.current = element
       if (typeof ref === 'function') ref(element)
       else if (ref) ref.current = element
     },
@@ -90,79 +54,111 @@ export const VideoPlayer = memo(function VideoPlayer({
   )
 
   useEffect(() => {
-    const player = video.current
+    const video = mediaRef.current
     const panel = container.current
-    if (!player || !panel) return
+    if (!video || !panel) return
     let timer: ReturnType<typeof setTimeout>
-    const invalidatePlayback = () => {
-      pendingPlay.current++
-    }
     const wake = () => {
       clearTimeout(timer)
       setIdle(false)
-      if (!player.paused) timer = setTimeout(() => setIdle(true), 3000)
+      if (!video.paused) timer = setTimeout(() => setIdle(true), 3000)
     }
-    const rateChanged = () => setLocalRate(player.playbackRate)
-    player.addEventListener('ratechange', rateChanged)
-    panel.addEventListener('pointermove', wake)
-    panel.addEventListener('pointerleave', wake)
-    player.addEventListener('play', wake)
-    player.addEventListener('pause', wake)
+    const changed = () => setFullscreen(document.fullscreenElement === panel)
+    const rateChanged = () => setLocalRate(video.playbackRate)
+    const invalidatePlay = () => {
+      pendingPlay.current++
+    }
+    document.addEventListener('fullscreenchange', changed)
+    video.addEventListener('ratechange', rateChanged)
+    for (const event of ['pointermove', 'pointerdown', 'keydown'])
+      panel.addEventListener(event, wake)
+    video.addEventListener('play', wake)
+    video.addEventListener('pause', wake)
     return () => {
       clearTimeout(timer)
       clearTimeout(feedbackTimer.current)
-      invalidatePlayback()
-      player.removeEventListener('ratechange', rateChanged)
-      panel.removeEventListener('pointermove', wake)
-      panel.removeEventListener('pointerleave', wake)
-      player.removeEventListener('play', wake)
-      player.removeEventListener('pause', wake)
+      clearTimeout(tap.current?.timer)
+      tap.current = null
+      invalidatePlay()
+      document.removeEventListener('fullscreenchange', changed)
+      video.removeEventListener('ratechange', rateChanged)
+      for (const event of ['pointermove', 'pointerdown', 'keydown'])
+        panel.removeEventListener(event, wake)
+      video.removeEventListener('play', wake)
+      video.removeEventListener('pause', wake)
     }
   }, [src])
 
-  const showFeedback = (kind: NonNullable<typeof feedback>['kind']) => {
+  const flash = (label: string) => {
     clearTimeout(feedbackTimer.current)
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    setFeedback({ kind, id: ++feedbackId.current })
-    feedbackTimer.current = setTimeout(() => setFeedback(null), 350)
+    setFeedback({ label, key: ++feedbackId.current })
+    feedbackTimer.current = setTimeout(() => setFeedback(null), 440)
   }
-
-  const togglePlayback = async () => {
-    const player = video.current
-    if (!player) return
+  const togglePlay = async () => {
+    const video = mediaRef.current
+    if (!video) return
     const request = ++pendingPlay.current
-    if (player.paused) {
+    if (video.paused) {
       try {
-        await player.play()
-        if (pendingPlay.current === request) showFeedback('play')
-      } catch {
-        if (pendingPlay.current === request) toast.error('暂时无法播放，请重试')
+        await video.play()
+        if (pendingPlay.current === request) flash('▶')
+      } catch (error) {
+        if (
+          pendingPlay.current === request &&
+          !(error instanceof DOMException && error.name === 'AbortError')
+        )
+          toast.error('暂时无法播放，请重试')
       }
     } else {
-      player.pause()
-      showFeedback('pause')
+      video.pause()
+      flash('Ⅱ')
     }
   }
-
-  const handleKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget || event.nativeEvent.isComposing)
-      return
-    const player = video.current
-    if (!player) return
-    if (event.key === ' ') {
-      event.preventDefault()
-      void togglePlayback()
-    } else if (
-      ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
-      Number.isFinite(player.duration)
-    ) {
-      event.preventDefault()
-      const forward = event.key === 'ArrowRight'
-      player.currentTime = Math.max(
-        0,
-        Math.min(player.duration, player.currentTime + (forward ? 5 : -5)),
-      )
-      showFeedback(forward ? 'forward' : 'back')
+  const skip = (seconds: number) => {
+    const video = mediaRef.current
+    if (!video || !Number.isFinite(video.duration)) return
+    video.currentTime = Math.max(
+      0,
+      Math.min(video.duration, video.currentTime + seconds),
+    )
+    flash((seconds > 0 ? '+' : '−') + Math.abs(seconds) + ' s')
+  }
+  const toggleFullscreen = async () => {
+    const video = mediaRef.current
+    const panel = container.current
+    if (!panel || !video) return
+    try {
+      if (document.fullscreenElement === panel) await document.exitFullscreen()
+      else if (panel.requestFullscreen && document.fullscreenEnabled)
+        await panel.requestFullscreen()
+      else if ((video as AppleVideo).webkitEnterFullscreen)
+        (video as AppleVideo).webkitEnterFullscreen!()
+      else toast.error('当前浏览器无法进入全屏')
+    } catch {
+      toast.error('当前无法切换全屏')
+    }
+  }
+  const pictureClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    container.current?.focus({ preventScroll: true })
+    const { left, width } = event.currentTarget.getBoundingClientRect()
+    const fraction = (event.clientX - left) / width
+    const zone: Zone =
+      fraction < 0.3 ? 'left' : fraction > 0.7 ? 'right' : 'center'
+    if (tap.current) {
+      clearTimeout(tap.current.timer)
+      if (tap.current.zone === zone) {
+        tap.current = null
+        if (zone === 'center') void toggleFullscreen()
+        else skip(zone === 'right' ? 10 : -10)
+        return
+      }
+    }
+    tap.current = {
+      zone,
+      timer: setTimeout(() => {
+        tap.current = null
+        void togglePlay()
+      }, 300),
     }
   }
 
@@ -172,17 +168,44 @@ export const VideoPlayer = memo(function VideoPlayer({
       role="region"
       aria-label="视频播放器"
       tabIndex={0}
-      onKeyDown={handleKeyboard}
+      aria-keyshortcuts="Space ArrowLeft ArrowRight F"
+      onKeyDown={event => {
+        if (
+          event.target !== event.currentTarget ||
+          event.nativeEvent.isComposing ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey
+        )
+          return
+        switch (event.key.toLowerCase()) {
+          case ' ':
+            event.preventDefault()
+            void togglePlay()
+            break
+          case 'arrowleft':
+            event.preventDefault()
+            skip(-5)
+            break
+          case 'arrowright':
+            event.preventDefault()
+            skip(5)
+            break
+          case 'f':
+            event.preventDefault()
+            if (!event.repeat) void toggleFullscreen()
+            break
+        }
+      }}
       data-frame-ready={frameReady}
-      className={`cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black ${idle ? 'cursor-none' : ''}`}
+      data-idle={idle}
+      className="cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black"
     >
       <video
         ref={captureRef}
         src={src}
         className="h-full w-full object-contain"
-        controls
         playsInline
-        controlsList="nodownload"
         preload="metadata"
         onLoadedMetadata={event => {
           event.currentTarget.preload = 'auto'
@@ -193,50 +216,26 @@ export const VideoPlayer = memo(function VideoPlayer({
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
       <div className="player-curtain" aria-hidden="true" />
-      <label
-        className="player-rate"
-        title={isHost ? '房间播放速度' : '本地播放速度'}
-      >
-        <span className="sr-only">播放速度</span>
-        <select
-          aria-label="播放速度"
-          value={rate}
-          onChange={event => {
-            const value = Number(event.currentTarget.value)
-            if (video.current) video.current.playbackRate = value
-            setLocalRate(value)
-          }}
-        >
-          {rates
-            .sort((a, b) => a - b)
-            .map(speed => (
-              <option key={speed} value={speed}>
-                {Number(speed.toFixed(2))}×
-              </option>
-            ))}
-        </select>
-      </label>
       <div
-        className="absolute inset-x-0 top-0 z-10 flex h-[70%] cursor-pointer items-center justify-center"
+        className="player-picture"
         aria-hidden="true"
-        onClick={() => void togglePlayback()}
+        onClick={pictureClick}
+        title="单击播放或暂停 · 中央双击全屏 · 两侧双击跳过 10 秒"
       >
         {feedback && (
-          <div
-            key={feedback.id}
-            onAnimationEnd={() => setFeedback(null)}
-            className="animate-video-ping pointer-events-none rounded-full bg-black/65 px-5 py-4 text-xl font-semibold text-white"
-          >
-            {feedback.kind === 'play'
-              ? '▶'
-              : feedback.kind === 'pause'
-                ? 'Ⅱ'
-                : feedback.kind === 'forward'
-                  ? '+5s'
-                  : '−5s'}
-          </div>
+          <span key={feedback.key} className="player-feedback">
+            {feedback.label}
+          </span>
         )}
       </div>
+      <PlayerControls
+        mediaRef={mediaRef}
+        rate={rate}
+        fullscreen={fullscreen}
+        onTogglePlay={togglePlay}
+        onSkip={skip}
+        onFullscreen={toggleFullscreen}
+      />
     </div>
   )
 })

@@ -317,3 +317,52 @@ describe('纯同步策略', () => {
     expect(correction(10, 20)).toEqual({ type: 'seek', time: 20 })
   })
 })
+
+it('已缓冲的跳转只同步 seek，目标确实缺帧才同步等待', () => {
+  const { video, socket } = setup(true)
+  socket.emit.mockClear()
+  video.paused = false
+  for (const readyState of [4, 2]) {
+    video.seeking = true
+    video.dispatchEvent(new Event('seeking'))
+    video.readyState = 1
+    video.dispatchEvent(new Event('waiting'))
+    expect(socket.emit).not.toHaveBeenCalled()
+    video.seeking = false
+    video.readyState = readyState
+    video.dispatchEvent(new Event('seeked'))
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'playback_command',
+      expect.objectContaining({
+        kind: 'seek',
+        state: readyState === 4 ? 'playing' : 'waiting',
+      }),
+    )
+    socket.emit.mockClear()
+  }
+})
+
+it('跳转目标长时间缺帧时成员收到等待，恢复后收到播放中的目标时间', () => {
+  const { video, socket } = setup(true)
+  socket.emit.mockClear()
+  video.paused = false
+  video.seeking = true
+  video.currentTime = 35
+  video.dispatchEvent(new Event('waiting'))
+  vi.advanceTimersByTime(300)
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+    'playback_command',
+    expect.objectContaining({
+      kind: 'waiting',
+      state: 'waiting',
+      timestamp: 35,
+    }),
+  )
+  video.seeking = false
+  video.readyState = 4
+  video.dispatchEvent(new Event('seeked'))
+  expect(socket.emit).toHaveBeenLastCalledWith(
+    'playback_command',
+    expect.objectContaining({ kind: 'seek', state: 'playing', timestamp: 35 }),
+  )
+})

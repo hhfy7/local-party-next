@@ -35,6 +35,7 @@ export class PlaybackController {
   private remotePlayEvents = 0
   private playRequest = 0
   private latencyTimer?: ReturnType<typeof setInterval>
+  private seekWaitTimer?: ReturnType<typeof setTimeout>
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
@@ -85,6 +86,7 @@ export class PlaybackController {
   dispose() {
     this.disposed = true
     this.unsubscribe?.()
+    clearTimeout(this.seekWaitTimer)
     clearTimeout(this.pauseTimer)
     clearInterval(this.heartbeat)
     clearInterval(this.latencyTimer)
@@ -384,11 +386,28 @@ export class PlaybackController {
     }
   }
   private onWaiting = () => {
+    if (this.video.paused || this.video.readyState >= 3) return
+    if (this.video.seeking) {
+      // Decoding the target frame can briefly queue waiting even for a local file.
+      // If decoding stalls, followers should still hold at the new timestamp.
+      clearTimeout(this.seekWaitTimer)
+      this.seekWaitTimer = setTimeout(() => {
+        if (
+          this.video.seeking &&
+          !this.video.paused &&
+          this.video.readyState < 3
+        )
+          this.reportWaiting()
+      }, 250)
+    } else this.reportWaiting()
+  }
+  private reportWaiting() {
     this.waiting = true
     if (this.host) this.send('waiting')
     else this.publishFollowState()
   }
   private onPlaying = () => {
+    clearTimeout(this.seekWaitTimer)
     this.waiting = false
     if (this.host) this.send('heartbeat')
     else this.publishFollowState()
@@ -404,6 +423,8 @@ export class PlaybackController {
     if (!this.video.seeking && !this.restoration) this.send('play')
   }
   private onPause = () => {
+    clearTimeout(this.seekWaitTimer)
+    this.waiting = false
     if (this.remotePauseEvents > 0) this.remotePauseEvents--
     else if (!this.host && !this.video.ended) this.detached = true
     this.publishFollowState()
@@ -429,13 +450,17 @@ export class PlaybackController {
     }
   }
   private onSeeked = () => {
+    clearTimeout(this.seekWaitTimer)
+    this.waiting = !this.video.paused && this.video.readyState < 3
     if (this.restoration) {
       this.restoration.seek = false
       this.finishRestore()
     } else if (this.host) this.send('seek')
     this.remoteSeek = null
+    this.publishFollowState()
   }
   private onError = () => {
+    clearTimeout(this.seekWaitTimer)
     this.restoration = null
     clearTimeout(this.pauseTimer)
   }

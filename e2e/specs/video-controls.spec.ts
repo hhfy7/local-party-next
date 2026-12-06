@@ -21,32 +21,123 @@ test.describe('Video Playback Controls', () => {
     await expect(video).toHaveJSProperty('paused', false)
   })
 
-  test('点击原生时间轴有真实 seek，播放不中断', async ({ page }) => {
+  test('房主拖动只在松手跳转一次，两端保持原有的播放态', async ({
+    page,
+    browser,
+  }) => {
+    const guest = await browser.newPage()
+    try {
+      const member = new RoomHelper(guest)
+      await member.joinRoom(page.url(), '成员', true)
+      await member.injectVideoFile(testVideo)
+      const video = page.locator('video')
+      const gv = guest.locator('video')
+      await expect(gv).toHaveJSProperty('paused', false)
+      for (const p of [page, guest]) {
+        await p.locator('video').evaluate((v: HTMLVideoElement) => {
+          v.dataset.toggles = '0'
+          const record = () => {
+            v.dataset.toggles = String(Number(v.dataset.toggles) + 1)
+          }
+          v.addEventListener('pause', record)
+          v.addEventListener('play', record)
+        })
+      }
+      const slider = page.getByRole('slider', { name: '播放进度' })
+      const box = (await slider.boundingBox())!
+      const y = box.y + box.height / 2
+      const seeks = page.getByText(/^跳转到了 /)
+      const count = await seeks.count()
+      const initial = Number(await video.getAttribute('data-seeks'))
+      await page.mouse.move(box.x + box.width * 0.31, y)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * 0.68, y, { steps: 12 })
+      const duringDrag = await gv.evaluate(
+        (v: HTMLVideoElement) => v.currentTime,
+      )
+      await expect
+        .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(duringDrag + 0.4)
+      await expect(seeks).toHaveCount(count)
+      await expect(video).toHaveAttribute('data-seeks', String(initial))
+      await page.mouse.up()
+      await expect(seeks).toHaveCount(count + 1)
+      await expect(video).toHaveAttribute('data-seeks', String(initial + 1))
+      await expect
+        .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(19)
+      for (const element of [video, gv]) {
+        await expect(element).toHaveJSProperty('paused', false)
+        await expect(element).toHaveAttribute('data-toggles', '0')
+      }
+      await expect(page.getByText('开始了播放', { exact: true })).toHaveCount(1)
+      await page.getByRole('button', { name: '暂停', exact: true }).click()
+      await expect(gv).toHaveJSProperty('paused', true)
+      await slider.click({
+        position: { x: box.width * 0.25, y: box.height / 2 },
+      })
+      await expect(seeks).toHaveCount(count + 2)
+      await expect
+        .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeCloseTo(7.5, 0)
+      for (const element of [video, gv]) {
+        await expect(element).toHaveJSProperty('paused', true)
+        await expect(element).toHaveAttribute('data-toggles', '1')
+      }
+      await page.mouse.move(box.x + box.width * 0.8, y)
+      await page.mouse.down()
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(seeks).toHaveCount(count + 2)
+      await expect(video).toHaveAttribute('data-seeks', String(initial + 2))
+    } finally {
+      await guest.close()
+    }
+  })
+
+  test('单击播放，双击中央和右下角共用全屏，两侧和按钮跳过十秒', async ({
+    page,
+  }) => {
     const video = page.locator('video')
-    const box = await video.boundingBox()
-    expect(box).not.toBeNull()
-    // Video has native Chromium controls; hover reveals the actual timeline.
-    await video.hover({
-      position: { x: box!.width * 0.65, y: box!.height - 22 },
-    })
-    await video.click({
-      position: { x: box!.width * 0.65, y: box!.height - 22 },
-    })
+    await page.getByRole('button', { name: '暂停', exact: true }).click()
+    const picture = page.locator('.player-picture')
+    await picture.dblclick()
     await expect
-      .poll(async () => Number(await video.getAttribute('data-seeks')))
-      .toBeGreaterThan(0)
-    const target = Number(await video.getAttribute('data-seek-target'))
-    const duration = await video.evaluate((v: HTMLVideoElement) => v.duration)
-    expect(target).toBeGreaterThan(duration * 0.55)
-    expect(target).toBeLessThan(duration * 0.75)
+      .poll(() =>
+        page.evaluate(() =>
+          document.fullscreenElement?.getAttribute('aria-label'),
+        ),
+      )
+      .toBe('视频播放器')
+    await page.getByRole('button', { name: '退出全屏' }).click()
+    await expect
+      .poll(() => page.evaluate(() => !!document.fullscreenElement))
+      .toBe(false)
+    const start = await video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    const box = (await picture.boundingBox())!
+    for (const [x, target] of [
+      [0.87, start + 10],
+      [0.13, start],
+    ]) {
+      await picture.dblclick({
+        position: { x: box.width * x, y: box.height / 2 },
+      })
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeCloseTo(target, 1)
+    }
+    for (const [name, target] of [
+      ['前进 10 秒', start + 10],
+      ['后退 10 秒', start],
+    ] as const) {
+      await page.getByRole('button', { name }).click()
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeCloseTo(target, 1)
+    }
+    await expect(video).toHaveJSProperty('paused', true)
+    await picture.click()
     await expect(video).toHaveJSProperty('paused', false)
-    const seconds = String(Math.floor(target) % 60).padStart(2, '0')
-    await expect(
-      page.getByText('跳转到了 00:' + seconds, { exact: true }),
-    ).toBeVisible()
-    // Chromium may briefly emit native pause during a scrub; the room must not
-    // announce a pause or leave the player paused for that seek.
-    await expect(page.getByText('暂停了视频', { exact: true })).toHaveCount(0)
   })
 
   test('方向键触发准确的正反 5 秒跳转和服务端聊天反馈', async ({ page }) => {
@@ -78,4 +169,37 @@ test.describe('Video Playback Controls', () => {
       await expect(video).toHaveJSProperty('paused', false)
     }
   })
+})
+
+test('触屏中央双点切换全屏且保持暂停', async ({ browser }) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    const helper = new RoomHelper(page)
+    await helper.createRoom('房主')
+    await helper.injectVideoFile(testVideo)
+    const picture = page.locator('.player-picture')
+    const tapTwice = async () => {
+      const box = (await picture.boundingBox())!
+      for (let i = 0; i < 2; i++)
+        await page.touchscreen.tap(
+          box.x + box.width / 2,
+          box.y + box.height * 0.4,
+        )
+    }
+    await tapTwice()
+    await expect
+      .poll(() => page.evaluate(() => !!document.fullscreenElement))
+      .toBe(true)
+    await tapTwice()
+    await expect
+      .poll(() => page.evaluate(() => !!document.fullscreenElement))
+      .toBe(false)
+    await expect(page.locator('video')).toHaveJSProperty('paused', true)
+  } finally {
+    await page.close()
+  }
 })
