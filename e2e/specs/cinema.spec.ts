@@ -112,3 +112,38 @@ test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page })
       ).toBeGreaterThanOrEqual(4.5)
   }
 })
+
+test('中文输入法组合时 Enter 不提交，完成输入后只发送一次', async ({
+  page,
+}) => {
+  await new RoomHelper(page).createRoom('输入测试')
+  const draft = page.getByRole('textbox', { name: '聊天消息' })
+  await draft.focus()
+  await draft.evaluate((input: HTMLInputElement) => {
+    const form = input.form!
+    form.dataset.submissions = '0'
+    form.addEventListener('submit', () => {
+      form.dataset.submissions = String(Number(form.dataset.submissions) + 1)
+    })
+  })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', {
+    text: '今晚',
+    selectionStart: 2,
+    selectionEnd: 2,
+  })
+  await page.keyboard.press('Enter')
+  await expect(draft.locator('..').locator('..')).toHaveAttribute(
+    'data-submissions',
+    '0',
+  )
+  await cdp.send('Input.imeSetComposition', {
+    text: '',
+    selectionStart: 0,
+    selectionEnd: 0,
+  })
+  await draft.fill('今晚')
+  await draft.press('Enter')
+  await expect(page.getByText('今晚', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-message-id]')).toHaveCount(1)
+})

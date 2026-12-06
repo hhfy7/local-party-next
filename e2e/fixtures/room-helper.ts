@@ -53,17 +53,13 @@ export class RoomHelper {
 
     const nameInput = this.page.getByPlaceholder('例如: Jack')
 
-    // 如果出现了输入框，就填它
-    // 等待一小会儿，因为 React 渲染可能需要几毫秒
-    try {
-      await nameInput.waitFor({ state: 'visible', timeout: 3000 })
+    const composer = this.page.getByRole('textbox', { name: '聊天消息' })
+    await expect(nameInput.or(composer)).toBeVisible()
+    if (await nameInput.isVisible()) {
       await nameInput.fill(username)
       await this.page.getByRole('button', { name: '进入聚会' }).click()
-    } catch {
-      console.log(
-        'JoinModal did not appear or timed out, assuming guest is already joined.',
-      )
     }
+    await expect(composer).toBeVisible({ timeout: 10000 })
 
     // 确认已进入房间 (验证侧边栏看到房主用户 - 支持中英文用户名)
     // Mobile 端由于布局不同，可能看不到 Sidebar，所以允许跳过验证
