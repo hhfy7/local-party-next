@@ -19,16 +19,25 @@ export function formatFileSize(bytes: number): string {
  * 调用浏览器原生文件系统 API 保存文件，或者回退到传统下载方式
  * @param file 要保存的文件对象
  */
-export const showSaveFilePicker = async (file: File) => {
+export const showSaveFilePicker = async (
+  file: File,
+  retainDownload = false,
+): Promise<'saved' | 'download' | 'cancelled'> => {
   try {
     if (window.showSaveFilePicker) {
       const handle = await window.showSaveFilePicker({
         suggestedName: file.name,
       })
       const writable = await handle.createWritable()
-      await writable.write(file)
-      await writable.close()
+      try {
+        await writable.write(file)
+        await writable.close()
+      } catch (error) {
+        await writable.abort().catch(() => {})
+        throw error
+      }
       toast.success('文件导出成功')
+      return 'saved'
     } else {
       // Fallback for browsers not supporting File System Access API
       const url = URL.createObjectURL(file)
@@ -38,12 +47,16 @@ export const showSaveFilePicker = async (file: File) => {
       document.body.appendChild(a)
       a.click()
       a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 0)
+      // Browsers provide no native download completion event. A disk-backed
+      // download keeps its URL for this document's lifetime.
+      if (!retainDownload) setTimeout(() => URL.revokeObjectURL(url), 0)
+      return 'download'
     }
   } catch (err) {
     if ((err as Error).name !== 'AbortError') {
       console.error('Save failed:', err)
       toast.error('保存失败')
     }
+    return 'cancelled'
   }
 }

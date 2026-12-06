@@ -8,6 +8,7 @@ import {
 } from '@/utils/storage'
 import toast from 'react-hot-toast'
 import { showSaveFilePicker } from '@/utils/fileHelpers'
+import { MEMORY_TRANSFER_LIMIT } from '@/features/transfer/FileReceiver'
 
 export const VIDEO_EXTENSIONS = [
   '.mp4',
@@ -50,6 +51,7 @@ export function useFileHandler(roomId?: string) {
   const [cachedFileHandle, setCachedFileHandle] =
     useState<FileSystemFileHandle | null>(null)
   const resource = useRef<{
+    file: File
     url: string
     controller: AbortController
     release?: () => Promise<void>
@@ -58,12 +60,15 @@ export function useFileHandler(roomId?: string) {
   } | null>(null)
   const mounted = useRef(false)
   const intent = useRef(0)
+  const generation = useRef(0)
+  const getGeneration = useCallback(() => generation.current, [])
 
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
       intent.current++
+      generation.current++
       resource.current?.controller.abort()
       if (resource.current) retire(resource.current)
       resource.current = null
@@ -93,11 +98,19 @@ export function useFileHandler(roomId?: string) {
         if (!file.size) toast.error('请选择非空视频文件')
         return false
       }
+      generation.current++
       const previous = resource.current
       previous?.controller.abort()
       const controller = new AbortController()
       const url = URL.createObjectURL(file)
-      resource.current = { url, controller, release, saves: 0, retired: false }
+      resource.current = {
+        file,
+        url,
+        controller,
+        release,
+        saves: 0,
+        retired: false,
+      }
       setVerifiedBytes(0)
       if (previous) retire(previous)
       const preview: Source = {
@@ -207,6 +220,7 @@ export function useFileHandler(roomId?: string) {
 
   const cancelVerification = useCallback(() => {
     intent.current++
+    generation.current++
     if (resource.current) retire(resource.current)
     resource.current = null
     setSource(null)
@@ -214,16 +228,26 @@ export function useFileHandler(roomId?: string) {
   }, [])
   const saveFile = useCallback(async (file: File) => {
     const current = resource.current
-    if (!current) return
+    if (!current || current.file !== file) return
     current.saves++
+    let retained = false
     try {
-      await showSaveFilePicker(file)
+      const retain = Boolean(
+        current.release &&
+        file.size > MEMORY_TRANSFER_LIMIT &&
+        !window.showSaveFilePicker,
+      )
+      retained =
+        (await showSaveFilePicker(file, retain)) === 'download' && retain
     } finally {
-      current.saves--
-      if (current.retired && !current.saves) void current.release?.()
+      if (!retained) {
+        current.saves--
+        if (current.retired && !current.saves) void current.release?.()
+      }
     }
   }, [])
   return {
+    getGeneration,
     cancelVerification,
     verifiedBytes,
     saveFile,

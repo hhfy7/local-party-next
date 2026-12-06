@@ -1,3 +1,4 @@
+import { ROOM_CAPACITY, MAX_USERNAME_LEN } from '@local-party/shared'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
@@ -141,7 +142,7 @@ export function LandingPage() {
                   02 <b>原始画质</b>
                 </span>
                 <span>
-                  03 <b>最多 8 人</b>
+                  03 <b>最多 {ROOM_CAPACITY} 人</b>
                 </span>
               </div>
               <p className="home-note">影片留在设备上，不上传至业务服务器。</p>
@@ -175,7 +176,7 @@ export function LandingPage() {
                     required
                     autoComplete="nickname"
                     readOnly={pending}
-                    maxLength={12}
+                    maxLength={MAX_USERNAME_LEN}
                     value={username}
                     onChange={e => setUsername(e.target.value)}
                     placeholder={creating ? '例如: Jack' : '例如: Rose'}

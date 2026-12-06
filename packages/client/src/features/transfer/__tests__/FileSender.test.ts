@@ -68,3 +68,17 @@ describe('FileSender', () => {
     sender.stop()
   })
 })
+
+it('在协商支持时用 256 KiB 减少读取和写入任务，同时保持接收窗口', async () => {
+  const { sender, channel } = makeSender(RECEIVE_WINDOW + 3, 1024 * 1024)
+  sender.start()
+  await vi.waitFor(() => expect(channel.send).toHaveBeenCalledTimes(16))
+  expect(
+    channel.send.mock.calls.every(([chunk]) => chunk.byteLength === 256 * 1024),
+  ).toBe(true)
+  expect(sender.allQueued).toBe(false)
+  expect(sender.acknowledge(RECEIVE_WINDOW)).toBe(true)
+  await vi.waitFor(() => expect(sender.allQueued).toBe(true))
+  expect(channel.send.mock.calls[16][0].byteLength).toBe(3)
+  sender.stop()
+})

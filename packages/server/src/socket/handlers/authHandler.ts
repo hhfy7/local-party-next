@@ -28,6 +28,14 @@ export const registerAuthHandlers = (
   // --- 创建房间 ---
   socket.on('create_room', (data, callback) => {
     if (typeof callback !== 'function') return
+    if (roomStore.isDraining()) {
+      callback({
+        success: false,
+        code: 'maintenance',
+        error: '放映室正在维护，请稍后创建',
+      })
+      return
+    }
     if (
       !data ||
       typeof data.roomName !== 'string' ||
@@ -78,7 +86,7 @@ export const registerAuthHandlers = (
       bannedClients: new Set(),
     }
 
-    leaveRoom(io, socket)
+    leaveRoom(io, socket, true)
     roomStore.createRoom(newRoom)
     socket.join(roomId)
 
@@ -130,6 +138,18 @@ export const registerAuthHandlers = (
     }
 
     const roomId = room.id
+    if (
+      roomStore.isDraining() &&
+      !room.users.length &&
+      !hostTransferTimers.has(roomId)
+    ) {
+      callback({
+        success: false,
+        code: 'maintenance',
+        error: '放映室正在维护，请稍后加入',
+      })
+      return
+    }
     const issuedToken = room.resumeTokens.get(clientId)
     const isReturning = !!issuedToken && resumeToken === issuedToken
     // --- 黑名单检查 (Ban Check) ---
@@ -227,7 +247,7 @@ export const registerAuthHandlers = (
       })
       return
     }
-    if (previousRoom && previousRoom.id !== room.id) leaveRoom(io, socket)
+    if (previousRoom && previousRoom.id !== room.id) leaveRoom(io, socket, true)
 
     const replacingHost = duplicate?.id === room.hostId
     if (duplicate) {

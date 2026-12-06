@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
+import { ROOM_CAPACITY } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { Dialog } from '@/components/ui/Dialog'
@@ -86,19 +87,22 @@ function RoomGate({ roomId }: { roomId: string }) {
 
 const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [confirmation, setConfirmation] = useState<'leave' | 'pick' | null>(
-    null,
-  )
+  const [confirmation, setConfirmation] = useState<
+    'leave' | 'pick' | 'drop' | null
+  >(null)
   const [sharing, setSharing] = useState(false)
+  const [droppedFile, setDroppedFile] = useState<File | null>(null)
   const navigate = useNavigate()
   const users = useAppStore(s => s.users)
   const leave = useAppStore(s => s.leaveRoom)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const layoutRef = useRef<HTMLElement>(null)
   const hostFile = useAppStore(s => s.media.file)
   const isHost = useAppStore(
     s => !!s.currentUser && s.currentUser.id === s.hostId,
   )
   const {
+    getGeneration,
     cancelVerification,
     verifiedBytes,
     saveFile,
@@ -127,8 +131,37 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     },
     [setVideoFile],
   )
-  const p2p = useP2PManager(receiveFile, videoUrl)
+  const p2p = useP2PManager(receiveFile, videoUrl, getGeneration)
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
+  // Android resizes the layout viewport, while iOS may only resize its visual viewport.
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    let frame = 0
+    const resize = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const root = layoutRef.current
+        if (!root) return
+        if (
+          Math.abs(viewport.scale - 1) < 0.01 &&
+          window.innerHeight - viewport.height > 4
+        )
+          root.style.setProperty(
+            '--usable-viewport-height',
+            Math.round(viewport.height) + 'px',
+          )
+        else root.style.removeProperty('--usable-viewport-height')
+      })
+    }
+    resize()
+    viewport.addEventListener('resize', resize)
+    return () => {
+      cancelAnimationFrame(frame)
+      viewport.removeEventListener('resize', resize)
+    }
+  }, [])
+
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (
@@ -168,12 +201,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
         file.type.startsWith('video/') ||
         VIDEO_EXTENSIONS.some(ext => name.endsWith(ext))
       ) {
-        if (
-          p2p.actions.hasActive() &&
-          !window.confirm('更换影片将取消当前文件分享，继续？')
-        )
-          return
-        void setVideoFile(file)
+        if (p2p.actions.hasActive()) {
+          setDroppedFile(file)
+          setConfirmation('drop')
+        } else void setVideoFile(file)
       } else toast.error('不支持的文件格式')
     },
     [handleUploadSubtitle, setVideoFile, p2p.actions],
@@ -187,7 +218,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       ? hostFile.fileName
       : undefined
   return (
-    <main className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden">
+    <main
+      ref={layoutRef}
+      className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
+    >
       <RoomHeader onLeave={requestLeave} />
       <div
         className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
@@ -278,7 +312,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
               </div>
             </div>
             <div className="ready-avatars" aria-label="影片匹配人数">
-              {users.slice(0, 8).map(user => (
+              {users.slice(0, ROOM_CAPACITY).map(user => (
                 <span
                   key={user.clientId}
                   title={user.username}
@@ -343,7 +377,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
         {confirmation && (
           <Dialog
             title={confirmation === 'leave' ? '离开放映室？' : '更换影片？'}
-            onCancel={() => setConfirmation(null)}
+            onCancel={() => {
+              setConfirmation(null)
+              setDroppedFile(null)
+            }}
           >
             <p className="mb-4">
               当前文件分享尚未结束，此操作将取消正在进行的传输。
@@ -351,7 +388,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             <div className="flex gap-2">
               <button
                 className="rounded-xl border px-4 py-2"
-                onClick={() => setConfirmation(null)}
+                onClick={() => {
+                  setConfirmation(null)
+                  setDroppedFile(null)
+                }}
               >
                 返回
               </button>
@@ -361,7 +401,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
                   if (confirmation === 'leave') {
                     leave()
                     navigate('/')
-                  } else void pickFile()
+                  } else if (confirmation === 'drop' && droppedFile)
+                    void setVideoFile(droppedFile)
+                  else void pickFile()
+                  setDroppedFile(null)
                   setConfirmation(null)
                 }}
               >

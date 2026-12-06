@@ -111,3 +111,27 @@ it('更换影片不提前释放正在导出的临时文件', async () => {
     vi.unstubAllGlobals()
   }
 })
+
+it('仅实际换片与取消验证改变媒体意图版本', async () => {
+  vi.stubGlobal('URL', {
+    createObjectURL: (file: File) => 'blob:' + file.name,
+    revokeObjectURL: vi.fn(),
+  })
+  vi.stubGlobal(
+    'showOpenFilePicker',
+    vi.fn().mockRejectedValue(new DOMException('', 'AbortError')),
+  )
+  try {
+    const { result, unmount } = renderHook(() => useFileHandler())
+    const first = result.current.getGeneration()
+    await act(() => result.current.setVideoFile(new File(['one'], 'one.mp4')))
+    expect(result.current.getGeneration()).toBe(first + 1)
+    await act(() => result.current.pickFile())
+    expect(result.current.getGeneration()).toBe(first + 1)
+    act(() => result.current.cancelVerification())
+    expect(result.current.getGeneration()).toBe(first + 2)
+    unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

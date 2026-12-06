@@ -24,6 +24,7 @@ export class PlaybackController {
   private lastSequence = -1
   private lastDuration = -1
   private latencyMs = 0
+  private latencySampled = false
   private publishedFollow: FollowState | null = null
   private detached = false
   private blocked = false
@@ -144,10 +145,13 @@ export class PlaybackController {
       .emitWithAck('measure_latency')
       .then(
         () => {
-          if (!this.disposed)
-            this.latencyMs =
-              this.latencyMs * 0.75 +
-              Math.min(1000, (performance.now() - start) / 2) * 0.25
+          if (!this.disposed) {
+            const sample = Math.min(1000, (performance.now() - start) / 2)
+            this.latencyMs = this.latencySampled
+              ? this.latencyMs * 0.75 + sample * 0.25
+              : sample
+            this.latencySampled = true
+          }
         },
         () => {},
       )
@@ -176,6 +180,7 @@ export class PlaybackController {
       this.host = host
       this.lastSequence = -1
       this.publishedFollow = null
+      this.latencySampled = false
       this.restoration = null
       if (!host) this.setRemoteRate(1)
       this.measureLatency()
@@ -217,11 +222,7 @@ export class PlaybackController {
     }
     const changed = this.lastRevision !== media.revision
     this.lastRevision = media.revision
-    if (changed) {
-      this.lastSequence = -1
-      this.detached = false
-      this.blocked = false
-    }
+    if (changed) this.lastSequence = -1
     if (!matches) {
       this.setRemoteRate(1)
       if (media.file || (changed && media.revision > 0)) this.pauseRemote()

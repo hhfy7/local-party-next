@@ -1,3 +1,4 @@
+import { MAX_USERNAME_LEN } from '@local-party/shared'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -67,7 +68,7 @@ export function NameEditor({ nickname }: { nickname: string }) {
           <input
             id={inputId}
             autoFocus
-            maxLength={12}
+            maxLength={MAX_USERNAME_LEN}
             readOnly={pending}
             value={draft}
             aria-invalid={Boolean(error)}

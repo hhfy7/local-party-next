@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { createRandomId } from '@/utils/randomId'
-import type { ChatMessage } from '@local-party/shared'
+import { MAX_CONTENT_LEN, type ChatMessage } from '@local-party/shared'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
@@ -135,7 +135,9 @@ interface ComposerProps {
 }
 
 function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
-  const [draft, setDraft] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const [hasText, setHasText] = useState(false)
+  const pendingGuard = useRef(false)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const retry = useRef<{ id: string; content: string } | null>(null)
@@ -148,7 +150,15 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   )
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!draft.trim() || !socket?.connected || !connected || pending) return
+    const draft = input.current?.value ?? ''
+    if (
+      !draft.trim() ||
+      !socket?.connected ||
+      !connected ||
+      pendingGuard.current
+    )
+      return
+    pendingGuard.current = true
     followRef.current = true
     const data =
       retry.current?.content === draft
@@ -161,10 +171,14 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
       const reply = await socket.timeout(5000).emitWithAck('send_message', data)
       if (!reply.success) throw new Error('Message not confirmed')
       retry.current = null
-      setDraft(current => (current === data.content ? '' : current))
+      if (input.current?.value === data.content) {
+        input.current.value = ''
+        setHasText(false)
+      }
     } catch {
       setFailed(true)
     } finally {
+      pendingGuard.current = false
       setPending(false)
     }
   }
@@ -201,9 +215,9 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
         <input
           type="text"
           aria-label="聊天消息"
-          maxLength={200}
-          value={draft}
-          onChange={e => setDraft(e.target.value)}
+          maxLength={MAX_CONTENT_LEN}
+          ref={input}
+          onChange={e => setHasText(Boolean(e.currentTarget.value.trim()))}
           onKeyDown={event => {
             if (event.key === 'Enter' && event.nativeEvent.isComposing)
               event.preventDefault()
@@ -214,7 +228,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
         <button
           type="submit"
           aria-label="发送消息"
-          disabled={!draft.trim() || !connected || pending}
+          disabled={!hasText || !connected || pending}
           className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-2 rounded-full p-2 transition-colors disabled:bg-transparent"
         >
           <svg

@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import type { FileIdentity, User } from '@local-party/shared'
+import {
+  MAX_PARALLEL_TRANSFERS,
+  type FileIdentity,
+  type User,
+} from '@local-party/shared'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { formatFileSize } from '@/utils/fileHelpers'
@@ -79,7 +83,8 @@ export function SharePicker({
         ))}
       </div>
       <p className="text-muted mt-4 text-xs leading-relaxed">
-        接收者分别确认，最多同时建立两条发送连接。影片通过设备间直连传输，不经过服务器。
+        接收者分别确认，最多同时建立 {MAX_PARALLEL_TRANSFERS}{' '}
+        条发送连接。影片通过设备间直连传输，不经过服务器。
       </p>
       <Button
         variant="primary"

@@ -8,6 +8,8 @@ export interface RoomState {
   hostMemberId: string
   users: User[]
   messages: ChatMessage[]
+  chatReceipts?: Map<string, number>
+  memberOrder?: Map<string, number>
   media: RoomMedia
   playbackAt?: number
   bannedUsers: {

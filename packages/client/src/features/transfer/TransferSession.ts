@@ -55,6 +55,7 @@ export class TransferSession {
   private progressTimer?: ReturnType<typeof setTimeout>
   private lastUpdate = 0
   private rateAt = 0
+  private rateBytes = 0
 
   private get terminal() {
     return ['completed', 'rejected', 'cancelled', 'failed'].includes(
@@ -237,6 +238,7 @@ export class TransferSession {
 
   private connected() {
     this.rateAt = performance.now()
+    this.rateBytes = this.view.bytes
     this.update({ phase: 'transferring' })
     this.watchProgress()
   }
@@ -341,11 +343,12 @@ export class TransferSession {
       const now = performance.now()
       const elapsed = (now - this.rateAt) / 1000
       if (elapsed > 0.05) {
-        const rate = (change.bytes - this.view.bytes) / elapsed
+        const rate = (change.bytes - this.rateBytes) / elapsed
         change.bytesPerSecond = this.view.bytesPerSecond
           ? this.view.bytesPerSecond * 0.65 + rate * 0.35
           : rate
         this.rateAt = now
+        this.rateBytes = change.bytes
       }
     }
     this.view = { ...this.view, ...change }

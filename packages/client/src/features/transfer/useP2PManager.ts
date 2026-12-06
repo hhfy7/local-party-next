@@ -14,6 +14,7 @@ import { TransferSession, type TransferView } from './TransferSession'
 export const useP2PManager = (
   onFileReceived: (video: ReceivedVideo) => void,
   videoUrl: string | null,
+  getGeneration: () => number,
 ) => {
   const socket = useAppStore(state => state.socket)
   const roomId = useAppStore(state => state.roomId)
@@ -63,6 +64,7 @@ export const useP2PManager = (
         socket.emit('end_transfer', id, { status: 'rejected' })
         return
       }
+      const sourceGeneration = getGeneration()
       const next: TransferView = {
         id,
         file,
@@ -80,6 +82,7 @@ export const useP2PManager = (
         video => {
           const state = useAppStore.getState()
           if (
+            getGeneration() === sourceGeneration &&
             state.roomId === roomId &&
             state.media.revision === revision &&
             state.media.file?.fileHash === video.identity.fileHash &&
@@ -139,7 +142,7 @@ export const useP2PManager = (
         session.settle({ status: 'cancelled' })
       }
     }
-  }, [socket, roomId, setView])
+  }, [socket, roomId, setView, getGeneration])
 
   const shareFile = useCallback(
     (share: File | null, targets?: string[]) => {

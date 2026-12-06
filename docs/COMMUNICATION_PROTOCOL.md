@@ -8,13 +8,13 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 - `generate_invite_token` 仅允许房内成员请求。无密码房返回普通链接；密码房邀请 3 分钟有效。失效返回 `invalid_invite`，原页面可改用 4 位密码。返回成员提交同一客户端标识与本人恢复凭据。
 - `update_nickname` 后由 `user_updated` 广播确认后的数据，客户端更新自己的昵称缓存。加入/离开/房主变更分别使用 `user_joined`、`user_left`、`host_updated`。
 - `kick_user` 仅房主可调用；被移除客户端在当前房间关闭前不能加入，相同昵称/IP 的新成员在 5 分钟内受限。有效的其他成员恢复凭据不受临时 IP/昵称限制。
-- `send_message` 携带客户端请求 ID 和文本，由服务端按成员与 ID 去重并确认，记录成员身份及时间。系统消息有明确类别。服务器和前端都只保留最近 100 条。房主通过 `clear_chat_history` 清空，广播 `chat_cleared`。
+- `send_message` 携带客户端请求 ID 和文本，由服务端按成员与 ID 去重并确认，记录成员身份及时间。系统消息有明确类别。服务器和前端都只保留最近 100 条；确认 ID 在 15 分钟内最多保留 2048 个，防止确认丢失后历史滚出导致重复发送。房主通过 `clear_chat_history` 清空，广播 `chat_cleared`。
 
 ## 影片权威状态
 
 `RoomMedia` 由服务端持有：
 
-- `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增。
+- `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增（匹配者接任保留当前影片与字幕）。
 - `file`：文件名、大小、完整 SHA-256；没有文件时为 null。
 - `playback`：当前版本、服务端 sequence、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
 - `subtitle`：当前媒体归属的 WebVTT 文本和文件名，未上传为 null。
@@ -34,5 +34,5 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 1. 房主发送 `send_transfer_offer`（ID、文件信息、目标连接、媒体 revision）；服务端验证它对应已发布的影片，然后转发 `receive_transfer_offer` 给成员。邀请超过 120 秒未结束时客户端结束会话。
 2. 成员确认接收并成功准备内存或 OPFS 接收器后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
 3. 双方交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。接受后直连等待最多 45 秒。
-4. 有序 DataChannel 发送二进制分片（通常 64 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列和应用接收窗口有上限。60 秒无进展时结束。
+4. 有序 DataChannel 发送二进制分片（协商支持时 256 KiB，未知上限时 64 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列和应用接收窗口有上限。60 秒无进展时结束。
 5. 收齐并对比完整 SHA-256 后，接收端请求 `end_transfer` (completed)。只有接受过邀请的接收端可确认完成。服务端接受的首个终态经 `transfer_ended` 通知双方；成功文件才交给播放器。其他终态为 rejected、cancelled、failed。客户端等待终态确认最多 8 秒，随后本地释放并提示失败。离房或断线也结束传输。
