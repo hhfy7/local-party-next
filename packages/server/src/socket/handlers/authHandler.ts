@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { emptyMedia, ROOM_CAPACITY } from '@local-party/shared'
+import {
+  emptyMedia,
+  ROOM_CAPACITY,
+  MAX_USERNAME_LEN,
+} from '@local-party/shared'
 import type { RoomState } from '../../state/RoomState'
 import { snapshotMedia, resetMedia } from '../../state/media'
 import { Server, Socket } from 'socket.io'
@@ -12,7 +16,6 @@ import { endTransferOnLeave } from '../../state/transferState'
 import { roomStore, hostTransferTimers } from '../../state/roomStore'
 import { leaveRoom } from '../../state/roomMembership'
 import { generateRoomId } from '../../utils/idGenerator'
-import { MAX_USERNAME_LEN } from '../../utils/socketHelpers'
 import { generateToken, verifyToken } from '../../utils/token'
 
 const findRoomByCode = (code: string) =>
@@ -35,13 +38,17 @@ export const registerAuthHandlers = (
       data.clientId.length > 128 ||
       (data.password !== undefined && typeof data.password !== 'string')
     ) {
-      callback({ success: false, error: '房间信息无效' })
+      callback({ success: false, code: 'invalid_input', error: '房间信息无效' })
       return
     }
     const { roomName, username, password, clientId } = data
     // 校验密码格式：必须为4位数字（如果有设置）
     if (password && !/^\d{4}$/.test(password)) {
-      callback({ success: false, error: '密码必须是4位数字' })
+      callback({
+        success: false,
+        code: 'invalid_password',
+        error: '密码必须是4位数字',
+      })
       return
     }
 
@@ -104,7 +111,7 @@ export const registerAuthHandlers = (
       (data.token !== undefined && typeof data.token !== 'string') ||
       (data.resumeToken !== undefined && typeof data.resumeToken !== 'string')
     ) {
-      callback({ success: false, error: '加入信息无效' })
+      callback({ success: false, code: 'invalid_input', error: '加入信息无效' })
       return
     }
     const {
@@ -118,7 +125,7 @@ export const registerAuthHandlers = (
     const room = findRoomByCode(code)
 
     if (!room) {
-      callback({ success: false, error: '房间不存在' })
+      callback({ success: false, code: 'room_missing', error: '房间不存在' })
       return
     }
 
@@ -128,7 +135,11 @@ export const registerAuthHandlers = (
     // --- 黑名单检查 (Ban Check) ---
     // 1. Check Client ID (Strong Ban)
     if (room.bannedClients.has(clientId)) {
-      callback({ success: false, error: '您已被禁止进入此房间' })
+      callback({
+        success: false,
+        code: 'banned',
+        error: '您已被禁止进入此房间',
+      })
       return
     }
 
@@ -153,19 +164,25 @@ export const registerAuthHandlers = (
         )
         callback({
           success: false,
+          code: 'banned',
           error: `您已被移出房间，请等待 ${remaining} 分钟后重试`,
         })
         return
       }
     }
     if (issuedToken && !isReturning) {
-      callback({ success: false, error: '无法恢复原成员身份' })
+      callback({
+        success: false,
+        code: 'identity_conflict',
+        error: '无法恢复原成员身份',
+      })
       return
     }
     if (room.password && !isReturning && room.password !== password) {
       if (!token) {
         callback({
           success: false,
+          code: password ? 'wrong_password' : 'password_required',
           error: password ? '密码错误' : '请输入房间密码',
         })
         return
@@ -189,7 +206,11 @@ export const registerAuthHandlers = (
       room.users.length >=
         ROOM_CAPACITY - (pendingProtection && !restoringHost ? 1 : 0)
     ) {
-      callback({ success: false, error: `房间已满 (上限${ROOM_CAPACITY}人)` })
+      callback({
+        success: false,
+        code: 'room_full',
+        error: `房间已满 (上限${ROOM_CAPACITY}人)`,
+      })
       return
     }
 
@@ -199,7 +220,11 @@ export const registerAuthHandlers = (
       previousRoom.users.find(member => member.id === socket.id)?.clientId !==
         clientId
     ) {
-      callback({ success: false, error: '当前连接身份已变更，请重新连接' })
+      callback({
+        success: false,
+        code: 'identity_conflict',
+        error: '当前连接身份已变更，请重新连接',
+      })
       return
     }
     if (previousRoom && previousRoom.id !== room.id) leaveRoom(io, socket)
@@ -270,12 +295,16 @@ export const registerAuthHandlers = (
     const room = roomStore.findRoomByUserSocketId(socket.id)
     const user = room?.users.find(member => member.id === socket.id)
     if (!room || !user) {
-      callback({ success: false, error: '房间尚未连接' })
+      callback({ success: false, code: 'not_connected', error: '房间尚未连接' })
       return
     }
     const name = typeof nickname === 'string' ? nickname.trim() : ''
     if (!name || name.length > MAX_USERNAME_LEN) {
-      callback({ success: false, error: '昵称需为 1–12 个字符' })
+      callback({
+        success: false,
+        code: 'invalid_input',
+        error: '昵称需为 1–12 个字符',
+      })
       return
     }
     user.username = name
@@ -290,7 +319,7 @@ export const registerAuthHandlers = (
     // 只有房内的用户可以生成 Token
     const room = findRoomByCode(roomId)
     if (!room || !room.users.some(u => u.id === socket.id)) {
-      callback({ success: false, error: '无权操作' })
+      callback({ success: false, code: 'forbidden', error: '无权操作' })
       return
     }
 
@@ -311,24 +340,32 @@ export const registerAuthHandlers = (
 
     // 1. 验证房间存在
     if (!room) {
-      callback({ success: false, error: '房间不存在' })
+      callback({ success: false, code: 'room_missing', error: '房间不存在' })
       return
     }
 
     // 2. 验证是否为房主
     if (room.hostId !== socket.id) {
-      callback({ success: false, error: '权限不足：只有房主可以踢人' })
+      callback({
+        success: false,
+        code: 'forbidden',
+        error: '权限不足：只有房主可以踢人',
+      })
       return
     }
 
     // 3. 验证目标用户是否存在且不是自己
     const targetUser = room.users.find(u => u.id === targetUserId)
     if (!targetUser) {
-      callback({ success: false, error: '目标用户不存在' })
+      callback({
+        success: false,
+        code: 'member_missing',
+        error: '目标用户不存在',
+      })
       return
     }
     if (targetUserId === socket.id) {
-      callback({ success: false, error: '不能踢自己' })
+      callback({ success: false, code: 'forbidden', error: '不能踢自己' })
       return
     }
 

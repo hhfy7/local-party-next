@@ -1,6 +1,6 @@
 import type { ClientToServerEvents, RoomReply } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import { getClientId, getRoomSession } from '@/utils/storage'
+import { getClientId, getRoomSession, clearRoomSession } from '@/utils/storage'
 
 type CreateInput = Omit<
   Parameters<ClientToServerEvents['create_room']>[0],
@@ -24,10 +24,18 @@ export async function requestRoom(
     { kind: 'create'; input: CreateInput } | { kind: 'join'; input: JoinInput },
 ): Promise<RoomReply> {
   if (pending)
-    return { success: false, error: '上一项请求尚未结束，请稍后重试' }
+    return {
+      success: false,
+      code: 'busy',
+      error: '上一项请求尚未结束，请稍后重试',
+    }
   const socket = useAppStore.getState().socket
   if (!socket?.connected)
-    return { success: false, error: '正在连接服务器，请稍后再试' }
+    return {
+      success: false,
+      code: 'not_connected',
+      error: '正在连接服务器，请稍后再试',
+    }
   const ticket = { cancelled: false }
   pending = ticket
   try {
@@ -45,6 +53,12 @@ export async function requestRoom(
               request.input.roomId.trim().toUpperCase(),
             ),
           })
+    if (
+      !reply.success &&
+      reply.code === 'room_missing' &&
+      request.kind === 'join'
+    )
+      clearRoomSession(request.input.roomId.toUpperCase())
     if (!ticket.cancelled) return reply
     const state = useAppStore.getState()
     if (
@@ -53,9 +67,9 @@ export async function requestRoom(
       state.socket === socket
     )
       state.leaveRoom()
-    return { success: false, error: '已取消进入房间' }
+    return { success: false, code: 'cancelled', error: '已取消进入房间' }
   } catch {
-    return { success: false, error: '连接超时，请重新尝试' }
+    return { success: false, code: 'timeout', error: '连接超时，请重新尝试' }
   } finally {
     pending = undefined
   }

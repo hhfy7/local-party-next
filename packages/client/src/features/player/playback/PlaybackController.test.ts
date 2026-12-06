@@ -137,7 +137,7 @@ describe('播放快照和媒体控制', () => {
     update(snapshot(3, 'seek', 20, true))
     update(snapshot(4, 'play', 10, false))
     expect(video.paused).toBe(true)
-    expect(manual).toHaveBeenLastCalledWith(true)
+    expect(manual).toHaveBeenLastCalledWith('local')
     controller.resync()
     expect(video.paused).toBe(false)
     expect(video.currentTime).toBeCloseTo(10, 1)

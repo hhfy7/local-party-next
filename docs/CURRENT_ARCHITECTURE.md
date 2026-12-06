@@ -43,3 +43,7 @@ Local Party Next 是最多八人同步观看本地视频的个人应用。业务
 - 侧栏使用固定宽度及 transform 过渡，视频区域尺寸一次切换。手机标签不重新创建聊天或播放器；传输面板不遮住聊天输入区。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
 
 事件参数、授权和顺序见 [通信协议](COMMUNICATION_PROTOCOL.md)。验证和性能测量见 [测试](TESTING.md) 与 [性能规范](PERFORMANCE.md)。
+
+## 构建与诊断
+
+业务确认使用判别联合 `Reply`，错误包含类型化 code 和面向用户的 detail（error）；页面通过 code 决定恢复路径。构建元数据包含完整提交哈希、UTC 构建时间和 dirty 标识，可在控制台调用 `getAppVersion()`。生产服务端只编译运行代码，lint 同时类型检查单元测试；容器运行层不包含 TypeScript 编译器及测试工具。

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { KickConfirmModal } from '@/features/room/KickConfirmModal'
-import type { User } from '@local-party/shared'
+import { formatDuration, type User } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { KickIcon } from '@/components/icons'
@@ -13,20 +13,16 @@ function status(user: User, isHost: boolean, host?: User) {
     (user.fileHash !== host.fileHash || user.fileSize !== host.fileSize)
   )
     return { color: 'bg-amber-600', text: '视频不匹配' }
+  if (!isHost && user.followState === 'local')
+    return { color: 'bg-amber-600', text: '本地观看' }
+  if (!isHost && user.followState === 'blocked')
+    return { color: 'bg-amber-600', text: '等待手动播放' }
+  if (!isHost && user.followState === 'waiting')
+    return { color: 'bg-amber-600', text: '缓冲等待' }
   return {
     color: 'bg-emerald-600',
     text: isHost ? '已选片' : host?.fileHash ? '已就绪' : '已选择本地视频',
   }
-}
-
-function formatDuration(seconds: number) {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const secs = Math.floor(seconds % 60)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return hours
-    ? `${pad(hours)}:${pad(minutes)}:${pad(secs)}`
-    : `${pad(minutes)}:${pad(secs)}`
 }
 
 interface Props {

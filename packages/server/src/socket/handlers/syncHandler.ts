@@ -9,7 +9,7 @@ import { invalidateTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
 import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
-import { MAX_CONTENT_LEN, formatDuration } from '../../utils/socketHelpers'
+import { MAX_CONTENT_LEN, formatDuration } from '@local-party/shared'
 
 function validIdentity(file: FileIdentity) {
   return (
@@ -88,6 +88,28 @@ export function registerSyncHandlers(
     io.to(room.id).emit('user_updated', user)
   })
 
+  socket.on('update_follow_state', status => {
+    const room = currentRoom()
+    const user = room?.users.find(member => member.id === socket.id)
+    if (
+      !room ||
+      !user ||
+      room.hostId === socket.id ||
+      ![
+        'following',
+        'local',
+        'blocked',
+        'waiting',
+        'offline',
+        'unmatched',
+      ].includes(status) ||
+      user.followState === status
+    )
+      return
+    user.followState = status
+    io.to(room.id).emit('user_updated', user)
+  })
+
   socket.on('playback_command', command => {
     const room = currentRoom()
     if (!room || room.hostId !== socket.id || !validCommand(command)) return
@@ -133,7 +155,11 @@ export function registerSyncHandlers(
           !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(subtitle.content) ||
           subtitle.content.length > 500_000))
     ) {
-      reply({ success: false, error: '当前影片或字幕无效' })
+      reply({
+        success: false,
+        code: 'invalid_media',
+        error: '当前影片或字幕无效',
+      })
       return
     }
     room.media = { ...room.media, subtitle }
