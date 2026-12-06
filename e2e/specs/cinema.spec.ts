@@ -72,9 +72,10 @@ test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page })
     const scores = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement)
       const luminance = (color: string) => {
-        const channels = color
-          .trim()
-          .slice(1)
+        const hex = color.trim().slice(1)
+        const channels = (
+          hex.length === 3 ? [...hex].map(v => v + v).join('') : hex
+        )
           .match(/.{2}/g)!
           .map(part => parseInt(part, 16) / 255)
           .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
