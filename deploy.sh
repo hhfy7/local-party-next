@@ -8,6 +8,10 @@ usage() {
 
 build() {
     git pull --ff-only origin master
+    if [[ -n "${DEPLOY_COMMIT:-}" && "$(git rev-parse HEAD)" != "$DEPLOY_COMMIT" ]]; then
+        echo "master 已更新，跳过本次部署，等待新提交完成质量检查。"
+        exit 0
+    fi
     TAG=$(git rev-parse --short HEAD)
     GIT_COMMIT_HASH=$TAG
     GIT_COMMIT_MESSAGE=$(git log -1 --format=%s)

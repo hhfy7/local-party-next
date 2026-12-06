@@ -20,7 +20,7 @@ Docker Compose 启动 Node.js 房间服务与 Nginx 前端。前端在 `/local-p
 | 清理悬空镜像         | `./deploy.sh clean`                             |
 | 测试当前本地工作树   | `TAG=local docker compose up --build -d --wait` |
 
-GitHub 工作流先执行质量检查，只在 master 检查通过后 SSH 部署。后端内存房间在部署、停止或崩溃后失效；两位成员需要重新进入新的房间。前后端共享当前协议，部署时一起更新。
+GitHub 工作流先执行质量检查，只在 master 对应提交检查通过后 SSH 部署；若检查期间 master 已前进，跳过本次部署，等待新提交通过检查。后端内存房间在部署、停止或崩溃后失效；两位成员需要重新进入新的房间。前后端共享当前协议，部署时一起更新。
 
 ## HTTPS 与网络
 
