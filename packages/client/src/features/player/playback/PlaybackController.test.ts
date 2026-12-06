@@ -142,6 +142,68 @@ describe('播放快照和媒体控制', () => {
     expect(video.paused).toBe(false)
     expect(video.currentTime).toBeCloseTo(10, 1)
   })
+  it('旧的原生播放请求被房主暂停中止，不阻塞随后的播放', async () => {
+    const { video, update, manual } = setup()
+    let reject!: (error: DOMException) => void
+    video.play.mockImplementationOnce(() => {
+      video.paused = false
+      video.dispatchEvent(new Event('play'))
+      return new Promise<void>((_, fail) => {
+        reject = fail
+      })
+    })
+    update(snapshot(1, 'play', 5, false))
+    update(snapshot(2, 'pause', 5, true))
+    update(snapshot(3, 'play', 5, false))
+    reject(new DOMException('Interrupted by pause()', 'AbortError'))
+    await Promise.resolve()
+    expect(video.paused).toBe(false)
+    expect(manual).toHaveBeenLastCalledWith('following')
+    update(snapshot(4, 'pause', 5, true))
+    expect(video.paused).toBe(true)
+    update(snapshot(5, 'play', 5, false))
+    expect(video.paused).toBe(false)
+  })
+  it('暂时中止播放可以在下一次快照恢复，真正的策略拒绝提示追赶', async () => {
+    const { video, update, manual, controller } = setup()
+    video.play.mockRejectedValueOnce(
+      new DOMException('Interrupted', 'AbortError'),
+    )
+    update(snapshot(1, 'play', 5, false))
+    await Promise.resolve()
+    expect(manual).toHaveBeenLastCalledWith('following')
+    video.play.mockRejectedValueOnce(
+      new DOMException('Policy', 'NotAllowedError'),
+    )
+    update(snapshot(2, 'heartbeat', 5, false))
+    await Promise.resolve()
+    expect(manual).toHaveBeenLastCalledWith('blocked')
+    controller.resync()
+    expect(video.paused).toBe(false)
+    expect(manual).toHaveBeenLastCalledWith('following')
+  })
+  it('连续快照先于浏览器事件到达时，分别消费每个远程播放和暂停事件', () => {
+    const { video, update, manual } = setup()
+    const events: Event[] = []
+    video.play.mockImplementation(async () => {
+      video.paused = false
+      events.push(new Event('play'))
+    })
+    video.pause.mockImplementation(() => {
+      video.paused = true
+      events.push(new Event('pause'))
+    })
+    update(snapshot(1, 'play', 0, false))
+    update(snapshot(2, 'pause', 0, true))
+    update(snapshot(3, 'play', 0, false))
+    update(snapshot(4, 'pause', 0, true))
+    update(snapshot(5, 'play', 0, false))
+    for (const event of events) video.dispatchEvent(event)
+    expect(manual).toHaveBeenLastCalledWith('following')
+    video.paused = true
+    video.dispatchEvent(new Event('pause'))
+    expect(manual).toHaveBeenLastCalledWith('local')
+  })
   it('小漂移用速率修正，大漂移才跳转', () => {
     const { video, update } = setup()
     update(snapshot(1, 'play', 10, false))
