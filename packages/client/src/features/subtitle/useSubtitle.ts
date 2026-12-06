@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
-import { srtToVtt } from '@/features/subtitle/subtitle'
+import { srtToVtt, validateSubtitle } from '@/features/subtitle/subtitle'
 import { matchesRoomVideo } from '@/features/player/videoIdentity'
 import type { FileIdentity } from '@local-party/shared'
 import toast from 'react-hot-toast'
@@ -40,6 +40,7 @@ export function useSubtitle(identity: FileIdentity | null) {
           .replace(/^\uFEFF/, '')
           .replace(/\r\n/g, '\n')
         const content = type === 'srt' ? srtToVtt(text) : text
+        await validateSubtitle(content)
         const latest = useAppStore.getState()
         if (
           generation !== request.current ||
@@ -73,12 +74,10 @@ export function useSubtitle(identity: FileIdentity | null) {
     if (!socket?.connected) return
     request.current++
     try {
-      const reply = await socket
-        .timeout(5000)
-        .emitWithAck('sync_subtitle', {
-          revision: media.revision,
-          subtitle: null,
-        })
+      const reply = await socket.timeout(5000).emitWithAck('sync_subtitle', {
+        revision: media.revision,
+        subtitle: null,
+      })
       if (!reply.success) throw new Error(reply.error)
       toast.success('已移除字幕')
     } catch {

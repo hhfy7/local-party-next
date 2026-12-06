@@ -97,8 +97,21 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
     >
       {messages.length === 0 && (
         <div className="text-muted flex h-full flex-col items-center justify-center gap-2">
-          <span className="text-3xl" aria-hidden="true">
-            👋
+          <span className="chat-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path
+                d="M6 8h20v14H15l-6 4v-4H6z"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M11 15h2m3 0h2m3 0h1"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
           </span>
           <span className="text-sm">暂无消息，打个招呼吧！</span>
         </div>

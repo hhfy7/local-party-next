@@ -23,6 +23,7 @@ export function LandingPage() {
   const connected = useAppStore(s => s.connected)
   const leaveRoom = useAppStore(s => s.leaveRoom)
   const [view, setView] = useState<View>('menu')
+  const [entered, setEntered] = useState(false)
   const [lastRoom, setLastRoom] = useState(getLastRoom)
   const [username, setUsername] = useState(() => getNickname() || '')
   const [roomName, setRoomName] = useState('')
@@ -42,6 +43,7 @@ export function LandingPage() {
     setError('')
     setPassword('')
     setVisiblePassword(false)
+    setEntered(true)
     setView(next)
   }
 
@@ -66,7 +68,7 @@ export function LandingPage() {
 
   const creating = view === 'create'
   return (
-    <main className="cinema-home">
+    <main className={`cinema-home ${!entered ? 'home-enter' : ''}`}>
       <header className="cinema-topbar">
         <Brand />
         <div className="flex items-center gap-3">

@@ -1,7 +1,8 @@
 import { memo, useRef, useEffect, useState, useCallback, type Ref } from 'react'
-import type { Subtitle } from '@local-party/shared'
+import type { Subtitle, FollowState } from '@local-party/shared'
 import { createSubtitleUrl } from '@/features/subtitle/subtitle'
 import toast from 'react-hot-toast'
+import { useAppStore } from '@/stores/useAppStore'
 
 function SubtitleTrack({ subtitle }: { subtitle: Subtitle }) {
   const ref = useRef<HTMLTrackElement>(null)
@@ -9,13 +10,30 @@ function SubtitleTrack({ subtitle }: { subtitle: Subtitle }) {
     const track = ref.current
     if (!track) return
     const url = createSubtitleUrl(subtitle.content)
+    const video = track.parentElement as HTMLVideoElement | null
     track.src = url
-    track.track.mode = 'showing'
+    const key = 'lp_subtitles_visible'
+    let show = true
+    try {
+      show = localStorage.getItem(key) !== 'false'
+    } catch {
+      /* default to visible */
+    }
+    track.track.mode = show ? 'showing' : 'hidden'
+    const remember = () => {
+      try {
+        localStorage.setItem(key, String(track.track.mode === 'showing'))
+      } catch {
+        /* optional preference */
+      }
+    }
+    video?.textTracks.addEventListener('change', remember)
     return () => {
+      video?.textTracks.removeEventListener('change', remember)
       track.removeAttribute('src')
       URL.revokeObjectURL(url)
     }
-  }, [subtitle])
+  }, [subtitle.content])
   return (
     <track
       ref={ref}
@@ -23,7 +41,6 @@ function SubtitleTrack({ subtitle }: { subtitle: Subtitle }) {
       label={subtitle.name}
       srcLang="zh"
       onError={() => toast.error('字幕无法显示，请检查字幕文件')}
-      default
     />
   )
 }
@@ -33,6 +50,7 @@ interface Props {
   src: string
   subtitle: Subtitle | null
   onError: React.ReactEventHandler<HTMLVideoElement>
+  followState: FollowState
 }
 
 export const VideoPlayer = memo(function VideoPlayer({
@@ -40,10 +58,18 @@ export const VideoPlayer = memo(function VideoPlayer({
   src,
   subtitle,
   onError,
+  followState,
 }: Props) {
   const video = useRef<HTMLVideoElement | null>(null)
   const container = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
+  const [frameReady, setFrameReady] = useState(false)
+  const [localRate, setLocalRate] = useState(1)
+  const roomRate = useAppStore(s => s.media.playback?.rate ?? 1)
+  const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
+  const rate = !isHost && followState === 'following' ? roomRate : localRate
+  const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+  if (!rates.includes(rate)) rates.push(rate)
   const [feedback, setFeedback] = useState<{
     kind: 'play' | 'pause' | 'back' | 'forward'
     id: number
@@ -76,6 +102,8 @@ export const VideoPlayer = memo(function VideoPlayer({
       setIdle(false)
       if (!player.paused) timer = setTimeout(() => setIdle(true), 3000)
     }
+    const rateChanged = () => setLocalRate(player.playbackRate)
+    player.addEventListener('ratechange', rateChanged)
     panel.addEventListener('pointermove', wake)
     panel.addEventListener('pointerleave', wake)
     player.addEventListener('play', wake)
@@ -84,6 +112,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       clearTimeout(timer)
       clearTimeout(feedbackTimer.current)
       invalidatePlayback()
+      player.removeEventListener('ratechange', rateChanged)
       panel.removeEventListener('pointermove', wake)
       panel.removeEventListener('pointerleave', wake)
       player.removeEventListener('play', wake)
@@ -144,7 +173,8 @@ export const VideoPlayer = memo(function VideoPlayer({
       aria-label="视频播放器"
       tabIndex={0}
       onKeyDown={handleKeyboard}
-      className={`relative h-full w-full overflow-hidden rounded-xl bg-black ${idle ? 'cursor-none' : ''}`}
+      data-frame-ready={frameReady}
+      className={`cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black ${idle ? 'cursor-none' : ''}`}
     >
       <video
         ref={captureRef}
@@ -153,11 +183,36 @@ export const VideoPlayer = memo(function VideoPlayer({
         controls
         playsInline
         controlsList="nodownload"
-        preload="metadata"
+        preload="auto"
+        onLoadedData={() => setFrameReady(true)}
         onError={onError}
       >
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
+      <div className="player-curtain" aria-hidden="true" />
+      <label
+        className="player-rate"
+        title={isHost ? '房间播放速度' : '本地播放速度'}
+      >
+        <span className="sr-only">播放速度</span>
+        <select
+          aria-label="播放速度"
+          value={rate}
+          onChange={event => {
+            const value = Number(event.currentTarget.value)
+            if (video.current) video.current.playbackRate = value
+            setLocalRate(value)
+          }}
+        >
+          {rates
+            .sort((a, b) => a - b)
+            .map(speed => (
+              <option key={speed} value={speed}>
+                {Number(speed.toFixed(2))}×
+              </option>
+            ))}
+        </select>
+      </label>
       <div
         className="absolute inset-x-0 top-0 z-10 flex h-[70%] cursor-pointer items-center justify-center"
         aria-hidden="true"

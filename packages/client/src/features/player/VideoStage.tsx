@@ -11,8 +11,6 @@ interface VideoStageProps {
   onCancelVerification: () => void
   verificationFailed: boolean
   ref: Ref<HTMLVideoElement>
-  isSidebarOpen: boolean
-  onToggleSidebar: () => void
   followState: FollowState
   triggerResync: () => void
   cachedFileHandle: FileSystemFileHandle | null
@@ -29,8 +27,6 @@ export const VideoStage = memo(function VideoStage({
   verificationText,
   onCancelVerification,
   verificationFailed,
-  isSidebarOpen,
-  onToggleSidebar,
   followState,
   triggerResync,
   cachedFileHandle,
@@ -148,33 +144,6 @@ export const VideoStage = memo(function VideoStage({
         </div>
       )}
 
-      {/* Toggle Button (Desktop Only) */}
-      <button
-        onClick={onToggleSidebar}
-        aria-label={isSidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
-        aria-expanded={isSidebarOpen}
-        className={`absolute top-3 right-3 z-30 hidden rounded-xl border border-white/10 p-3 shadow-sm transition-colors duration-150 md:block ${
-          showVideo
-            ? 'bg-black/20 text-white/70 hover:bg-black/40 hover:text-white'
-            : 'bg-panel text-muted ring-line hover:bg-panel hover:text-accent ring-1'
-        }`}
-      >
-        <svg
-          className="h-5 w-5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M13 5l7 7-7 7M5 5l7 7-7 7"
-          />
-        </svg>
-        <span>{isSidebarOpen ? '沉浸模式' : '退出沉浸'}</span>
-      </button>
-
       <div className="relative flex h-full w-full items-center justify-center p-3 md:p-4">
         {/* --- 掉队提示按钮 (仅在手动暂停掉队时显示) --- */}
         {(followState === 'local' || followState === 'blocked') &&
@@ -235,6 +204,7 @@ export const VideoStage = memo(function VideoStage({
               src={videoUrl}
               subtitle={subtitle}
               onError={handleVideoError}
+              followState={followState}
             />
           </div>
         )}
