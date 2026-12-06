@@ -25,3 +25,37 @@ export function createSubtitleUrl(content: string): string {
   const blob = new Blob([content], { type: 'text/vtt' })
   return URL.createObjectURL(blob)
 }
+
+/** Use the same native WebVTT parser as the actual player before publishing a subtitle. */
+export function validateSubtitle(content: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video')
+    const track = document.createElement('track')
+    const url = createSubtitleUrl(content)
+    video.hidden = true
+    video.setAttribute('aria-hidden', 'true')
+    track.kind = 'subtitles'
+    let done = false
+    const finish = (valid: boolean) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      track.removeAttribute('src')
+      video.remove()
+      URL.revokeObjectURL(url)
+      if (valid) resolve()
+      else reject(new Error('字幕没有可用的 WebVTT 提示'))
+    }
+    const timer = setTimeout(() => finish(false), 3000)
+    track.addEventListener(
+      'load',
+      () => finish(Boolean(track.track.cues?.length)),
+      { once: true },
+    )
+    track.addEventListener('error', () => finish(false), { once: true })
+    video.append(track)
+    document.body.append(video)
+    track.src = url
+    track.track.mode = 'hidden'
+  })
+}

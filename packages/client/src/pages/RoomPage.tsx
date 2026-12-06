@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, memo } from 'react'
+import { useCallback, useEffect, useRef, useState, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
@@ -129,6 +129,19 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   )
   const p2p = useP2PManager(receiveFile, videoUrl)
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !document.querySelector('dialog[open]') &&
+        !document.fullscreenElement
+      )
+        setSidebarOpen(true)
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [])
+
   const canShare = !!fileIdentity && matchesRoomVideo(fileIdentity, hostFile)
   const share = useCallback(() => {
     if (!canShare || !fileObject) return
@@ -187,9 +200,29 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
                 {fileObject?.name || '放映舞台'}
               </h1>
             </div>
-            <StatusBadge tone={canShare ? 'ready' : 'attention'}>
-              {canShare ? '影片已验证' : isReading ? '正在验证' : '等待选片'}
-            </StatusBadge>
+            <div className="flex shrink-0 items-center gap-2">
+              {' '}
+              <StatusBadge tone={canShare ? 'ready' : 'attention'}>
+                {canShare ? '影片已验证' : isReading ? '正在验证' : '等待选片'}
+              </StatusBadge>
+              <Button
+                variant="secondary"
+                className="immersion-button"
+                aria-label={sidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
+                aria-expanded={sidebarOpen}
+                onClick={toggleSidebar}
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4 4h6M4 4v6M20 4h-6M20 4v6M4 20h6M4 20v-6M20 20h-6M20 20v-6"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                {sidebarOpen ? '沉浸模式' : '退出沉浸'}
+              </Button>
+            </div>
           </div>
           <VideoStage
             ref={videoRef}
@@ -205,8 +238,6 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             }
             onCancelVerification={cancelVerification}
             verificationFailed={verificationFailed}
-            isSidebarOpen={sidebarOpen}
-            onToggleSidebar={toggleSidebar}
             followState={followState}
             triggerResync={triggerResync}
             cachedFileHandle={cachedFileHandle}

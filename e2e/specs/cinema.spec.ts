@@ -1,0 +1,65 @@
+import { test, expect } from '@playwright/test'
+import { RoomHelper } from '../fixtures/room-helper'
+import { fileURLToPath } from 'node:url'
+
+const videoPath = fileURLToPath(
+  new URL('../test-assets/small-video.mp4', import.meta.url),
+)
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`主题和沉浸切换不重建视频或丢失输入（${reducedMotion}）`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion })
+    const helper = new RoomHelper(page)
+    await helper.createRoom('放映员')
+    const theme = page.getByRole('combobox', { name: '放映室主题' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await helper.injectVideoFile(videoPath)
+    const video = page.locator('video')
+    await expect(page.locator('[data-frame-ready="true"]')).toBeVisible()
+    await video.evaluate((element: HTMLVideoElement) => {
+      element.dataset.mount = 'original'
+      element.currentTime = 7
+    })
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeCloseTo(7, 1)
+    await page.getByRole('combobox', { name: '播放速度' }).selectOption('1.75')
+    await expect(video).toHaveJSProperty('playbackRate', 1.75)
+    const draft = page.getByRole('textbox', { name: '聊天消息' })
+    await draft.fill('不会丢失的草稿')
+    for (let i = 0; i < 3; i++) {
+      await theme.selectOption(i % 2 ? 'dark' : 'light')
+      await page.getByRole('button', { name: '收起房间侧栏' }).click()
+      await expect(
+        page.getByRole('button', { name: '展开房间侧栏' }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(draft).toBeVisible()
+    }
+    await expect(video).toHaveAttribute('data-mount', 'original')
+    await expect(video).toHaveJSProperty('playbackRate', 1.75)
+    await expect(draft).toHaveValue('不会丢失的草稿')
+    await theme.selectOption('system')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 320, height: 270 },
+      { width: 820, height: 1180 },
+      { width: 844, height: 390 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(draft).toBeInViewport({ ratio: 1 })
+      await expect(
+        page.getByRole('button', { name: '离开房间' }),
+      ).toBeInViewport()
+      await expect(video).toHaveAttribute('data-mount', 'original')
+      await expect(draft).toHaveValue('不会丢失的草稿')
+    }
+  })
+}

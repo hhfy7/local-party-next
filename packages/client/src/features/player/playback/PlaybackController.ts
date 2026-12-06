@@ -30,6 +30,7 @@ export class PlaybackController {
   private waiting = false
   private remoteSeek: number | null = null
   private remotePause = false
+  private appliedRate = 1
   private remotePlay = false
   private latencyTimer?: ReturnType<typeof setInterval>
   private pauseTimer?: ReturnType<typeof setTimeout>
@@ -176,7 +177,7 @@ export class PlaybackController {
       this.lastSequence = -1
       this.publishedFollow = null
       this.restoration = null
-      if (!host) this.video.playbackRate = 1
+      if (!host) this.setRemoteRate(1)
       this.measureLatency()
     }
     const matches = matchesRoomVideo(this.identity, media.file)
@@ -222,7 +223,7 @@ export class PlaybackController {
       this.blocked = false
     }
     if (!matches) {
-      this.video.playbackRate = 1
+      this.setRemoteRate(1)
       if (media.file || (changed && media.revision > 0)) this.pauseRemote()
       this.detached = false
       this.blocked = false
@@ -250,9 +251,9 @@ export class PlaybackController {
         snapshot.rate,
       )
       if (change.type === 'seek') {
-        this.video.playbackRate = snapshot.rate
+        this.setRemoteRate(snapshot.rate)
         this.seekRemote(change.time)
-      } else this.video.playbackRate = change.rate
+      } else this.setRemoteRate(change.rate)
     } else this.apply(snapshot)
     this.publishFollowState()
   }
@@ -270,7 +271,7 @@ export class PlaybackController {
   private apply(snapshot: PlaybackSnapshot) {
     const video = this.video
     const target = this.target(snapshot)
-    video.playbackRate = snapshot.rate
+    this.setRemoteRate(snapshot.rate)
     if (Math.abs(video.currentTime - target) > 0.15) this.seekRemote(target)
     if (snapshot.state !== 'playing') this.pauseRemote()
     else if (video.paused) {
@@ -361,8 +362,16 @@ export class PlaybackController {
       this.video.pause()
     }
   }
+  private setRemoteRate(rate: number) {
+    this.appliedRate = rate
+    this.video.playbackRate = rate
+  }
   private onRate = () => {
     if (this.host) this.send('rate')
+    else if (Math.abs(this.video.playbackRate - this.appliedRate) > 0.0001) {
+      this.detached = true
+      this.publishFollowState()
+    }
   }
   private onWaiting = () => {
     this.waiting = true
