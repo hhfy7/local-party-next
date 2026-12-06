@@ -17,7 +17,11 @@
     "test:install": "playwright install --with-deps chromium",
     "test:no-p2p": "playwright test --grep-invert P2P",
     "test:unit": "pnpm -r run test:unit:run",
-    "perf:room": "node e2e/benchmarks/room-performance.mjs"
+    "perf:room": "node e2e/benchmarks/room-performance.mjs",
+    "smoke:production": "node e2e/smoke/production.mjs",
+    "smoke:container": "bash e2e/smoke/container.sh",
+    "perf:combined": "node e2e/benchmarks/combined-load.mjs",
+    "review:cinema": "node e2e/smoke/cinema-screenshots.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

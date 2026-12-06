@@ -1,5 +1,5 @@
 # --- Build Stage ---
-FROM node:24.22.3-alpine AS builder
+FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS builder
 
 # 构建参数（用于版本信息注入）
 ARG GIT_COMMIT_HASH=unknown
@@ -24,7 +24,7 @@ WORKDIR /app/packages/client
 RUN pnpm run build
 
 # --- Production Stage (Nginx) ---
-FROM nginx:1.28.0-alpine
+FROM nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284
 LABEL org.opencontainers.image.title="local-party-next"
 
 # 复制构建产物到 Nginx 目录

@@ -2,10 +2,14 @@ name: Verify and deploy
 
 on:
   push:
-    branches: [master]
+    branches: [master, work]
   pull_request:
-    branches: [master]
+    branches: [master, work]
   workflow_dispatch:
+
+concurrency:
+  group: local-party-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -22,8 +26,15 @@ jobs:
       - run: pnpm test:unit
       - run: pnpm test:install
       - run: pnpm test:no-p2p
+      - run: test -z "$(git status --porcelain)"
       - run: pnpm build
+      - run: SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke:production
       - run: pnpm test --grep P2P --workers=1
+      - name: Build and smoke test the exact container revision
+        run: |
+          export TAG="$(git rev-parse HEAD)" GIT_COMMIT_HASH="$(git rev-parse HEAD)" GIT_HAS_CHANGES=false
+          docker compose build
+          SMOKE_COMMIT="$TAG" pnpm smoke:container "$TAG"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

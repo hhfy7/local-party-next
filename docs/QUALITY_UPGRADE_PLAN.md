@@ -1,6 +1,6 @@
 # Local Party Next · 五阶段品质升级
 
-这是一份待实施的产品目标、设计参考和工程验收规范。**五个阶段全部实施，不是五选一；每个阶段按独立职责拆分 Git 提交。** 现有实现及已测性能以[当前架构](CURRENT_ARCHITECTURE.md)、[通信协议](COMMUNICATION_PROTOCOL.md)和[性能规范](PERFORMANCE.md)为准，本文不把目标描述成已经完成的功能。
+这是一份产品目标、设计参考和工程验收规范。实际实现与测量结果以当前架构、测试和性能文档为准。**五个阶段全部实施，不是五选一；每个阶段按独立职责拆分 Git 提交。** 现有实现及已测性能以[当前架构](CURRENT_ARCHITECTURE.md)、[通信协议](COMMUNICATION_PROTOCOL.md)和[性能规范](PERFORMANCE.md)为准，本文不把目标描述成已经完成的功能。
 
 ## 产品目标
 
