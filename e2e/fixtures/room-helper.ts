@@ -99,5 +99,17 @@ export class RoomHelper {
     const fileInput = this.page.locator('#hidden-file-input')
     // 注意：Playwright 注入文件不需要 input 可见
     await fileInput.setInputFiles(filePath)
+    const video = this.page.locator('video')
+    await expect(video).toBeAttached()
+    await expect
+      .poll(() =>
+        video.evaluate((element: HTMLVideoElement) => element.readyState),
+      )
+      .toBeGreaterThanOrEqual(1)
+    await expect(
+      this.page.getByText('正在验证视频 · 本地预览可用'),
+    ).toBeHidden()
+    const share = this.page.getByRole('button', { name: '分享当前视频给成员' })
+    if (await share.isVisible()) await expect(share).toBeEnabled()
   }
 }

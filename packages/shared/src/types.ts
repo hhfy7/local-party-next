@@ -9,14 +9,21 @@ export interface User {
   fileHash?: string
 }
 
-export interface ChatMessage {
+export const MAX_MESSAGES = 100
+
+interface MessageBase {
   id: string
-  type: 'text' | 'system'
-  userId: string
-  username: string
   content: string
   timestamp: number
 }
+
+export type ChatMessage =
+  | (MessageBase & { type: 'text'; memberId: string; username: string })
+  | (MessageBase & {
+      type: 'system'
+      kind: 'playback' | 'subtitle' | 'host' | 'transfer'
+      username?: string
+    })
 
 export interface FileIdentity {
   fileName: string
@@ -24,18 +31,31 @@ export interface FileIdentity {
   fileHash: string
 }
 
-export interface PlaybackStatus {
-  type: 'play' | 'pause'
-  timestamp: number
-}
-
-export type SyncAction =
-  PlaybackStatus | { type: 'seek'; timestamp: number; paused: boolean }
-
-// 房主心跳
-export interface HeartbeatPayload {
+export interface PlaybackCommand {
+  revision: number
+  kind: 'play' | 'pause' | 'seek' | 'heartbeat' | 'restore'
   timestamp: number
   paused: boolean
+}
+
+export interface PlaybackSnapshot extends PlaybackCommand {
+  sequence: number
+}
+
+export interface Subtitle {
+  name: string
+  content: string // normalized WebVTT
+}
+
+export interface RoomMedia {
+  revision: number
+  file: FileIdentity | null
+  playback: PlaybackSnapshot | null
+  subtitle: Subtitle | null
+}
+
+export function emptyMedia(revision = 0): RoomMedia {
+  return { revision, file: null, playback: null, subtitle: null }
 }
 
 // Socket 服务端事件 (Server -> Client)
@@ -47,25 +67,17 @@ export interface ServerToClientEvents {
     history: ChatMessage[]
     users: User[]
     resumeToken: string
-    currentStatus?: PlaybackStatus
-    hostFile?: FileIdentity
+    media: RoomMedia
   }) => void
   user_joined: (user: User) => void
   user_left: (userId: string) => void
   user_updated: (user: User) => void
   host_updated: (newHostId: string) => void
-  host_video_changed: (file: FileIdentity | null) => void
+  media_updated: (media: RoomMedia) => void
+  playback_updated: (playback: PlaybackSnapshot) => void
   receive_message: (msg: ChatMessage) => void
-  receive_sync: (action: SyncAction) => void
-  receive_heartbeat: (payload: HeartbeatPayload) => void
-  chat_cleared: () => void // 聊天记录已清空
-  subtitle_synced: (data: {
-    content: string
-    name: string
-    type: 'vtt' | 'srt'
-  }) => void
+  chat_cleared: () => void
   kicked: (reason: string) => void
-  error: (msg: string) => void
 
   // 房主邀请成员接收文件，成员同意后交换 WebRTC 信令
   receive_transfer_offer: (
@@ -79,6 +91,10 @@ export interface ServerToClientEvents {
   transfer_ended: (id: string, result: TransferResult) => void
 }
 
+export type RoomReply =
+  | { success: true; roomId: string }
+  | { success: false; error: string; code?: 'invalid_invite' }
+
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {
   join_room: (
@@ -90,12 +106,7 @@ export interface ClientToServerEvents {
       token?: string
       resumeToken?: string
     },
-    callback: (res: {
-      success: boolean
-      roomId?: string
-      error?: string
-      code?: 'invalid_invite'
-    }) => void,
+    callback: (res: RoomReply) => void,
   ) => void
   generate_invite_token: (
     data: { roomId: string },
@@ -112,11 +123,7 @@ export interface ClientToServerEvents {
       clientId: string
       password?: string
     },
-    callback?: (res: {
-      success: boolean
-      roomId?: string
-      error?: string
-    }) => void,
+    callback: (res: RoomReply) => void,
   ) => void
   leave_room: () => void
   update_nickname: (
@@ -124,17 +131,16 @@ export interface ClientToServerEvents {
     callback: (res: { success: boolean; error?: string }) => void,
   ) => void
   send_message: (content: string) => void
-  send_sync: (action: SyncAction) => void
-  send_heartbeat: (payload: HeartbeatPayload) => void
-  sync_subtitle: (data: {
-    content: string
-    name: string
-    type: 'vtt' | 'srt'
-  }) => void
-  update_status: (data: FileIdentity & { duration: number }) => void
+  update_media: (data: { file: FileIdentity | null; duration?: number }) => void
+  playback_command: (command: PlaybackCommand) => void
+  sync_subtitle: (
+    data: { revision: number; subtitle: Subtitle },
+    callback: (reply: { success: boolean; error?: string }) => void,
+  ) => void
+  measure_latency: (callback: () => void) => void
   kick_user: (
     data: { targetUserId: string },
-    callback?: (res: { success: boolean; error?: string }) => void,
+    callback: (res: { success: boolean; error?: string }) => void,
   ) => void
   clear_chat_history: () => void // 清空聊天记录 (仅房主)
 
@@ -146,30 +152,6 @@ export interface ClientToServerEvents {
   ) => void
   send_ice_candidate: (id: string, candidate: TransferIceCandidate) => void
   end_transfer: (id: string, result: TransferResult) => void
-}
-
-export interface RoomState {
-  id: string
-  name: string
-  password?: string
-  hostId: string
-  users: User[]
-  messages: ChatMessage[]
-  hostFile?: FileIdentity
-  playback?: PlaybackStatus & { recordedAt: number }
-  subtitle?: {
-    content: string
-    name: string
-    type: 'vtt' | 'srt'
-  }
-  bannedUsers: {
-    ip: string
-    username: string
-    clientId?: string
-    bannedAt: number
-  }[]
-  resumeTokens: Map<string, string>
-  bannedClients: Set<string> // 黑名单 (Client IDs)
 }
 
 export interface TransferDescription {
@@ -184,10 +166,13 @@ export interface TransferIceCandidate {
   usernameFragment: string | null
 }
 
+export const MAX_TRANSFER_BYTES = 8 * 1024 ** 3
+
 export interface TransferFileInfo {
   name: string
   size: number
   type: string
+  sha256: string
 }
 
 export type TransferResult =

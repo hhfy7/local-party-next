@@ -5,7 +5,7 @@ import { Server } from 'socket.io'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-} from '@local-party/shared/src/types'
+} from '@local-party/shared'
 import { registerRoomHandlers } from './socket/roomHandler'
 
 const app = express()

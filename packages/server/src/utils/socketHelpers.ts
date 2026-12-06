@@ -1,5 +1,4 @@
 // 常量定义
-export const MAX_MESSAGES = 100 // 房间最大保留消息数
 export const MAX_USERNAME_LEN = 12 // 昵称最大长度
 export const MAX_CONTENT_LEN = 200 // 聊天内容最大长度
 

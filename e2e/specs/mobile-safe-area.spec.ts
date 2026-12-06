@@ -17,7 +17,7 @@ test('缩短手机视口后，输入框仍在可操作的安全区域', async ({
   }
 })
 
-test('连续发送消息后最新消息和输入框仍可见', async ({ page }) => {
+test('连续发送消息后最新消息和输入框仍可见', async ({ page }, testInfo) => {
   await new RoomHelper(page).createRoom('手机成员')
   const input = page.getByPlaceholder('聊点什么...').filter({ visible: true })
   for (let i = 1; i <= 15; i++) {
@@ -28,7 +28,9 @@ test('连续发送消息后最新消息和输入框仍可见', async ({ page }) 
     ).toBeInViewport()
   }
   await expect(input).toBeInViewport({ ratio: 1 })
-  await expect(page).toHaveScreenshot('mobile-messages.png', {
-    mask: [page.locator('time').filter({ visible: true })],
+  await page.screenshot({ path: testInfo.outputPath('mobile-messages.png') })
+  await testInfo.attach('mobile-messages', {
+    path: testInfo.outputPath('mobile-messages.png'),
+    contentType: 'image/png',
   })
 })

@@ -1,0 +1,73 @@
+import { act, renderHook } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { useFileHandler } from '../useFileHandler'
+import { readVideoIdentity } from '@/features/player/videoIdentity'
+
+vi.mock('@/features/player/videoIdentity', () => ({
+  readVideoIdentity: vi.fn(async (file: File) => ({
+    fileName: file.name,
+    fileSize: file.size,
+    fileHash: file.name,
+  })),
+}))
+
+it('取消更换会保留收到的视频，实际换片后导出状态才改变，并释放旧地址', async () => {
+  const create = vi.fn((file: File) => 'blob:' + file.name)
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke })
+  vi.stubGlobal(
+    'showOpenFilePicker',
+    vi.fn().mockRejectedValue(new DOMException('', 'AbortError')),
+  )
+  try {
+    const { result, unmount } = renderHook(() => useFileHandler())
+    const received = new File(['a'], 'received.mp4')
+    const local = new File(['b'], 'local.mp4')
+    await act(() => result.current.setVideoFile(received, true))
+    await act(async () => result.current.pickFile())
+    expect(result.current.fileObject).toBe(received)
+    expect(result.current.isP2PVideo).toBe(true)
+    await act(() => result.current.setVideoFile(local))
+    expect(result.current.fileObject).toBe(local)
+    expect(result.current.isP2PVideo).toBe(false)
+    expect(revoke).toHaveBeenCalledWith('blob:received.mp4')
+    unmount()
+    expect(revoke).toHaveBeenCalledWith('blob:local.mp4')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('哈希未完成时立即显示预览，换片取消旧验证结果', async () => {
+  let resolve!: (identity: import('@local-party/shared').FileIdentity) => void
+  const promise = new Promise<import('@local-party/shared').FileIdentity>(
+    res => {
+      resolve = res
+    },
+  )
+  vi.mocked(readVideoIdentity).mockImplementationOnce(() => promise)
+  vi.stubGlobal('URL', {
+    createObjectURL: (file: File) => 'blob:' + file.name,
+    revokeObjectURL: vi.fn(),
+  })
+  try {
+    const { result, unmount } = renderHook(() => useFileHandler())
+    const first = new File(['a'], 'first.mp4')
+    const next = new File(['b'], 'next.mp4')
+    let loading!: Promise<void>
+    act(() => {
+      loading = result.current.setVideoFile(first)
+    })
+    expect(result.current.videoUrl).toBe('blob:first.mp4')
+    expect(result.current.fileIdentity).toBeNull()
+    expect(result.current.isReading).toBe(true)
+    await act(() => result.current.setVideoFile(next))
+    resolve({ fileName: first.name, fileSize: first.size, fileHash: 'old' })
+    await act(() => loading)
+    expect(result.current.videoUrl).toBe('blob:next.mp4')
+    expect(result.current.fileIdentity?.fileName).toBe(next.name)
+    unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

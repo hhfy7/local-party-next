@@ -57,6 +57,16 @@ test.describe('P2P 房主向成员分享视频', () => {
               element.play(),
             )
           await host.shareVideo()
+          if (mobile) {
+            await host.page.setViewportSize({ width: 390, height: 420 })
+            await expect(
+              host.page.getByRole('textbox', { name: '聊天消息' }),
+            ).toBeInViewport({ ratio: 1 })
+            await expect(
+              host.page.getByRole('button', { name: '取消传输' }),
+            ).toBeInViewport()
+            await host.page.setViewportSize({ width: 390, height: 844 })
+          }
           const invite = guest.page.getByRole('dialog', {
             name: '收到视频分享',
           })
@@ -125,4 +135,56 @@ test.describe('P2P 房主向成员分享视频', () => {
       )
     })
   })
+})
+
+test('P2P 大文件超过内存上限后写入私有临时文件，换片后释放', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000)
+  const { mkdtemp, copyFile, open, rm, stat } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const directory = await mkdtemp(join(tmpdir(), 'local-party-video-'))
+  const path = join(directory, 'large.mp4')
+  const size = 132 * 1024 ** 2
+  await copyFile(videoPath, path)
+  const length = (await stat(path)).size
+  const header = Buffer.alloc(8)
+  header.writeUInt32BE(size - length)
+  header.write('free', 4)
+  const handle = await open(path, 'r+')
+  await handle.write(header, 0, 8, length)
+  await handle.truncate(size)
+  await handle.close()
+  const host = await browser.newPage()
+  const guest = await browser.newPage()
+  try {
+    const room = new RoomHelper(host)
+    const member = new RoomHelper(guest)
+    const { url } = await room.createRoom('房主用户')
+    await member.joinRoom(url, '成员', true)
+    await room.injectVideoFile(path)
+    await room.shareVideo()
+    await member.acceptTransfer()
+    await expect(
+      guest.getByRole('region', { name: '文件传输' }).getByRole('status'),
+    ).toHaveText('视频传输完成', { timeout: 90_000 })
+    await expect(guest.locator('video')).toBeVisible()
+    const stored = () =>
+      guest.evaluate(async () => {
+        const root = await navigator.storage.getDirectory()
+        const dir = await root.getDirectoryHandle('local-party-transfers')
+        const sizes: number[] = []
+        for await (const handle of dir.values()) {
+          if (handle.kind === 'file') sizes.push((await handle.getFile()).size)
+        }
+        return sizes
+      })
+    expect(await stored()).toEqual([size])
+    await guest.locator('#hidden-file-input').setInputFiles(videoPath)
+    await expect.poll(stored).toEqual([])
+  } finally {
+    await Promise.all([host.close(), guest.close()])
+    await rm(directory, { recursive: true, force: true })
+  }
 })

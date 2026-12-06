@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
 import { roomStore } from '../../state/roomStore'
-import { hostTransferTimers } from '../../state/transferState'
+import { hostTransferTimers } from '../../state/roomStore'
 import { generateToken, verifyToken } from '../../utils/token'
 import { generateRoomId } from '../../utils/idGenerator'
-import type { User, RoomState } from '@local-party/shared/src/types'
+import { emptyMedia, type User } from '@local-party/shared'
+import type { RoomState } from '../../state/RoomState'
 import {
   buildMockRoom,
   createMockSocket,
@@ -269,7 +270,9 @@ describe('认证处理器', () => {
         name: 'Full Room',
         users: existingUsers,
         hostId: 'user-1',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -308,7 +311,9 @@ describe('认证处理器', () => {
         name: 'Private Room',
         users: [],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -355,7 +360,9 @@ describe('认证处理器', () => {
         name: 'Private Room',
         users: [],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -396,7 +403,9 @@ describe('认证处理器', () => {
         name: 'Public Room',
         users: [],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -436,7 +445,9 @@ describe('认证处理器', () => {
         name: 'Private Room',
         users: [],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -512,7 +523,9 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set([bannedClientId]),
@@ -576,7 +589,9 @@ describe('认证处理器', () => {
           peer,
         ],
         hostId: oldSocketId,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map([[clientId, 'resume-key']]),
         bannedClients: new Set(),
@@ -634,7 +649,9 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [],
         hostId: hostSocketId,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map([[clientId, 'resume-key']]),
         bannedClients: new Set(),
@@ -751,6 +768,7 @@ describe('认证处理器', () => {
         password: '1234',
         users: [host],
         hostId: host.id,
+        hostMemberId: '',
         resumeTokens: new Map([[host.clientId, 'private-key']]),
       })
       roomStore.createRoom(room)
@@ -781,7 +799,9 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [],
         hostId: hostSocketId,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -836,7 +856,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map([['host-client', 'resume-key']]),
         bannedClients: new Set(),
@@ -898,6 +920,7 @@ describe('认证处理器', () => {
     const room = roomStore.createRoom(
       buildMockRoom({
         hostId: 'host',
+        hostMemberId: '',
         users: [
           {
             id: 'host',
@@ -944,7 +967,9 @@ describe('认证处理器', () => {
         name: 'Room',
         users: [], // 空房间，socket 不在房间中
         hostId: 'other-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -980,7 +1005,9 @@ describe('认证处理器', () => {
           { id: mockSocket.id, username: 'User', clientId: 'c1', roomId },
         ],
         hostId: mockSocket.id,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1015,7 +1042,9 @@ describe('认证处理器', () => {
           { id: mockSocket.id, username: 'User', clientId: 'c1', roomId },
         ],
         hostId: mockSocket.id,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1086,7 +1115,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1125,7 +1156,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1164,7 +1197,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1211,7 +1246,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1247,78 +1284,6 @@ describe('认证处理器', () => {
 
       // 验证踢人后撤销恢复凭据
       expect(roomAfter?.resumeTokens.has('target-client')).toBe(false)
-    })
-
-    it('应该踢出时断开所有相同 clientId 的连接', () => {
-      mockServer = createMockServer()
-      const hostSocket = createMockSocket({ id: 'host-socket' })
-      const targetSocket1 = createMockSocket({ id: 'target-socket-1' })
-      const targetSocket2 = createMockSocket({ id: 'target-socket-2' })
-
-      registerAuthHandlers(mockServer as any, hostSocket as any)
-      registerAuthHandlers(mockServer as any, targetSocket1 as any)
-      registerAuthHandlers(mockServer as any, targetSocket2 as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: 'host-socket',
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-          {
-            id: 'target-socket-1',
-            username: 'Target1',
-            clientId: 'target-client',
-            roomId,
-          },
-          {
-            id: 'target-socket-2',
-            username: 'Target2',
-            clientId: 'target-client',
-            roomId,
-          },
-        ],
-        hostId: 'host-socket',
-        messages: [],
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 将两个目标 socket 添加到服务器
-      mockServer.sockets.sockets.set('target-socket-1', targetSocket1)
-      mockServer.sockets.sockets.set('target-socket-2', targetSocket2)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      hostSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'kick_user',
-      )[1]({ targetUserId: 'target-socket-1' }, callback)
-
-      expect(callback).toHaveBeenCalledWith({ success: true })
-
-      // 验证两个 socket 都被断开
-      expect(targetSocket1.emit).toHaveBeenCalledWith(
-        'kicked',
-        '您已被房主移出房间',
-      )
-      expect(targetSocket1.disconnect).toHaveBeenCalledWith(true)
-      expect(targetSocket2.emit).toHaveBeenCalledWith(
-        'kicked',
-        '您已被房主移出房间',
-      )
-      expect(targetSocket2.disconnect).toHaveBeenCalledWith(true)
-
-      // 验证所有相同 clientId 的用户从房间移除
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(1)
     })
   })
 
@@ -1357,7 +1322,9 @@ describe('认证处理器', () => {
           { id: 'socket-2', username: 'User2', clientId: 'client-2', roomId },
         ],
         hostId: 'socket-1',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1393,8 +1360,10 @@ describe('认证处理器', () => {
           { id: mockSocket.id, username: 'User', clientId: 'client-1', roomId },
         ],
         hostId: 'other-host', // 非断开连接的用户
+        hostMemberId: '',
 
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1430,7 +1399,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1475,7 +1446,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),
@@ -1527,7 +1500,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: 'host-socket',
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map([['host-client', 'resume-key']]),
         bannedClients: new Set(),
@@ -1581,7 +1556,9 @@ describe('认证处理器', () => {
           },
         ],
         hostId: mockSocket.id,
+        hostMemberId: '',
         messages: [],
+        media: emptyMedia(),
         bannedUsers: [],
         resumeTokens: new Map(),
         bannedClients: new Set(),

@@ -224,7 +224,6 @@ test.describe('Authentication & Security', () => {
 
     // 在验证身份前，先注入一个文件，以确保 VideoStage 渲染，从而触发 Sidebar 上的某些状态？
     // 不，上传字幕按钮是在 Sidebar 里的，只要 Sidebar 渲染了就行。
-    // 但是 DesktopSidebar 有 hidden 属性 (md:flex)。
     // Playwright 默认视口是 1280x720，应该是 md。
 
     // 问题可能是：房间刚加载时，currentUser 可能还没同步过来？

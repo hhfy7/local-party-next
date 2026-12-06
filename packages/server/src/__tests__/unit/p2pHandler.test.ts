@@ -3,7 +3,7 @@ import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-} from '@local-party/shared/src/types'
+} from '@local-party/shared'
 import {
   registerP2PHandlers,
   endTransferOnLeave,
@@ -19,6 +19,12 @@ function room() {
     id: 'room',
     hostId: host.id,
     users: [host, guest],
+    media: {
+      revision: 1,
+      file: { fileName: file.name, fileSize: file.size, fileHash: file.sha256 },
+      playback: null,
+      subtitle: null,
+    },
   })
   vi.spyOn(roomStore, 'findRoomByUserSocketId').mockImplementation(id =>
     room.users.some(user => user.id === id) ? room : undefined,
@@ -61,7 +67,12 @@ afterEach(() => {
   activeTransfers.clear()
   vi.restoreAllMocks()
 })
-const file = { name: 'movie.mp4', size: 7, type: 'video/mp4' }
+const file = {
+  name: 'movie.mp4',
+  size: 7,
+  type: 'video/mp4',
+  sha256: 'a'.repeat(64),
+}
 describe('两人房间的文件分享', () => {
   it('只有房主可以发起，只有接收方确认完成才写一次聊天记录', () => {
     const r = room()

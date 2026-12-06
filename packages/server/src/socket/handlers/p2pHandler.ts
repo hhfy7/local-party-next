@@ -1,13 +1,13 @@
-import { randomUUID } from 'node:crypto'
+import { MAX_TRANSFER_BYTES } from '@local-party/shared'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
   TransferResult,
-} from '@local-party/shared/src/types'
+} from '@local-party/shared'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
-import { MAX_MESSAGES } from '../../utils/socketHelpers'
+import { appendMessage } from '../../state/chat'
 
 export const endTransferOnLeave = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
@@ -59,9 +59,17 @@ export const registerP2PHandlers = (
       !file.name ||
       typeof file.type !== 'string' ||
       !Number.isSafeInteger(file.size) ||
-      file.size <= 0
+      file.size <= 0 ||
+      file.size > MAX_TRANSFER_BYTES ||
+      typeof file.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(file.sha256)
     )
       reason = '文件信息无效'
+    else if (
+      room.media.file?.fileHash !== file.sha256 ||
+      room.media.file?.fileSize !== file.size
+    )
+      reason = '当前视频尚未验证'
     if (reason || !room || !receiver || !host) {
       socket.emit('transfer_ended', id, {
         status: 'failed',
@@ -130,17 +138,11 @@ export const registerP2PHandlers = (
     io.to(peerId).emit('transfer_ended', id, result)
     socket.emit('transfer_ended', id, result)
     if (result.status === 'completed') {
-      const message = {
-        id: randomUUID(),
-        userId: 'system',
-        username: 'System',
+      appendMessage(io, room, {
+        type: 'system',
+        kind: 'transfer',
         content: '视频传输完成',
-        timestamp: Date.now(),
-        type: 'system' as const,
-      }
-      room.messages.push(message)
-      if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-      io.to(room.id).emit('receive_message', message)
+      })
     }
   }
   socket.on('end_transfer', finish)

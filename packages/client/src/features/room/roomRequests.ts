@@ -1,0 +1,62 @@
+import type { ClientToServerEvents, RoomReply } from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
+import { getClientId, getRoomSession } from '@/utils/storage'
+
+type CreateInput = Omit<
+  Parameters<ClientToServerEvents['create_room']>[0],
+  'clientId'
+>
+type JoinInput = Omit<
+  Parameters<ClientToServerEvents['join_room']>[0],
+  'clientId' | 'resumeToken'
+>
+const TIMEOUT_MS = 8000
+let pending: { cancelled: boolean } | undefined
+
+// A route may disappear while the server is processing its request. Do not leave
+// a successful but abandoned membership in the background.
+export function cancelRoomRequest() {
+  if (pending) pending.cancelled = true
+}
+
+export async function requestRoom(
+  request:
+    { kind: 'create'; input: CreateInput } | { kind: 'join'; input: JoinInput },
+): Promise<RoomReply> {
+  if (pending)
+    return { success: false, error: '上一项请求尚未结束，请稍后重试' }
+  const socket = useAppStore.getState().socket
+  if (!socket?.connected)
+    return { success: false, error: '正在连接服务器，请稍后再试' }
+  const ticket = { cancelled: false }
+  pending = ticket
+  try {
+    const clientId = getClientId()
+    const reply =
+      request.kind === 'create'
+        ? await socket
+            .timeout(TIMEOUT_MS)
+            .emitWithAck('create_room', { ...request.input, clientId })
+        : await socket.timeout(TIMEOUT_MS).emitWithAck('join_room', {
+            ...request.input,
+            roomId: request.input.roomId.trim().toUpperCase(),
+            clientId,
+            resumeToken: getRoomSession(
+              request.input.roomId.trim().toUpperCase(),
+            ),
+          })
+    if (!ticket.cancelled) return reply
+    const state = useAppStore.getState()
+    if (
+      reply.success &&
+      state.roomId === reply.roomId &&
+      state.socket === socket
+    )
+      state.leaveRoom()
+    return { success: false, error: '已取消进入房间' }
+  } catch {
+    return { success: false, error: '连接超时，请重新尝试' }
+  } finally {
+    pending = undefined
+  }
+}

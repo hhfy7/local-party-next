@@ -1,0 +1,67 @@
+import { test, expect } from '@playwright/test'
+import { RoomHelper } from '../fixtures/room-helper'
+
+test('百条聊天记录下输入不重新计算历史消息，移动桌面共用一个列表', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      Intl.DateTimeFormat.prototype,
+      'format',
+    )!
+    let calls = 0
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', {
+      configurable: true,
+      get() {
+        const format = descriptor.get!.call(this)
+        return (...args: unknown[]) => {
+          calls++
+          return format(...args)
+        }
+      },
+    })
+    Object.defineProperty(window, '__messageDateFormats', { get: () => calls })
+  })
+  await new RoomHelper(page).createRoom('性能测试')
+  const chat = page.getByRole('textbox', { name: '聊天消息' })
+  for (let i = 0; i < 100; i++) {
+    await chat.fill(`消息 ${i}`)
+    await chat.press('Enter')
+  }
+  await expect(page.locator('[data-message-id]')).toHaveCount(100)
+  await expect(chat).toHaveCount(1)
+  const count = () =>
+    page.evaluate(() => Reflect.get(window, '__messageDateFormats') as number)
+  const before = await count()
+  expect(before).toBeGreaterThanOrEqual(100)
+  await chat.pressSequentially('abcdefghij')
+  expect(await count()).toBe(before)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('[data-message-id]')).toHaveCount(100)
+  await expect(chat).toHaveValue('abcdefghij')
+})
+
+test('本地视频先显示，后台身份验证完成前不能分享', async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = Worker
+    window.Worker = class extends NativeWorker {
+      postMessage(message: unknown) {
+        setTimeout(() => super.postMessage(message), 1800)
+      }
+    }
+  })
+  await new RoomHelper(page).createRoom('视频测试')
+  await page
+    .locator('#hidden-file-input')
+    .setInputFiles('e2e/test-assets/small-video.mp4')
+  await expect(page.locator('video')).toBeVisible()
+  await expect
+    .poll(() =>
+      page.locator('video').evaluate((v: HTMLVideoElement) => v.readyState),
+    )
+    .toBeGreaterThanOrEqual(1)
+  await expect(page.getByText('正在验证视频 · 本地预览可用')).toBeVisible()
+  const share = page.getByRole('button', { name: '分享当前视频给成员' })
+  await expect(share).toBeDisabled()
+  await expect(share).toBeEnabled({ timeout: 10_000 })
+})

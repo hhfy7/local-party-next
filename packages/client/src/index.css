@@ -16,19 +16,14 @@
 
 @theme {
   /* 定义更自然的缓动曲线 */
-  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275); /* 带回弹 */
   --ease-smooth: cubic-bezier(0.2, 0.8, 0.2, 1); /* 丝滑减速 */
 
   /* 动画定义 */
   --animate-fade-in: fadeIn 0.15s var(--ease-smooth) forwards;
   --animate-fade-in-up: fadeInUp 0.18s var(--ease-smooth) forwards;
 
-  --animate-pop-in: popIn 0.18s var(--ease-smooth) forwards;
   --animate-message-in: messageIn 0.15s var(--ease-smooth) forwards;
-  --animate-video-ping: videoPing 0.6s ease-out forwards;
-
-  --animate-float: float 3s ease-in-out infinite;
-  --animate-pulse-slow: pulseSlow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-video-ping: videoPing 0.3s ease-out forwards;
 
   @keyframes fadeIn {
     0% {
@@ -47,18 +42,6 @@
     100% {
       opacity: 1;
       transform: translateY(0);
-    }
-  }
-
-  /* 弹跳入场 (用于 Modal) */
-  @keyframes popIn {
-    0% {
-      opacity: 0;
-      transform: scale(0.95) translateY(10px);
-    }
-    100% {
-      opacity: 1;
-      transform: scale(1) translateY(0);
     }
   }
 
@@ -89,54 +72,6 @@
       transform: scale(1.5);
     }
   }
-
-  /* 悬浮 (用于空状态图标) */
-  @keyframes float {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-10px);
-    }
-  }
-
-  @keyframes pulseSlow {
-    0%,
-    100% {
-      opacity: 0.3;
-    }
-    50% {
-      opacity: 0.6;
-    }
-  }
-
-  /* 移动端底部滑入 (用于 Mobile Modal) */
-  @keyframes slideUp {
-    0% {
-      opacity: 0;
-      transform: translateY(100%);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  /* 移动端底部滑出 */
-  @keyframes slideDown {
-    0% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    100% {
-      opacity: 0;
-      transform: translateY(100%);
-    }
-  }
-
-  --animate-slide-up: slideUp 0.3s var(--ease-smooth) forwards;
-  --animate-slide-down: slideDown 0.25s var(--ease-smooth) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -162,4 +97,46 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-gray-300;
+}
+
+.room-dialog[open] {
+  animation: roomPopIn 180ms var(--ease-smooth) both;
+}
+.room-sheet[open] {
+  animation: roomSlideUp 200ms var(--ease-smooth) both;
+}
+@media (min-width: 768px) {
+  .room-sheet[open] {
+    animation-name: roomPopIn;
+  }
+}
+
+@keyframes roomPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes roomSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 767px) and (max-height: 560px) {
+  .video-stage-active {
+    height: max(80px, 25dvh);
+  }
+  .room-transfer .transfer-details {
+    display: none;
+  }
 }

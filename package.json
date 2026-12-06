@@ -9,14 +9,15 @@
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
-    "lint": "pnpm -r run lint",
+    "lint": "pnpm -r run lint && eslint e2e playwright.config.ts && tsc -p e2e/tsconfig.json",
     "format": "prettier --write .",
     "clean": "rm -rf node_modules packages/*/node_modules packages/*/dist",
     "test": "playwright test",
     "test:ui": "playwright test --ui",
     "test:install": "playwright install --with-deps chromium",
     "test:no-p2p": "playwright test --grep-invert P2P",
-    "test:unit": "pnpm -r run test:unit:run"
+    "test:unit": "pnpm -r run test:unit:run",
+    "perf:room": "node e2e/benchmarks/room-performance.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
