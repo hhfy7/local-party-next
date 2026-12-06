@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
-import { srtToVtt, validateSubtitle } from '@/features/subtitle/subtitle'
+import { readSubtitle, subtitleFormat } from '@/features/subtitle/subtitle'
 import { matchesRoomVideo } from '@/features/player/videoIdentity'
 import type { FileIdentity } from '@local-party/shared'
 import toast from 'react-hot-toast'
@@ -28,19 +28,14 @@ export function useSubtitle(identity: FileIdentity | null) {
         toast.error('请先完成当前视频的验证')
         return
       }
-      const type = file.name.toLowerCase().match(/\.(srt|vtt)$/)?.[1]
+      const type = subtitleFormat(file.name)
       if (!type || file.size > 500_000) {
-        toast.error('请选择不超过 500 KB 的 SRT 或 VTT 字幕')
+        toast.error('请选择不超过 500 KB 的 SRT、VTT 或 ASS 字幕')
         return
       }
       const generation = ++request.current
       try {
-        const text = new TextDecoder('utf-8', { fatal: true })
-          .decode(await file.arrayBuffer())
-          .replace(/^\uFEFF/, '')
-          .replace(/\r\n/g, '\n')
-        const content = type === 'srt' ? srtToVtt(text) : text
-        await validateSubtitle(content)
+        const content = await readSubtitle(file, type)
         const latest = useAppStore.getState()
         if (
           generation !== request.current ||
@@ -49,17 +44,13 @@ export function useSubtitle(identity: FileIdentity | null) {
           latest.currentUser?.id !== latest.hostId
         )
           return
-        if (
-          !content.startsWith('WEBVTT') ||
-          !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(content)
-        )
-          throw new Error('Invalid subtitle')
         const reply = await socket.timeout(5000).emitWithAck('sync_subtitle', {
           revision: media.revision,
           subtitle: { name: file.name, content },
         })
         if (generation === request.current) {
-          if (reply.success) toast.success('字幕已同步')
+          if (reply.success)
+            toast.success(type === 'ass' ? 'ASS 对白已同步' : '字幕已同步')
           else toast.error(reply.error || '字幕同步失败')
         }
       } catch {

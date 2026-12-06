@@ -46,7 +46,7 @@ test('八个独立会话，房主离开时优先移交给已匹配的成员并�
         'WEBVTT\n\n00:00:01.000 --> 00:00:10.000\n一起观影\n',
       ),
     }
-    await host.page.locator('input[accept=".srt,.vtt"]').setInputFiles(subtitle)
+    await host.page.getByLabel('选择字幕文件').setInputFiles(subtitle)
     await expect(matched.page.locator('video track')).toHaveAttribute(
       'src',
       /^blob:/,

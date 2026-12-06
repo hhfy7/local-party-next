@@ -21,8 +21,7 @@ test.describe('Subtitle Sync', () => {
     const srtPath = 'e2e/test-assets/test.srt'
 
     // 注意：input[type="file"] 是 hidden 的，通常通过 label 点击，但 playwright 可以直接操作 input
-    // 我们的 input 接受 .srt, .vtt
-    const fileInput = hostPage.locator('input[accept=".srt,.vtt"]')
+    const fileInput = hostPage.getByLabel('选择字幕文件')
     await fileInput.setInputFiles(srtPath)
 
     // 验证 Host 端 Video 标签是否挂载了 track
@@ -104,7 +103,7 @@ test('首页晚加入取得既有字幕，房主换片自动清除旧字幕', as
     const { roomId } = await helper.createRoom('房主')
     await helper.injectVideoFile('e2e/test-assets/small-video.mp4')
     await host
-      .locator('input[accept=".srt,.vtt"]')
+      .getByLabel('选择字幕文件')
       .setInputFiles('e2e/test-assets/test.srt')
     await expect(host.locator('video track')).toHaveAttribute('src', /^blob:/)
     await member.goto('/')
@@ -133,5 +132,66 @@ test('首页晚加入取得既有字幕，房主换片自动清除旧字幕', as
     await expect(member.locator('video track')).toHaveCount(0)
   } finally {
     await Promise.all([host.close(), member.close()])
+  }
+})
+
+test('ASS 双语对白在晚加入成员的当前帧显示，个人开关独立，失败保留旧轨', async ({
+  page,
+  browser,
+}) => {
+  const guest = await browser.newPage()
+  try {
+    const host = new RoomHelper(page)
+    const { url } = await host.createRoom('房主')
+    const video = 'e2e/test-assets/small-video.mp4'
+    await host.injectVideoFile(video)
+    const source = String.raw`[Script Info]
+ScriptType: v4.00+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:05.12,0:00:09.50,Default,,0,0,0,,{\an8}你好, 世界\NHello, world`
+    await page.getByLabel('选择字幕文件').setInputFiles({
+      name: '双语.ASS',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('\uFEFF' + source, 'utf16le'),
+    })
+    await expect(page.locator('video track')).toHaveAttribute(
+      'label',
+      '双语.ASS',
+    )
+    const member = new RoomHelper(guest)
+    await member.joinRoom(url, '成员', true)
+    await member.injectVideoFile(video)
+    await page.getByRole('region', { name: '视频播放器' }).press('ArrowRight')
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    for (const p of [page, guest]) {
+      await expect
+        .poll(() =>
+          p.locator('video').evaluate((v: HTMLVideoElement) => {
+            const cue = v.textTracks[0]?.activeCues?.[0] as VTTCue | undefined
+            return cue && [cue.startTime, cue.endTime, cue.line, cue.text]
+          }),
+        )
+        .toEqual([5.12, 9.5, 5, '你好, 世界\nHello, world'])
+    }
+    await guest.getByRole('button', { name: '显示字幕' }).click()
+    await expect(
+      guest.getByRole('button', { name: '显示字幕' }),
+    ).toHaveAttribute('aria-pressed', 'false')
+    await expect(
+      page.getByRole('button', { name: '显示字幕' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await page.getByLabel('选择字幕文件').setInputFiles({
+      name: 'empty.ass',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('[Events]\n'),
+    })
+    await expect(page.getByText('无法同步字幕，请检查文件和连接')).toBeVisible()
+    await expect(guest.locator('video track')).toHaveAttribute(
+      'label',
+      '双语.ASS',
+    )
+  } finally {
+    await guest.close()
   }
 })

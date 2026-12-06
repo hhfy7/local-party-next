@@ -140,7 +140,7 @@ export const VideoStage = memo(function VideoStage({
               松开以打开文件
             </h3>
             <p className="mt-2 text-white/80">
-              视频将在本机打开。房主也可以拖入 SRT 或 VTT 字幕同步给成员。
+              视频将在本机打开。房主也可以拖入 SRT、VTT 或 ASS 字幕同步给成员。
             </p>
           </div>
         </div>

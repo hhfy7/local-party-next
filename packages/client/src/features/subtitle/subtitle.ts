@@ -1,3 +1,36 @@
+import { assToVtt } from './assToVtt'
+
+export const subtitleAccept = '.srt,.vtt,.ass'
+export function subtitleFormat(name: string) {
+  const extension = name.toLowerCase().split('.').pop()
+  return name.includes('.') &&
+    (extension === 'srt' || extension === 'vtt' || extension === 'ass')
+    ? extension
+    : null
+}
+
+export async function readSubtitle(
+  file: File,
+  format: NonNullable<ReturnType<typeof subtitleFormat>>,
+) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : 'utf-8'
+  const text = new TextDecoder(encoding, { fatal: true })
+    .decode(bytes)
+    .replace(/\r\n?/g, '\n')
+  const content =
+    format === 'ass' ? assToVtt(text) : format === 'srt' ? srtToVtt(text) : text
+  if (new TextEncoder().encode(content).byteLength > 500_000)
+    throw new Error('字幕转换后超过 500 KB')
+  await validateSubtitle(content)
+  return content
+}
+
 /**
  * 将 SRT 格式转换为 WebVTT 格式
  * 浏览器 <track> 标签只支持 WebVTT
