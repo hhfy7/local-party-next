@@ -8,7 +8,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 - `generate_invite_token` 仅允许房内成员请求。无密码房返回普通链接；密码房邀请 3 分钟有效。失效返回 `invalid_invite`，原页面可改用 4 位密码。返回成员提交同一客户端标识与本人恢复凭据。
 - `update_nickname` 后由 `user_updated` 广播确认后的数据，客户端更新自己的昵称缓存。加入/离开/房主变更分别使用 `user_joined`、`user_left`、`host_updated`。
 - `kick_user` 仅房主可调用；被移除客户端在当前房间关闭前不能加入，相同昵称/IP 的新成员在 5 分钟内受限。有效的其他成员恢复凭据不受临时 IP/昵称限制。
-- `send_message` 由服务端生成唯一消息 ID、稳定成员身份及时间。系统消息有明确类别。服务器和前端都只保留最近 100 条。房主通过 `clear_chat_history` 清空，广播 `chat_cleared`。
+- `send_message` 携带客户端请求 ID 和文本，由服务端按成员与 ID 去重并确认，记录成员身份及时间。系统消息有明确类别。服务器和前端都只保留最近 100 条。房主通过 `clear_chat_history` 清空，广播 `chat_cleared`。
 
 ## 影片权威状态
 
@@ -16,23 +16,23 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 - `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增。
 - `file`：文件名、大小、完整 SHA-256；没有文件时为 null。
-- `playback`：当前版本、服务端 sequence、采样时间点（秒）、暂停标识与更新类别；空媒体为 null。
+- `playback`：当前版本、服务端 sequence、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
 - `subtitle`：当前媒体归属的 WebVTT 文本和文件名，未上传为 null。
 
 流程：
 
 1. 浏览器先准备本地预览，后台验证完整 SHA-256。完成身份与媒体元数据后通过 `update_media` 更新自己的已选影片和时长；显式换片先上报 `file: null`。
 2. 房主的不同文件使服务端开启新 revision，将 playback 初始化为零秒暂停并清空字幕，向全房发送 `media_updated`；成员状态使用 `user_updated`。
-3. 房主通过 `playback_command` 提交 play / pause / seek / restore 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、文件存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件。
+3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、文件存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件。
 4. `measure_latency` 是轻量确认请求，用于客户端估算一程延迟。服务端用单调时钟投影重入时的播放时间，成员用接收时的单调时钟继续估算。
-5. 房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT，不超过 500 KB。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从 `room_joined.media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
+5. 房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT 或 null 移除字幕，不超过 500 KB。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从 `room_joined.media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
 
 ## WebRTC 文件
 
-一个房间同一时间只有一笔传输，每笔使用独立 ID；服务端只保留传输参与方和是否接受，不接收视频字节。
+每个接收者使用独立传输 ID，绑定房间和媒体 revision；每房间至多两笔建立直连或进行中，已接受的邀请依序排队；服务端只保留信令会话，不接收视频字节。
 
-1. 房主发送 `send_transfer_offer`（ID、文件名、大小、MIME 类型、SHA-256）；服务端验证它对应已发布的影片，然后转发 `receive_transfer_offer` 给成员。邀请超过 120 秒未结束时客户端结束会话。
-2. 成员确认接收并成功准备内存或 OPFS 接收器后，发送 `accept_transfer`；服务端通知房主 `transfer_accepted`。
+1. 房主发送 `send_transfer_offer`（ID、文件信息、目标连接、媒体 revision）；服务端验证它对应已发布的影片，然后转发 `receive_transfer_offer` 给成员。邀请超过 120 秒未结束时客户端结束会话。
+2. 成员确认接收并成功准备内存或 OPFS 接收器后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
 3. 双方交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。接受后直连等待最多 45 秒。
 4. 有序 DataChannel 发送二进制分片（通常 64 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列和应用接收窗口有上限。60 秒无进展时结束。
 5. 收齐并对比完整 SHA-256 后，接收端请求 `end_transfer` (completed)。只有接受过邀请的接收端可确认完成。服务端接受的首个终态经 `transfer_ended` 通知双方；成功文件才交给播放器。其他终态为 rejected、cancelled、failed。客户端等待终态确认最多 8 秒，随后本地释放并提示失败。离房或断线也结束传输。

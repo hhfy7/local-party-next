@@ -7,6 +7,7 @@ interface SidebarHeaderProps {
   isHost?: boolean
   hasMessages?: boolean
   onClearChat?: () => void
+  onLeave: () => void
 }
 
 export const SidebarHeader = ({
@@ -16,6 +17,7 @@ export const SidebarHeader = ({
   showDetails,
   hasMessages,
   onClearChat,
+  onLeave,
 }: SidebarHeaderProps) => {
   const handleClickClear = () => {
     if (!hasMessages) return // 没有消息时不做事
@@ -67,6 +69,14 @@ export const SidebarHeader = ({
             </button>
           )}
           <RoomInviteButton roomId={roomId} />
+          <button
+            type="button"
+            onClick={onLeave}
+            className="rounded-lg px-2 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100"
+            aria-label="离开房间"
+          >
+            离开
+          </button>
         </div>
       </div>
     </div>

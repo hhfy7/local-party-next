@@ -71,3 +71,43 @@ it('哈希未完成时立即显示预览，换片取消旧验证结果', async (
     vi.unstubAllGlobals()
   }
 })
+
+it('更换影片不提前释放正在导出的临时文件', async () => {
+  let finish!: () => void
+  const writing = new Promise<void>(resolve => {
+    finish = resolve
+  })
+  const release = vi.fn(async () => {})
+  vi.stubGlobal('URL', {
+    createObjectURL: (file: File) => 'blob:' + file.name,
+    revokeObjectURL: vi.fn(),
+  })
+  vi.stubGlobal(
+    'showSaveFilePicker',
+    vi.fn(async () => ({
+      createWritable: async () => ({
+        write: () => writing,
+        close: async () => {},
+      }),
+    })),
+  )
+  try {
+    const { result, unmount } = renderHook(() => useFileHandler())
+    const first = new File(['old'], 'old.mp4')
+    await act(() =>
+      result.current.setVideoFile(first, true, undefined, release),
+    )
+    let saving!: Promise<void>
+    act(() => {
+      saving = result.current.saveFile(first)
+    })
+    await act(() => result.current.setVideoFile(new File(['new'], 'new.mp4')))
+    expect(release).not.toHaveBeenCalled()
+    finish()
+    await act(() => saving)
+    expect(release).toHaveBeenCalledOnce()
+    unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

@@ -6,6 +6,7 @@ interface Props {
   canShare: boolean
   isP2PVideo: boolean
   subtitleName: string | null
+  onRemoveSubtitle: () => void
   onUploadSubtitle: (file: File) => void
   fileObject: File | null
   showSaveFilePicker: (file: File) => void
@@ -20,6 +21,7 @@ export function VideoActions({
   isP2PVideo,
   subtitleName,
   onUploadSubtitle,
+  onRemoveSubtitle,
   fileObject,
   showSaveFilePicker,
   pickFile,
@@ -39,6 +41,11 @@ export function VideoActions({
           onSelect={onUploadSubtitle}
           disabled={!canShare}
         />
+      )}
+      {isHost && subtitleName && (
+        <button type="button" className={action} onClick={onRemoveSubtitle}>
+          移除字幕
+        </button>
       )}
       {isHost && (
         <button

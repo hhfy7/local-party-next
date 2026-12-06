@@ -7,6 +7,7 @@ const view: TransferView = {
   phase: 'transferring',
   file: { name: 'a.mp4', type: 'video/mp4', size: 100, sha256: 'a'.repeat(64) },
   direction: 'receive',
+  revision: 1,
   peer: '房主',
   bytes: 45,
 }

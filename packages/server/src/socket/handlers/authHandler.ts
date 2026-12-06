@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { emptyMedia } from '@local-party/shared'
+import { emptyMedia, ROOM_CAPACITY } from '@local-party/shared'
 import type { RoomState } from '../../state/RoomState'
 import { snapshotMedia, resetMedia } from '../../state/media'
 import { Server, Socket } from 'socket.io'
@@ -8,7 +8,7 @@ import type {
   ServerToClientEvents,
   User,
 } from '@local-party/shared'
-import { endTransferOnLeave } from './p2pHandler'
+import { endTransferOnLeave } from '../../state/transferState'
 import { roomStore, hostTransferTimers } from '../../state/roomStore'
 import { leaveRoom } from '../../state/roomMembership'
 import { generateRoomId } from '../../utils/idGenerator'
@@ -184,20 +184,15 @@ export const registerAuthHandlers = (
     const restoringHost =
       isReturning && pendingProtection?.expectedHostClientId === clientId
     const duplicate = room.users.find(user => user.clientId === clientId)
-    if (!duplicate && room.users.length >= 2) {
-      callback({ success: false, error: '房间已满 (上限2人)' })
+    if (
+      !duplicate &&
+      room.users.length >=
+        ROOM_CAPACITY - (pendingProtection && !restoringHost ? 1 : 0)
+    ) {
+      callback({ success: false, error: `房间已满 (上限${ROOM_CAPACITY}人)` })
       return
     }
 
-    if (
-      !duplicate &&
-      pendingProtection &&
-      !restoringHost &&
-      room.users.length === 1
-    ) {
-      callback({ success: false, error: '房主正在重连，请稍后再试' })
-      return
-    }
     const previousRoom = roomStore.findRoomByUserSocketId(socket.id)
     if (
       previousRoom?.id === room.id &&
@@ -374,6 +369,6 @@ export const registerAuthHandlers = (
     callback({ success: true })
   })
 
-  socket.on('leave_room', () => leaveRoom(io, socket))
+  socket.on('leave_room', () => leaveRoom(io, socket, true))
   socket.on('disconnect', () => leaveRoom(io, socket))
 }

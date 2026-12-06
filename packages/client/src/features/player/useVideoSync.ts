@@ -16,7 +16,7 @@ export function useVideoSync(
   // An explicit replacement invalidates the old published movie immediately. A fresh
   // page must keep the room snapshot until the selected file can be identified.
   useEffect(() => {
-    if (!videoUrl || previousUrl.current === videoUrl) return
+    if (previousUrl.current === videoUrl) return
     if (
       previousUrl.current &&
       socket?.connected &&

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore } from 'zustand/vanilla'
 import toast from 'react-hot-toast'
 import { MAX_TRANSFER_BYTES } from '@local-party/shared'
-import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
+import type { ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
   TransferFileInfo,
@@ -17,36 +17,49 @@ export const useP2PManager = (
 ) => {
   const socket = useAppStore(state => state.socket)
   const roomId = useAppStore(state => state.roomId)
+  const revision = useAppStore(state => state.media.revision)
   const [viewStore] = useState(() =>
-    createStore<{ view: TransferView | null }>(() => ({ view: null })),
+    createStore<{ views: TransferView[] }>(() => ({ views: [] })),
   )
   const setView = useCallback(
-    (view: TransferView | null) => viewStore.setState({ view }),
+    (view: TransferView) => {
+      viewStore.setState(({ views }) => ({
+        views: [...views.filter(item => item.id !== view.id), view].sort(
+          (a, b) => a.peer.localeCompare(b.peer),
+        ),
+      }))
+    },
     [viewStore],
   )
-  const active = useRef<TransferSession | null>(null)
+  const active = useRef(new Map<string, TransferSession>())
   const receivedCallback = useRef(onFileReceived)
-  const previousUrl = useRef(videoUrl)
+  const previous = useRef({ videoUrl, revision })
   useEffect(() => {
-    if (previousUrl.current !== videoUrl) {
-      previousUrl.current = videoUrl
-      active.current?.requestEnd({ status: 'cancelled' })
+    if (
+      previous.current.videoUrl !== videoUrl ||
+      previous.current.revision !== revision
+    ) {
+      previous.current = { videoUrl, revision }
+      for (const transfer of active.current.values()) {
+        transfer.requestEnd({ status: 'cancelled' })
+        transfer.settle({ status: 'cancelled' })
+      }
     }
-  }, [videoUrl])
+  }, [videoUrl, revision])
   useEffect(() => {
     receivedCallback.current = onFileReceived
   }, [onFileReceived])
 
   useEffect(() => {
     if (!socket || !roomId) return
-    const current = (id: string) =>
-      active.current?.view.id === id ? active.current : null
+    const sessions = active.current
     const offer: ServerToClientEvents['receive_transfer_offer'] = (
       id,
       file,
       peer,
+      revision,
     ) => {
-      if (active.current) {
+      if (sessions.size || revision !== useAppStore.getState().media.revision) {
         socket.emit('end_transfer', id, { status: 'rejected' })
         return
       }
@@ -54,43 +67,60 @@ export const useP2PManager = (
         id,
         file,
         peer,
+        revision,
         direction: 'receive',
         phase: 'invited',
         bytes: 0,
       }
-      active.current = new TransferSession(
+      const session = new TransferSession(
         socket,
         next,
         null,
         setView,
-        file => receivedCallback.current(file),
-        () => {
-          active.current = null
+        video => {
+          const state = useAppStore.getState()
+          if (
+            state.roomId === roomId &&
+            state.media.revision === revision &&
+            state.media.file?.fileHash === video.identity.fileHash &&
+            state.media.file.fileSize === video.identity.fileSize
+          )
+            receivedCallback.current(video)
+          else void video.release()
         },
+        () => sessions.delete(id),
       )
+      sessions.set(id, session)
       setView(next)
-      active.current.waitForAcceptance()
+      session.waitForAcceptance()
     }
+    const queued: ServerToClientEvents['transfer_queued'] = id =>
+      sessions.get(id)?.queue()
     const accepted: ServerToClientEvents['transfer_accepted'] = id => {
-      void current(id)?.startSending()
+      const session = sessions.get(id)
+      if (session?.view.direction === 'receive') session.startReceiving()
+      else void session?.startSending()
     }
     const description: ServerToClientEvents['transfer_description'] = (
       id,
       value,
     ) => {
-      void current(id)?.applyDescription(value)
+      void sessions.get(id)?.applyDescription(value)
     }
     const candidate: ServerToClientEvents['ice_candidate'] = (id, value) => {
-      void current(id)?.addCandidate(value)
+      void sessions.get(id)?.addCandidate(value)
     }
     const ended: ServerToClientEvents['transfer_ended'] = (id, result) =>
-      current(id)?.settle(result)
-    const disconnected = () =>
-      active.current?.settle({
-        status: 'failed',
-        reason: '房间连接已断开，请重新分享',
-      })
+      sessions.get(id)?.settle(result)
+    const disconnected = () => {
+      for (const session of sessions.values())
+        session.settle({
+          status: 'failed',
+          reason: '房间连接已断开，请重新分享',
+        })
+    }
     socket.on('receive_transfer_offer', offer)
+    socket.on('transfer_queued', queued)
     socket.on('transfer_accepted', accepted)
     socket.on('transfer_description', description)
     socket.on('ice_candidate', candidate)
@@ -98,26 +128,26 @@ export const useP2PManager = (
     socket.on('disconnect', disconnected)
     return () => {
       socket.off('receive_transfer_offer', offer)
+      socket.off('transfer_queued', queued)
       socket.off('transfer_accepted', accepted)
       socket.off('transfer_description', description)
       socket.off('ice_candidate', candidate)
       socket.off('transfer_ended', ended)
       socket.off('disconnect', disconnected)
-      active.current?.requestEnd({ status: 'cancelled' })
-      active.current?.settle({ status: 'cancelled' })
+      for (const session of sessions.values()) {
+        session.requestEnd({ status: 'cancelled' })
+        session.settle({ status: 'cancelled' })
+      }
     }
   }, [socket, roomId, setView])
 
   const shareFile = useCallback(
-    (share: File | null) => {
-      if (active.current) return toast.error('请先结束当前传输')
+    (share: File | null, targets?: string[]) => {
       if (!share?.size || share.size > MAX_TRANSFER_BYTES)
         return toast.error('请选择不超过 8 GiB 的非空视频文件')
       const { currentUser, hostId, users, media } = useAppStore.getState()
       if (!socket?.connected || !currentUser) return toast.error('房间尚未连接')
       if (currentUser.id !== hostId) return toast.error('只有房主可以分享视频')
-      const peer = users.find(user => user.id !== currentUser.id)
-      if (!peer) return toast.error('房间里没有其他用户')
       if (!media.file || media.file.fileSize !== share.size)
         return toast.error('请先完成视频验证')
       const file: TransferFileInfo = {
@@ -126,45 +156,64 @@ export const useP2PManager = (
         type: share.type,
         sha256: media.file.fileHash,
       }
-      const next: TransferView = {
-        id: createRandomId(),
-        file,
-        peer: peer.username,
-        direction: 'send',
-        phase: 'waiting',
-        bytes: 0,
-      }
-      const transfer = new TransferSession(
-        socket,
-        next,
-        share,
-        setView,
-        file => receivedCallback.current(file),
-        () => {
-          active.current = null
-        },
+      const peers = users.filter(
+        user =>
+          user.id !== hostId &&
+          (!targets || targets.includes(user.id)) &&
+          (user.fileHash !== file.sha256 || user.fileSize !== file.size) &&
+          ![...active.current.values()].some(
+            session => session.view.peerId === user.id,
+          ),
       )
-      active.current = transfer
-      setView(next)
-      transfer.invite()
+      if (!peers.length) return toast.error('没有需要分享的成员')
+      for (const peer of peers) {
+        const next: TransferView = {
+          id: createRandomId(),
+          file,
+          peer: peer.username,
+          peerId: peer.id,
+          revision: media.revision,
+          direction: 'send',
+          phase: 'waiting',
+          bytes: 0,
+        }
+        const transfer = new TransferSession(
+          socket,
+          next,
+          share,
+          setView,
+          video => receivedCallback.current(video),
+          () => active.current.delete(next.id),
+        )
+        active.current.set(next.id, transfer)
+        viewStore.setState(({ views }) => ({
+          views: views.filter(view => view.peerId !== peer.id),
+        }))
+        setView(next)
+        transfer.invite()
+      }
     },
-    [socket, setView],
+    [socket, setView, viewStore],
   )
   return useMemo(
     () => ({
       viewStore,
       actions: {
         shareFile,
-        acceptTransfer: () => active.current?.accept(),
-        rejectTransfer: () =>
-          active.current?.requestEnd({ status: 'rejected' }),
-        cancelTransfer: () =>
-          active.current?.requestEnd({ status: 'cancelled' }),
-        dismiss: () => {
-          if (!active.current) setView(null)
+        acceptTransfer: (id: string) => active.current.get(id)?.accept(),
+        rejectTransfer: (id: string) =>
+          active.current.get(id)?.requestEnd({ status: 'rejected' }),
+        cancelTransfer: (id: string) =>
+          active.current.get(id)?.requestEnd({ status: 'cancelled' }),
+        dismiss: (id: string) => {
+          if (!active.current.has(id))
+            viewStore.setState(({ views }) => ({
+              views: views.filter(view => view.id !== id),
+            }))
         },
+        hasActive: () => active.current.size > 0,
       },
     }),
-    [viewStore, shareFile, setView],
+    [viewStore, shareFile],
   )
 }

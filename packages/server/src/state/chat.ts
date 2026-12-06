@@ -15,10 +15,11 @@ export function appendMessage(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   room: RoomState,
   input: MessageInput,
+  id: string = randomUUID(),
 ) {
   const message: ChatMessage = {
     ...input,
-    id: randomUUID(),
+    id,
     timestamp: Date.now(),
   }
   room.messages.push(message)

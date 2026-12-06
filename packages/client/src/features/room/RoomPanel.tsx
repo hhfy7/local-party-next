@@ -23,10 +23,12 @@ interface Props {
   canShare: boolean
   received: boolean
   subtitleName: string | null
+  onRemoveSubtitle: () => void
   onSubtitle: (file: File) => void
   onPick: () => void
   onShare: () => void
   onSave: (file: File) => void
+  onLeave: () => void
 }
 
 export function RoomPanel({
@@ -37,9 +39,11 @@ export function RoomPanel({
   received,
   subtitleName,
   onSubtitle,
+  onRemoveSubtitle,
   onPick,
   onShare,
   onSave,
+  onLeave,
 }: Props) {
   const [tab, setTab] = useState<'chat' | 'users' | 'info'>('chat')
   const [clear, setClear] = useState(false)
@@ -56,7 +60,7 @@ export function RoomPanel({
     <aside
       aria-label="房间面板"
       inert={desktop && !open}
-      className={`md:ease-smooth relative z-20 flex min-h-0 flex-1 flex-col bg-white shadow-lg md:absolute md:inset-y-0 md:right-0 md:w-80 md:transition-transform md:duration-200 md:will-change-transform ${open ? 'md:translate-x-0' : 'md:translate-x-full'}`}
+      className={`md:ease-smooth relative z-20 flex min-h-0 flex-1 flex-col bg-white shadow-lg md:absolute md:inset-y-0 md:right-0 md:w-80 md:transition-transform md:duration-200 ${open ? 'md:translate-x-0' : 'md:translate-x-full'}`}
     >
       {clear && isHost && (
         <ClearChatDialog
@@ -74,6 +78,7 @@ export function RoomPanel({
         hasMessages={hasMessages}
         showDetails={showInfo}
         onClearChat={() => setClear(true)}
+        onLeave={onLeave}
       />
       <div className="md:hidden">
         <MobileTabs activeTab={tab} onTabChange={setTab} />
@@ -88,7 +93,9 @@ export function RoomPanel({
             <NameEditor nickname={user.username} />
           </div>
         )}
-        <div className={`${tab === 'users' ? 'block' : 'hidden'} md:block`}>
+        <div
+          className={`${tab === 'users' ? 'block' : 'hidden'} md:block md:max-h-[33%] md:overflow-y-auto`}
+        >
           <UserList />
         </div>
         <ChatPanel
@@ -104,6 +111,7 @@ export function RoomPanel({
             isP2PVideo={received}
             subtitleName={subtitleName}
             onUploadSubtitle={onSubtitle}
+            onRemoveSubtitle={onRemoveSubtitle}
             showSaveFilePicker={onSave}
             pickFile={onPick}
             fileObject={file}

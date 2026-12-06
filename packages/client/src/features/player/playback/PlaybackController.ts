@@ -23,10 +23,18 @@ export class PlaybackController {
   private lastSequence = -1
   private lastDuration = -1
   private latencyMs = 0
+  private detached = false
+  private blocked = false
+  private waiting = false
+  private remoteSeek: number | null = null
+  private remotePause = false
+  private remotePlay = false
+  private latencyTimer?: ReturnType<typeof setInterval>
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
   private adoptRevision: number | null = null
+  private promotion = false
   private restoration: { seek: boolean; play: boolean; pause: boolean } | null =
     null
 
@@ -46,6 +54,13 @@ export class PlaybackController {
     video.addEventListener('seeking', this.onSeeking)
     video.addEventListener('seeked', this.onSeeked)
     video.addEventListener('error', this.onError)
+    video.addEventListener('ratechange', this.onRate)
+    video.addEventListener('waiting', this.onWaiting)
+    video.addEventListener('playing', this.onPlaying)
+    video.addEventListener('ended', this.onEnded)
+    this.latencyTimer = setInterval(() => {
+      if (this.joined()) this.measureLatency()
+    }, 10000)
     document.addEventListener('visibilitychange', this.onVisibility)
     this.unsubscribe = useAppStore.subscribe((state, previous) => {
       if (
@@ -67,6 +82,7 @@ export class PlaybackController {
     this.unsubscribe?.()
     clearTimeout(this.pauseTimer)
     clearInterval(this.heartbeat)
+    clearInterval(this.latencyTimer)
     const video = this.video
     video.removeEventListener('loadedmetadata', this.refresh)
     video.removeEventListener('durationchange', this.refresh)
@@ -75,6 +91,10 @@ export class PlaybackController {
     video.removeEventListener('seeking', this.onSeeking)
     video.removeEventListener('seeked', this.onSeeked)
     video.removeEventListener('error', this.onError)
+    video.removeEventListener('ratechange', this.onRate)
+    video.removeEventListener('waiting', this.onWaiting)
+    video.removeEventListener('playing', this.onPlaying)
+    video.removeEventListener('ended', this.onEnded)
     document.removeEventListener('visibilitychange', this.onVisibility)
     video.playbackRate = 1
   }
@@ -103,7 +123,14 @@ export class PlaybackController {
       revision: state.media.revision,
       kind,
       timestamp: this.video.currentTime,
-      paused: this.video.paused,
+      rate: this.video.playbackRate,
+      state: this.video.ended
+        ? 'ended'
+        : this.video.paused
+          ? 'paused'
+          : this.waiting
+            ? 'waiting'
+            : 'playing',
     })
   }
 
@@ -115,7 +142,9 @@ export class PlaybackController {
       .then(
         () => {
           if (!this.disposed)
-            this.latencyMs = Math.min(1000, (performance.now() - start) / 2)
+            this.latencyMs =
+              this.latencyMs * 0.75 +
+              Math.min(1000, (performance.now() - start) / 2) * 0.25
         },
         () => {},
       )
@@ -141,25 +170,29 @@ export class PlaybackController {
       this.host = host
       this.lastSequence = -1
       this.restoration = null
-      this.video.playbackRate = 1
+      if (!host) this.video.playbackRate = 1
       this.measureLatency()
     }
     const matches = matchesRoomVideo(this.identity, media.file)
     if (newSession || this.lastDuration !== this.video.duration) {
       this.lastDuration = this.video.duration
       // Initial host selection restores a matching room snapshot; a different film starts at zero.
-      // Rejoining with an already mounted video or becoming host adopts the actual local state.
+      // Rejoining with an already mounted video adopts its actual local state.
       if (host && newSession) {
         if (first && matches && media.playback) this.restoreHost(media.playback)
         else if (first) {
           this.video.pause()
           if (this.video.currentTime !== 0) this.video.currentTime = 0
-        } else this.adoptRevision = media.revision + (promoted ? 1 : 0)
+        } else {
+          this.adoptRevision = media.revision + (promoted ? 1 : 0)
+          this.promotion = promoted
+        }
       }
-      this.socket.emit('update_media', {
-        file: this.identity,
-        duration: this.video.duration,
-      })
+      if (!promoted)
+        this.socket.emit('update_media', {
+          file: this.identity,
+          duration: this.video.duration,
+        })
     }
     if (host) {
       if (
@@ -168,17 +201,25 @@ export class PlaybackController {
         media.revision >= this.adoptRevision
       ) {
         this.adoptRevision = null
-        this.send('restore')
+        if (this.promotion && media.playback) this.restoreHost(media.playback)
+        else this.send('restore')
+        this.promotion = false
       }
       this.updateManualPause()
       return
     }
     const changed = this.lastRevision !== media.revision
     this.lastRevision = media.revision
-    if (changed) this.lastSequence = -1
+    if (changed) {
+      this.lastSequence = -1
+      this.detached = false
+      this.blocked = false
+    }
     if (!matches) {
       this.video.playbackRate = 1
-      if (media.file || (changed && media.revision > 0)) this.video.pause()
+      if (media.file || (changed && media.revision > 0)) this.pauseRemote()
+      this.detached = false
+      this.blocked = false
       this.onManualPause(false)
       return
     }
@@ -186,14 +227,26 @@ export class PlaybackController {
     if (!snapshot || snapshot.sequence <= this.lastSequence) return
     const initial = newSession || changed || this.lastSequence < 0
     this.lastSequence = snapshot.sequence
-    if (!initial && snapshot.kind === 'heartbeat') {
-      if (!this.video.paused && !this.video.seeking && !snapshot.paused) {
-        const change = correction(this.video.currentTime, this.target(snapshot))
-        if (change.type === 'seek') {
-          this.video.playbackRate = 1
-          this.video.currentTime = change.time
-        } else this.video.playbackRate = change.rate
-      }
+    if (this.detached || this.blocked) {
+      this.updateManualPause()
+      return
+    }
+    if (
+      !initial &&
+      ['heartbeat', 'rate'].includes(snapshot.kind) &&
+      snapshot.state === 'playing' &&
+      !this.video.paused &&
+      !this.video.seeking
+    ) {
+      const change = correction(
+        this.video.currentTime,
+        this.target(snapshot),
+        snapshot.rate,
+      )
+      if (change.type === 'seek') {
+        this.video.playbackRate = snapshot.rate
+        this.seekRemote(change.time)
+      } else this.video.playbackRate = change.rate
     } else this.apply(snapshot)
     this.updateManualPause()
   }
@@ -211,20 +264,27 @@ export class PlaybackController {
   private apply(snapshot: PlaybackSnapshot) {
     const video = this.video
     const target = this.target(snapshot)
-    video.playbackRate = 1
-    if (Math.abs(video.currentTime - target) > 0.15) video.currentTime = target
-    if (snapshot.paused) video.pause()
-    else if (video.paused)
-      void video.play().then(this.updateManualPause, this.updateManualPause)
+    video.playbackRate = snapshot.rate
+    if (Math.abs(video.currentTime - target) > 0.15) this.seekRemote(target)
+    if (snapshot.state !== 'playing') this.pauseRemote()
+    else if (video.paused) {
+      this.remotePlay = true
+      void video.play().then(this.updateManualPause, () => {
+        this.remotePlay = false
+        this.blocked = true
+        this.updateManualPause()
+      })
+    }
   }
 
   private restoreHost(snapshot: PlaybackSnapshot) {
     const video = this.video
     const target = this.target(snapshot)
+    video.playbackRate = snapshot.rate
     const flags = {
       seek: Math.abs(video.currentTime - target) > 0.15,
-      play: !snapshot.paused && video.paused,
-      pause: snapshot.paused && !video.paused,
+      play: snapshot.state === 'playing' && video.paused,
+      pause: snapshot.state !== 'playing' && !video.paused,
     }
     this.restoration = flags
     if (flags.seek) video.currentTime = target
@@ -257,26 +317,56 @@ export class PlaybackController {
       void this.video
         .play()
         .then(this.updateManualPause, this.updateManualPause)
-    else this.apply(media.playback)
+    else {
+      this.detached = false
+      this.blocked = false
+      this.apply(media.playback)
+      this.updateManualPause()
+    }
   }
 
   private updateManualPause = () => {
     if (this.disposed) return
-    const { media } = useAppStore.getState()
-    this.onManualPause(
-      !!media.playback &&
-        matchesRoomVideo(this.identity, media.file) &&
-        !media.playback.paused &&
-        this.video.paused,
-    )
+    this.onManualPause(!this.host && (this.detached || this.blocked))
+  }
+  private seekRemote(time: number) {
+    this.remoteSeek = time
+    this.video.currentTime = time
+  }
+  private pauseRemote() {
+    if (!this.video.paused) {
+      this.remotePause = true
+      this.video.pause()
+    }
+  }
+  private onRate = () => {
+    if (this.host) this.send('rate')
+  }
+  private onWaiting = () => {
+    this.waiting = true
+    if (this.host) this.send('waiting')
+  }
+  private onPlaying = () => {
+    this.waiting = false
+    if (this.host) this.send('heartbeat')
+  }
+  private onEnded = () => {
+    if (this.host) this.send('ended')
   }
   private onPlay = () => {
     clearTimeout(this.pauseTimer)
+    if (!this.host) {
+      if (this.remotePlay) this.remotePlay = false
+      else this.detached = true
+    }
     this.updateManualPause()
     if (!this.video.seeking && !this.restoration) this.send('play')
   }
   private onPause = () => {
-    this.video.playbackRate = 1
+    if (!this.host) {
+      if (this.remotePause) this.remotePause = false
+      else if (!this.video.ended) this.detached = true
+    }
     this.updateManualPause()
     if (this.restoration) {
       this.restoration.pause = false
@@ -288,12 +378,23 @@ export class PlaybackController {
       if (!this.video.seeking && this.video.paused) this.send('pause')
     }, NATIVE_PAUSE_GRACE_MS)
   }
-  private onSeeking = () => clearTimeout(this.pauseTimer)
+  private onSeeking = () => {
+    clearTimeout(this.pauseTimer)
+    if (
+      !this.host &&
+      (this.remoteSeek === null ||
+        Math.abs(this.video.currentTime - this.remoteSeek) > 0.05)
+    ) {
+      this.detached = true
+      this.updateManualPause()
+    }
+  }
   private onSeeked = () => {
     if (this.restoration) {
       this.restoration.seek = false
       this.finishRestore()
-    } else this.send('seek')
+    } else if (this.host) this.send('seek')
+    this.remoteSeek = null
   }
   private onError = () => {
     this.restoration = null
@@ -302,7 +403,7 @@ export class PlaybackController {
   private onVisibility = () => {
     if (document.visibilityState === 'visible') {
       if (this.host) this.send('heartbeat')
-      else if (!this.video.paused) this.resync()
+      else if (!this.detached && !this.blocked) this.resync()
     }
   }
 }

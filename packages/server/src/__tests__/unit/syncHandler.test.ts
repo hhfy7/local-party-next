@@ -42,7 +42,13 @@ describe('媒体协议服务端权限', () => {
       member = connection('guest')
     owner('update_media', { file: film, duration: 30 })
     const revision = room.media.revision
-    const command = { revision, kind: 'play', timestamp: 4, paused: false }
+    const command = {
+      revision,
+      kind: 'play',
+      timestamp: 4,
+      rate: 1,
+      state: 'playing',
+    }
     member('playback_command', command)
     expect(room.media.playback?.timestamp).toBe(0)
     owner('playback_command', command)

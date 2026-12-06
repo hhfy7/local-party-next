@@ -254,17 +254,19 @@ describe('认证处理器', () => {
       })
     })
 
-    it('应该拒绝房间已满（2人上限）', () => {
+    it('应该拒绝房间已满（8人上限）', () => {
       mockServer = createMockServer()
       mockSocket = createMockSocket()
       registerAuthHandlers(mockServer as any, mockSocket as any)
 
-      // 创建已满的房间（2个用户）
+      // 创建已满的房间（8个用户）
       const roomId = generateRoomId()
-      const existingUsers: User[] = [
-        { id: 'user-1', username: 'User1', clientId: 'client-1', roomId },
-        { id: 'user-2', username: 'User2', clientId: 'client-2', roomId },
-      ]
+      const existingUsers: User[] = Array.from({ length: 8 }, (_, i) => ({
+        id: `user-${i + 1}`,
+        username: `User${i + 1}`,
+        clientId: `client-${i + 1}`,
+        roomId,
+      }))
       const room: RoomState = {
         id: roomId,
         name: 'Full Room',
@@ -288,14 +290,14 @@ describe('认证处理器', () => {
         {
           roomId,
           username: 'NewUser',
-          clientId: 'client-3',
+          clientId: 'client-9',
         },
         callback,
       )
 
       expect(callback).toHaveBeenCalledWith({
         success: false,
-        error: '房间已满 (上限2人)',
+        error: '房间已满 (上限8人)',
       })
     })
 
@@ -742,11 +744,11 @@ describe('认证处理器', () => {
         return ack.mock.calls[0][0]
       }
       expect(enter(guest).success).toBe(true)
-      expect(enter(another).success).toBe(false)
+      expect(enter(another).success).toBe(true)
       expect(room?.hostId).toBe(host.id)
       vi.advanceTimersByTime(5000)
       expect(room?.hostId).toBe(guest.id)
-      expect(enter(another).success).toBe(true)
+      expect(room?.users).toHaveLength(2)
     })
 
     it('密码房恢复需要本人的房间凭据，缺失凭据不替换已有成员', () => {

@@ -21,7 +21,8 @@ describe('房间领域状态', () => {
       recordPlayback(room, {
         revision,
         kind: 'play',
-        paused: false,
+        rate: 1,
+        state: 'playing',
         timestamp: 5,
       })?.sequence,
     ).toBe(1)
@@ -29,7 +30,8 @@ describe('房间领域状态', () => {
       recordPlayback(room, {
         revision,
         kind: 'seek',
-        paused: true,
+        rate: 1,
+        state: 'paused',
         timestamp: 20,
       })?.sequence,
     ).toBe(2)
@@ -39,14 +41,16 @@ describe('房间领域状态', () => {
       revision: revision + 1,
       timestamp: 0,
       sequence: 0,
-      paused: true,
+      rate: 1,
+      state: 'paused',
     })
     expect(
       recordPlayback(room, {
         revision,
         kind: 'play',
         timestamp: 8,
-        paused: false,
+        rate: 1,
+        state: 'playing',
       }),
     ).toBeNull()
   })
@@ -58,7 +62,8 @@ describe('房间领域状态', () => {
       revision: room.media.revision,
       kind: 'play',
       timestamp: 14,
-      paused: false,
+      rate: 1,
+      state: 'playing',
     })
     room.playbackAt = performance.now() - 10_000
     expect(snapshotMedia(room).playback?.timestamp).toBe(15)
@@ -93,4 +98,27 @@ describe('房间领域状态', () => {
     roomStore.deleteRoom(room.id)
     expect(roomStore.findRoomByUserSocketId(member.id)).toBeUndefined()
   })
+})
+
+it.each([1, 1.25, 1.75, 2])('按基础倍速 %s 外推且缓冲不外推', rate => {
+  const room = buildMockRoom()
+  resetMedia(room, file)
+  recordPlayback(room, {
+    revision: room.media.revision,
+    kind: 'play',
+    state: 'playing',
+    timestamp: 10,
+    rate,
+  })
+  room.playbackAt = performance.now() - 2000
+  expect(snapshotMedia(room).playback?.timestamp).toBeCloseTo(10 + 2 * rate, 1)
+  recordPlayback(room, {
+    revision: room.media.revision,
+    kind: 'waiting',
+    state: 'waiting',
+    timestamp: 20,
+    rate,
+  })
+  room.playbackAt = performance.now() - 5000
+  expect(snapshotMedia(room).playback?.timestamp).toBe(20)
 })

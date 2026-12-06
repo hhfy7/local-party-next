@@ -9,7 +9,7 @@ export function UserList() {
   return (
     <div
       aria-label="房间成员"
-      className="flex flex-col gap-3 p-4 md:flex-row md:gap-2 md:overflow-x-auto md:border-b md:border-gray-100"
+      className="flex flex-col gap-3 p-4 md:gap-2 md:border-b md:border-gray-100"
     >
       {users.map(user => (
         <UserItem

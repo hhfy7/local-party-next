@@ -106,9 +106,7 @@ export class RoomHelper {
         video.evaluate((element: HTMLVideoElement) => element.readyState),
       )
       .toBeGreaterThanOrEqual(1)
-    await expect(
-      this.page.getByText('正在验证视频 · 本地预览可用'),
-    ).toBeHidden()
+    await expect(this.page.getByText(/^正在验证视频 · /)).toBeHidden()
     const share = this.page.getByRole('button', { name: '分享当前视频给成员' })
     if (await share.isVisible()) await expect(share).toBeEnabled()
   }

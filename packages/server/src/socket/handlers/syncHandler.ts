@@ -5,6 +5,7 @@ import type {
   FileIdentity,
   PlaybackCommand,
 } from '@local-party/shared'
+import { invalidateTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
 import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
@@ -28,10 +29,20 @@ function validCommand(command: PlaybackCommand) {
     Number.isSafeInteger(command.revision) &&
     Number.isFinite(command.timestamp) &&
     command.timestamp >= 0 &&
-    typeof command.paused === 'boolean' &&
-    ['play', 'pause', 'seek', 'heartbeat', 'restore'].includes(command.kind) &&
-    (command.kind !== 'play' || !command.paused) &&
-    (command.kind !== 'pause' || command.paused)
+    Number.isFinite(command.rate) &&
+    command.rate >= 0.25 &&
+    command.rate <= 4 &&
+    ['playing', 'paused', 'waiting', 'ended'].includes(command.state) &&
+    [
+      'play',
+      'pause',
+      'seek',
+      'heartbeat',
+      'restore',
+      'rate',
+      'waiting',
+      'ended',
+    ].includes(command.kind)
   )
 }
 
@@ -66,6 +77,7 @@ export function registerSyncHandlers(
         old?.fileHash !== data.file?.fileHash ||
         old?.fileSize !== data.file?.fileSize
       ) {
+        invalidateTransfers(io, room.id)
         resetMedia(room, data.file)
         io.to(room.id).emit('media_updated', snapshotMedia(room))
       } else if (old && data.file && old.fileName !== data.file.fileName) {
@@ -82,7 +94,7 @@ export function registerSyncHandlers(
     const playback = recordPlayback(room, command)
     if (!playback) return
     io.to(room.id).emit('playback_updated', playback)
-    if (command.kind === 'heartbeat' || command.kind === 'restore') return
+    if (!['play', 'pause', 'seek'].includes(command.kind)) return
     const user = room.users.find(member => member.id === socket.id)
     const content =
       command.kind === 'play'
@@ -111,13 +123,15 @@ export function registerSyncHandlers(
       room.hostId !== socket.id ||
       !room.media.file ||
       data?.revision !== room.media.revision ||
-      !subtitle ||
-      typeof subtitle.name !== 'string' ||
-      !subtitle.name ||
-      subtitle.name.length > 255 ||
-      typeof subtitle.content !== 'string' ||
-      !subtitle.content.startsWith('WEBVTT') ||
-      subtitle.content.length > 500_000
+      (subtitle !== null &&
+        (!subtitle ||
+          typeof subtitle.name !== 'string' ||
+          !subtitle.name ||
+          subtitle.name.length > 255 ||
+          typeof subtitle.content !== 'string' ||
+          !subtitle.content.startsWith('WEBVTT') ||
+          !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(subtitle.content) ||
+          subtitle.content.length > 500_000))
     ) {
       reply({ success: false, error: '当前影片或字幕无效' })
       return
@@ -128,22 +142,42 @@ export function registerSyncHandlers(
       type: 'system',
       kind: 'subtitle',
       username: room.users.find(user => user.id === socket.id)?.username,
-      content: `房主上传了字幕: ${subtitle.name}`,
+      content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
     reply({ success: true })
   })
 
-  socket.on('send_message', content => {
-    if (typeof content !== 'string' || !content.trim()) return
+  socket.on('send_message', (data, reply) => {
+    if (typeof reply !== 'function') return
     const room = currentRoom()
     const user = room?.users.find(member => member.id === socket.id)
-    if (!room || !user) return
-    appendMessage(io, room, {
-      type: 'text',
-      memberId: user.clientId,
-      username: user.username,
-      content: content.trim().substring(0, MAX_CONTENT_LEN),
-    })
+    if (
+      !room ||
+      !user ||
+      !data ||
+      typeof data.content !== 'string' ||
+      !data.content.trim() ||
+      typeof data.id !== 'string' ||
+      !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
+    ) {
+      reply({ success: false })
+      return
+    }
+    const id = user.clientId + ':' + data.id
+    if (!room.messages.some(message => message.id === id)) {
+      appendMessage(
+        io,
+        room,
+        {
+          type: 'text',
+          memberId: user.clientId,
+          username: user.username,
+          content: data.content.trim().substring(0, MAX_CONTENT_LEN),
+        },
+        id,
+      )
+    }
+    reply({ success: true })
   })
 
   socket.on('clear_chat_history', () => {

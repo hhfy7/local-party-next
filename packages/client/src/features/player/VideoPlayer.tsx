@@ -22,6 +22,7 @@ function SubtitleTrack({ subtitle }: { subtitle: Subtitle }) {
       kind="subtitles"
       label={subtitle.name}
       srcLang="zh"
+      onError={() => toast.error('字幕无法显示，请检查字幕文件')}
       default
     />
   )

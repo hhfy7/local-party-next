@@ -21,6 +21,7 @@ export function TransferProgress({
     invited: '收到视频分享',
     waiting: '等待对方接受',
     preparing: '正在准备接收',
+    queued: '等待发送槽位',
     connecting: '正在建立直连',
     transferring: view.direction === 'send' ? '正在发送' : '正在接收',
     confirming: view.direction === 'send' ? '等待对方确认接收' : '正在确认接收',
@@ -30,8 +31,7 @@ export function TransferProgress({
     cancelled: '分享已取消',
     failed: '传输失败',
   }[view.phase]
-  const placement =
-    'relative z-30 mx-2 my-1 shrink-0 md:absolute md:top-4 md:left-4 md:m-0 md:w-80'
+  const placement = 'relative mx-2 my-1 shrink-0 md:m-0 md:w-80'
   const percent =
     view.phase === 'completed'
       ? 100
