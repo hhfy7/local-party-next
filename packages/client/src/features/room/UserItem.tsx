@@ -6,21 +6,21 @@ import toast from 'react-hot-toast'
 import { KickIcon } from '@/components/icons'
 
 function status(user: User, isHost: boolean, host?: User) {
-  if (!user.fileHash) return { color: 'bg-gray-400', text: '等待选择' }
+  if (!user.fileHash) return { color: 'bg-disabled', text: '等待选择' }
   if (
     !isHost &&
     host?.fileHash &&
     (user.fileHash !== host.fileHash || user.fileSize !== host.fileSize)
   )
-    return { color: 'bg-amber-600', text: '视频不匹配' }
+    return { color: 'bg-attention', text: '视频不匹配' }
   if (!isHost && user.followState === 'local')
-    return { color: 'bg-amber-600', text: '本地观看' }
+    return { color: 'bg-attention', text: '本地观看' }
   if (!isHost && user.followState === 'blocked')
-    return { color: 'bg-amber-600', text: '等待手动播放' }
+    return { color: 'bg-attention', text: '等待手动播放' }
   if (!isHost && user.followState === 'waiting')
-    return { color: 'bg-amber-600', text: '缓冲等待' }
+    return { color: 'bg-attention', text: '缓冲等待' }
   return {
-    color: 'bg-emerald-600',
+    color: 'bg-ready',
     text: isHost ? '已选片' : host?.fileHash ? '已就绪' : '已选择本地视频',
   }
 }
@@ -59,46 +59,40 @@ export function UserItem({ user, isHost, isMe, amIHost, host }: Props) {
   return (
     <article
       aria-label={user.username}
-      className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white p-3 shadow-sm md:shrink-0 md:gap-2 md:p-2"
+      className="member-card group flex min-w-0 items-center justify-between gap-2 rounded-xl p-2 md:shrink-0"
       title={[info.text, user.fileName, duration].filter(Boolean).join(' · ')}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <span
-          className={`h-2.5 w-2.5 shrink-0 rounded-full ${info.color}`}
-          aria-label={info.text}
-        />
+        <span className={`member-avatar ${info.color}`} aria-label={info.text}>
+          {user.username.slice(0, 1)}
+        </span>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-gray-900 md:max-w-20 md:text-xs">
+            <span className="text-body truncate text-sm font-semibold md:max-w-28">
               {user.username}
             </span>
             {isHost && (
-              <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+              <span className="bg-attention-soft text-attention shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold">
                 房主
               </span>
             )}
             {isMe && (
-              <span className="shrink-0 text-[10px] text-indigo-700">我</span>
+              <span className="text-accent shrink-0 text-[10px]">我</span>
             )}
           </div>
-          <p className="mt-1 text-xs text-gray-600">
+          <p className="text-muted mt-1 text-xs">
             {info.text}
             {duration && ` · ${duration}`}
           </p>
         </div>
       </div>
-      {user.fileName && (
-        <span className="max-w-24 truncate text-xs text-gray-600">
-          {user.fileName}
-        </span>
-      )}
       {amIHost && !isMe && (
         <button
           type="button"
           aria-label={`移除成员 ${user.username}`}
           title="移出房间"
           onClick={() => setConfirm(true)}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-700 transition-colors hover:bg-red-100 md:h-7 md:w-7"
+          className="bg-danger-soft text-danger hover:bg-danger-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors md:h-7 md:w-7"
         >
           <KickIcon className="h-4 w-4" />
         </button>

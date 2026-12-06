@@ -2,8 +2,6 @@ import { useState, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { MobileTabs } from '@/features/room/MobileTabs'
-import { ClearChatDialog } from '@/features/room/ClearChatDialog'
-import { SidebarHeader } from './SidebarHeader'
 import { UserList } from './UserList'
 import { NameEditor } from './NameEditor'
 import { VideoActions } from '@/features/player/VideoActions'
@@ -28,7 +26,6 @@ interface Props {
   onPick: () => void
   onShare: () => void
   onSave: (file: File) => void
-  onLeave: () => void
 }
 
 export function RoomPanel({
@@ -43,48 +40,24 @@ export function RoomPanel({
   onPick,
   onShare,
   onSave,
-  onLeave,
 }: Props) {
   const [tab, setTab] = useState<'chat' | 'users' | 'info'>('chat')
-  const [clear, setClear] = useState(false)
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop)
-  const roomId = useAppStore(s => s.roomId)
-  const roomName = useAppStore(s => s.roomName)
   const user = useAppStore(s => s.currentUser)
   const host = useAppStore(s => s.hostId)
   const isHost = !!user && user.id === host
-  const hasMessages = useAppStore(s => s.messages.length > 0)
-  const socket = useAppStore(s => s.socket)
   const showInfo = tab === 'info'
   return (
     <aside
       aria-label="房间面板"
       inert={desktop && !open}
-      className={`md:ease-smooth relative z-20 flex min-h-0 flex-1 flex-col bg-white shadow-lg md:absolute md:inset-y-0 md:right-0 md:w-80 md:transition-transform md:duration-200 ${open ? 'md:translate-x-0' : 'md:translate-x-full'}`}
+      className={`cinema-room-panel md:ease-smooth bg-panel relative z-20 flex min-h-0 flex-1 flex-col md:absolute md:inset-y-0 md:right-0 md:w-[var(--sidebar-width)] md:transition-transform md:duration-200 ${open ? 'md:translate-x-0' : 'md:translate-x-full'}`}
     >
-      {clear && isHost && (
-        <ClearChatDialog
-          onClose={() => setClear(false)}
-          onConfirm={() => {
-            if (socket?.connected) socket.emit('clear_chat_history')
-            setClear(false)
-          }}
-        />
-      )}
-      <SidebarHeader
-        roomId={roomId ?? ''}
-        roomName={roomName}
-        isHost={isHost}
-        hasMessages={hasMessages}
-        showDetails={showInfo}
-        onClearChat={() => setClear(true)}
-        onLeave={onLeave}
-      />
       <div className="md:hidden">
         <MobileTabs activeTab={tab} onTabChange={setTab} />
       </div>
       <div
-        className={`pb-safe flex min-h-0 flex-1 flex-col ${tab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'} md:overflow-y-auto`}
+        className={`panel-content pb-safe flex min-h-0 flex-1 flex-col ${tab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'} md:overflow-y-auto`}
       >
         {user && (
           <div
@@ -94,12 +67,16 @@ export function RoomPanel({
           </div>
         )}
         <div
-          className={`${tab === 'users' ? 'block' : 'hidden'} md:block md:max-h-[33%] md:overflow-y-auto`}
+          className={`${tab === 'users' ? 'block' : 'hidden'} md:block md:max-h-[36%] md:overflow-y-auto`}
         >
           <UserList />
         </div>
+        <div className="border-line hidden items-center justify-between border-t px-4 py-2 md:flex">
+          <h3 className="text-sm font-semibold">聊天</h3>
+          <span className="text-muted text-xs">私密消息</span>
+        </div>
         <ChatPanel
-          className={`${tab === 'chat' ? 'flex' : 'hidden'} flex-1 md:flex md:min-h-32`}
+          className={`${tab === 'chat' ? 'flex' : 'hidden'} flex-1 md:flex md:min-h-24`}
           canShare={canShare}
           onShare={onShare}
         />

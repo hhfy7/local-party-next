@@ -10,19 +10,19 @@ function Screen({
   children: ReactNode
 }) {
   return (
-    <main className="grid min-h-dvh place-items-center overflow-y-auto bg-gray-50 p-4">
-      <section className="animate-fade-in-up w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
-        <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
-        <p className="mt-3 text-sm text-gray-600">{detail}</p>
+    <main className="bg-page grid min-h-dvh place-items-center overflow-y-auto p-4">
+      <section className="animate-fade-in-up border-line bg-panel w-full max-w-sm rounded-2xl border p-6 text-center shadow-sm">
+        <h1 className="text-body text-xl font-semibold">{title}</h1>
+        <p className="text-muted mt-3 text-sm">{detail}</p>
         <div className="mt-5 flex flex-col gap-3">{children}</div>
       </section>
     </main>
   )
 }
 const primary =
-  'min-h-11 rounded-xl bg-indigo-700 px-4 font-semibold text-white transition-colors hover:bg-indigo-800 disabled:opacity-50'
+  'min-h-11 rounded-xl bg-accent px-4 font-semibold text-on-accent transition-colors hover:bg-accent-hover disabled:opacity-50'
 const secondary =
-  'min-h-11 rounded-xl border border-gray-200 px-4 font-semibold text-gray-700 transition-colors hover:bg-gray-50'
+  'min-h-11 rounded-xl border border-line px-4 font-semibold text-body transition-colors hover:bg-page'
 
 export function ErrorScreen({
   message,
@@ -78,13 +78,13 @@ export function RoomNotFoundScreen({
 
 export function LoadingScreen({ onBack }: { onBack?: () => void }) {
   return (
-    <main className="grid min-h-dvh place-items-center bg-gray-50 p-4">
+    <main className="bg-page grid min-h-dvh place-items-center p-4">
       <div className="flex flex-col items-center gap-4">
         <span
           aria-hidden="true"
-          className="h-9 w-9 animate-spin rounded-full border-3 border-indigo-600 border-t-transparent"
+          className="border-accent h-9 w-9 animate-spin rounded-full border-3 border-t-transparent"
         />
-        <p role="status" className="text-sm text-gray-600">
+        <p role="status" className="text-muted text-sm">
           正在进入房间…
         </p>
         {onBack && (

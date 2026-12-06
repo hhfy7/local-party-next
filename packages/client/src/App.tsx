@@ -18,7 +18,12 @@ export function App() {
         toastOptions={{
           className: 'shadow-lg rounded-xl font-medium text-sm max-w-[90vw]',
           duration: 3000,
-          style: { marginBottom: 'calc(8px + env(safe-area-inset-bottom))' },
+          style: {
+            marginBottom: 'calc(8px + env(safe-area-inset-bottom))',
+            background: 'var(--panel)',
+            color: 'var(--body)',
+            border: '1px solid var(--line)',
+          },
         }}
       />
       <GlobalConnectionAlert />

@@ -7,7 +7,7 @@ export const GlobalConnectionAlert = () => {
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 bg-amber-100 px-4 py-2 text-center text-sm text-amber-950"
+      className="bg-attention-soft text-attention pointer-events-none fixed inset-x-0 top-0 z-50 px-4 py-2 text-center text-sm"
     >
       无法连接房间服务器，正在重试…
     </div>

@@ -19,8 +19,11 @@ import {
   LoadingScreen,
   RoomNotFoundScreen,
 } from '@/components/ui/StatusScreens'
+import { SharePicker } from '@/features/transfer/SharePicker'
 import { P2POverlay } from '@/features/transfer/P2POverlay'
 import { VideoStage } from '@/features/player/VideoStage'
+import { RoomHeader } from '@/features/room/RoomHeader'
+import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { RoomPanel } from '@/features/room/RoomPanel'
 import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
 
@@ -171,129 +174,198 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       ? hostFile.fileName
       : undefined
   return (
-    <main
-      className={`room-layout relative flex h-[100dvh] flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'md:pr-80' : ''} ${videoUrl && !requiredVideo ? 'bg-gray-900' : 'bg-gray-50'}`}
-    >
-      <VideoStage
-        ref={videoRef}
-        videoUrl={videoUrl}
-        requiredVideo={requiredVideo}
-        isReading={isReading}
-        verificationText={
-          fileObject
-            ? formatFileSize(verifiedBytes) +
-              ' / ' +
-              formatFileSize(fileObject.size)
-            : ''
-        }
-        onCancelVerification={cancelVerification}
-        verificationFailed={verificationFailed}
-        isSidebarOpen={sidebarOpen}
-        onToggleSidebar={toggleSidebar}
-        followState={followState}
-        triggerResync={triggerResync}
-        cachedFileHandle={cachedFileHandle}
-        onRestore={restoreCachedVideo}
-        onPick={requestPick}
-        subtitle={subtitle}
-        onFileDrop={handleFileDrop}
-      />
-      <P2POverlay
-        p2p={p2p}
-        onRetry={
-          isHost && canShare
-            ? peerId => {
-                if (fileObject)
-                  p2p.actions.shareFile(
-                    fileObject,
-                    peerId ? [peerId] : undefined,
-                  )
-              }
-            : undefined
-        }
-      />
-      {confirmation && (
-        <Dialog
-          title={confirmation === 'leave' ? '离开放映室？' : '更换影片？'}
-          onCancel={() => setConfirmation(null)}
-        >
-          <p className="mb-4">
-            当前文件分享尚未结束，此操作将取消正在进行的传输。
-          </p>
-          <div className="flex gap-2">
-            <button
-              className="rounded-xl border px-4 py-2"
-              onClick={() => setConfirmation(null)}
-            >
-              返回
-            </button>
-            <button
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-white"
-              onClick={() => {
-                if (confirmation === 'leave') {
-                  leave()
-                  navigate('/')
-                } else void pickFile()
-                setConfirmation(null)
-              }}
-            >
-              确认{confirmation === 'leave' ? '离开' : '更换'}
-            </button>
+    <main className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden">
+      <RoomHeader onLeave={requestLeave} />
+      <div
+        className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
+      >
+        <section className="cinema-main flex min-w-0 flex-col md:flex-1">
+          <div className="stage-heading">
+            <div>
+              <p className="cinema-eyebrow">PRIVATE SCREENING</p>
+              <h1 className="truncate font-semibold">
+                {fileObject?.name || '放映舞台'}
+              </h1>
+            </div>
+            <StatusBadge tone={canShare ? 'ready' : 'attention'}>
+              {canShare ? '影片已验证' : isReading ? '正在验证' : '等待选片'}
+            </StatusBadge>
           </div>
-        </Dialog>
-      )}
-      {sharing && (
-        <Dialog title="分享影片" onCancel={() => setSharing(false)}>
-          <p className="mb-3 text-sm text-gray-600">
-            选择接收成员。已匹配影片的成员无需重复接收。
-          </p>
-          <div className="grid gap-2">
-            {users
-              .filter(user => user.id !== useAppStore.getState().hostId)
-              .map(user => {
-                const matched =
-                  user.fileHash === hostFile?.fileHash &&
-                  user.fileSize === hostFile?.fileSize
-                return (
-                  <button
-                    key={user.clientId}
-                    disabled={matched}
-                    className="rounded-xl border p-3 text-left disabled:opacity-60"
-                    onClick={() => {
-                      p2p.actions.shareFile(fileObject, [user.id])
-                      setSharing(false)
-                    }}
+          <VideoStage
+            ref={videoRef}
+            videoUrl={videoUrl}
+            requiredVideo={requiredVideo}
+            isReading={isReading}
+            verificationText={
+              fileObject
+                ? formatFileSize(verifiedBytes) +
+                  ' / ' +
+                  formatFileSize(fileObject.size)
+                : ''
+            }
+            onCancelVerification={cancelVerification}
+            verificationFailed={verificationFailed}
+            isSidebarOpen={sidebarOpen}
+            onToggleSidebar={toggleSidebar}
+            followState={followState}
+            triggerResync={triggerResync}
+            cachedFileHandle={cachedFileHandle}
+            onRestore={restoreCachedVideo}
+            onPick={requestPick}
+            subtitle={subtitle}
+            onFileDrop={handleFileDrop}
+          />
+          <div className="room-status-strip">
+            <div className="status-strip-text">
+              <span
+                className="status-dot"
+                style={{
+                  color: canShare ? 'var(--ready)' : 'var(--attention)',
+                }}
+              />
+              <div>
+                <strong>
+                  {!hostFile
+                    ? '等待房主选择影片'
+                    : followState === 'local'
+                      ? '本地观看'
+                      : followState === 'blocked'
+                        ? '等待手动播放'
+                        : followState === 'offline'
+                          ? '连接中断'
+                          : followState === 'waiting'
+                            ? '缓冲等待'
+                            : canShare
+                              ? '同步就绪'
+                              : '等待匹配影片'}
+                </strong>
+                <small>
+                  {hostFile
+                    ? '原始画质 · 文件身份验证'
+                    : '影片不会上传至服务器'}
+                </small>
+              </div>
+            </div>
+            <div className="ready-avatars" aria-label="影片匹配人数">
+              {users.slice(0, 8).map(user => (
+                <span
+                  key={user.clientId}
+                  title={user.username}
+                  data-ready={
+                    !!hostFile &&
+                    user.fileHash === hostFile.fileHash &&
+                    user.fileSize === hostFile.fileSize
+                  }
+                >
+                  {user.username.slice(0, 1)}
+                </span>
+              ))}
+              <b>
+                {
+                  users.filter(
+                    user =>
+                      hostFile &&
+                      user.fileHash === hostFile.fileHash &&
+                      user.fileSize === hostFile.fileSize,
+                  ).length
+                }
+                /{users.length} 就绪
+              </b>
+            </div>
+          </div>
+          <div className="stage-footer">
+            <span>
+              {fileObject
+                ? formatFileSize(fileObject.size) + ' · 本地文件'
+                : '安全直连 · 原始画质'}
+            </span>
+            {fileObject && (
+              <div className="flex gap-2">
+                <Button onClick={requestPick}>换片</Button>
+                {isHost && (
+                  <Button
+                    variant="primary"
+                    disabled={!canShare}
+                    onClick={share}
                   >
-                    {user.username} · {matched ? '已匹配' : '邀请接收'}
-                  </button>
-                )
-              })}
+                    分享影片
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
-          <button
-            className="mt-4 w-full rounded-xl bg-indigo-600 px-4 py-3 text-white"
-            onClick={() => {
-              p2p.actions.shareFile(fileObject)
+        </section>
+        <P2POverlay
+          p2p={p2p}
+          onRetry={
+            isHost && canShare
+              ? peerId => {
+                  if (fileObject)
+                    p2p.actions.shareFile(
+                      fileObject,
+                      peerId ? [peerId] : undefined,
+                    )
+                }
+              : undefined
+          }
+        />
+        {confirmation && (
+          <Dialog
+            title={confirmation === 'leave' ? '离开放映室？' : '更换影片？'}
+            onCancel={() => setConfirmation(null)}
+          >
+            <p className="mb-4">
+              当前文件分享尚未结束，此操作将取消正在进行的传输。
+            </p>
+            <div className="flex gap-2">
+              <button
+                className="rounded-xl border px-4 py-2"
+                onClick={() => setConfirmation(null)}
+              >
+                返回
+              </button>
+              <button
+                className="bg-accent text-on-accent rounded-xl px-4 py-2"
+                onClick={() => {
+                  if (confirmation === 'leave') {
+                    leave()
+                    navigate('/')
+                  } else void pickFile()
+                  setConfirmation(null)
+                }}
+              >
+                确认{confirmation === 'leave' ? '离开' : '更换'}
+              </button>
+            </div>
+          </Dialog>
+        )}
+        {sharing && hostFile && (
+          <SharePicker
+            users={users.filter(
+              user => user.id !== useAppStore.getState().hostId,
+            )}
+            file={hostFile}
+            onShare={targets => {
+              p2p.actions.shareFile(fileObject, targets)
               setSharing(false)
             }}
-          >
-            分享给所有未就绪成员
-          </button>
-        </Dialog>
-      )}
-      <RoomPanel
-        open={sidebarOpen}
-        file={fileObject}
-        hasVideo={!!videoUrl}
-        canShare={canShare}
-        received={isP2PVideo}
-        subtitleName={subtitle?.name ?? null}
-        onSubtitle={handleUploadSubtitle}
-        onRemoveSubtitle={removeSubtitle}
-        onPick={requestPick}
-        onShare={share}
-        onSave={saveFile}
-        onLeave={requestLeave}
-      />
+            onCancel={() => setSharing(false)}
+          />
+        )}
+        <RoomPanel
+          open={sidebarOpen}
+          file={fileObject}
+          hasVideo={!!videoUrl}
+          canShare={canShare}
+          received={isP2PVideo}
+          subtitleName={subtitle?.name ?? null}
+          onSubtitle={handleUploadSubtitle}
+          onRemoveSubtitle={removeSubtitle}
+          onPick={requestPick}
+          onShare={share}
+          onSave={saveFile}
+        />
+      </div>
       <input
         id="hidden-file-input"
         type="file"

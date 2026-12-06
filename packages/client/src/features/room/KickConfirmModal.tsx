@@ -19,10 +19,10 @@ export function KickConfirmModal({
         if (!pending) onCancel()
       }}
     >
-      <p className="text-sm text-gray-700">
+      <p className="text-body text-sm">
         确定要将 <strong>{user.username}</strong> 移出房间吗？
       </p>
-      <p className="mt-2 text-sm text-gray-600">
+      <p className="text-muted mt-2 text-sm">
         对方将立即离开，当前浏览器在本房间关闭前不能重新加入。相同昵称或 IP
         的新成员需等待 5 分钟。
       </p>
@@ -32,7 +32,7 @@ export function KickConfirmModal({
           autoFocus
           disabled={pending}
           onClick={onCancel}
-          className="min-h-11 rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+          className="bg-raised text-body hover:bg-line min-h-11 rounded-xl disabled:opacity-50"
         >
           取消
         </button>
