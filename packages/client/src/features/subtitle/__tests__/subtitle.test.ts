@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { srtToVtt } from '../subtitle'
+import { assToVtt } from '../assToVtt'
 
 describe('srtToVtt', () => {
   // ============================================
@@ -194,5 +195,31 @@ Second subtitle`
       // 确保只替换时间戳格式，不替换内容中的时间
       expect(result).toContain('00:00:02,500') // 原始内容保持不变
     })
+  })
+})
+
+describe('assToVtt', () => {
+  it('读取字段顺序、样式对齐、小时、百分秒和含逗号的双语对白', () => {
+    const source = String.raw`[V4+ Styles]
+Format: Name, Alignment
+Style: Upper,8
+[Events]
+Format: End, Start, Style, Text
+Dialogue: 1:02:04.05,1:02:03.04,Upper,{\i1}你好, World\N2 < 3 & 4\h> 0`
+    expect(assToVtt(source)).toBe(
+      'WEBVTT\n\n01:02:03.040 --> 01:02:04.050 line:5%\n你好, World\n2 &lt; 3 &amp; 4\u00a0&gt; 0\n',
+    )
+  })
+  it('跳过注释、无效时段和矢量绘图，并保留同一行内的对白', () => {
+    const source = String.raw`[Events]
+Format: Start, End, Text
+Comment: 0:00:00.00,0:00:03.00,hidden
+Dialogue: invalid,0:00:03.00,bad
+Dialogue: 0:00:03.00,0:00:02.00,backwards
+Dialogue: 0:00:00.00,0:00:03.00,{\p1}m 0 0 l 25 25
+Dialogue: 0:00:02.00,0:00:03.00,{\an9\p1}m 0 0{\p0}文字`
+    expect(assToVtt(source)).toBe(
+      'WEBVTT\n\n00:00:02.000 --> 00:00:03.000 line:5% align:end position:95%\n文字\n',
+    )
   })
 })

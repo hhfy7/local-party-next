@@ -1,3 +1,4 @@
+import { subtitleAccept } from './subtitle'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useRef } from 'react'
 
@@ -16,7 +17,8 @@ export function SubtitlePicker({
       <input
         ref={input}
         type="file"
-        accept=".srt,.vtt"
+        aria-label="选择字幕文件"
+        accept={subtitleAccept}
         className="hidden"
         onChange={event => {
           const file = event.currentTarget.files?.[0]

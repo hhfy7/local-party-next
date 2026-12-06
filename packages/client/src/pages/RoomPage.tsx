@@ -1,3 +1,4 @@
+import { subtitleFormat } from '@/features/subtitle/subtitle'
 import { useCallback, useEffect, useRef, useState, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
@@ -194,7 +195,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const handleFileDrop = useCallback(
     (file: File) => {
       const name = file.name.toLowerCase()
-      if (name.endsWith('.srt') || name.endsWith('.vtt')) {
+      if (subtitleFormat(name)) {
         void handleUploadSubtitle(file)
       } else if (
         file.type.startsWith('video/') ||
