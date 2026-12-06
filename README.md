@@ -29,6 +29,7 @@ pnpm dev
 
 ## 项目文档
 
+- [五阶段品质升级计划与深浅主题原型](docs/QUALITY_UPGRADE_PLAN.md)（待实施目标）
 - [当前架构和数据存储](docs/CURRENT_ARCHITECTURE.md)
 - [房间与文件传输协议](docs/COMMUNICATION_PROTOCOL.md)
 - [测试和真机验证](docs/TESTING.md)
