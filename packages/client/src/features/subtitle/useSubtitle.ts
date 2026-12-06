@@ -35,7 +35,8 @@ export function useSubtitle(identity: FileIdentity | null) {
       }
       const generation = ++request.current
       try {
-        const text = (await file.text())
+        const text = new TextDecoder('utf-8', { fatal: true })
+          .decode(await file.arrayBuffer())
           .replace(/^\uFEFF/, '')
           .replace(/\r\n/g, '\n')
         const content = type === 'srt' ? srtToVtt(text) : text
@@ -47,7 +48,11 @@ export function useSubtitle(identity: FileIdentity | null) {
           latest.currentUser?.id !== latest.hostId
         )
           return
-        if (!content.startsWith('WEBVTT')) throw new Error('Invalid subtitle')
+        if (
+          !content.startsWith('WEBVTT') ||
+          !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(content)
+        )
+          throw new Error('Invalid subtitle')
         const reply = await socket.timeout(5000).emitWithAck('sync_subtitle', {
           revision: media.revision,
           subtitle: { name: file.name, content },
@@ -63,7 +68,25 @@ export function useSubtitle(identity: FileIdentity | null) {
     },
     [identity],
   )
+  const removeSubtitle = useCallback(async () => {
+    const { socket, media } = useAppStore.getState()
+    if (!socket?.connected) return
+    request.current++
+    try {
+      const reply = await socket
+        .timeout(5000)
+        .emitWithAck('sync_subtitle', {
+          revision: media.revision,
+          subtitle: null,
+        })
+      if (!reply.success) throw new Error(reply.error)
+      toast.success('已移除字幕')
+    } catch {
+      toast.error('无法移除字幕')
+    }
+  }, [])
   return {
+    removeSubtitle,
     subtitle: matchesRoomVideo(identity, roomFile) ? subtitle : null,
     handleUploadSubtitle,
   }

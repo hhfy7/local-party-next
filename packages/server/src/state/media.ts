@@ -16,7 +16,9 @@ export function resetMedia(room: RoomState, file: FileIdentity | null) {
       sequence: 0,
       kind: 'restore',
       timestamp: 0,
-      paused: true,
+      rate: 1,
+      state: 'paused',
+      sampledAt: Date.now(),
     }
   room.playbackAt = performance.now()
 }
@@ -33,6 +35,7 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
   const playback = {
     ...command,
     timestamp,
+    sampledAt: Date.now(),
     sequence: (room.media.playback?.sequence ?? 0) + 1,
   }
   room.media = { ...room.media, playback }
@@ -42,14 +45,21 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
 
 export function snapshotMedia(room: RoomState): RoomMedia {
   const { playback } = room.media
-  if (!playback || playback.paused || room.playbackAt === undefined)
+  if (
+    !playback ||
+    playback.state !== 'playing' ||
+    room.playbackAt === undefined
+  )
     return room.media
   const duration =
     room.users.find(user => user.id === room.hostId)?.videoDuration ?? Infinity
   const timestamp = Math.min(
     duration,
     playback.timestamp +
-      Math.max(0, performance.now() - room.playbackAt) / 1000,
+      (Math.max(0, performance.now() - room.playbackAt) / 1000) * playback.rate,
   )
-  return { ...room.media, playback: { ...playback, timestamp } }
+  return {
+    ...room.media,
+    playback: { ...playback, timestamp, sampledAt: Date.now() },
+  }
 }

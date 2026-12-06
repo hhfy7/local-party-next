@@ -4,11 +4,13 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
 } from '@local-party/shared'
+import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import {
-  registerP2PHandlers,
+  activeTransfers,
   endTransferOnLeave,
-} from '../../socket/handlers/p2pHandler'
-import { activeTransfers } from '../../state/transferState'
+  promoteTransfers,
+  finishTransfer,
+} from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { buildMockRoom, buildMockUser } from '../utils/testUtils'
 
@@ -76,9 +78,9 @@ const file = {
 describe('两人房间的文件分享', () => {
   it('只有房主可以发起，只有接收方确认完成才写一次聊天记录', () => {
     const r = room()
-    r.guest('send_transfer_offer', 'wrong', file)
+    r.guest('send_transfer_offer', 'wrong', file, 'host', 1)
     expect(activeTransfers.size).toBe(0)
-    r.host('send_transfer_offer', 'first', file)
+    r.host('send_transfer_offer', 'first', file, 'guest', 1)
     r.guest('accept_transfer', 'first')
     r.host('end_transfer', 'first', { status: 'completed' })
     expect(r.room.messages).toHaveLength(0)
@@ -92,14 +94,14 @@ describe('两人房间的文件分享', () => {
   })
   it('拒绝、取消或离房会释放会话，迟到的旧事件不会结束下一笔传输', () => {
     const r = room()
-    r.host('send_transfer_offer', '1', file)
+    r.host('send_transfer_offer', '1', file, 'guest', 1)
     r.guest('end_transfer', '1', { status: 'rejected' })
-    r.host('send_transfer_offer', '2', file)
+    r.host('send_transfer_offer', '2', file, 'guest', 1)
     r.host('end_transfer', '1', { status: 'cancelled' })
-    expect(activeTransfers.get('room')?.id).toBe('2')
+    expect(activeTransfers.get('2')?.id).toBe('2')
     r.host('end_transfer', '2', { status: 'cancelled' })
     expect(activeTransfers.size).toBe(0)
-    r.host('send_transfer_offer', '3', file)
+    r.host('send_transfer_offer', '3', file, 'guest', 1)
     r.leave('guest')
     expect(activeTransfers.size).toBe(0)
     expect(r.sent).toHaveBeenCalledWith(
@@ -109,4 +111,32 @@ describe('两人房间的文件分享', () => {
       expect.objectContaining({ status: 'failed' }),
     )
   })
+})
+
+it('同时接受三个分享时，仅两笔占用发送槽，释放后按队列继续', () => {
+  const sent = vi.fn()
+  const io = {
+    to: (id: string) => ({
+      emit: (name: string, ...args: unknown[]) => sent(id, name, ...args),
+    }),
+  } as unknown as Server<ClientToServerEvents, ServerToClientEvents>
+  for (const id of ['one', 'two', 'three']) {
+    activeTransfers.set(id, {
+      id,
+      roomId: 'room',
+      revision: 1,
+      senderId: 'host',
+      receiverId: id,
+      phase: 'queued',
+    })
+  }
+  promoteTransfers(io, 'room')
+  expect([...activeTransfers.values()].map(session => session.phase)).toEqual([
+    'active',
+    'active',
+    'queued',
+  ])
+  finishTransfer(io, activeTransfers.get('one')!, { status: 'cancelled' })
+  expect(activeTransfers.get('three')?.phase).toBe('active')
+  expect(sent).toHaveBeenCalledWith('three', 'transfer_accepted', 'three')
 })

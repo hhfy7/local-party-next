@@ -7,8 +7,12 @@ test('缩短手机视口后，输入框仍在可操作的安全区域', async ({
   await new RoomHelper(page).createRoom('手机成员')
   const input = page.getByPlaceholder('聊点什么...').filter({ visible: true })
   const size = devices['Pixel 5'].viewport
-  for (const height of [size.height, size.height - 250]) {
-    await page.setViewportSize({ width: size.width, height })
+  for (const { width, height } of [
+    size,
+    { width: size.width, height: size.height - 250 },
+    { width: 320, height: 270 },
+  ]) {
+    await page.setViewportSize({ width, height })
     await expect(page.locator('.pb-safe')).toBeInViewport()
     await expect(input).toBeInViewport({ ratio: 1 })
     const box = await input.boundingBox()

@@ -23,6 +23,7 @@ export type TransferPhase =
   | 'invited'
   | 'waiting'
   | 'preparing'
+  | 'queued'
   | 'connecting'
   | 'transferring'
   | 'confirming'
@@ -33,6 +34,8 @@ export interface TransferView {
   direction: 'send' | 'receive'
   file: TransferFileInfo
   peer: string
+  peerId?: string
+  revision: number
   phase: TransferPhase
   bytes: number
   reason?: string
@@ -70,7 +73,13 @@ export class TransferSession {
   ) {}
 
   invite() {
-    this.socket.emit('send_transfer_offer', this.view.id, this.view.file)
+    this.socket.emit(
+      'send_transfer_offer',
+      this.view.id,
+      this.view.file,
+      this.view.peerId!,
+      this.view.revision,
+    )
     this.startTimer(120_000, '分享邀请已超时')
   }
 
@@ -88,15 +97,25 @@ export class TransferSession {
         return
       }
       this.receiver = receiver
-      this.openPeer()
       this.socket.emit('accept_transfer', this.view.id)
     } catch (error) {
       this.fail(error instanceof Error ? error.message : '无法准备接收文件')
     }
   }
 
+  queue() {
+    if (this.stopped) return
+    clearTimeout(this.timer)
+    this.update({ phase: 'queued' })
+  }
+
+  startReceiving() {
+    if (this.stopped || this.view.phase !== 'queued' || !this.receiver) return
+    this.openPeer()
+  }
+
   async startSending() {
-    if (this.view.phase !== 'waiting' || this.stopped) return
+    if (this.view.phase !== 'queued' || this.stopped) return
     try {
       const pc = this.openPeer()
       const channel = pc.createDataChannel('file', { ordered: true })

@@ -6,15 +6,20 @@ import type {
 import { roomStore, hostTransferTimers } from './roomStore'
 import { resetMedia, snapshotMedia } from './media'
 import { appendMessage } from './chat'
-import { endTransferOnLeave } from '../socket/handlers/p2pHandler'
+import { endTransferOnLeave } from './transferState'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 const HOST_RECOVERY_MS = 5000
 
-export function leaveRoom(io: RoomServer, socket: RoomSocket) {
+export function leaveRoom(
+  io: RoomServer,
+  socket: RoomSocket,
+  permanent = false,
+) {
   const room = roomStore.findRoomByUserSocketId(socket.id)
   if (!room) return
+  const previousMedia = snapshotMedia(room)
   const member = roomStore.removeMember(room, socket.id)
   if (!member) return
   endTransferOnLeave(io, room.id, socket.id)
@@ -26,7 +31,19 @@ export function leaveRoom(io: RoomServer, socket: RoomSocket) {
     return
   }
   roomStore.cancelHostProtection(room.id)
-  const timer = setTimeout(() => {
+  // Freeze the authoritative position until a host is available.
+  if (previousMedia.playback) {
+    room.media = {
+      ...previousMedia,
+      playback: {
+        ...previousMedia.playback,
+        state: 'waiting',
+        sequence: previousMedia.playback.sequence + 1,
+      },
+    }
+    io.to(room.id).emit('playback_updated', room.media.playback!)
+  }
+  const promote = () => {
     const current = roomStore.getRoom(room.id)
     if (!current || hostTransferTimers.get(room.id)?.timer !== timer) return
     hostTransferTimers.delete(room.id)
@@ -34,10 +51,31 @@ export function leaveRoom(io: RoomServer, socket: RoomSocket) {
       roomStore.scheduleCleanup(room.id)
       return
     }
-    const host = current.users[0]
+    const file = current.media.file
+    const matching = current.users.find(
+      user =>
+        file &&
+        user.fileHash === file.fileHash &&
+        user.fileSize === file.fileSize,
+    )
+    const host = matching ?? current.users[0]
     current.hostId = host.id
     current.hostMemberId = host.clientId
-    resetMedia(current, null)
+    if (matching && current.media.playback) {
+      const revision = current.media.revision + 1
+      current.media = {
+        ...current.media,
+        revision,
+        playback: {
+          ...current.media.playback,
+          revision,
+          sequence: 0,
+          state: 'paused',
+          kind: 'restore',
+          sampledAt: Date.now(),
+        },
+      }
+    } else resetMedia(current, null)
     io.to(current.id).emit('host_updated', host.id)
     io.to(current.id).emit('media_updated', snapshotMedia(current))
     appendMessage(io, current, {
@@ -45,7 +83,8 @@ export function leaveRoom(io: RoomServer, socket: RoomSocket) {
       kind: 'host',
       content: `房主已移交给 ${host.username}`,
     })
-  }, HOST_RECOVERY_MS)
+  }
+  const timer = setTimeout(promote, permanent ? 0 : HOST_RECOVERY_MS)
   hostTransferTimers.set(room.id, {
     timer,
     expectedHostClientId: member.clientId,

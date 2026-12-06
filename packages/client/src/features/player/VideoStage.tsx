@@ -7,6 +7,8 @@ interface VideoStageProps {
   videoUrl: string | null
   requiredVideo?: string
   isReading: boolean
+  verificationText: string
+  onCancelVerification: () => void
   verificationFailed: boolean
   ref: Ref<HTMLVideoElement>
   isSidebarOpen: boolean
@@ -24,6 +26,8 @@ export const VideoStage = memo(function VideoStage({
   videoUrl,
   requiredVideo,
   isReading,
+  verificationText,
+  onCancelVerification,
   verificationFailed,
   isSidebarOpen,
   onToggleSidebar,
@@ -109,7 +113,7 @@ export const VideoStage = memo(function VideoStage({
 
   return (
     <div
-      className={`relative w-full shrink-0 md:h-full md:min-w-0 md:flex-1 ${
+      className={`video-stage relative w-full shrink-0 md:h-full md:min-w-0 md:flex-1 ${
         showVideo ? 'video-stage-active h-[35dvh]' : 'h-auto'
       } ${leftPanelBg}`}
       onDragEnter={handleDragEnter}
@@ -180,7 +184,7 @@ export const VideoStage = memo(function VideoStage({
             <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500 md:h-2 md:w-2"></span>
             </span>
-            点击同步并播放
+            本地观看 · 点击同步并播放
           </button>
         )}
 
@@ -206,7 +210,15 @@ export const VideoStage = memo(function VideoStage({
                   ? mediaError.message
                   : verificationFailed
                     ? '视频验证失败，请重新选择'
-                    : '正在验证视频 · 本地预览可用'}
+                    : '正在验证视频 · ' + verificationText}
+                {isReading && (
+                  <button
+                    onClick={onCancelVerification}
+                    className="ml-2 underline"
+                  >
+                    取消验证
+                  </button>
+                )}
                 {(verificationFailed || mediaError?.url === videoUrl) && (
                   <button onClick={onPick} className="ml-2 underline">
                     重新选择

@@ -9,6 +9,11 @@ self.onmessage = async (event: MessageEvent<File>) => {
     for (let offset = 0; offset < file.size; offset += chunkSize) {
       const bytes = await file.slice(offset, offset + chunkSize).arrayBuffer()
       hash.update(new Uint8Array(bytes))
+      if (
+        offset % (chunkSize * 4) === 0 ||
+        offset + bytes.byteLength === file.size
+      )
+        self.postMessage({ bytes: offset + bytes.byteLength })
     }
     const identity: FileIdentity = {
       fileName: file.name,

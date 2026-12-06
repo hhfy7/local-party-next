@@ -1,5 +1,5 @@
 import type { RoomState } from './RoomState'
-import type { User } from '@local-party/shared'
+import { ROOM_CAPACITY, type User } from '@local-party/shared'
 
 const rooms = new Map<string, RoomState>()
 const membership = new Map<string, string>()
@@ -15,7 +15,7 @@ export const roomStore = {
 
   createRoom(room: RoomState) {
     if (
-      room.users.length > 2 ||
+      room.users.length > ROOM_CAPACITY ||
       new Set(room.users.map(user => user.clientId)).size !==
         room.users.length ||
       new Set(room.users.map(user => user.id)).size !== room.users.length
@@ -29,7 +29,7 @@ export const roomStore = {
 
   addMember(room: RoomState, user: User) {
     if (
-      room.users.length >= 2 ||
+      room.users.length >= ROOM_CAPACITY ||
       room.users.some(member => member.clientId === user.clientId) ||
       membership.has(user.id)
     )

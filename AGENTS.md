@@ -13,7 +13,7 @@
 
 ## 项目约定
 
-- 当前房间支持两人。只有房主可以发起视频分享、控制房间播放、暂停和进度。成员操作只影响自己的播放器。
+- 当前房间支持 1–8 人。只有房主可以发起视频分享、控制房间播放、暂停和进度。成员操作只影响自己的播放器。
 - 视频在本地播放。需要传给另一位成员时，浏览器通过 WebRTC DataChannel 直传。业务服务器转发传输信令，不接收视频内容。
 - 前端在 `packages/client`，按 room、player、chat、transfer、subtitle 功能组织。后端在 `packages/server`，网络处理与领域状态分开。前后端共用的 Socket 事件和 DTO 在 `packages/shared/src/types.ts`。
 

@@ -43,6 +43,7 @@ function setup(direction: 'send' | 'receive') {
   const file = new File(['123'], 'film.mp4')
   const view: TransferView = {
     direction,
+    revision: 1,
     id: 't1',
     file: {
       name: file.name,
@@ -83,6 +84,8 @@ describe('TransferSession', () => {
   it('接受后建连，先到的 ICE 等 SDP 就绪再应用一次', async () => {
     const { session, socket } = setup('receive')
     await session.accept()
+    session.queue()
+    session.startReceiving()
     const peer = Peer.last
     await session.addCandidate(candidate)
     expect(peer.addIceCandidate).not.toHaveBeenCalled()
@@ -104,6 +107,7 @@ describe('TransferSession', () => {
   })
   it('取消会使未完成的 offer 作废', async () => {
     const { session, socket } = setup('send')
+    session.queue()
     const starting = session.startSending()
     session.requestEnd({ status: 'cancelled' })
     session.settle({ status: 'cancelled' })
@@ -117,6 +121,7 @@ describe('TransferSession', () => {
   })
   it('本地已发完时等待对方确认，关闭通道也不能预先宣布成功', async () => {
     const { session, socket } = setup('send')
+    session.queue()
     await session.startSending()
     const { channel } = Peer.last
     expect(Peer.last.createDataChannel).toHaveBeenCalledWith('file', {
@@ -136,6 +141,7 @@ describe('TransferSession', () => {
   it('本地全部入队后，按成员的接收进度续期，接收停滞 60 秒才超时', async () => {
     vi.useFakeTimers()
     const { session, socket } = setup('send')
+    session.queue()
     await session.startSending()
     const { channel } = Peer.last
     channel.onopen?.()
@@ -160,6 +166,8 @@ describe('TransferSession', () => {
   it('接收满额后只确认一次，并传出文件给播放器', async () => {
     const { session, socket, received, end } = setup('receive')
     await session.accept()
+    session.queue()
+    session.startReceiving()
     const peer = Peer.last
     peer.ondatachannel?.({ channel: peer.channel })
     peer.channel.onmessage?.({ data: Uint8Array.of(49, 50).buffer })
@@ -182,6 +190,8 @@ describe('TransferSession', () => {
   it('接收不足时中断，不能交给播放器', async () => {
     const { session, socket, received } = setup('receive')
     await session.accept()
+    session.queue()
+    session.startReceiving()
     const peer = Peer.last
     peer.ondatachannel?.({ channel: peer.channel })
     peer.channel.onmessage?.({ data: new ArrayBuffer(1) })
@@ -201,6 +211,7 @@ describe('TransferSession', () => {
 it('结束请求无服务端确认也在有限时间内释放会话', async () => {
   vi.useFakeTimers()
   const { session, end } = setup('send')
+  session.queue()
   await session.startSending()
   session.requestEnd({ status: 'cancelled' })
   expect(session.view.phase).toBe('settling')

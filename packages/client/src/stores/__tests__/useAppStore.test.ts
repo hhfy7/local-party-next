@@ -74,7 +74,9 @@ describe('房间 Socket 状态', () => {
       revision: 2,
       sequence: 3,
       kind: 'seek',
-      paused: false,
+      rate: 1,
+      state: 'playing',
+      sampledAt: Date.now(),
       timestamp: 28,
     }
     listeners.get('playback_updated')?.(snapshot)

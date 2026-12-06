@@ -7,7 +7,11 @@ import { KickIcon } from '@/components/icons'
 
 function status(user: User, isHost: boolean, host?: User) {
   if (!user.fileHash) return { color: 'bg-gray-400', text: '等待选择' }
-  if (!isHost && host?.fileHash && user.fileHash !== host.fileHash)
+  if (
+    !isHost &&
+    host?.fileHash &&
+    (user.fileHash !== host.fileHash || user.fileSize !== host.fileSize)
+  )
     return { color: 'bg-amber-600', text: '视频不匹配' }
   return {
     color: 'bg-emerald-600',
@@ -81,14 +85,14 @@ export function UserItem({ user, isHost, isMe, amIHost, host }: Props) {
               <span className="shrink-0 text-[10px] text-indigo-700">我</span>
             )}
           </div>
-          <p className="mt-1 text-xs text-gray-600 md:hidden">
+          <p className="mt-1 text-xs text-gray-600">
             {info.text}
             {duration && ` · ${duration}`}
           </p>
         </div>
       </div>
       {user.fileName && (
-        <span className="max-w-24 truncate text-xs text-gray-600 md:hidden">
+        <span className="max-w-24 truncate text-xs text-gray-600">
           {user.fileName}
         </span>
       )}

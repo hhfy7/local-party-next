@@ -18,6 +18,7 @@ class Media extends EventTarget {
   currentTime = 0
   paused = true
   seeking = false
+  ended = false
   playbackRate = 1
   play = vi.fn(async () => {
     this.paused = false
@@ -38,7 +39,15 @@ function snapshot(
   paused: boolean,
   revision = 1,
 ): PlaybackSnapshot {
-  return { revision, sequence, kind, timestamp, paused }
+  return {
+    revision,
+    sequence,
+    kind,
+    timestamp,
+    state: paused ? 'paused' : 'playing',
+    rate: 1,
+    sampledAt: Date.now(),
+  }
 }
 
 let controller: PlaybackController | undefined
@@ -125,6 +134,8 @@ describe('播放快照和媒体控制', () => {
     update(snapshot(1, 'play', 5, false))
     video.pause()
     update(snapshot(2, 'heartbeat', 10, false))
+    update(snapshot(3, 'seek', 20, true))
+    update(snapshot(4, 'play', 10, false))
     expect(video.paused).toBe(true)
     expect(manual).toHaveBeenLastCalledWith(true)
     controller.resync()
@@ -141,6 +152,15 @@ describe('播放快照和媒体控制', () => {
     update(snapshot(3, 'heartbeat', 15, false))
     expect(video.playbackRate).toBe(1)
     expect(video.currentTime).toBeCloseTo(15, 1)
+  })
+  it('1.75 倍速跟随后基准不被漂移修正覆盖', () => {
+    const { video, update } = setup()
+    update({ ...snapshot(1, 'play', 10, false), rate: 1.75 })
+    expect(video.playbackRate).toBe(1.75)
+    video.currentTime = 13.5
+    update({ ...snapshot(2, 'heartbeat', 13.5, false), rate: 1.75 })
+    expect(video.playbackRate).toBe(1.75)
+    expect(video.currentTime).toBe(13.5)
   })
   it('离散跳转立即发布当前媒体版本；拖拽产生的 pause 不先广播', () => {
     const { video, socket } = setup(true)
@@ -159,7 +179,7 @@ describe('播放快照和媒体控制', () => {
         revision: 1,
         kind: 'seek',
         timestamp: 25,
-        paused: true,
+        state: 'paused',
       }),
     )
   })
@@ -196,7 +216,7 @@ describe('播放快照和媒体控制', () => {
       media: {
         revision: 2,
         file,
-        playback: snapshot(0, 'restore', 0, true, 2),
+        playback: snapshot(0, 'restore', 29, true, 2),
         subtitle: null,
       },
     })

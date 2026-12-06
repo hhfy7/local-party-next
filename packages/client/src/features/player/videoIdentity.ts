@@ -3,6 +3,7 @@ import type { FileIdentity } from '@local-party/shared'
 export function readVideoIdentity(
   file: File,
   signal: AbortSignal,
+  onProgress?: (bytes: number) => void,
 ): Promise<FileIdentity> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted()
@@ -20,8 +21,14 @@ export function readVideoIdentity(
     }
     signal.addEventListener('abort', abort, { once: true })
     worker.onmessage = (
-      event: MessageEvent<{ identity: FileIdentity } | { error: string }>,
+      event: MessageEvent<
+        { identity: FileIdentity } | { error: string } | { bytes: number }
+      >,
     ) => {
+      if ('bytes' in event.data) {
+        onProgress?.(event.data.bytes)
+        return
+      }
       finish()
       if ('identity' in event.data) resolve(event.data.identity)
       else reject(new Error(event.data.error))

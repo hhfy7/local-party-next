@@ -10,6 +10,8 @@ export interface User {
 }
 
 export const MAX_MESSAGES = 100
+export const ROOM_CAPACITY = 8
+export const MAX_PARALLEL_TRANSFERS = 2
 
 interface MessageBase {
   id: string
@@ -33,13 +35,23 @@ export interface FileIdentity {
 
 export interface PlaybackCommand {
   revision: number
-  kind: 'play' | 'pause' | 'seek' | 'heartbeat' | 'restore'
+  kind:
+    | 'play'
+    | 'pause'
+    | 'seek'
+    | 'heartbeat'
+    | 'restore'
+    | 'rate'
+    | 'waiting'
+    | 'ended'
   timestamp: number
-  paused: boolean
+  rate: number
+  state: 'playing' | 'paused' | 'waiting' | 'ended'
 }
 
 export interface PlaybackSnapshot extends PlaybackCommand {
   sequence: number
+  sampledAt: number
 }
 
 export interface Subtitle {
@@ -84,7 +96,9 @@ export interface ServerToClientEvents {
     id: string,
     file: TransferFileInfo,
     senderName: string,
+    revision: number,
   ) => void
+  transfer_queued: (id: string) => void
   transfer_accepted: (id: string) => void
   transfer_description: (id: string, description: TransferDescription) => void
   ice_candidate: (id: string, candidate: TransferIceCandidate) => void
@@ -130,11 +144,14 @@ export interface ClientToServerEvents {
     nickname: string,
     callback: (res: { success: boolean; error?: string }) => void,
   ) => void
-  send_message: (content: string) => void
+  send_message: (
+    data: { id: string; content: string },
+    reply: (result: { success: boolean }) => void,
+  ) => void
   update_media: (data: { file: FileIdentity | null; duration?: number }) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (
-    data: { revision: number; subtitle: Subtitle },
+    data: { revision: number; subtitle: Subtitle | null },
     callback: (reply: { success: boolean; error?: string }) => void,
   ) => void
   measure_latency: (callback: () => void) => void
@@ -144,7 +161,12 @@ export interface ClientToServerEvents {
   ) => void
   clear_chat_history: () => void // 清空聊天记录 (仅房主)
 
-  send_transfer_offer: (id: string, file: TransferFileInfo) => void
+  send_transfer_offer: (
+    id: string,
+    file: TransferFileInfo,
+    receiverId: string,
+    revision: number,
+  ) => void
   accept_transfer: (id: string) => void
   send_transfer_description: (
     id: string,

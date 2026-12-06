@@ -140,3 +140,27 @@
     display: none;
   }
 }
+
+/* Reserve the composer and navigation first; the stage is the flexible region on short screens. */
+@media (max-width: 767px) and (max-height: 560px) {
+  .room-layout .video-stage {
+    max-height: max(58px, 24dvh);
+    overflow: auto;
+  }
+  .room-layout .video-stage > div:last-child {
+    padding: 4px;
+  }
+  .room-layout .video-stage section {
+    padding: 4px;
+  }
+  .room-layout .video-stage section h2,
+  .room-layout .video-stage section p {
+    display: none;
+  }
+  .room-layout .video-stage section > div {
+    margin-top: 0;
+  }
+  .room-layout form {
+    padding: 4px 8px 12px;
+  }
+}

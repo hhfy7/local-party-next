@@ -7,6 +7,7 @@ import {
   saveVideoHandle,
 } from '@/utils/storage'
 import toast from 'react-hot-toast'
+import { showSaveFilePicker } from '@/utils/fileHelpers'
 
 export const VIDEO_EXTENSIONS = [
   '.mp4',
@@ -29,14 +30,31 @@ interface Source {
     | { status: 'ready'; identity: FileIdentity }
 }
 
+function retire(resource: {
+  url: string
+  controller: AbortController
+  release?: () => Promise<void>
+  saves: number
+  retired: boolean
+}) {
+  if (resource.retired) return
+  resource.retired = true
+  resource.controller.abort()
+  URL.revokeObjectURL(resource.url)
+  if (!resource.saves) void resource.release?.()
+}
+
 export function useFileHandler(roomId?: string) {
   const [source, setSource] = useState<Source | null>(null)
+  const [verifiedBytes, setVerifiedBytes] = useState(0)
   const [cachedFileHandle, setCachedFileHandle] =
     useState<FileSystemFileHandle | null>(null)
   const resource = useRef<{
     url: string
     controller: AbortController
     release?: () => Promise<void>
+    saves: number
+    retired: boolean
   } | null>(null)
   const mounted = useRef(false)
   const intent = useRef(0)
@@ -47,10 +65,7 @@ export function useFileHandler(roomId?: string) {
       mounted.current = false
       intent.current++
       resource.current?.controller.abort()
-      if (resource.current) {
-        URL.revokeObjectURL(resource.current.url)
-        void resource.current.release?.()
-      }
+      if (resource.current) retire(resource.current)
       resource.current = null
     }
   }, [])
@@ -82,11 +97,9 @@ export function useFileHandler(roomId?: string) {
       previous?.controller.abort()
       const controller = new AbortController()
       const url = URL.createObjectURL(file)
-      resource.current = { url, controller, release }
-      if (previous) {
-        URL.revokeObjectURL(previous.url)
-        void previous.release?.()
-      }
+      resource.current = { url, controller, release, saves: 0, retired: false }
+      setVerifiedBytes(0)
+      if (previous) retire(previous)
       const preview: Source = {
         file,
         url,
@@ -96,7 +109,10 @@ export function useFileHandler(roomId?: string) {
       setSource(preview)
       try {
         const identity =
-          knownIdentity ?? (await readVideoIdentity(file, controller.signal))
+          knownIdentity ??
+          (await readVideoIdentity(file, controller.signal, bytes => {
+            if (!controller.signal.aborted) setVerifiedBytes(bytes)
+          }))
         if (controller.signal.aborted) return false
         setSource({ ...preview, verification: { status: 'ready', identity } })
         return true
@@ -189,7 +205,28 @@ export function useFileHandler(roomId?: string) {
     event.currentTarget.value = ''
   }
 
+  const cancelVerification = useCallback(() => {
+    intent.current++
+    if (resource.current) retire(resource.current)
+    resource.current = null
+    setSource(null)
+    setVerifiedBytes(0)
+  }, [])
+  const saveFile = useCallback(async (file: File) => {
+    const current = resource.current
+    if (!current) return
+    current.saves++
+    try {
+      await showSaveFilePicker(file)
+    } finally {
+      current.saves--
+      if (current.retired && !current.saves) void current.release?.()
+    }
+  }, [])
   return {
+    cancelVerification,
+    verifiedBytes,
+    saveFile,
     videoUrl: source?.url ?? null,
     cachedFileHandle,
     fileObject: source?.file ?? null,

@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
+import { createRandomId } from '@/utils/randomId'
 import type { ChatMessage } from '@local-party/shared'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -122,6 +123,9 @@ interface ComposerProps {
 
 function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   const [draft, setDraft] = useState('')
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const retry = useRef<{ id: string; content: string } | null>(null)
   const isHost = useAppStore(
     s => !!s.currentUser && s.currentUser.id === s.hostId,
   )
@@ -129,12 +133,27 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
-  const handleSend = (event: React.FormEvent) => {
+  const handleSend = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!draft.trim() || !socket?.connected || !connected) return
+    if (!draft.trim() || !socket?.connected || !connected || pending) return
     followRef.current = true
-    socket.emit('send_message', draft)
-    setDraft('')
+    const data =
+      retry.current?.content === draft
+        ? retry.current
+        : { id: createRandomId(), content: draft }
+    retry.current = data
+    setPending(true)
+    setFailed(false)
+    try {
+      const reply = await socket.timeout(5000).emitWithAck('send_message', data)
+      if (!reply.success) throw new Error('Message not confirmed')
+      retry.current = null
+      setDraft(current => (current === data.content ? '' : current))
+    } catch {
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
   }
   return (
     <form
@@ -182,7 +201,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
         <button
           type="submit"
           aria-label="发送消息"
-          disabled={!draft.trim() || !connected}
+          disabled={!draft.trim() || !connected || pending}
           className="absolute right-2 rounded-full bg-indigo-600 p-2 text-white transition-colors hover:bg-indigo-700 disabled:bg-transparent disabled:text-gray-400"
         >
           <svg
@@ -200,6 +219,16 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
           </svg>
         </button>
       </div>
+      {failed && (
+        <p role="alert" className="mt-1 text-xs text-red-700">
+          发送未确认，草稿已保留，点击发送重试
+        </p>
+      )}
+      {pending && (
+        <span role="status" className="sr-only">
+          正在发送
+        </span>
+      )}
     </form>
   )
 }

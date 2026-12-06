@@ -6,28 +6,12 @@ import type {
   TransferResult,
 } from '@local-party/shared'
 import { roomStore } from '../../state/roomStore'
-import { activeTransfers } from '../../state/transferState'
+import {
+  activeTransfers,
+  finishTransfer,
+  promoteTransfers,
+} from '../../state/transferState'
 import { appendMessage } from '../../state/chat'
-
-export const endTransferOnLeave = (
-  io: Server<ClientToServerEvents, ServerToClientEvents>,
-  roomId: string,
-  socketId: string,
-) => {
-  const transfer = activeTransfers.get(roomId)
-  if (
-    !transfer ||
-    (socketId !== transfer.senderId && socketId !== transfer.receiverId)
-  )
-    return
-  activeTransfers.delete(roomId)
-  const peerId =
-    socketId === transfer.senderId ? transfer.receiverId : transfer.senderId
-  io.to(peerId).emit('transfer_ended', transfer.id, {
-    status: 'failed',
-    reason: '对方已离开房间，请重新分享',
-  })
-}
 
 export const registerP2PHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
@@ -36,8 +20,14 @@ export const registerP2PHandlers = (
   const currentSession = (id: string) => {
     const room = roomStore.findRoomByUserSocketId(socket.id)
     if (!room) return
-    const transfer = activeTransfers.get(room.id)
-    if (!transfer || transfer.id !== id) return
+    const transfer = activeTransfers.get(id)
+    if (
+      !transfer ||
+      transfer.roomId !== room.id ||
+      transfer.revision !== room.media.revision ||
+      transfer.senderId !== room.hostId
+    )
+      return
     const peerId =
       socket.id === transfer.senderId ? transfer.receiverId : transfer.senderId
     if (socket.id !== transfer.senderId && socket.id !== transfer.receiverId)
@@ -45,14 +35,27 @@ export const registerP2PHandlers = (
     return { room, transfer, peerId }
   }
 
-  socket.on('send_transfer_offer', (id, file) => {
+  socket.on('send_transfer_offer', (id, file, receiverId, revision) => {
     const room = roomStore.findRoomByUserSocketId(socket.id)
-    const receiver = room?.users.find(user => user.id !== socket.id)
+    const receiver = room?.users.find(
+      user => user.id === receiverId && user.id !== socket.id,
+    )
     const host = room?.users.find(user => user.id === room.hostId)
     let reason: string | undefined
     if (!room || socket.id !== room.hostId) reason = '只有房主可以分享视频'
     else if (!receiver) reason = '房间里没有其他用户'
-    else if (activeTransfers.has(room.id)) reason = '已有文件正在传输'
+    else if (revision !== room.media.revision) reason = '影片已更换'
+    else if (
+      typeof id !== 'string' ||
+      !id ||
+      id.length > 128 ||
+      activeTransfers.has(id) ||
+      [...activeTransfers.values()].some(
+        session =>
+          session.roomId === room.id && session.receiverId === receiverId,
+      )
+    )
+      reason = '该成员已有文件分享'
     else if (
       !file ||
       typeof file.name !== 'string' ||
@@ -70,6 +73,11 @@ export const registerP2PHandlers = (
       room.media.file?.fileSize !== file.size
     )
       reason = '当前视频尚未验证'
+    else if (
+      receiver.fileHash === file.sha256 &&
+      receiver.fileSize === file.size
+    )
+      reason = '该成员已匹配影片'
     if (reason || !room || !receiver || !host) {
       socket.emit('transfer_ended', id, {
         status: 'failed',
@@ -77,13 +85,21 @@ export const registerP2PHandlers = (
       })
       return
     }
-    activeTransfers.set(room.id, {
+    activeTransfers.set(id, {
+      roomId: room.id,
+      revision,
       id,
       senderId: socket.id,
       receiverId: receiver.id,
-      accepted: false,
+      phase: 'invited',
     })
-    io.to(receiver.id).emit('receive_transfer_offer', id, file, host.username)
+    io.to(receiver.id).emit(
+      'receive_transfer_offer',
+      id,
+      file,
+      host.username,
+      revision,
+    )
   })
 
   socket.on('accept_transfer', id => {
@@ -91,16 +107,18 @@ export const registerP2PHandlers = (
     if (
       !session ||
       socket.id !== session.transfer.receiverId ||
-      session.transfer.accepted
+      session.transfer.phase !== 'invited'
     )
       return
-    session.transfer.accepted = true
-    io.to(session.peerId).emit('transfer_accepted', id)
+    session.transfer.phase = 'queued'
+    io.to(session.peerId).emit('transfer_queued', id)
+    socket.emit('transfer_queued', id)
+    promoteTransfers(io, session.room.id)
   })
 
   socket.on('send_transfer_description', (id, description) => {
     const session = currentSession(id)
-    if (!session?.transfer.accepted) return
+    if (session?.transfer.phase !== 'active') return
     const expected =
       socket.id === session.transfer.senderId ? 'offer' : 'answer'
     if (description?.type === expected)
@@ -109,7 +127,7 @@ export const registerP2PHandlers = (
 
   socket.on('send_ice_candidate', (id, candidate) => {
     const session = currentSession(id)
-    if (session?.transfer.accepted)
+    if (session?.transfer.phase === 'active')
       io.to(session.peerId).emit('ice_candidate', id, candidate)
   })
 
@@ -122,21 +140,18 @@ export const registerP2PHandlers = (
     )
       return
     if (result.status === 'failed' && typeof result.reason !== 'string') return
-    const { room, transfer, peerId } = session
+    const { room, transfer } = session
     if (
       result.status === 'completed' &&
-      (!transfer.accepted || socket.id !== transfer.receiverId)
+      (transfer.phase !== 'active' || socket.id !== transfer.receiverId)
     )
       return
     if (
       result.status === 'rejected' &&
-      (transfer.accepted || socket.id !== transfer.receiverId)
+      (transfer.phase !== 'invited' || socket.id !== transfer.receiverId)
     )
       return
-    activeTransfers.delete(room.id)
-    // Both peers observe the first result accepted for this transfer.
-    io.to(peerId).emit('transfer_ended', id, result)
-    socket.emit('transfer_ended', id, result)
+    finishTransfer(io, transfer, result)
     if (result.status === 'completed') {
       appendMessage(io, room, {
         type: 'system',
