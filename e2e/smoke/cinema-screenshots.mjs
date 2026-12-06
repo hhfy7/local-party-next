@@ -51,7 +51,8 @@ try {
   await capture('night-lobby')
   await theme.selectOption('light')
   await capture('light-lobby')
-  const path = join(root, 'e2e/test-assets/small-video.mp4')
+  const path =
+    process.env.CINEMA_VIDEO ?? join(root, 'e2e/test-assets/small-video.mp4')
   for (const page of [host, members[0], members[1]]) {
     await page.locator('#hidden-file-input').setInputFiles(path)
     await expect(page.locator('[data-frame-ready="true"]')).toBeVisible()
