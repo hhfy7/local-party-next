@@ -13,7 +13,7 @@ build() {
         exit 0
     fi
     TAG=$(git rev-parse --short HEAD)
-    GIT_COMMIT_HASH=$TAG
+    GIT_COMMIT_HASH=$(git rev-parse HEAD)
     GIT_HAS_CHANGES=false
     if [[ -n "$(git status --porcelain)" ]]; then
         GIT_HAS_CHANGES=true
