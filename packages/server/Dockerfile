@@ -11,7 +11,7 @@ COPY packages/server ./packages/server
 RUN pnpm --filter @local-party/server build
 
 FROM dependencies AS runtime-dependencies
-RUN pnpm install --prod --frozen-lockfile
+RUN CI=true pnpm install --prod --frozen-lockfile
 
 FROM node:24.22.3-alpine AS runtime
 LABEL org.opencontainers.image.title="local-party-next"
