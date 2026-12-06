@@ -1,6 +1,7 @@
 import { vi, Mock } from 'vitest'
 import { Request, Response, NextFunction } from 'express'
-import type { User, RoomState } from '@local-party/shared/src/types'
+import { emptyMedia, type User } from '@local-party/shared'
+import type { RoomState } from '../../state/RoomState'
 
 // Mock function with proper typing
 export function createMockFn<T extends (...args: any[]) => any>(): Mock<T> {
@@ -118,7 +119,9 @@ export function buildMockRoom(overrides?: Partial<RoomState>): RoomState {
     name: 'Test Room',
     users: [],
     messages: [],
+    media: emptyMedia(),
     hostId: '',
+    hostMemberId: '',
     bannedUsers: [],
     resumeTokens: new Map(),
     bannedClients: new Set(),

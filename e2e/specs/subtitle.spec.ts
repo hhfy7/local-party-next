@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
-// import path from 'path' // Remove unused
 
 test.describe('Subtitle Sync', () => {
   test('Host should be able to upload subtitle and sync to Guest', async ({
@@ -21,20 +20,16 @@ test.describe('Subtitle Sync', () => {
     // 因为 input 是 hidden 的，我们需要通过 Label 触发或者直接 setInputFiles
     const srtPath = 'e2e/test-assets/test.srt'
 
-    // 定位上传 input (在 DesktopSidebar 中)
     // 注意：input[type="file"] 是 hidden 的，通常通过 label 点击，但 playwright 可以直接操作 input
     // 我们的 input 接受 .srt, .vtt
     const fileInput = hostPage.locator('input[accept=".srt,.vtt"]')
     await fileInput.setInputFiles(srtPath)
 
-    // 验证 Host 端 Toast
-    await expect(hostPage.getByText('字幕已同步给所有成员')).toBeVisible()
-
     // 验证 Host 端 Video 标签是否挂载了 track
     const hostTrack = hostPage.locator('video track')
     await expect(hostTrack).toHaveAttribute('kind', 'subtitles')
     await expect(hostTrack).toHaveAttribute('src', /^blob:/)
-    await expect(hostTrack).toHaveAttribute('label', '中文')
+    await expect(hostTrack).toHaveAttribute('label', 'test.srt')
 
     // 3. Guest Join
     const guestContext = await browser.newContext()
@@ -45,9 +40,6 @@ test.describe('Subtitle Sync', () => {
 
     // Guest 也必须注入视频才能看到播放器
     await guestRoom.injectVideoFile(videoPath)
-
-    // 验证 Guest 是否自动收到了字幕 (Toast + Track)
-    await expect(guestPage.getByText('已加载字幕: test.srt')).toBeVisible()
 
     const guestTrack = guestPage.locator('video track')
     await expect(guestTrack).toHaveAttribute('kind', 'subtitles')
@@ -102,4 +94,44 @@ test.describe('Subtitle Sync', () => {
       .press('ArrowRight')
     await expect(hostTrack).toBeAttached()
   })
+})
+
+test('首页晚加入取得既有字幕，房主换片自动清除旧字幕', async ({ browser }) => {
+  const host = await browser.newPage()
+  const member = await browser.newPage()
+  try {
+    const helper = new RoomHelper(host)
+    const { roomId } = await helper.createRoom('房主')
+    await helper.injectVideoFile('e2e/test-assets/small-video.mp4')
+    await host
+      .locator('input[accept=".srt,.vtt"]')
+      .setInputFiles('e2e/test-assets/test.srt')
+    await expect(host.locator('video track')).toHaveAttribute('src', /^blob:/)
+    await member.goto('/')
+    await member.getByText('加入房间', { exact: true }).click()
+    await member.getByPlaceholder('例如: Rose').fill('成员')
+    await member.getByPlaceholder('输入5位代码').fill(roomId)
+    await member.getByRole('button', { name: '加入房间', exact: true }).click()
+    await expect(
+      member.getByRole('textbox', { name: '聊天消息' }),
+    ).toBeVisible()
+    await new RoomHelper(member).injectVideoFile(
+      'e2e/test-assets/small-video.mp4',
+    )
+    await expect(member.locator('video track')).toHaveAttribute('src', /^blob:/)
+    const { readFile } = await import('node:fs/promises')
+    const original = await readFile('e2e/test-assets/small-video.mp4')
+    await host.locator('#hidden-file-input').setInputFiles({
+      name: 'next.mp4',
+      mimeType: 'video/mp4',
+      buffer: Buffer.concat([
+        original,
+        Buffer.from([0, 0, 0, 9, 102, 114, 101, 101, 1]),
+      ]),
+    })
+    await expect(host.locator('video track')).toHaveCount(0)
+    await expect(member.locator('video track')).toHaveCount(0)
+  } finally {
+    await Promise.all([host.close(), member.close()])
+  }
 })

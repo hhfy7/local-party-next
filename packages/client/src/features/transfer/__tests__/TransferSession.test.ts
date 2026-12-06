@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  TransferSession,
+  type TransferSocket,
+  type TransferView,
+} from '../TransferSession'
+
+class Channel {
+  readyState = 'open'
+  binaryType = 'arraybuffer'
+  onopen: (() => void) | null = null
+  onclose: (() => void) | null = null
+  onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
+  send = vi.fn()
+  close = vi.fn()
+  bufferedAmount = 0
+}
+class Peer {
+  static last: Peer
+  constructor() {
+    Peer.last = this
+  }
+  remoteDescription: RTCSessionDescriptionInit | null = null
+  localDescription: RTCSessionDescriptionInit | null = null
+  channel = new Channel()
+  onicecandidate: ((event: { candidate: RTCIceCandidateInit }) => void) | null =
+    null
+  ondatachannel: ((event: { channel: Channel }) => void) | null = null
+  createDataChannel = vi.fn(() => this.channel)
+  createOffer = vi.fn(async () => ({ type: 'offer', sdp: 'offer' }))
+  createAnswer = vi.fn(async () => ({ type: 'answer', sdp: 'answer' }))
+  async setLocalDescription(value: RTCSessionDescriptionInit) {
+    this.localDescription = value
+  }
+  async setRemoteDescription(value: RTCSessionDescriptionInit) {
+    this.remoteDescription = value
+  }
+  addIceCandidate = vi.fn()
+  close = vi.fn()
+}
+function setup(direction: 'send' | 'receive') {
+  const socket = { connected: true, emit: vi.fn() }
+  const file = new File(['123'], 'film.mp4')
+  const view: TransferView = {
+    direction,
+    id: 't1',
+    file: {
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      sha256:
+        'a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3',
+    },
+    peer: '另一位成员',
+    phase: direction === 'send' ? 'waiting' : 'invited',
+    bytes: 0,
+  }
+  const received = vi.fn()
+  const end = vi.fn()
+  const session = new TransferSession(
+    socket as unknown as TransferSocket,
+    view,
+    direction === 'send' ? file : null,
+    vi.fn(),
+    received,
+    end,
+  )
+  return { session, socket, received, end }
+}
+const candidate = {
+  candidate: 'candidate',
+  sdpMid: '0',
+  sdpMLineIndex: 0,
+  usernameFragment: 'u',
+}
+
+describe('TransferSession', () => {
+  beforeEach(() => vi.stubGlobal('RTCPeerConnection', Peer))
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  it('接受后建连，先到的 ICE 等 SDP 就绪再应用一次', async () => {
+    const { session, socket } = setup('receive')
+    await session.accept()
+    const peer = Peer.last
+    await session.addCandidate(candidate)
+    expect(peer.addIceCandidate).not.toHaveBeenCalled()
+    await session.applyDescription({ type: 'offer', sdp: 'remote' })
+    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate)
+    expect(socket.emit).toHaveBeenCalledWith(
+      'send_transfer_description',
+      't1',
+      { type: 'answer', sdp: 'answer' },
+    )
+    peer.onicecandidate?.({ candidate })
+    expect(socket.emit).toHaveBeenCalledWith(
+      'send_ice_candidate',
+      't1',
+      candidate,
+    )
+    session.requestEnd({ status: 'cancelled' })
+    session.settle({ status: 'cancelled' })
+  })
+  it('取消会使未完成的 offer 作废', async () => {
+    const { session, socket } = setup('send')
+    const starting = session.startSending()
+    session.requestEnd({ status: 'cancelled' })
+    session.settle({ status: 'cancelled' })
+    await starting
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'send_transfer_description',
+      expect.anything(),
+      expect.anything(),
+    )
+    expect(Peer.last.close).toHaveBeenCalledOnce()
+  })
+  it('本地已发完时等待对方确认，关闭通道也不能预先宣布成功', async () => {
+    const { session, socket } = setup('send')
+    await session.startSending()
+    const { channel } = Peer.last
+    expect(Peer.last.createDataChannel).toHaveBeenCalledWith('file', {
+      ordered: true,
+    })
+    channel.onopen?.()
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+    expect(session.view).toMatchObject({ bytes: 0, phase: 'transferring' })
+    channel.onclose?.()
+    expect(session.view.phase).toBe('confirming')
+    expect(socket.emit).not.toHaveBeenCalledWith('end_transfer', 't1', {
+      status: 'completed',
+    })
+    session.settle({ status: 'completed' })
+    expect(session.view.phase).toBe('completed')
+  })
+  it('本地全部入队后，按成员的接收进度续期，接收停滞 60 秒才超时', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('send')
+    await session.startSending()
+    const { channel } = Peer.last
+    channel.onopen?.()
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+    vi.advanceTimersByTime(40_000)
+    channel.onmessage?.({ data: '1' })
+    vi.advanceTimersByTime(40_000)
+    channel.onmessage?.({ data: '2' })
+    expect(session.view).toMatchObject({ bytes: 2, phase: 'transferring' })
+    vi.advanceTimersByTime(59_999)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.anything(),
+    )
+    vi.advanceTimersByTime(1)
+    expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
+      status: 'failed',
+      reason: '传输长时间没有进展，请重新分享',
+    })
+  })
+  it('接收满额后只确认一次，并传出文件给播放器', async () => {
+    const { session, socket, received, end } = setup('receive')
+    await session.accept()
+    const peer = Peer.last
+    peer.ondatachannel?.({ channel: peer.channel })
+    peer.channel.onmessage?.({ data: Uint8Array.of(49, 50).buffer })
+    await vi.waitFor(() => expect(peer.channel.send).toHaveBeenCalledOnce())
+    expect(peer.channel.send).toHaveBeenCalledExactlyOnceWith('2')
+    expect(received).not.toHaveBeenCalled()
+    peer.channel.onmessage?.({ data: Uint8Array.of(51).buffer })
+    await vi.waitFor(() => expect(session.view.phase).toBe('settling'))
+    expect(peer.channel.send).toHaveBeenCalledOnce()
+    expect(received).not.toHaveBeenCalled()
+    session.settle({ status: 'completed' })
+    expect(received).toHaveBeenCalledOnce()
+    expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
+      status: 'completed',
+    })
+    session.requestEnd({ status: 'cancelled' })
+    session.settle({ status: 'cancelled' })
+    expect(end).toHaveBeenCalledOnce()
+  })
+  it('接收不足时中断，不能交给播放器', async () => {
+    const { session, socket, received } = setup('receive')
+    await session.accept()
+    const peer = Peer.last
+    peer.ondatachannel?.({ channel: peer.channel })
+    peer.channel.onmessage?.({ data: new ArrayBuffer(1) })
+    await vi.waitFor(() => expect(peer.channel.send).toHaveBeenCalledOnce())
+    peer.channel.onclose?.()
+    expect(socket.emit).toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({ status: 'failed' }),
+    )
+    session.settle({ status: 'failed', reason: '通道中断' })
+    expect(session.view.phase).toBe('failed')
+    expect(received).not.toHaveBeenCalled()
+  })
+})
+
+it('结束请求无服务端确认也在有限时间内释放会话', async () => {
+  vi.useFakeTimers()
+  const { session, end } = setup('send')
+  await session.startSending()
+  session.requestEnd({ status: 'cancelled' })
+  expect(session.view.phase).toBe('settling')
+  vi.advanceTimersByTime(8000)
+  expect(session.view.phase).toBe('failed')
+  expect(end).toHaveBeenCalledOnce()
+})

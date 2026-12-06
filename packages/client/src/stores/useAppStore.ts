@@ -1,14 +1,14 @@
 import { create } from 'zustand'
+import { MAX_MESSAGES, emptyMedia } from '@local-party/shared'
 import { io, type Socket } from 'socket.io-client'
 import type {
   ChatMessage,
-  FileIdentity,
   ClientToServerEvents,
   ServerToClientEvents,
-  PlaybackStatus,
+  RoomMedia,
   User,
-} from '@local-party/shared/src/types'
-import { saveNickname, saveRoomSession } from '@/utils/storage'
+} from '@local-party/shared'
+import { saveNickname, saveRoomSession, saveLastRoom } from '@/utils/storage'
 
 interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
@@ -20,9 +20,8 @@ interface AppState {
   hostId: string | null
   users: User[]
   messages: ChatMessage[]
-  hostFile: FileIdentity | null
-  lastAction: PlaybackStatus | null
-  lastActionAt: number
+  media: RoomMedia
+  playbackReceivedAt: number
   connect: () => void
   leaveRoom: () => void
 }
@@ -34,9 +33,8 @@ const emptyRoom = {
   hostId: null,
   users: [],
   messages: [],
-  hostFile: null,
-  lastAction: null,
-  lastActionAt: 0,
+  media: emptyMedia(),
+  playbackReceivedAt: 0,
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -62,17 +60,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     socket.on('kicked', () => set(emptyRoom))
 
     socket.on('room_joined', data => {
-      saveRoomSession(data.roomId, data.resumeToken)
+      const currentUser = data.users.find(u => u.id === socket.id) ?? null
+      try {
+        saveRoomSession(data.roomId, data.resumeToken)
+        saveLastRoom(data.roomId)
+        if (currentUser) saveNickname(currentUser.username)
+      } catch (error) {
+        console.warn('无法保存房间恢复信息', error)
+      }
       set({
         roomId: data.roomId,
         roomName: data.roomName,
         hostId: data.hostId,
         users: data.users,
-        messages: data.history,
-        currentUser: data.users.find(u => u.id === socket.id) ?? null,
-        hostFile: data.hostFile ?? null,
-        lastAction: data.currentStatus ?? null,
-        lastActionAt: Date.now(),
+        messages: data.history.slice(-MAX_MESSAGES),
+        currentUser,
+        media: data.media,
+        playbackReceivedAt: performance.now(),
       })
     })
     socket.on('host_updated', hostId => set({ hostId }))
@@ -80,45 +84,48 @@ export const useAppStore = create<AppState>((set, get) => ({
     socket.on('user_updated', user => {
       const currentUser = get().currentUser
       const isSelf = currentUser?.id === user.id
-      if (isSelf && currentUser.username !== user.username)
-        saveNickname(user.username)
+      if (isSelf && currentUser.username !== user.username) {
+        try {
+          saveNickname(user.username)
+        } catch (error) {
+          console.warn('无法保存昵称', error)
+        }
+      }
       set(s => ({
         users: s.users.map(member => (member.id === user.id ? user : member)),
         currentUser: isSelf ? user : s.currentUser,
       }))
     })
-    socket.on('host_video_changed', hostFile =>
-      set({
-        hostFile,
-        lastAction: hostFile ? { type: 'pause', timestamp: 0 } : null,
-        lastActionAt: Date.now(),
-      }),
-    )
+    socket.on('media_updated', media => {
+      const previous = get().media
+      if (
+        media.revision < previous.revision ||
+        (media.revision === previous.revision &&
+          (media.playback?.sequence ?? -1) <
+            (previous.playback?.sequence ?? -1))
+      )
+        return
+      set({ media, playbackReceivedAt: performance.now() })
+    })
     socket.on('user_left', id =>
       set(s => ({ users: s.users.filter(u => u.id !== id) })),
     )
     socket.on('receive_message', message =>
-      set(s => ({ messages: [...s.messages, message] })),
+      set(s => ({ messages: [...s.messages, message].slice(-MAX_MESSAGES) })),
     )
     socket.on('chat_cleared', () => set({ messages: [] }))
-    socket.on('receive_sync', action =>
+    socket.on('playback_updated', playback => {
+      const media = get().media
+      if (
+        playback.revision !== media.revision ||
+        playback.sequence <= (media.playback?.sequence ?? -1)
+      )
+        return
       set({
-        lastAction:
-          action.type === 'seek'
-            ? {
-                type: action.paused ? 'pause' : 'play',
-                timestamp: action.timestamp,
-              }
-            : action,
-        lastActionAt: Date.now(),
-      }),
-    )
-    socket.on('receive_heartbeat', ({ timestamp, paused }) =>
-      set({
-        lastAction: { type: paused ? 'pause' : 'play', timestamp },
-        lastActionAt: Date.now(),
-      }),
-    )
+        media: { ...media, playback },
+        playbackReceivedAt: performance.now(),
+      })
+    })
     set({ socket })
   },
 

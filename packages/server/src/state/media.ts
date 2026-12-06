@@ -1,0 +1,55 @@
+import {
+  emptyMedia,
+  type FileIdentity,
+  type PlaybackCommand,
+  type RoomMedia,
+} from '@local-party/shared'
+import type { RoomState } from './RoomState'
+
+export function resetMedia(room: RoomState, file: FileIdentity | null) {
+  const revision = room.media.revision + 1
+  room.media = emptyMedia(revision)
+  room.media.file = file
+  if (file)
+    room.media.playback = {
+      revision,
+      sequence: 0,
+      kind: 'restore',
+      timestamp: 0,
+      paused: true,
+    }
+  room.playbackAt = performance.now()
+}
+
+export function recordPlayback(room: RoomState, command: PlaybackCommand) {
+  if (!room.media.file || command.revision !== room.media.revision) return null
+  const duration = room.users.find(
+    user => user.id === room.hostId,
+  )?.videoDuration
+  const timestamp =
+    typeof duration === 'number'
+      ? Math.min(command.timestamp, duration)
+      : command.timestamp
+  const playback = {
+    ...command,
+    timestamp,
+    sequence: (room.media.playback?.sequence ?? 0) + 1,
+  }
+  room.media = { ...room.media, playback }
+  room.playbackAt = performance.now()
+  return playback
+}
+
+export function snapshotMedia(room: RoomState): RoomMedia {
+  const { playback } = room.media
+  if (!playback || playback.paused || room.playbackAt === undefined)
+    return room.media
+  const duration =
+    room.users.find(user => user.id === room.hostId)?.videoDuration ?? Infinity
+  const timestamp = Math.min(
+    duration,
+    playback.timestamp +
+      Math.max(0, performance.now() - room.playbackAt) / 1000,
+  )
+  return { ...room.media, playback: { ...playback, timestamp } }
+}

@@ -1,177 +1,155 @@
-import { Server, Socket } from 'socket.io'
+import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-  SyncAction,
-  PlaybackStatus,
-} from '@local-party/shared/src/types'
+  FileIdentity,
+  PlaybackCommand,
+} from '@local-party/shared'
 import { roomStore } from '../../state/roomStore'
-import {
-  MAX_MESSAGES,
-  MAX_CONTENT_LEN,
-  formatDuration,
-} from '../../utils/socketHelpers'
+import { appendMessage } from '../../state/chat'
+import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
+import { MAX_CONTENT_LEN, formatDuration } from '../../utils/socketHelpers'
 
-export const registerSyncHandlers = (
+function validIdentity(file: FileIdentity) {
+  return (
+    !!file &&
+    typeof file.fileName === 'string' &&
+    file.fileName.length > 0 &&
+    file.fileName.length <= 255 &&
+    Number.isSafeInteger(file.fileSize) &&
+    file.fileSize > 0 &&
+    typeof file.fileHash === 'string' &&
+    /^[a-f0-9]{64}$/.test(file.fileHash)
+  )
+}
+function validCommand(command: PlaybackCommand) {
+  return (
+    !!command &&
+    Number.isSafeInteger(command.revision) &&
+    Number.isFinite(command.timestamp) &&
+    command.timestamp >= 0 &&
+    typeof command.paused === 'boolean' &&
+    ['play', 'pause', 'seek', 'heartbeat', 'restore'].includes(command.kind) &&
+    (command.kind !== 'play' || !command.paused) &&
+    (command.kind !== 'pause' || command.paused)
+  )
+}
+
+export function registerSyncHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
-) => {
-  // --- 状态更新 ---
-  socket.on('update_status', data => {
-    if (!data) return
-    const { duration, fileName, fileSize, fileHash } = data
+) {
+  const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
+  socket.on('update_media', data => {
     if (
-      !Number.isFinite(duration) ||
-      duration < 0 ||
-      typeof fileName !== 'string' ||
-      !fileName ||
-      !Number.isSafeInteger(fileSize) ||
-      fileSize <= 0 ||
-      typeof fileHash !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(fileHash)
+      !data ||
+      (data.file !== null &&
+        (!validIdentity(data.file) ||
+          !Number.isFinite(data.duration) ||
+          data.duration! < 0))
     )
       return
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      const user = room.users.find(u => u.id === socket.id)
-      if (user) {
-        user.videoDuration = duration
-        user.fileName = fileName
-        user.fileSize = fileSize
-        user.fileHash = fileHash
-        if (
-          room.hostId === socket.id &&
-          (room.hostFile?.fileHash !== fileHash ||
-            room.hostFile?.fileName !== fileName)
-        ) {
-          room.hostFile = { fileName, fileSize, fileHash }
-          room.playback = {
-            type: 'pause',
-            timestamp: 0,
-            recordedAt: Date.now(),
-          }
-          io.to(room.id).emit('host_video_changed', room.hostFile)
-        }
-        io.to(room.id).emit('user_updated', user)
+    const room = currentRoom()
+    const user = room?.users.find(member => member.id === socket.id)
+    if (!room || !user) return
+    if (data.file)
+      Object.assign(user, data.file, { videoDuration: data.duration })
+    else {
+      delete user.fileName
+      delete user.fileSize
+      delete user.fileHash
+      delete user.videoDuration
+    }
+    if (room.hostId === socket.id) {
+      const old = room.media.file
+      if (
+        old?.fileHash !== data.file?.fileHash ||
+        old?.fileSize !== data.file?.fileSize
+      ) {
+        resetMedia(room, data.file)
+        io.to(room.id).emit('media_updated', snapshotMedia(room))
+      } else if (old && data.file && old.fileName !== data.file.fileName) {
+        room.media = { ...room.media, file: data.file }
+        io.to(room.id).emit('media_updated', snapshotMedia(room))
       }
     }
+    io.to(room.id).emit('user_updated', user)
   })
 
-  // --- 心跳同步 (Host Only) ---
-  socket.on('send_heartbeat', payload => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room && room.hostId === socket.id) {
-      room.playback = {
-        type: payload.paused ? 'pause' : 'play',
-        timestamp: payload.timestamp,
-        recordedAt: Date.now(),
-      }
-      socket.to(room.id).emit('receive_heartbeat', payload)
-    }
+  socket.on('playback_command', command => {
+    const room = currentRoom()
+    if (!room || room.hostId !== socket.id || !validCommand(command)) return
+    const playback = recordPlayback(room, command)
+    if (!playback) return
+    io.to(room.id).emit('playback_updated', playback)
+    if (command.kind === 'heartbeat' || command.kind === 'restore') return
+    const user = room.users.find(member => member.id === socket.id)
+    const content =
+      command.kind === 'play'
+        ? '开始了播放'
+        : command.kind === 'pause'
+          ? '暂停了视频'
+          : `跳转到了 ${formatDuration(playback.timestamp)}`
+    appendMessage(io, room, {
+      type: 'system',
+      kind: 'playback',
+      username: user?.username,
+      content,
+    })
   })
 
-  // --- 字幕同步 (Host Only) ---
-  socket.on('sync_subtitle', data => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room && room.hostId === socket.id) {
-      room.subtitle = data
-      io.to(room.id).emit('subtitle_synced', data)
-
-      const user = room.users.find(u => u.id === socket.id)
-      const sysMsg = {
-        id: Date.now().toString(),
-        type: 'system' as const,
-        userId: 'system',
-        username: user?.username || 'System',
-        content: `房主上传了字幕: ${data.name}`,
-        timestamp: Date.now(),
-      }
-      room.messages.push(sysMsg)
-      io.to(room.id).emit('receive_message', sysMsg)
-    }
+  socket.on('measure_latency', reply => {
+    if (typeof reply === 'function') reply()
   })
 
-  // --- 视频同步指令 (仅限房主) ---
-  socket.on('send_sync', (action: SyncAction) => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room && room.hostId === socket.id) {
-      const user = room.users.find(u => u.id === socket.id)
-      const status: PlaybackStatus = {
-        type:
-          action.type === 'seek'
-            ? action.paused
-              ? 'pause'
-              : 'play'
-            : action.type,
-        timestamp: action.timestamp,
-      }
-      room.playback = { ...status, recordedAt: Date.now() }
-      socket.to(room.id).emit('receive_sync', action)
-
-      const actionText =
-        action.type === 'play'
-          ? '开始了播放'
-          : action.type === 'pause'
-            ? '暂停了视频'
-            : action.type === 'seek'
-              ? `跳转到了 ${formatDuration(action.timestamp)}`
-              : '操作了视频'
-
-      const sysMsg = {
-        id: Date.now().toString(),
-        type: 'system' as const,
-        userId: 'system',
-        username: user?.username || '未知',
-        content: actionText,
-        timestamp: Date.now(),
-      }
-
-      room.messages.push(sysMsg)
-      if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-
-      io.to(room.id).emit('receive_message', sysMsg)
-    } else if (room) {
-      socket.emit('error', '只有房主可以控制视频进度')
-    }
-  })
-
-  // --- 聊天消息 ---
-  socket.on('send_message', content => {
-    if (!content.trim()) return
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (room) {
-      const user = room.users.find(u => u.id === socket.id)
-      const msg = {
-        id: Date.now().toString(),
-        type: 'text' as const,
-        userId: socket.id,
-        username: user?.username || 'Unknown',
-        content: content.substring(0, MAX_CONTENT_LEN),
-        timestamp: Date.now(),
-      }
-
-      room.messages.push(msg)
-      if (room.messages.length > MAX_MESSAGES) room.messages.shift()
-
-      io.to(room.id).emit('receive_message', msg)
-    }
-  })
-
-  // --- 清空聊天记录 (仅房主) ---
-  socket.on('clear_chat_history', () => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    if (!room) return
-
-    // 检查是否是房主
-    if (room.hostId !== socket.id) {
-      socket.emit('error', '只有房主可以清空聊天记录')
+  socket.on('sync_subtitle', (data, reply) => {
+    if (typeof reply !== 'function') return
+    const room = currentRoom()
+    const subtitle = data?.subtitle
+    if (
+      !room ||
+      room.hostId !== socket.id ||
+      !room.media.file ||
+      data?.revision !== room.media.revision ||
+      !subtitle ||
+      typeof subtitle.name !== 'string' ||
+      !subtitle.name ||
+      subtitle.name.length > 255 ||
+      typeof subtitle.content !== 'string' ||
+      !subtitle.content.startsWith('WEBVTT') ||
+      subtitle.content.length > 500_000
+    ) {
+      reply({ success: false, error: '当前影片或字幕无效' })
       return
     }
+    room.media = { ...room.media, subtitle }
+    io.to(room.id).emit('media_updated', snapshotMedia(room))
+    appendMessage(io, room, {
+      type: 'system',
+      kind: 'subtitle',
+      username: room.users.find(user => user.id === socket.id)?.username,
+      content: `房主上传了字幕: ${subtitle.name}`,
+    })
+    reply({ success: true })
+  })
 
-    // 清空消息
+  socket.on('send_message', content => {
+    if (typeof content !== 'string' || !content.trim()) return
+    const room = currentRoom()
+    const user = room?.users.find(member => member.id === socket.id)
+    if (!room || !user) return
+    appendMessage(io, room, {
+      type: 'text',
+      memberId: user.clientId,
+      username: user.username,
+      content: content.trim().substring(0, MAX_CONTENT_LEN),
+    })
+  })
+
+  socket.on('clear_chat_history', () => {
+    const room = currentRoom()
+    if (!room || room.hostId !== socket.id) return
     room.messages = []
-
-    // 广播给房间内所有人
     io.to(room.id).emit('chat_cleared')
   })
 }

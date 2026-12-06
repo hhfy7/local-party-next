@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '../useAppStore'
+import { emptyMedia, MAX_MESSAGES } from '@local-party/shared'
 import { getNickname, getRoomSession } from '@/utils/storage'
 
 const { listeners, socket } = vi.hoisted(() => {
@@ -30,6 +31,7 @@ function joinRoom() {
     users: [user],
     history: [],
     resumeToken: 'private-token',
+    media: emptyMedia(),
   })
 }
 describe('房间 Socket 状态', () => {
@@ -62,30 +64,43 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().users).toEqual([renamed])
     expect(getNickname()).toBe(renamed.username)
   })
-  it('区分播放中和暂停时的跳转，成员无文件时也记录心跳', () => {
-    listeners.get('receive_sync')?.({
-      type: 'seek',
+  it('仅接受当前媒体版本且序号更新的播放快照', () => {
+    joinRoom()
+    listeners.get('media_updated')?.({
+      ...emptyMedia(2),
+      file: { fileName: 'movie', fileSize: 7, fileHash: 'a' },
+    })
+    const snapshot = {
+      revision: 2,
+      sequence: 3,
+      kind: 'seek',
       paused: false,
       timestamp: 28,
+    }
+    listeners.get('playback_updated')?.(snapshot)
+    listeners.get('playback_updated')?.({
+      ...snapshot,
+      revision: 1,
+      sequence: 9,
     })
-    expect(useAppStore.getState().lastAction).toEqual({
-      type: 'play',
-      timestamp: 28,
-    })
-    listeners.get('receive_heartbeat')?.({ paused: false, timestamp: 39 })
-    expect(useAppStore.getState().lastAction).toEqual({
-      type: 'play',
-      timestamp: 39,
-    })
-    listeners.get('receive_sync')?.({
-      type: 'seek',
-      paused: true,
-      timestamp: 10,
-    })
-    expect(useAppStore.getState().lastAction).toEqual({
-      type: 'pause',
-      timestamp: 10,
-    })
+    listeners.get('playback_updated')?.({ ...snapshot, sequence: 2 })
+    expect(useAppStore.getState().media.playback).toEqual(snapshot)
+    listeners.get('media_updated')?.(emptyMedia(3))
+    expect(useAppStore.getState().media.playback).toBeNull()
+  })
+  it('消息仅保存最近 100 条，身份字段不依赖连接', () => {
+    joinRoom()
+    for (let i = 0; i < MAX_MESSAGES + 10; i++)
+      listeners.get('receive_message')?.({
+        id: String(i),
+        type: 'text',
+        memberId: 'client',
+        username: '房主',
+        content: String(i),
+        timestamp: i,
+      })
+    expect(useAppStore.getState().messages).toHaveLength(MAX_MESSAGES)
+    expect(useAppStore.getState().messages[0].id).toBe('10')
   })
   it('普通断线保留当前房间，主动离房后清空状态', () => {
     joinRoom()

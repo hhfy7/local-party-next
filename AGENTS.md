@@ -14,7 +14,7 @@
 
 - 当前房间支持两人。只有房主可以发起视频分享、控制房间播放、暂停和进度。成员操作只影响自己的播放器。
 - 视频在本地播放。需要传给另一位成员时，浏览器通过 WebRTC DataChannel 直传。业务服务器转发传输信令，不接收视频内容。
-- 前端在 `packages/client`，后端在 `packages/server`。前后端共用的 Socket 事件和数据类型在 `packages/shared/src/types.ts`。
+- 前端在 `packages/client`，按 room、player、chat、transfer、subtitle 功能组织。后端在 `packages/server`，网络处理与领域状态分开。前后端共用的 Socket 事件和 DTO 在 `packages/shared/src/types.ts`。
 
 ## 验证改动
 
@@ -29,4 +29,4 @@ pnpm test:no-p2p
 pnpm build
 ```
 
-`pnpm test:no-p2p` 跳过 P2P 场景。改动涉及文件传输时，另行验证受影响的传输流程。只改文档时，核对其中的路径、命令和行为描述即可。
+`pnpm test:no-p2p` 跳过 P2P 场景。改动涉及文件传输时，另行验证受影响的传输流程。只改文档时，核对其中的路径、命令和行为描述即可。性能相关改动参考 [性能规范](docs/PERFORMANCE.md)，保留自动化不变量测试和可复测的生产构建数据。

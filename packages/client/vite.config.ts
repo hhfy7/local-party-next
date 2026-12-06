@@ -22,6 +22,9 @@ export default defineConfig(({ command }) => ({
   // 如果是打包发布(build)，基础路径就是你公网子目录 /local-party/
   base: command === 'serve' ? '/' : '/local-party/', // 开发环境用根路径，生产打包用子路径
   plugins: [react(), tailwindcss()],
+  optimizeDeps: {
+    include: ['react-error-boundary', 'zustand/vanilla', 'hash-wasm'],
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),

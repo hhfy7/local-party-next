@@ -101,8 +101,10 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
   try {
     const helper = new RoomHelper(host)
     const { url } = await helper.createRoom('房主')
-    await new RoomHelper(guest).joinRoom(url, '成员', true)
+    const member = new RoomHelper(guest)
+    await member.joinRoom(url, '成员', true)
     await helper.injectVideoFile(videoPath)
+    await member.injectVideoFile(videoPath)
     await host.getByRole('button', { name: '设置', exact: true }).click()
     const [chooser] = await Promise.all([
       host.waitForEvent('filechooser'),
@@ -115,9 +117,11 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
         new URL('../test-assets/test.srt', import.meta.url),
       ),
     })
-    await expect(
-      guest.getByText('已加载字幕: test.SRT', { exact: true }),
-    ).toBeVisible()
+    await expect(guest.locator('video track')).toHaveAttribute(
+      'label',
+      'test.SRT',
+    )
+    await expect(guest.locator('video track')).toHaveAttribute('src', /^blob:/)
   } finally {
     await Promise.all([host.close(), guest.close()])
   }
@@ -146,4 +150,23 @@ test('按空格激活邀请按钮，同时保留播放器快捷键', async ({ pa
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(clear).toBeFocused()
+})
+
+test('单实例聊天在切换布局和刷新后保持消息归属', async ({ page }) => {
+  await new RoomHelper(page).createRoom('放映员')
+  const chat = page.getByRole('textbox', { name: '聊天消息' })
+  await expect(chat).toHaveCount(1)
+  await chat.fill('我自己的消息')
+  await chat.press('Enter')
+  const message = page
+    .locator('[data-own="true"]')
+    .filter({ hasText: '我自己的消息' })
+  await expect(message).toHaveCount(1)
+  await chat.fill('尚未发送')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '成员', exact: true }).click()
+  await page.getByRole('button', { name: '聊天', exact: true }).click()
+  await expect(chat).toHaveValue('尚未发送')
+  await page.reload()
+  await expect(message).toBeVisible()
 })

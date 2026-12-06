@@ -1,76 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { showSaveFilePicker } from '@/utils/fileHelpers'
-import { matchesRoomVideo } from '@/utils/videoIdentity'
-
-// Hooks
-import { useRoomLogic } from '@/hooks/useRoomLogic'
-import { useFileHandler } from '@/hooks/useFileHandler'
-import { useVideoSync } from '@/hooks/useVideoSync'
-import { useP2PManager } from '@/hooks/useP2PManager'
-import { useSubtitle } from '@/hooks/useSubtitle'
-
-// Components
-import { JoinModal } from '@/components/modals/JoinModal'
-import { ClearChatDialog } from '@/components/modals/ClearChatDialog'
+import { matchesRoomVideo } from '@/features/player/videoIdentity'
+import { useRoomLogic } from '@/features/room/useRoomLogic'
+import {
+  useFileHandler,
+  VIDEO_EXTENSIONS,
+} from '@/features/player/useFileHandler'
+import { useVideoSync } from '@/features/player/useVideoSync'
+import { useP2PManager } from '@/features/transfer/useP2PManager'
+import { useSubtitle } from '@/features/subtitle/useSubtitle'
+import { JoinModal } from '@/features/room/JoinModal'
 import {
   ErrorScreen,
   LoadingScreen,
   RoomNotFoundScreen,
 } from '@/components/ui/StatusScreens'
+import { P2POverlay } from '@/features/transfer/P2POverlay'
+import { VideoStage } from '@/features/player/VideoStage'
+import { RoomPanel } from '@/features/room/RoomPanel'
+import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
 
-// Room Components
-import { P2POverlay } from '@/components/room/P2POverlay'
-import { VideoStage } from '@/components/room/VideoStage'
-import { DesktopSidebar } from '@/components/room/DesktopSidebar'
-import { MobileView } from '@/components/room/MobileView'
-
-export const RoomPage = () => {
-  const { roomId: paramRoomId } = useParams<{ roomId: string }>()
+export function RoomPage() {
+  const { roomId } = useParams<{ roomId: string }>()
   const { search, hash } = useLocation()
-  if (paramRoomId && paramRoomId !== paramRoomId.toUpperCase()) {
+  if (!roomId) return <Navigate replace to="/" />
+  if (roomId !== roomId.toUpperCase())
     return (
       <Navigate
         replace
-        to={{ pathname: `/room/${paramRoomId.toUpperCase()}`, search, hash }}
+        to={{ pathname: `/room/${roomId.toUpperCase()}`, search, hash }}
       />
     )
-  }
-  return <Room key={paramRoomId} paramRoomId={paramRoomId} />
+  return <RoomGate key={roomId} roomId={roomId} />
 }
 
-const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
+function RoomGate({ roomId }: { roomId: string }) {
   const navigate = useNavigate()
-
-  // UI State
-  const [isSidebarOpen, setSidebarOpen] = useState(true)
-  const [chatDraft, setChatDraft] = useState('')
-  const [showClearChat, setShowClearChat] = useState(false)
-  const videoRef = useRef<HTMLVideoElement>(null)
-
-  // Mobile UI State
-  const [activeTab, setActiveTab] = useState<'chat' | 'users' | 'info'>('chat')
-
-  // 从 Store 获取全局状态
-  const {
-    currentUser: joinedUser,
-    socket,
-    connected,
-    roomId,
-    roomName,
-    users,
-    hostId,
-    lastAction,
-    lastActionAt,
-    hostFile,
-  } = useAppStore()
-
-  const currentUser = joinedUser?.roomId === paramRoomId ? joinedUser : null
-  const isHost = !!currentUser && currentUser.id === hostId
-
-  // 房间业务逻辑
+  const joined = useAppStore(s => s.currentUser?.roomId === roomId)
+  const connected = useAppStore(s => s.connected)
   const {
     errorMsg,
     isAutoJoining,
@@ -79,143 +49,25 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
     inviteStatus,
     joinError,
     joining,
-  } = useRoomLogic(paramRoomId)
-
-  // --- File Handler ---
-  const {
-    cachedFileHandle,
-    fileObject,
-    fileIdentity,
-    isReading,
-    isP2PVideo,
-    handleInputSelect,
-    restoreCachedVideo,
-    pickFile,
-    videoUrl,
-    setVideoFile,
-  } = useFileHandler(paramRoomId)
-
-  // --- P2P Manager ---
-  // 将 P2P 逻辑完全委托给 useP2PManager
-  const receiveFile = useCallback(
-    (file: File) => void setVideoFile(file, true),
-    [setVideoFile],
-  )
-  const p2p = useP2PManager(receiveFile)
-
-  const handleDurationChange = useCallback(
-    (duration: number) => {
-      if (
-        !fileIdentity ||
-        !Number.isFinite(duration) ||
-        !socket?.connected ||
-        useAppStore.getState().currentUser?.id !== socket.id
-      )
-        return
-      socket.emit('update_status', { duration, ...fileIdentity })
-    },
-    [fileIdentity, socket],
-  )
-
-  // --- 同步逻辑 ---
-  const { handleVideoLoaded, triggerResync, isManualPaused } = useVideoSync(
-    socket,
-    videoRef,
-    lastAction,
-    videoUrl,
-    isHost,
-    lastActionAt,
-    fileIdentity,
-    handleDurationChange,
-  )
-
-  const previousVideoUrl = useRef<string | null>(null)
-  const handleMetadata = () => {
-    const replaced =
-      previousVideoUrl.current !== null && previousVideoUrl.current !== videoUrl
-    previousVideoUrl.current = videoUrl
-    if (isHost) {
-      if (
-        !matchesRoomVideo(fileIdentity, hostFile) ||
-        fileIdentity?.fileName !== hostFile?.fileName
-      )
-        return
-      if (replaced && socket?.connected) {
-        socket.emit('send_sync', { type: 'pause', timestamp: 0 })
-        return
-      }
-    }
-    handleVideoLoaded()
-  }
-
-  // --- 字幕逻辑 ---
-  const { subtitleUrl, subtitleName, handleUploadSubtitle } = useSubtitle()
-
-  // 重入房间时原来的播放器仍在，浏览器不会再次触发 loadedmetadata。
-  useEffect(() => {
-    const video = videoRef.current
-    if (video && video.currentSrc === videoUrl && video.readyState >= 1)
-      handleDurationChange(video.duration)
-  }, [handleDurationChange, videoUrl, isHost, currentUser?.id])
-
-  // --- 拖拽处理逻辑 ---
-  const handleFileDrop = (file: File) => {
-    const name = file.name.toLowerCase()
-
-    // 1. 检查是否为字幕文件
-    if (name.endsWith('.srt') || name.endsWith('.vtt')) {
-      // 只有房主可以上传字幕
-      if (!isHost) {
-        toast.error('只有房主可以上传字幕')
-        return
-      }
-      handleUploadSubtitle(file)
-      return
-    }
-
-    // 2. 检查是否为视频文件 (放宽检查，允许浏览器尝试播放)
-    const videoExtensions = [
-      '.mp4',
-      '.mkv',
-      '.webm',
-      '.mov',
-      '.avi',
-      '.wmv',
-      '.flv',
-      '.m4v',
-    ]
-    if (
-      videoExtensions.some(ext => name.endsWith(ext)) ||
-      file.type.startsWith('video/')
-    ) {
-      void setVideoFile(file)
-      return
-    }
-
-    // 3. 其他文件
-    toast.error('不支持的文件格式')
-  }
-
-  // --- Render ---
-
-  if (errorMsg === '房间不存在' && paramRoomId) {
+  } = useRoomLogic(roomId)
+  if (errorMsg === '房间不存在')
     return (
       <RoomNotFoundScreen
-        roomId={paramRoomId}
+        roomId={roomId}
         onBack={() => navigate('/')}
         onCreateNew={handleCreate}
+        pending={joining}
       />
     )
-  }
-
   if (errorMsg)
     return <ErrorScreen message={errorMsg} onBack={() => navigate('/')} />
-  if (isAutoJoining) return <LoadingScreen />
-  if (!currentUser && paramRoomId)
+  if (isAutoJoining && !joined)
+    return <LoadingScreen onBack={() => navigate('/')} />
+  if (!joined)
     return (
       <JoinModal
-        roomId={paramRoomId}
-        onJoin={(name, password) => handleJoin(name, password)}
+        roomId={roomId}
+        onJoin={handleJoin}
         inviteStatus={inviteStatus}
         error={joinError}
         pending={joining}
@@ -223,100 +75,102 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
         onBack={() => navigate('/')}
       />
     )
+  return <ActiveRoom roomId={roomId} />
+}
+
+const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const hostFile = useAppStore(s => s.media.file)
+  const isHost = useAppStore(
+    s => !!s.currentUser && s.currentUser.id === s.hostId,
+  )
+  const {
+    cachedFileHandle,
+    fileObject,
+    fileIdentity,
+    isReading,
+    verificationFailed,
+    isP2PVideo,
+    handleInputSelect,
+    restoreCachedVideo,
+    pickFile,
+    videoUrl,
+    setVideoFile,
+  } = useFileHandler(roomId)
+  const { isManualPaused, triggerResync } = useVideoSync(
+    videoRef,
+    videoUrl,
+    fileIdentity,
+  )
+  const { subtitle, handleUploadSubtitle } = useSubtitle(fileIdentity)
+  const receiveFile = useCallback(
+    ({ file, identity, release }: ReceivedVideo) => {
+      void setVideoFile(file, true, identity, release)
+    },
+    [setVideoFile],
+  )
+  const p2p = useP2PManager(receiveFile, videoUrl)
+  const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
+  const canShare = !!fileIdentity && matchesRoomVideo(fileIdentity, hostFile)
+  const share = useCallback(() => {
+    if (canShare && fileObject) p2p.actions.shareFile(fileObject)
+  }, [p2p, fileObject, canShare])
+  const handleFileDrop = useCallback(
+    (file: File) => {
+      const name = file.name.toLowerCase()
+      if (name.endsWith('.srt') || name.endsWith('.vtt')) {
+        void handleUploadSubtitle(file)
+      } else if (
+        file.type.startsWith('video/') ||
+        VIDEO_EXTENSIONS.some(ext => name.endsWith(ext))
+      ) {
+        void setVideoFile(file)
+      } else toast.error('不支持的文件格式')
+    },
+    [handleUploadSubtitle, setVideoFile],
+  )
 
   const requiredVideo =
-    !isHost && !matchesRoomVideo(fileIdentity, hostFile)
-      ? hostFile?.fileName
+    !isHost &&
+    !isReading &&
+    hostFile &&
+    !matchesRoomVideo(fileIdentity, hostFile)
+      ? hostFile.fileName
       : undefined
-  const bgColor = videoUrl && !requiredVideo ? 'bg-gray-900' : 'bg-gray-50'
-
   return (
-    <div
-      className={`relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-150 md:flex-row ${bgColor}`}
+    <main
+      className={`relative flex h-[100dvh] flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'md:pr-80' : ''} ${videoUrl && !requiredVideo ? 'bg-gray-900' : 'bg-gray-50'}`}
     >
-      {/* --- Global P2P Components --- */}
-      <P2POverlay
-        p2p={p2p}
-        onRetry={
-          isHost && fileObject
-            ? () => p2p.actions.shareFile(fileObject)
-            : undefined
-        }
-      />
-      {showClearChat && isHost && (
-        <ClearChatDialog
-          onClose={() => setShowClearChat(false)}
-          onConfirm={() => {
-            socket?.emit('clear_chat_history')
-            setShowClearChat(false)
-          }}
-        />
-      )}
-
-      {/* --- 区域 A: 视频舞台 (Video Stage) --- */}
       <VideoStage
         ref={videoRef}
         videoUrl={videoUrl}
         requiredVideo={requiredVideo}
         isReading={isReading}
-        isSidebarOpen={isSidebarOpen}
-        onToggleSidebar={() => setSidebarOpen(!isSidebarOpen)}
+        verificationFailed={verificationFailed}
+        isSidebarOpen={sidebarOpen}
+        onToggleSidebar={toggleSidebar}
         isManualPaused={isManualPaused}
         triggerResync={triggerResync}
         cachedFileHandle={cachedFileHandle}
         onRestore={restoreCachedVideo}
         onPick={pickFile}
-        handleVideoLoaded={handleMetadata}
-        handleDurationChange={handleDurationChange}
-        subtitleUrl={subtitleUrl}
+        subtitle={subtitle}
         onFileDrop={handleFileDrop}
       />
-
-      {/* --- 区域 B: 功能面板 (Content Panel) --- */}
-      <MobileView
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        users={users}
-        currentUser={currentUser}
-        hostId={hostId}
-        isHost={isHost}
-        roomId={roomId || ''}
-        roomName={roomName}
-        chatDraft={chatDraft}
-        onChatDraftChange={setChatDraft}
-        onClearChat={() => setShowClearChat(true)}
-        onUploadSubtitle={handleUploadSubtitle}
-        subtitleName={subtitleName}
-        fileObject={fileObject}
-        videoUrl={videoUrl}
-        p2p={p2p}
-        isP2PVideo={isP2PVideo}
-        pickFile={pickFile}
-        showSaveFilePicker={showSaveFilePicker}
+      <P2POverlay p2p={p2p} onRetry={isHost && canShare ? share : undefined} />
+      <RoomPanel
+        open={sidebarOpen}
+        file={fileObject}
+        hasVideo={!!videoUrl}
+        canShare={canShare}
+        received={isP2PVideo}
+        subtitleName={subtitle?.name ?? null}
+        onSubtitle={handleUploadSubtitle}
+        onPick={pickFile}
+        onShare={share}
+        onSave={showSaveFilePicker}
       />
-
-      <DesktopSidebar
-        isSidebarOpen={isSidebarOpen}
-        roomId={roomId || ''}
-        roomName={roomName}
-        chatDraft={chatDraft}
-        onChatDraftChange={setChatDraft}
-        onClearChat={() => setShowClearChat(true)}
-        currentUser={currentUser}
-        users={users}
-        hostId={hostId}
-        isHost={isHost}
-        fileObject={fileObject}
-        videoUrl={videoUrl}
-        p2p={p2p}
-        isP2PVideo={isP2PVideo}
-        pickFile={pickFile}
-        showSaveFilePicker={showSaveFilePicker}
-        onUploadSubtitle={handleUploadSubtitle}
-        subtitleName={subtitleName}
-      />
-
-      {/* Global Hidden Input for iPad/Fallback File Selection */}
       <input
         id="hidden-file-input"
         type="file"
@@ -324,6 +178,6 @@ const Room = ({ paramRoomId }: { paramRoomId?: string }) => {
         onChange={handleInputSelect}
         className="hidden"
       />
-    </div>
+    </main>
   )
-}
+})

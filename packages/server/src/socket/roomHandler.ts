@@ -2,7 +2,7 @@ import { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-} from '@local-party/shared/src/types'
+} from '@local-party/shared'
 import { registerAuthHandlers } from './handlers/authHandler'
 import { registerSyncHandlers } from './handlers/syncHandler'
 import { registerP2PHandlers } from './handlers/p2pHandler'

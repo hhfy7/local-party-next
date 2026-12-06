@@ -1,76 +1,45 @@
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary'
-import { toast } from 'react-hot-toast'
 
-function ErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
+function ErrorFallback({ resetErrorBoundary }: FallbackProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-red-200 bg-red-50 p-4">
-      <h2 className="mb-2 text-sm font-semibold text-red-600">出错了</h2>
-      <p className="mb-3 text-center text-xs text-gray-600">
-        {error instanceof Error ? error.message : '发生了未知错误'}
-      </p>
-      <button
-        onClick={() => {
-          resetErrorBoundary()
-          window.location.reload()
-        }}
-        className="rounded bg-red-500 px-3 py-1.5 text-xs text-white transition-colors hover:bg-red-600"
-      >
-        刷新页面
-      </button>
-    </div>
+    <main
+      role="alert"
+      className="grid min-h-dvh place-items-center bg-gray-50 p-4"
+    >
+      <section className="max-w-sm rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-xl font-semibold text-gray-900">
+          页面暂时无法显示
+        </h1>
+        <p className="mt-2 text-sm text-gray-600">
+          可以重试当前页面。如果仍然失败，请刷新后重新进入房间。
+        </p>
+        <div className="mt-4 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={resetErrorBoundary}
+            className="min-h-11 rounded-xl bg-indigo-700 px-4 text-white"
+          >
+            重试
+          </button>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="min-h-11 rounded-xl border border-gray-200 px-4 text-gray-700"
+          >
+            刷新
+          </button>
+        </div>
+      </section>
+    </main>
   )
 }
 
-export function P2PErrorBoundary({ children }: { children: React.ReactNode }) {
-  const handleError = (
-    error: unknown,
-    info: { componentStack?: string | null },
-  ) => {
-    console.error('P2P Error:', error)
-    console.error('Component Stack:', info.componentStack)
-    toast.error('P2P 传输出现问题，请重试')
-  }
-
+export function AppErrorBoundary({ children }: { children: React.ReactNode }) {
   return (
-    <ErrorBoundary FallbackComponent={ErrorFallback} onError={handleError}>
-      {children}
-    </ErrorBoundary>
-  )
-}
-
-export function VideoErrorBoundary({
-  children,
-}: {
-  children: React.ReactNode
-}) {
-  const handleError = (
-    error: unknown,
-    info: { componentStack?: string | null },
-  ) => {
-    console.error('Video Error:', error)
-    console.error('Component Stack:', info.componentStack)
-    toast.error('视频播放出现问题')
-  }
-
-  return (
-    <ErrorBoundary FallbackComponent={ErrorFallback} onError={handleError}>
-      {children}
-    </ErrorBoundary>
-  )
-}
-
-export function ChatErrorBoundary({ children }: { children: React.ReactNode }) {
-  const handleError = (
-    error: unknown,
-    info: { componentStack?: string | null },
-  ) => {
-    console.error('Chat Error:', error)
-    console.error('Component Stack:', info.componentStack)
-    toast.error('聊天功能出现问题')
-  }
-
-  return (
-    <ErrorBoundary FallbackComponent={ErrorFallback} onError={handleError}>
+    <ErrorBoundary
+      FallbackComponent={ErrorFallback}
+      onError={error => console.error('页面渲染失败', error)}
+    >
       {children}
     </ErrorBoundary>
   )

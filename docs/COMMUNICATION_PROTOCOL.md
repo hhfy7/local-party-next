@@ -1,24 +1,38 @@
-# 房间与文件传输协议
+# 房间通信协议
 
-Socket.IO 承载房间事件、播放状态和信令。开发与部署均向网页所在源的 `/socket.io/` 建立连接。服务端支持 HTTP 长轮询和 WebSocket 升级。事件名称与参数以[共享类型](../packages/shared/src/types.ts)为准。
+Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC 信令；HTTP 长轮询可升级到 WebSocket。事件名与 DTO 以 [共享类型](../packages/shared/src/types.ts) 为准。服务端内存模型不属于通信协议。
 
-## 加入与播放
+## 房间会话
 
-- 房间号由 5 位大写字母或数字组成，加入时不区分大小写。服务端用同一个大写房间号查找房间、签发邀请和通知成员。
-- 房内成员可以复制邀请链接。无密码房返回普通房间地址，房间关闭前有效。密码房签发自生成起 3 分钟有效的免密凭据。凭据失效时，`join_room` 返回错误码 `invalid_invite`，访客可在原页面输入 4 位房间密码。已加入的成员使用自己的重连凭据恢复身份。
-- 房主移除成员后，该客户端标识在房间关闭前都不能重新加入。服务端还会在 5 分钟内限制来自同一 IP 地址或使用同一昵称的新成员。
-- 创建或加入房间成功后，服务端发送 `room_joined`，返回房间名称、成员列表、房主、聊天历史和该成员的重连凭据。如果房主已选片，一并返回文件信息和当前播放进度。断线重连后，客户端重新加入房间。
-- 成员通过 `update_nickname` 修改自己的昵称。服务端校验昵称、向房间发送 `user_updated`，然后确认修改。客户端收到自己的新昵称后更新浏览器缓存。历史消息保留发送时的昵称。
-- 选片或接收视频后，客户端通过 `update_status` 上报文件名、大小、SHA-256 和时长。服务端通过 `user_updated` 更新成员信息。房主上报不同的视频时，服务端先将房间进度设为零秒暂停，再发送 `host_video_changed`。房主移交时清除原房主的文件和进度，新房主随后上报自己的文件和进度。
-- 房主通过 `send_sync` 提交播放、暂停或跳转，通过 `send_heartbeat` 更新进度。服务端检查房主身份后转发 `receive_sync` 或 `receive_heartbeat`。成员根据 SHA-256 匹配本地文件。播放指令和心跳仅作用于匹配的视频。成员可以在本机暂停和恢复同步。
-- 房主通过 `sync_subtitle` 提交字幕。服务端向房间发送 `subtitle_synced`。新加入的成员也能取得房间已有的字幕。
+- `create_room` / `join_room` 是带确认的请求，房间号为 5 位大写字母或数字，查询不区分大小写。输入由服务端验证。成功时先发送 `room_joined` 完整快照，再确认请求；快照包括成员与房主、最近 100 条消息、当前媒体与字幕、调用者恢复凭据。
+- `generate_invite_token` 仅允许房内成员请求。无密码房返回普通链接；密码房邀请 3 分钟有效。失效返回 `invalid_invite`，原页面可改用 4 位密码。返回成员提交同一客户端标识与本人恢复凭据。
+- `update_nickname` 后由 `user_updated` 广播确认后的数据，客户端更新自己的昵称缓存。加入/离开/房主变更分别使用 `user_joined`、`user_left`、`host_updated`。
+- `kick_user` 仅房主可调用；被移除客户端在当前房间关闭前不能加入，相同昵称/IP 的新成员在 5 分钟内受限。有效的其他成员恢复凭据不受临时 IP/昵称限制。
+- `send_message` 由服务端生成唯一消息 ID、稳定成员身份及时间。系统消息有明确类别。服务器和前端都只保留最近 100 条。房主通过 `clear_chat_history` 清空，广播 `chat_cleared`。
 
-## 传文件
+## 影片权威状态
 
-每次传输都使用独立的传输 ID。房间同一时间只处理一次传输。
+`RoomMedia` 由服务端持有：
 
-1. 房主发送 `send_transfer_offer`，包含传输 ID 和文件名、大小、类型。服务端把 `receive_transfer_offer` 发给当前成员。
-2. 成员发送 `accept_transfer`。服务端通知房主 `transfer_accepted`。
-3. 双方通过 `send_transfer_description` / `transfer_description` 交换 SDP，通过 `send_ice_candidate` / `ice_candidate` 交换 ICE 候选。WebRTC DataChannel 建立后，房主发送二进制分片。成员通过同一通道用十进制文本回报累计已收到的字节数。双方按接收进度更新面板，连续 60 秒没有进展才触发传输停滞超时。
-4. 成员收齐文件后发送 `end_transfer`，结果为 `completed`。服务端结束本次传输并通过 `transfer_ended` 通知双方。成员可以在房间中播放收到的文件。
-5. 拒绝、取消或失败也使用 `end_transfer`，并携带对应结果。双方释放该传输的资源后才能重新开始。
+- `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增。
+- `file`：文件名、大小、完整 SHA-256；没有文件时为 null。
+- `playback`：当前版本、服务端 sequence、采样时间点（秒）、暂停标识与更新类别；空媒体为 null。
+- `subtitle`：当前媒体归属的 WebVTT 文本和文件名，未上传为 null。
+
+流程：
+
+1. 浏览器先准备本地预览，后台验证完整 SHA-256。完成身份与媒体元数据后通过 `update_media` 更新自己的已选影片和时长；显式换片先上报 `file: null`。
+2. 房主的不同文件使服务端开启新 revision，将 playback 初始化为零秒暂停并清空字幕，向全房发送 `media_updated`；成员状态使用 `user_updated`。
+3. 房主通过 `playback_command` 提交 play / pause / seek / restore 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、文件存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件。
+4. `measure_latency` 是轻量确认请求，用于客户端估算一程延迟。服务端用单调时钟投影重入时的播放时间，成员用接收时的单调时钟继续估算。
+5. 房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT，不超过 500 KB。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从 `room_joined.media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
+
+## WebRTC 文件
+
+一个房间同一时间只有一笔传输，每笔使用独立 ID；服务端只保留传输参与方和是否接受，不接收视频字节。
+
+1. 房主发送 `send_transfer_offer`（ID、文件名、大小、MIME 类型、SHA-256）；服务端验证它对应已发布的影片，然后转发 `receive_transfer_offer` 给成员。邀请超过 120 秒未结束时客户端结束会话。
+2. 成员确认接收并成功准备内存或 OPFS 接收器后，发送 `accept_transfer`；服务端通知房主 `transfer_accepted`。
+3. 双方交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。接受后直连等待最多 45 秒。
+4. 有序 DataChannel 发送二进制分片（通常 64 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列和应用接收窗口有上限。60 秒无进展时结束。
+5. 收齐并对比完整 SHA-256 后，接收端请求 `end_transfer` (completed)。只有接受过邀请的接收端可确认完成。服务端接受的首个终态经 `transfer_ended` 通知双方；成功文件才交给播放器。其他终态为 rejected、cancelled、failed。客户端等待终态确认最多 8 秒，随后本地释放并提示失败。离房或断线也结束传输。

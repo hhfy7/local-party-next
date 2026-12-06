@@ -1,64 +1,88 @@
-import { RoomState } from '@local-party/shared/src/types'
+import type { RoomState } from './RoomState'
+import type { User } from '@local-party/shared'
 
-// 核心内存存储：RoomID -> RoomState
 const rooms = new Map<string, RoomState>()
-
-// 缓刑计时器存储：RoomID -> Timer
+const membership = new Map<string, string>()
 const cleanupTimers = new Map<string, NodeJS.Timeout>()
-
-// 缓刑时间：5 分钟
-const GRACE_PERIOD = 5 * 60 * 1000
+export const hostTransferTimers = new Map<
+  string,
+  { timer: NodeJS.Timeout; expectedHostClientId: string }
+>()
+const EMPTY_ROOM_TTL = 5 * 60 * 1000
 
 export const roomStore = {
   getRoom: (roomId: string) => rooms.get(roomId),
 
-  createRoom: (room: RoomState) => {
-    // 如果创建了一个正在缓刑的房间 ID（极低概率），先取消其清理任务
-    roomStore.cancelCleanup(room.id)
+  createRoom(room: RoomState) {
+    if (
+      room.users.length > 2 ||
+      new Set(room.users.map(user => user.clientId)).size !==
+        room.users.length ||
+      new Set(room.users.map(user => user.id)).size !== room.users.length
+    )
+      throw new Error('Invalid room members')
+    roomStore.deleteRoom(room.id)
     rooms.set(room.id, room)
+    for (const user of room.users) membership.set(user.id, room.id)
     return room
   },
 
-  deleteRoom: (roomId: string) => {
+  addMember(room: RoomState, user: User) {
+    if (
+      room.users.length >= 2 ||
+      room.users.some(member => member.clientId === user.clientId) ||
+      membership.has(user.id)
+    )
+      throw new Error('Invalid room membership')
+    room.users.push(user)
+    membership.set(user.id, room.id)
+  },
+
+  removeMember(room: RoomState, socketId: string) {
+    const index = room.users.findIndex(user => user.id === socketId)
+    if (index < 0) return undefined
+    const [member] = room.users.splice(index, 1)
+    if (membership.get(socketId) === room.id) membership.delete(socketId)
+    return member
+  },
+
+  deleteRoom(roomId: string) {
     roomStore.cancelCleanup(roomId)
+    roomStore.cancelHostProtection(roomId)
+    const room = rooms.get(roomId)
+    if (room)
+      for (const user of room.users) {
+        if (membership.get(user.id) === roomId) membership.delete(user.id)
+      }
     return rooms.delete(roomId)
   },
 
-  // --- 缓刑逻辑 ---
-
-  // 计划清理：当房间人数为 0 时调用
-  scheduleCleanup: (roomId: string) => {
-    roomStore.cancelCleanup(roomId) // 确保没有重复计时器
-
-    const timer = setTimeout(() => {
-      console.log(`[Grace Period Expired] Deleting room: ${roomId}`)
-      rooms.delete(roomId)
-      cleanupTimers.delete(roomId)
-    }, GRACE_PERIOD)
-
-    cleanupTimers.set(roomId, timer)
+  scheduleCleanup(roomId: string) {
+    roomStore.cancelCleanup(roomId)
+    cleanupTimers.set(
+      roomId,
+      setTimeout(() => {
+        const room = rooms.get(roomId)
+        if (room && room.users.length === 0) roomStore.deleteRoom(roomId)
+        else cleanupTimers.delete(roomId)
+      }, EMPTY_ROOM_TTL),
+    )
   },
 
-  // 取消清理：当有人重新加入时调用
-  cancelCleanup: (roomId: string) => {
-    const timer = cleanupTimers.get(roomId)
-    if (timer) {
-      clearTimeout(timer)
-      cleanupTimers.delete(roomId)
-      console.log(`[Grace Period Cancelled] Room recovered: ${roomId}`)
-    }
+  cancelCleanup(roomId: string) {
+    clearTimeout(cleanupTimers.get(roomId))
+    cleanupTimers.delete(roomId)
   },
 
-  // 调试用
+  cancelHostProtection(roomId: string) {
+    clearTimeout(hostTransferTimers.get(roomId)?.timer)
+    hostTransferTimers.delete(roomId)
+  },
+
   getAllRooms: () => Object.fromEntries(rooms),
 
-  // 查找用户所在的房间
-  findRoomByUserSocketId: (socketId: string) => {
-    for (const room of rooms.values()) {
-      if (room.users.some(u => u.id === socketId)) {
-        return room
-      }
-    }
-    return undefined
+  findRoomByUserSocketId(socketId: string) {
+    const id = membership.get(socketId)
+    return id ? rooms.get(id) : undefined
   },
 }
