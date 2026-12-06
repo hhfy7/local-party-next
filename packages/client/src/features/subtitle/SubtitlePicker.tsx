@@ -27,7 +27,7 @@ export function SubtitlePicker({
         type="button"
         disabled={disabled}
         onClick={() => input.current?.click()}
-        className="min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
+        className="border-line bg-panel text-body hover:border-accent hover:text-accent min-h-11 w-full rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50"
       >
         {name ? (
           <span className="block truncate">更换字幕 · {name}</span>

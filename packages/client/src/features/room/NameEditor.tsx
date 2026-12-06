@@ -58,13 +58,10 @@ export function NameEditor({ nickname }: { nickname: string }) {
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+    <section className="border-line bg-page rounded-xl border p-3">
       {editing ? (
         <form onSubmit={save}>
-          <label
-            htmlFor={inputId}
-            className="text-sm font-semibold text-gray-700"
-          >
+          <label htmlFor={inputId} className="text-body text-sm font-semibold">
             昵称
           </label>
           <input
@@ -93,13 +90,13 @@ export function NameEditor({ nickname }: { nickname: string }) {
                 close()
               }
             }}
-            className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 focus-visible:outline-2 focus-visible:outline-indigo-600"
+            className="border-line bg-panel text-body focus-visible:outline-accent mt-1 min-h-11 w-full rounded-lg border px-3 text-base focus-visible:outline-2"
           />
           {error && (
             <p
               id={`${inputId}-error`}
               role="alert"
-              className="mt-2 text-sm text-red-700"
+              className="text-danger mt-2 text-sm"
             >
               {error}
             </p>
@@ -109,14 +106,14 @@ export function NameEditor({ nickname }: { nickname: string }) {
               type="button"
               disabled={pending}
               onClick={close}
-              className="min-h-11 rounded-lg px-3 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+              className="text-body hover:bg-line min-h-11 rounded-lg px-3 text-sm font-semibold disabled:opacity-50"
             >
               取消
             </button>
             <button
               type="submit"
               disabled={pending}
-              className="min-h-11 rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+              className="bg-accent text-on-accent hover:bg-accent-hover min-h-11 rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
             >
               {pending ? '保存中…' : '保存昵称'}
             </button>
@@ -125,10 +122,8 @@ export function NameEditor({ nickname }: { nickname: string }) {
       ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-gray-600">我的昵称</p>
-            <p className="mt-0.5 font-bold break-words text-gray-900">
-              {nickname}
-            </p>
+            <p className="text-muted text-xs font-semibold">我的昵称</p>
+            <p className="text-body mt-0.5 font-bold break-words">{nickname}</p>
           </div>
           <button
             type="button"
@@ -138,7 +133,7 @@ export function NameEditor({ nickname }: { nickname: string }) {
               setError('')
               setEditing(true)
             }}
-            className="min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50"
+            className="border-line bg-panel text-accent hover:border-accent hover:bg-accent-soft min-h-11 shrink-0 rounded-lg border px-3 text-sm font-semibold"
           >
             修改昵称
           </button>

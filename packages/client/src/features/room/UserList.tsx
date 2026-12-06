@@ -9,8 +9,12 @@ export function UserList() {
   return (
     <div
       aria-label="房间成员"
-      className="flex flex-col gap-3 p-4 md:gap-2 md:border-b md:border-gray-100"
+      className="member-list flex flex-col gap-2 px-4 pt-3 pb-3"
     >
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">放映室成员</h3>
+        <span className="text-muted text-xs">{users.length}/8 在线</span>
+      </div>
       {users.map(user => (
         <UserItem
           key={user.clientId}

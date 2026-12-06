@@ -1,3 +1,5 @@
+import { Button } from '@/components/ui/CinemaUI'
+
 interface VideoEmptyStateProps {
   cachedFileHandle: FileSystemFileHandle | null
   onRestore: () => void
@@ -14,41 +16,61 @@ export function VideoEmptyState({
   isReading,
 }: VideoEmptyStateProps) {
   return (
-    <section className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4 text-center shadow-sm md:rounded-[2rem] md:p-10">
-      <h2 className="text-lg font-bold tracking-tight text-gray-900 md:text-3xl">
+    <section className="empty-cinema w-full max-w-lg p-4 text-center md:p-10">
+      <div className="empty-stage-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none">
+          <rect
+            x="5"
+            y="8"
+            width="38"
+            height="30"
+            rx="5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+          <path d="m20 17 12 7-12 7z" fill="currentColor" />
+          <path
+            d="M17 42h14"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+      <h2 className="text-body text-lg font-bold tracking-tight md:text-3xl">
         {requiredVideo
           ? '选择房主的视频'
           : cachedFileHandle
             ? '继续观看'
             : '选择本地视频'}
       </h2>
-      <p className="mt-1 text-sm break-words text-gray-600 md:mt-3">
+      <p className="text-muted mt-1 text-sm break-words md:mt-3">
         {requiredVideo ||
           (cachedFileHandle
             ? cachedFileHandle.name
-            : '双方都有文件时，可以直接同步播放。')}
+            : '选取一部影片。如果朋友已有相同文件，只需打开即可一起观看。')}
       </p>
       {requiredVideo && (
-        <p className="mt-2 text-sm text-gray-700">
+        <p className="text-body mt-2 text-sm">
           请选择同一个视频文件，或等待房主分享。
         </p>
       )}
       {isReading && (
-        <p role="status" className="mt-2 text-sm text-gray-700">
+        <p role="status" className="text-body mt-2 text-sm">
           正在读取视频…
         </p>
       )}
       <div className="mt-3 flex flex-wrap justify-center gap-2 md:mt-6">
-        <button
+        <Button
+          variant="primary"
           onClick={cachedFileHandle ? onRestore : onPick}
-          className="min-h-11 rounded-xl bg-gray-900 px-5 py-2 text-sm font-semibold text-white hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-indigo-500 md:px-8 md:py-3"
         >
           {cachedFileHandle ? '继续播放' : '选择视频文件'}
-        </button>
+        </Button>
         {cachedFileHandle && (
           <button
             onClick={onPick}
-            className="min-h-11 rounded-xl border border-gray-300 px-5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+            className="border-line text-body hover:bg-page min-h-11 rounded-xl border px-5 py-2 text-sm font-semibold"
           >
             更换视频
           </button>

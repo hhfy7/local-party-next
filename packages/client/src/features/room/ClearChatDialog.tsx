@@ -14,7 +14,7 @@ export function ClearChatDialog({
           type="button"
           autoFocus
           onClick={onClose}
-          className="min-h-11 flex-1 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
+          className="bg-raised text-body hover:bg-line min-h-11 flex-1 rounded-lg"
         >
           取消
         </button>

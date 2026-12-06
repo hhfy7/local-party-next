@@ -41,7 +41,7 @@ export const VideoStage = memo(function VideoStage({
   ref,
 }: VideoStageProps) {
   const showVideo = videoUrl && !requiredVideo
-  const leftPanelBg = showVideo ? 'bg-black' : 'bg-transparent'
+  const leftPanelBg = showVideo ? 'bg-black' : 'stage-idle'
 
   // --- 拖拽交互逻辑 ---
   const [isDragging, setIsDragging] = useState(false)
@@ -113,7 +113,7 @@ export const VideoStage = memo(function VideoStage({
 
   return (
     <div
-      className={`video-stage relative w-full shrink-0 md:h-full md:min-w-0 md:flex-1 ${
+      className={`video-stage relative min-h-0 w-full shrink-0 md:min-w-0 md:flex-1 ${
         showVideo ? 'video-stage-active h-[35dvh]' : 'h-auto'
       } ${leftPanelBg}`}
       onDragEnter={handleDragEnter}
@@ -153,11 +153,11 @@ export const VideoStage = memo(function VideoStage({
         onClick={onToggleSidebar}
         aria-label={isSidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
         aria-expanded={isSidebarOpen}
-        className={`absolute top-6 right-6 z-30 hidden rounded-full border border-white/10 p-3 shadow-sm transition-colors duration-150 md:block ${
+        className={`absolute top-3 right-3 z-30 hidden rounded-xl border border-white/10 p-3 shadow-sm transition-colors duration-150 md:block ${
           showVideo
             ? 'bg-black/20 text-white/70 hover:bg-black/40 hover:text-white'
-            : 'bg-white/60 text-gray-500 ring-1 ring-gray-200/50 hover:bg-white hover:text-indigo-600'
-        } ${isSidebarOpen ? 'rotate-180' : ''}`}
+            : 'bg-panel text-muted ring-line hover:bg-panel hover:text-accent ring-1'
+        }`}
       >
         <svg
           className="h-5 w-5"
@@ -172,18 +172,19 @@ export const VideoStage = memo(function VideoStage({
             d="M13 5l7 7-7 7M5 5l7 7-7 7"
           />
         </svg>
+        <span>{isSidebarOpen ? '沉浸模式' : '退出沉浸'}</span>
       </button>
 
-      <div className="relative flex h-full w-full items-center justify-center p-4 md:p-8">
+      <div className="relative flex h-full w-full items-center justify-center p-3 md:p-4">
         {/* --- 掉队提示按钮 (仅在手动暂停掉队时显示) --- */}
         {(followState === 'local' || followState === 'blocked') &&
           showVideo && (
             <button
               onClick={triggerResync}
-              className="absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-orange-200 bg-orange-100/90 px-3 py-1.5 text-[10px] font-bold text-orange-700 shadow-sm transition-colors hover:bg-orange-200 md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
+              className="border-line bg-attention-soft text-attention hover:bg-attention-soft absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold shadow-sm transition-colors md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
             >
               <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500 md:h-2 md:w-2"></span>
+                <span className="bg-attention relative inline-flex h-1.5 w-1.5 rounded-full md:h-2 md:w-2"></span>
               </span>
               {followState === 'blocked' ? '播放受限' : '本地观看'} ·
               点击同步并播放

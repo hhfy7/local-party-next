@@ -38,6 +38,7 @@ export interface TransferView {
   revision: number
   phase: TransferPhase
   bytes: number
+  bytesPerSecond?: number
   reason?: string
 }
 
@@ -53,6 +54,7 @@ export class TransferSession {
   private pendingBytes = 0
   private progressTimer?: ReturnType<typeof setTimeout>
   private lastUpdate = 0
+  private rateAt = 0
 
   private get terminal() {
     return ['completed', 'rejected', 'cancelled', 'failed'].includes(
@@ -234,6 +236,7 @@ export class TransferSession {
   }
 
   private connected() {
+    this.rateAt = performance.now()
     this.update({ phase: 'transferring' })
     this.watchProgress()
   }
@@ -330,6 +333,21 @@ export class TransferSession {
   }
 
   private update(change: Partial<TransferView>) {
+    if (
+      change.bytes !== undefined &&
+      change.bytes > this.view.bytes &&
+      this.rateAt
+    ) {
+      const now = performance.now()
+      const elapsed = (now - this.rateAt) / 1000
+      if (elapsed > 0.05) {
+        const rate = (change.bytes - this.view.bytes) / elapsed
+        change.bytesPerSecond = this.view.bytesPerSecond
+          ? this.view.bytesPerSecond * 0.65 + rate * 0.35
+          : rate
+        this.rateAt = now
+      }
+    }
     this.view = { ...this.view, ...change }
     this.onChange(this.view)
   }

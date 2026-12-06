@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { TransferView } from '@/features/transfer/TransferSession'
+import { formatDuration } from '@local-party/shared'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 export function TransferProgress({
@@ -41,7 +42,7 @@ export function TransferProgress({
       <button
         className={
           placement +
-          ' rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg'
+          ' bg-accent text-on-accent rounded-xl px-4 py-3 text-sm font-semibold shadow-lg'
         }
         onClick={() => setCollapsed(false)}
       >
@@ -55,9 +56,10 @@ export function TransferProgress({
   return (
     <section
       aria-label="文件传输"
+      data-phase={view.phase}
       className={
         placement +
-        ' room-transfer rounded-xl border border-gray-200 bg-white px-3 py-2 text-gray-900 shadow-sm md:p-4'
+        ' room-transfer border-line bg-panel text-body rounded-xl border px-3 py-2 shadow-sm md:p-4'
       }
     >
       <div className="flex items-center justify-between gap-2">
@@ -68,13 +70,13 @@ export function TransferProgress({
           {!terminal && view.phase !== 'settling' && (
             <button
               onClick={onCancel}
-              className="rounded px-2 py-1 text-sm font-medium text-gray-700 hover:bg-gray-100"
+              className="text-body hover:bg-raised rounded px-2 py-1 text-sm font-medium"
             >
               取消传输
             </button>
           )}
           <button
-            className="rounded px-2 py-1 text-sm text-gray-600"
+            className="text-muted rounded px-2 py-1 text-sm"
             onClick={terminal ? onDismiss : () => setCollapsed(true)}
           >
             {terminal ? '关闭' : '收起'}
@@ -87,7 +89,7 @@ export function TransferProgress({
       >
         {view.file.name}
       </p>
-      <p className="transfer-details mt-1 text-xs text-gray-500">
+      <p className="transfer-details text-muted mt-1 text-xs">
         {view.direction === 'send' ? '接收方' : '发送方'} · {view.peer}
       </p>
       {(view.phase === 'transferring' ||
@@ -101,26 +103,33 @@ export function TransferProgress({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100"
+            className="bg-raised mt-3 h-2 overflow-hidden rounded-full"
           >
             <div
-              className="h-full origin-left rounded-full bg-indigo-600 transition-transform duration-150 ease-linear"
+              className="bg-accent h-full origin-left rounded-full transition-transform duration-150 ease-linear"
               style={{ transform: `scaleX(${percent / 100})` }}
             />
           </div>
-          <p className="text-xs text-gray-600">
+          <p className="text-muted text-xs">
             {formatFileSize(view.bytes)} / {formatFileSize(view.file.size)} ·{' '}
             {percent}%
           </p>
+          {view.phase === 'transferring' && !!view.bytesPerSecond && (
+            <p className="text-muted mt-2 text-xs tabular-nums">
+              {formatFileSize(view.bytesPerSecond)}/s · 约{' '}
+              {formatDuration(
+                Math.ceil((view.file.size - view.bytes) / view.bytesPerSecond),
+              )}{' '}
+              剩余
+            </p>
+          )}
         </>
       )}
-      {view.reason && (
-        <p className="mt-2 text-sm text-red-700">{view.reason}</p>
-      )}
+      {view.reason && <p className="text-danger mt-2 text-sm">{view.reason}</p>}
       {view.phase === 'failed' && view.direction === 'send' && onRetry && (
         <button
           onClick={onRetry}
-          className="mt-3 rounded-lg bg-gray-900 px-3 py-2 text-sm text-white"
+          className="bg-accent text-on-accent mt-3 rounded-lg px-3 py-2 text-sm"
         >
           重新分享当前视频
         </button>

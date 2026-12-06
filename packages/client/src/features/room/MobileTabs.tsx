@@ -65,7 +65,7 @@ export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
   ] as const
 
   return (
-    <div className="relative flex shrink-0 border-b border-gray-100 bg-white">
+    <div className="border-line bg-panel relative flex shrink-0 border-b">
       {tabs.map(tab => (
         <button
           key={tab.id}
@@ -73,8 +73,8 @@ export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
           aria-pressed={activeTab === tab.id}
           className={`relative flex flex-1 items-center justify-center gap-2 py-3 text-sm font-bold transition-colors ${
             activeTab === tab.id
-              ? 'bg-indigo-50 text-indigo-700'
-              : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+              ? 'bg-accent-soft text-accent'
+              : 'text-muted hover:bg-page hover:text-body'
           }`}
         >
           <span>{tab.icon}</span>
@@ -83,7 +83,7 @@ export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
       ))}
       <span
         aria-hidden="true"
-        className="ease-smooth pointer-events-none absolute bottom-0 left-0 h-0.5 w-1/3 bg-indigo-600 transition-transform duration-150"
+        className="ease-smooth bg-accent pointer-events-none absolute bottom-0 left-0 h-0.5 w-1/3 transition-transform duration-150"
         style={{
           transform: `translateX(${tabs.findIndex(tab => tab.id === activeTab) * 100}%)`,
         }}

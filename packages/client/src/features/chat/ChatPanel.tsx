@@ -26,7 +26,7 @@ const Message = memo(function Message({
         className={`flex justify-center ${animate ? 'animate-message-in' : ''}`}
       >
         <span
-          className={`flex flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1 text-xs ${highlighted ? 'border-indigo-100 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-gray-100 text-gray-600'}`}
+          className={`flex flex-wrap items-center gap-1.5 rounded-xl border px-3 py-1 text-xs ${highlighted ? 'border-line bg-accent-soft text-accent' : 'border-line bg-raised text-muted'}`}
         >
           <span className="font-mono text-[10px]">{time}</span>
           {message.username && (
@@ -44,17 +44,17 @@ const Message = memo(function Message({
       className={`flex flex-col ${animate ? 'animate-message-in' : ''} ${own ? 'items-end' : 'items-start'}`}
     >
       {!own && (
-        <span className="mb-1 px-1 text-xs font-semibold text-gray-600">
+        <span className="text-muted mb-1 px-1 text-xs font-semibold">
           {message.username}
         </span>
       )}
       <div
-        className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words shadow-sm ${own ? 'rounded-tr-none bg-indigo-600 text-white' : 'rounded-tl-none border border-gray-100 bg-white text-gray-800'}`}
+        className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words shadow-sm ${own ? 'bg-accent text-on-accent rounded-tr-none' : 'border-line bg-panel text-body rounded-tl-none border'}`}
       >
         <span>{message.content}</span>
         <time
           dateTime={new Date(message.timestamp).toISOString()}
-          className={`mt-1 block text-right text-[10px] ${own ? 'text-white' : 'text-gray-600'}`}
+          className={`mt-1 block text-right text-[10px] ${own ? 'text-on-accent' : 'text-muted'}`}
         >
           {time}
         </time>
@@ -96,7 +96,7 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
       }}
     >
       {messages.length === 0 && (
-        <div className="flex h-full flex-col items-center justify-center gap-2 text-gray-600">
+        <div className="text-muted flex h-full flex-col items-center justify-center gap-2">
           <span className="text-3xl" aria-hidden="true">
             👋
           </span>
@@ -158,7 +158,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   return (
     <form
       onSubmit={handleSend}
-      className="shrink-0 border-t border-gray-100 bg-white p-4"
+      className="border-line bg-panel shrink-0 border-t p-4"
     >
       <div className="relative flex items-center gap-2">
         {isHost && (
@@ -168,7 +168,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
             disabled={!canShare || !connected}
             aria-label="分享当前视频给成员"
             title={canShare ? '分享当前视频给成员' : '请先选择本地视频文件'}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 active:scale-95 disabled:bg-gray-100 disabled:text-gray-400"
+            className="bg-accent-soft text-accent hover:bg-accent-soft disabled:bg-raised disabled:text-disabled flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95"
           >
             <svg
               className="h-5 w-5"
@@ -196,13 +196,13 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
               event.preventDefault()
           }}
           placeholder="聊点什么..."
-          className="min-w-0 flex-1 rounded-full bg-gray-100 py-3 pr-12 pl-5 text-gray-900 outline-none placeholder:text-gray-600 focus:ring-2 focus:ring-indigo-600 md:text-sm"
+          className="bg-raised text-body placeholder:text-muted focus:ring-accent min-w-0 flex-1 rounded-full py-3 pr-12 pl-5 outline-none focus:ring-2 md:text-sm"
         />
         <button
           type="submit"
           aria-label="发送消息"
           disabled={!draft.trim() || !connected || pending}
-          className="absolute right-2 rounded-full bg-indigo-600 p-2 text-white transition-colors hover:bg-indigo-700 disabled:bg-transparent disabled:text-gray-400"
+          className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-2 rounded-full p-2 transition-colors disabled:bg-transparent"
         >
           <svg
             className="h-5 w-5"
@@ -220,7 +220,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
         </button>
       </div>
       {failed && (
-        <p role="alert" className="mt-1 text-xs text-red-700">
+        <p role="alert" className="text-danger mt-1 text-xs">
           发送未确认，草稿已保留，点击发送重试
         </p>
       )}
@@ -244,7 +244,7 @@ export const ChatPanel = memo(function ChatPanel({
 }) {
   const followRef = useRef(true)
   return (
-    <div className={`min-h-0 flex-col bg-gray-50 ${className}`}>
+    <div className={`chat-panel bg-page min-h-0 flex-col ${className}`}>
       <MessageList followRef={followRef} />
       <ChatComposer
         canShare={canShare}

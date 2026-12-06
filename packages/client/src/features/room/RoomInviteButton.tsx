@@ -51,7 +51,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
         title="复制房间邀请链接"
         disabled={!connected || pending}
         onClick={copyInvite}
-        className="rounded-xl p-2.5 text-gray-600 shadow-sm ring-1 ring-gray-100 transition-colors hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-50"
+        className="header-icon invite-icon"
       >
         <svg
           aria-hidden="true"
@@ -67,9 +67,10 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
             d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"
           />
         </svg>
+        <span>邀请</span>
       </button>
       {manualLink && (
-        <label className="absolute top-full right-0 z-30 mt-2 block w-64 rounded-xl bg-white p-3 text-sm text-gray-700 shadow-lg ring-1 ring-gray-200">
+        <label className="bg-panel text-body ring-line absolute top-full right-0 z-30 mt-2 block w-64 rounded-xl p-3 text-sm shadow-lg ring-1">
           {manualLink.searchParams.has('token')
             ? '手动复制免密邀请链接（3 分钟有效）'
             : '手动复制房间链接（房间关闭前有效）'}
@@ -79,7 +80,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
             value={manualLink.href}
             onFocus={event => event.currentTarget.select()}
             onBlur={() => setManualLink(null)}
-            className="mt-2 w-full rounded border border-gray-300 p-2"
+            className="border-line mt-2 w-full rounded border p-2"
           />
         </label>
       )}

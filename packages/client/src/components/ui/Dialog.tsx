@@ -30,7 +30,7 @@ export function Dialog({
         event.preventDefault()
         onCancel()
       }}
-      className={`max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 bg-white p-5 text-gray-900 shadow-xl backdrop:bg-black/50 ${
+      className={`bg-panel text-body max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 p-5 shadow-xl backdrop:bg-black/50 ${
         sheet
           ? 'room-sheet fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] md:inset-0 md:m-auto md:max-w-md md:rounded-2xl'
           : 'room-dialog m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl'
