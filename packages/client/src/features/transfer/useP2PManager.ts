@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore } from 'zustand/vanilla'
 import toast from 'react-hot-toast'
-import { MAX_TRANSFER_BYTES, isActiveShare } from '@local-party/shared'
+import {
+  MAX_TRANSFER_BYTES,
+  MAX_SHARE_RECIPIENTS,
+  isActiveShare,
+} from '@local-party/shared'
 import type { ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
@@ -179,7 +183,7 @@ export const useP2PManager = (
   }, [socket, roomId, setView, getGeneration, viewStore])
 
   const shareFile = useCallback(
-    (share: File | null, targets?: string[]) => {
+    (share: File | null, targets: string[]) => {
       if (!share?.size || share.size > MAX_TRANSFER_BYTES)
         return toast.error('请选择不超过 8 GiB 的非空视频文件')
       const { currentUser, hostId, users, media } = useAppStore.getState()
@@ -187,6 +191,8 @@ export const useP2PManager = (
       if (currentUser.id !== hostId) return toast.error('只有房主可以分享视频')
       if (!media.file || media.file.fileSize !== share.size)
         return toast.error('请先完成视频验证')
+      if (!targets.length || targets.length > MAX_SHARE_RECIPIENTS)
+        return toast.error('每次请选择一至两位接收成员')
       const file: TransferFileInfo = {
         name: share.name,
         size: share.size,
@@ -196,14 +202,15 @@ export const useP2PManager = (
       const peers = users.filter(
         user =>
           user.id !== hostId &&
-          (!targets || targets.includes(user.id)) &&
+          targets.includes(user.id) &&
           (user.fileHash !== file.sha256 || user.fileSize !== file.size) &&
           ![...active.current.values()].some(
             session => session.view.peerId === user.id,
           ),
       )
-      if (!peers.length) return toast.error('没有需要分享的成员')
-      for (const peer of peers) {
+      if (peers.length !== targets.length)
+        return toast.error('可分享成员已变化，请重新选择')
+      const batch = peers.map(peer => {
         const next: TransferView = {
           id: createRandomId(),
           file,
@@ -223,8 +230,15 @@ export const useP2PManager = (
         )
         active.current.set(next.id, transfer)
         setView(next)
-        transfer.invite()
-      }
+        transfer.waitForAcceptance()
+        return { id: next.id, receiverId: peer.id }
+      })
+      socket.emit('send_transfer_offer', file, media.revision, batch, reply => {
+        if (reply.success) return
+        for (const { id } of batch)
+          active.current.get(id)?.settle({ status: 'cancelled' })
+        toast.error(reply.error)
+      })
     },
     [socket, setView],
   )

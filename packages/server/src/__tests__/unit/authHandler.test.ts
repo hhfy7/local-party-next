@@ -257,14 +257,14 @@ describe('认证处理器', () => {
       })
     })
 
-    it('应该拒绝房间已满（8人上限）', () => {
+    it('应该拒绝房间已满（7人上限）', () => {
       mockServer = createMockServer()
       mockSocket = createMockSocket()
       registerAuthHandlers(mockServer as any, mockSocket as any)
 
-      // 创建已满的房间（8个用户）
+      // 创建已满的房间（7个用户）
       const roomId = generateRoomId()
-      const existingUsers: User[] = Array.from({ length: 8 }, (_, i) => ({
+      const existingUsers: User[] = Array.from({ length: 7 }, (_, i) => ({
         id: `user-${i + 1}`,
         username: `User${i + 1}`,
         clientId: `client-${i + 1}`,
@@ -301,7 +301,7 @@ describe('认证处理器', () => {
       expect(callback).toHaveBeenCalledWith({
         success: false,
         code: 'room_full',
-        error: '房间已满 (上限8人)',
+        error: '房间已满 (上限7人)',
       })
     })
 

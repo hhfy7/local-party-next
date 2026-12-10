@@ -74,17 +74,6 @@ export class TransferSession {
     private onEnd: () => void,
   ) {}
 
-  invite() {
-    this.socket.emit(
-      'send_transfer_offer',
-      this.view.id,
-      this.view.file,
-      this.view.peerId!,
-      this.view.revision,
-    )
-    this.startTimer(120_000, '分享邀请已超时')
-  }
-
   waitForAcceptance() {
     this.startTimer(120_000, '分享邀请已超时')
   }

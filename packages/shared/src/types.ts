@@ -16,7 +16,8 @@ export interface User {
 export const MAX_MESSAGES = 100
 export const MAX_USERNAME_LEN = 12
 export const MAX_CONTENT_LEN = 200
-export const ROOM_CAPACITY = 8
+export const ROOM_CAPACITY = 7
+export const MAX_SHARE_RECIPIENTS = 2
 export const MAX_PARALLEL_TRANSFERS = 2
 
 interface MessageBase {
@@ -214,10 +215,10 @@ export interface ClientToServerEvents {
   clear_chat_history: () => void // 清空聊天记录 (仅房主)
 
   send_transfer_offer: (
-    id: string,
     file: TransferFileInfo,
-    receiverId: string,
     revision: number,
+    targets: { id: string; receiverId: string }[],
+    callback: (result: Reply) => void,
   ) => void
   accept_transfer: (id: string) => void
   send_transfer_description: (
