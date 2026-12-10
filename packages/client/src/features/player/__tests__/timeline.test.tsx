@@ -1,0 +1,59 @@
+import { useRef } from 'react'
+import { act, fireEvent, render } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { PlayerTimeline } from '../PlayerTimeline'
+
+function Player() {
+  const player = useRef<HTMLDivElement>(null)
+  const media = useRef<HTMLVideoElement>(null)
+  return (
+    <div ref={player} role="region" tabIndex={0}>
+      <video ref={media} />
+      <PlayerTimeline playerRef={player} mediaRef={media} />
+    </div>
+  )
+}
+
+function start() {
+  const view = render(<Player />)
+  const player = view.getByRole('region')
+  const slider = view.getByRole('slider')
+  const video = player.querySelector('video')!
+  Object.defineProperty(video, 'duration', { value: 30 })
+  let time = 12
+  const writes = vi.fn((next: number) => {
+    time = next
+  })
+  Object.defineProperty(video, 'currentTime', { get: () => time, set: writes })
+  fireEvent.durationChange(video)
+  return { player, slider, writes }
+}
+
+it('同时按住两个方向键，反向微调后在最后一次抬键时提交', () => {
+  const { player, slider, writes } = start()
+  fireEvent.keyDown(player, { key: 'ArrowRight' })
+  fireEvent.keyDown(player, { key: 'ArrowRight', repeat: true })
+  fireEvent.keyDown(player, { key: 'ArrowLeft' })
+  fireEvent.keyUp(player, { key: 'ArrowRight' })
+  expect(slider).toHaveValue('17')
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.keyUp(player, { key: 'ArrowLeft' })
+  expect(writes).toHaveBeenCalledExactlyOnceWith(17)
+})
+
+it('失焦取消，丢失的抬键和后续重复事件不会提交；新手势可跳到边界', () => {
+  const { slider, writes } = start()
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+  expect(slider).toHaveValue('7')
+  act(() => window.dispatchEvent(new Event('blur')))
+  fireEvent.keyDown(slider, { key: 'ArrowLeft', repeat: true })
+  fireEvent.keyUp(slider, { key: 'ArrowLeft' })
+  expect(slider).toHaveValue('12')
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.keyDown(slider, { key: 'Home' })
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+  expect(slider).toHaveValue('0')
+  fireEvent.keyUp(slider, { key: 'Home' })
+  fireEvent.keyUp(slider, { key: 'ArrowLeft' })
+  expect(writes).toHaveBeenCalledExactlyOnceWith(0)
+})

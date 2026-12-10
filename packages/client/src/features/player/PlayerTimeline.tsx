@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -9,12 +10,15 @@ import {
 import { formatDuration } from '@local-party/shared'
 
 export function PlayerTimeline({
+  playerRef,
   mediaRef,
 }: {
+  playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
 }) {
   const [clock, setClock] = useState({ time: 0, duration: 0 })
   const [preview, setPreview] = useState<number | null>(null)
+  const sliderRef = useRef<HTMLInputElement>(null)
   const pointer = useRef<number | null>(null)
   useEffect(() => {
     const video = mediaRef.current
@@ -38,18 +42,101 @@ export function PlayerTimeline({
       Math.max(0, Math.min(1, (event.clientX - left) / width)) * clock.duration
     )
   }
-  const cancel = () => {
+  const cancel = useCallback(() => {
     pointer.current = null
     setPreview(null)
-  }
-  const time = preview ?? clock.time
-  const seek = (target: number) => {
-    const video = mediaRef.current
-    if (!video) return
-    video.currentTime = Math.max(0, Math.min(clock.duration, target))
-    setClock(current => ({ ...current, time: video.currentTime }))
-  }
+  }, [])
+  const seek = useCallback(
+    (target: number) => {
+      const video = mediaRef.current
+      if (!video || !Number.isFinite(video.duration)) return
+      const time = Math.max(0, Math.min(video.duration, target))
+      if (video.currentTime !== time) video.currentTime = time
+      setClock(current => ({ ...current, time }))
+    },
+    [mediaRef],
+  )
 
+  useEffect(() => {
+    const player = playerRef.current
+    const slider = sliderRef.current
+    const video = mediaRef.current
+    if (!player || !slider || !video) return
+    const held = new Set<string>()
+    let target = 0
+    const reset = () => {
+      held.clear()
+      cancel()
+    }
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.target !== player && event.target !== slider) return
+      if (event.key === 'Escape' && (held.size || pointer.current !== null)) {
+        event.preventDefault()
+        event.stopPropagation()
+        reset()
+        return
+      }
+      if (
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !Number.isFinite(video.duration)
+      )
+        return
+      const base = held.size ? target : video.currentTime
+      let next: number
+      switch (event.key) {
+        case 'ArrowLeft':
+          next = base - 5
+          break
+        case 'ArrowRight':
+          next = base + 5
+          break
+        default:
+          if (event.target !== slider) return
+          if (event.key === 'ArrowDown') next = base - 5
+          else if (event.key === 'ArrowUp') next = base + 5
+          else if (event.key === 'Home') next = 0
+          else if (event.key === 'End') next = video.duration
+          else return
+      }
+      event.preventDefault()
+      if (pointer.current !== null || (event.repeat && !held.has(event.key)))
+        return
+      target = Math.max(0, Math.min(video.duration, next))
+      held.add(event.key)
+      setPreview(target)
+    }
+    const keyUp = (event: KeyboardEvent) => {
+      if (!held.delete(event.key) || held.size) return
+      seek(target)
+      setPreview(null)
+    }
+    const listeners = new AbortController()
+    const { signal } = listeners
+    player.addEventListener('keydown', keyDown, { signal })
+    player.addEventListener('keyup', keyUp, { signal })
+    player.addEventListener('focusout', reset, { signal })
+    player.addEventListener(
+      'pointerdown',
+      () => {
+        if (held.size) reset()
+      },
+      { signal, capture: true },
+    )
+    window.addEventListener('blur', reset, { signal })
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) reset()
+      },
+      { signal },
+    )
+    return () => listeners.abort()
+  }, [playerRef, mediaRef, seek, cancel])
+
+  const time = preview ?? clock.time
   return (
     <div
       className="player-timeline"
@@ -62,6 +149,7 @@ export function PlayerTimeline({
     >
       <div className="player-rail">
         <input
+          ref={sliderRef}
           type="range"
           aria-label="播放进度"
           aria-valuetext={
@@ -93,29 +181,6 @@ export function PlayerTimeline({
           onChange={event => {
             if (pointer.current === null)
               seek(event.currentTarget.valueAsNumber)
-          }}
-          onKeyDown={event => {
-            if (pointer.current !== null) {
-              if (event.key === 'Escape') {
-                event.stopPropagation()
-                cancel()
-              }
-              return
-            }
-            const video = mediaRef.current
-            if (!video) return
-            const keys: Record<string, number> = {
-              ArrowLeft: video.currentTime - 5,
-              ArrowRight: video.currentTime + 5,
-              ArrowDown: video.currentTime - 5,
-              ArrowUp: video.currentTime + 5,
-              Home: 0,
-              End: clock.duration,
-            }
-            if (typeof keys[event.key] === 'number') {
-              event.preventDefault()
-              seek(keys[event.key])
-            }
           }}
         />
         {preview !== null && (

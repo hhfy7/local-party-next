@@ -109,7 +109,7 @@
 .player-tools button[aria-pressed='true'] {
   color: var(--player-accent);
 }
-.player-controls :focus-visible {
+.player-tools :focus-visible {
   outline: 2px solid var(--player-accent);
   outline-offset: -2px;
 }
@@ -164,26 +164,41 @@
   appearance: none;
   background: linear-gradient(
       to right,
-      var(--player-accent) var(--progress),
+      var(--player-ink) var(--progress),
       #ffffff59 var(--progress)
     )
     left center / 100% 3px no-repeat;
   cursor: pointer;
   touch-action: none;
 }
+.player-timeline input:focus-visible {
+  outline: none;
+  --thumb-ring: 0 0 0 2px #171916, 0 0 0 4px var(--player-ink);
+}
+@media (forced-colors: active) {
+  .player-timeline input {
+    appearance: auto;
+    background: none;
+  }
+  .player-timeline input:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 .player-timeline input::-webkit-slider-thumb {
   appearance: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--player-accent);
+  background: var(--player-ink);
+  box-shadow: var(--thumb-ring, none);
 }
 .player-timeline input::-moz-range-thumb {
   width: 10px;
   height: 10px;
   border: 0;
   border-radius: 50%;
-  background: var(--player-accent);
+  background: var(--player-ink);
+  box-shadow: var(--thumb-ring, none);
 }
 .player-scrub-time {
   position: absolute;
