@@ -3,8 +3,11 @@ import {
   type ClientToServerEvents,
   type ServerToClientEvents,
   type TransferResult,
+  type ShareMessage,
 } from '@local-party/shared'
 import type { Server } from 'socket.io'
+
+import { roomStore } from './roomStore'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 interface Transfer {
@@ -18,9 +21,25 @@ interface Transfer {
 }
 export const activeTransfers = new Map<string, Transfer>()
 let queueSequence = 0
-export function enqueueTransfer(transfer: Transfer) {
+function publishState(
+  io: RoomServer,
+  transfer: Transfer,
+  state: ShareMessage['state'],
+) {
+  const room = roomStore.getRoom(transfer.roomId)
+  const message = room?.messages.find(
+    (item): item is ShareMessage =>
+      item.type === 'share' && item.transferId === transfer.id,
+  )
+  if (!message) return
+  message.state = state
+  io.to(transfer.roomId).emit('receive_message', message)
+}
+
+export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
+  publishState(io, transfer, { status: 'accepted' })
 }
 
 export function promoteTransfers(io: RoomServer, roomId: string) {
@@ -49,6 +68,7 @@ export function finishTransfer(
   promote = true,
 ) {
   activeTransfers.delete(transfer.id)
+  publishState(io, transfer, result)
   io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)
   io.to(transfer.receiverId).emit('transfer_ended', transfer.id, result)
   if (promote) promoteTransfers(io, transfer.roomId)

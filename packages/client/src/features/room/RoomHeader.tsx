@@ -1,3 +1,4 @@
+import { isActiveShare } from '@local-party/shared'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
@@ -20,7 +21,9 @@ export function RoomHeader({ onLeave }: { onLeave: () => void }) {
   const host = useAppStore(
     s => !!s.currentUser && s.hostId === s.currentUser.id,
   )
-  const hasMessages = useAppStore(s => s.messages.length > 0)
+  const hasMessages = useAppStore(s =>
+    s.messages.some(item => !isActiveShare(item)),
+  )
   const socket = useAppStore(s => s.socket)
   const [clear, setClear] = useState(false)
   return (

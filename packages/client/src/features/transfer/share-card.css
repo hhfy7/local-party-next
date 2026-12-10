@@ -1,0 +1,140 @@
+.share-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 12px 14px;
+  color: var(--body);
+  scroll-margin: 8px;
+}
+.share-card:focus {
+  outline: 2px solid var(--ready);
+  outline-offset: 1px;
+}
+.share-byline,
+.share-meta,
+.share-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.share-byline {
+  justify-content: space-between;
+  gap: 8px;
+}
+.share-byline span {
+  overflow-wrap: anywhere;
+}
+.share-byline b {
+  color: var(--body);
+  font-weight: 600;
+}
+.share-byline time {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.share-file {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  margin-top: 10px;
+}
+.share-name {
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.share-meta {
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+.share-ring {
+  position: relative;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.share-ring[role='progressbar'],
+.share-card[data-phase='completed'] .share-ring {
+  background: var(--ready-soft);
+  color: var(--ready);
+}
+.share-ring[role='progressbar'] svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.share-ring span {
+  font: 650 13px/1 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.share-ring small {
+  font-size: 9px;
+}
+.share-arc {
+  transition: stroke-dashoffset 150ms linear;
+}
+.share-card[data-phase='completed'] .share-ring path {
+  stroke-dasharray: 24;
+  animation: share-check 260ms ease-out;
+}
+@keyframes share-check {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.share-decision {
+  margin-top: 10px;
+}
+.share-decision p {
+  margin-bottom: 6px;
+}
+.share-card button {
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  min-height: 32px;
+}
+.share-decision button {
+  flex: 1;
+  background: var(--raised);
+  min-height: 40px;
+}
+.share-decision .share-accept {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.share-card button:hover {
+  filter: brightness(0.92);
+}
+.share-actions {
+  justify-content: space-between;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.share-actions button {
+  margin-left: auto;
+}
+.share-failure {
+  color: var(--danger);
+  font-size: 12px;
+  margin-top: 8px;
+}
+.share-failure button {
+  color: var(--body);
+  background: var(--raised);
+  margin-top: 4px;
+}

@@ -4,19 +4,19 @@ Local Party Next 是最多八人同步观看本地视频的个人应用。业务
 
 ## 代码边界
 
-| 位置                                        | 所有权                                                                                         |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `packages/client/src/App.tsx`、`pages/`     | 路由、入口表单、房间加入门槛及布局；房间页面按需加载。                                         |
-| `packages/client/src/stores/useAppStore.ts` | Socket 连接、房间快照、当前成员、最近 100 条消息。组件只订阅实际需要的切片。                   |
-| `packages/client/src/features/room/`        | 创建/加入/恢复请求、成员面板、邀请、昵称与管理操作。桌面和手机共用一个面板。                   |
-| `packages/client/src/features/chat/`        | 持久于当前房间的聊天草稿、滚动状态和单实例消息列表。既有消息不随输入更新。                     |
-| `packages/client/src/features/player/`      | 本地文件及 Blob URL、完整 SHA-256 Worker、原生视频、播放控制器和纯同步策略。                   |
-| `packages/client/src/features/subtitle/`    | 字幕选择、格式归一化、按媒体版本提交。track 组件拥有其 Blob URL。                              |
-| `packages/client/src/features/transfer/`    | 按接收者与媒体 revision 区分的分享会话、RTC 连接、流量窗口、接收存储和确认状态。进度单独订阅。 |
-| `packages/client/src/components/ui/`        | 实际复用的对话框、状态提示和错误恢复边界。                                                     |
-| `packages/server/src/state/`                | 房间成员索引、房主恢复/移交、媒体及聊天领域状态；服务端专有模型 `RoomState`。                  |
-| `packages/server/src/socket/handlers/`      | Socket 输入验证、授权、事件绑定、反馈及信令转发。                                              |
-| `packages/shared/src/types.ts`              | 当前传输协议的类型、媒体和消息模型、共享容量限制。                                             |
+| 位置                                        | 所有权                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `packages/client/src/App.tsx`、`pages/`     | 路由、入口表单、房间加入门槛及布局；房间页面按需加载。                                           |
+| `packages/client/src/stores/useAppStore.ts` | Socket 连接、房间快照、当前成员、最多 100 条消息（保留进行中的分享）。组件只订阅实际需要的切片。 |
+| `packages/client/src/features/room/`        | 创建/加入/恢复请求、成员面板、邀请、昵称与管理操作。桌面和手机共用一个面板。                     |
+| `packages/client/src/features/chat/`        | 持久于当前房间的聊天草稿、滚动状态和单实例消息列表。既有消息不随输入更新。                       |
+| `packages/client/src/features/player/`      | 本地文件及 Blob URL、完整 SHA-256 Worker、原生视频、播放控制器和纯同步策略。                     |
+| `packages/client/src/features/subtitle/`    | 字幕选择、格式归一化、按媒体版本提交。track 组件拥有其 Blob URL。                                |
+| `packages/client/src/features/transfer/`    | 按接收者与媒体 revision 区分的分享会话、RTC 连接、流量窗口、接收存储和确认状态。进度单独订阅。   |
+| `packages/client/src/components/ui/`        | 实际复用的对话框、状态提示和错误恢复边界。                                                       |
+| `packages/server/src/state/`                | 房间成员索引、房主恢复/移交、媒体及聊天领域状态；服务端专有模型 `RoomState`。                    |
+| `packages/server/src/socket/handlers/`      | Socket 输入验证、授权、事件绑定、反馈及信令转发。                                                |
+| `packages/shared/src/types.ts`              | 当前传输协议的类型、媒体和消息模型、共享容量限制。                                               |
 
 ## 房间、身份与媒体
 
@@ -40,7 +40,7 @@ Local Party Next 是最多八人同步观看本地视频的个人应用。业务
 
 - 浏览器 localStorage 保存昵称（7 天）、最近访问房间、稳定客户端标识与各房间恢复凭据。
 - 支持且获授权的本地文件句柄在 IndexedDB 按房间缓存 24 小时。普通文件输入没有持久句柄；刷新后需要重新选择。视频内容不写入句柄缓存。
-- 侧栏使用固定宽度及 transform 过渡，视频区域尺寸一次切换。手机标签不重新创建聊天或播放器；传输面板不遮住聊天输入区。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
+- 侧栏使用固定宽度及 transform 过渡，视频区域尺寸一次切换。手机标签不重新创建聊天或播放器；邀请、接受、拒绝、取消和完成状态都保存在同一张聊天卡片上。两端的圆环读取各自已写入或已确认的字节数，完整校验并得到房间确认后显示勾。当前影片上的分享标记可展开聊天并聚焦卡片。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
 
 事件参数、授权和顺序见 [通信协议](COMMUNICATION_PROTOCOL.md)。验证和性能测量见 [测试](TESTING.md) 与 [性能规范](PERFORMANCE.md)。
 

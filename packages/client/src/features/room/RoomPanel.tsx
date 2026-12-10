@@ -14,7 +14,10 @@ function subscribeDesktop(change: () => void) {
 }
 const isDesktop = () => window.matchMedia(desktopQuery).matches
 
+type PanelTab = 'chat' | 'users' | 'info'
 interface Props {
+  tab: PanelTab
+  onTabChange: (tab: PanelTab) => void
   open: boolean
   file: File | null
   hasVideo: boolean
@@ -29,6 +32,8 @@ interface Props {
 }
 
 export function RoomPanel({
+  tab,
+  onTabChange,
   open,
   file,
   hasVideo,
@@ -41,7 +46,6 @@ export function RoomPanel({
   onShare,
   onSave,
 }: Props) {
-  const [tab, setTab] = useState<'chat' | 'users' | 'info'>('chat')
   const [editingName, setEditingName] = useState(false)
   const editName = () => setEditingName(true)
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop)
@@ -56,7 +60,7 @@ export function RoomPanel({
       className={`cinema-room-panel md:ease-smooth bg-panel relative z-20 flex min-h-0 flex-1 flex-col md:absolute md:inset-y-0 md:right-0 md:w-[var(--sidebar-width)] md:transition-transform md:duration-200 ${open ? 'md:translate-x-0' : 'md:translate-x-full'}`}
     >
       <div className="md:hidden">
-        <MobileTabs activeTab={tab} onTabChange={setTab} />
+        <MobileTabs activeTab={tab} onTabChange={onTabChange} />
       </div>
       <div
         className={`panel-content pb-safe flex min-h-0 flex-1 flex-col ${tab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'} md:overflow-y-auto`}

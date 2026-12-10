@@ -72,9 +72,9 @@ test.describe('P2P 房主向成员分享视频', () => {
             ).toBeInViewport({ ratio: 1 })
             await host.page.setViewportSize({ width: 390, height: 844 })
           }
-          const invite = guest.page.getByRole('dialog', {
-            name: '收到视频分享',
-          })
+          const invite = guest.page
+            .getByRole('log')
+            .getByRole('region', { name: '文件传输' })
           await expect(invite).toContainText('small-video.mp4')
           await guest.acceptTransfer()
           const video = guest.page.locator('video')
@@ -116,21 +116,47 @@ test.describe('P2P 房主向成员分享视频', () => {
       },
     )
   }
-  test('拒绝或取消后可重新分享，收起面板不取消邀请', async ({ browser }) => {
+  test('拒绝、取消和重试独立留在聊天，标记可打开卡片并保持播放位置', async ({
+    browser,
+  }) => {
     await withRoom(browser, false, async (host, guest) => {
+      const history = host.page
+        .getByRole('log')
+        .getByRole('region', { name: '文件传输' })
+      const invitations = guest.page
+        .getByRole('log')
+        .getByRole('region', { name: '文件传输' })
+      await guest.page.getByRole('button', { name: '收起房间侧栏' }).click()
       await host.shareVideo()
-      const invite = guest.page.getByRole('dialog', { name: '收到视频分享' })
-      await invite.getByRole('button', { name: '拒绝' }).click()
-      const panel = host.page.getByRole('region', { name: '文件传输' })
-      await expect(panel).toContainText('分享已被拒绝')
-      await panel.getByRole('button', { name: '关闭' }).click()
-      await expect(panel).toHaveCount(0)
+      await invitations.getByRole('button', { name: '拒绝' }).click()
+      await expect(history.getByRole('status')).toHaveText('分享已被拒绝')
+      const video = host.page.locator('video')
+      await video.evaluate((v: HTMLVideoElement) => {
+        v.currentTime = Math.min(3, v.duration / 2)
+      })
+      const before = await video.evaluate(
+        (v: HTMLVideoElement) => v.currentTime,
+      )
+      await host.page.getByRole('button', { name: '收起房间侧栏' }).click()
+      await host.page.getByRole('button', { name: /查看分享/ }).click()
+      await expect(history).toBeFocused()
+      expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(
+        before,
+      )
       await host.shareVideo()
-      await panel.getByRole('button', { name: '收起' }).click()
-      await expect(invite).toBeVisible()
-      await host.page.getByRole('button', { name: '展开传输进度' }).click()
-      await panel.getByRole('button', { name: '取消传输' }).click()
-      await expect(invite).toHaveCount(0)
+      await host.page.getByRole('button', { name: '清空聊天记录' }).click()
+      await host.page
+        .getByRole('dialog')
+        .getByRole('button', { name: '清空', exact: true })
+        .click()
+      await expect(invitations).toHaveCount(1)
+      await history.getByRole('button', { name: '取消传输' }).click()
+      await expect(invitations.last().getByRole('status')).toHaveText(
+        '分享已取消',
+      )
+      await expect(
+        invitations.getByRole('button', { name: '接受' }),
+      ).toHaveCount(0)
       await host.shareVideo()
       await guest.acceptTransfer()
       await expect(guest.page.locator('video')).toHaveAttribute(
@@ -221,6 +247,14 @@ test('P2P 四人房间三个接收者独立确认，排队时聊天及主题切�
       host.page.getByRole('dialog', { name: '分享影片' }),
     ).toBeVisible()
     await host.page.getByRole('button', { name: '邀请 3 位成员' }).click()
+    for (const guest of guests) {
+      await expect(
+        guest.page.getByRole('log').getByRole('region', { name: '文件传输' }),
+      ).toHaveCount(3)
+      await expect(
+        guest.page.getByRole('button', { name: '接受', exact: true }),
+      ).toHaveCount(1)
+    }
     await Promise.all(guests.map(guest => guest.acceptTransfer()))
     await expect(
       host.page.getByText('等待发送槽位', { exact: true }),
@@ -236,10 +270,11 @@ test('P2P 四人房间三个接收者独立确认，排队时聊天及主题切�
       guests[0].page.getByText('传输期间仍然可以聊天', { exact: true }),
     ).toBeVisible()
     await Promise.all(
-      guests.map(async guest => {
+      guests.map(async (guest, i) => {
         await expect(
           guest.page
             .getByRole('region', { name: '文件传输' })
+            .filter({ hasText: '成员' + (i + 1) })
             .getByRole('status'),
         ).toHaveText('视频传输完成', { timeout: 120_000 })
         await expect(guest.page.locator('video')).toHaveAttribute(

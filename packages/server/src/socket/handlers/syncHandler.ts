@@ -9,7 +9,11 @@ import { invalidateTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
 import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
-import { MAX_CONTENT_LEN, formatDuration } from '@local-party/shared'
+import {
+  MAX_CONTENT_LEN,
+  formatDuration,
+  isActiveShare,
+} from '@local-party/shared'
 
 function validIdentity(file: FileIdentity) {
   return (
@@ -222,7 +226,7 @@ export function registerSyncHandlers(
   socket.on('clear_chat_history', () => {
     const room = currentRoom()
     if (!room || room.hostId !== socket.id) return
-    room.messages = []
+    room.messages = room.messages.filter(isActiveShare)
     io.to(room.id).emit('chat_cleared')
   })
 }

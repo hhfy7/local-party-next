@@ -25,13 +25,46 @@ interface MessageBase {
   timestamp: number
 }
 
+export interface ShareMessage extends MessageBase {
+  type: 'share'
+  transferId: string
+  sender: string
+  recipient: string
+  recipientClientId: string
+  size: number
+  revision: number
+  position: number
+  state: { status: 'offered' | 'accepted' } | TransferResult
+}
+
 export type ChatMessage =
+  | ShareMessage
   | (MessageBase & { type: 'text'; memberId: string; username: string })
   | (MessageBase & {
       type: 'system'
-      kind: 'playback' | 'subtitle' | 'host' | 'transfer'
+      kind: 'playback' | 'subtitle' | 'host'
       username?: string
     })
+
+export function isActiveShare(message: ChatMessage) {
+  return (
+    message.type === 'share' &&
+    (message.state.status === 'offered' || message.state.status === 'accepted')
+  )
+}
+
+// Keep an invitation actionable even when the room fills or clears its history.
+export function mergeChatMessage(history: ChatMessage[], message: ChatMessage) {
+  const index = history.findIndex(item => item.id === message.id)
+  if (index !== -1)
+    return history.map((item, i) => (i === index ? message : item))
+  const next = [...history, message]
+  if (next.length > MAX_MESSAGES) {
+    const oldest = next.findIndex(item => !isActiveShare(item))
+    if (oldest !== -1) next.splice(oldest, 1)
+  }
+  return next
+}
 
 export interface FileIdentity {
   fileName: string
@@ -101,7 +134,6 @@ export interface ServerToClientEvents {
   receive_transfer_offer: (
     id: string,
     file: TransferFileInfo,
-    senderName: string,
     revision: number,
   ) => void
   transfer_queued: (id: string) => void

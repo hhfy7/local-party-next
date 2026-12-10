@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore } from 'zustand/vanilla'
 import toast from 'react-hot-toast'
-import { MAX_TRANSFER_BYTES } from '@local-party/shared'
+import { MAX_TRANSFER_BYTES, isActiveShare } from '@local-party/shared'
 import type { ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
@@ -24,10 +24,30 @@ export const useP2PManager = (
   )
   const setView = useCallback(
     (view: TransferView) => {
+      // The room history owns confirmed results. Only peers keep byte counters.
+      const terminal = [
+        'completed',
+        'cancelled',
+        'rejected',
+        'failed',
+      ].includes(view.phase)
+      if (terminal) {
+        const card = useAppStore
+          .getState()
+          .messages.find(
+            item => item.type === 'share' && item.transferId === view.id,
+          )
+        if (!card && view.direction === 'send' && view.reason)
+          toast.error(view.reason)
+        if (!card || !isActiveShare(card)) {
+          viewStore.setState(({ views }) => ({
+            views: views.filter(item => item.id !== view.id),
+          }))
+          return
+        }
+      }
       viewStore.setState(({ views }) => ({
-        views: [...views.filter(item => item.id !== view.id), view].sort(
-          (a, b) => a.peer.localeCompare(b.peer),
-        ),
+        views: [...views.filter(item => item.id !== view.id), view],
       }))
     },
     [viewStore],
@@ -57,7 +77,6 @@ export const useP2PManager = (
     const offer: ServerToClientEvents['receive_transfer_offer'] = (
       id,
       file,
-      peer,
       revision,
     ) => {
       if (sessions.size || revision !== useAppStore.getState().media.revision) {
@@ -68,7 +87,6 @@ export const useP2PManager = (
       const next: TransferView = {
         id,
         file,
-        peer,
         revision,
         direction: 'receive',
         phase: 'invited',
@@ -122,6 +140,21 @@ export const useP2PManager = (
           reason: '房间连接已断开，请重新分享',
         })
     }
+    const unsubscribe = useAppStore.subscribe((state, previous) => {
+      if (state.messages === previous.messages) return
+      const { views } = viewStore.getState()
+      const keep = views.filter(
+        view =>
+          sessions.has(view.id) ||
+          state.messages.some(
+            item =>
+              item.type === 'share' &&
+              item.transferId === view.id &&
+              isActiveShare(item),
+          ),
+      )
+      if (keep.length !== views.length) viewStore.setState({ views: keep })
+    })
     socket.on('receive_transfer_offer', offer)
     socket.on('transfer_queued', queued)
     socket.on('transfer_accepted', accepted)
@@ -130,6 +163,7 @@ export const useP2PManager = (
     socket.on('transfer_ended', ended)
     socket.on('disconnect', disconnected)
     return () => {
+      unsubscribe()
       socket.off('receive_transfer_offer', offer)
       socket.off('transfer_queued', queued)
       socket.off('transfer_accepted', accepted)
@@ -142,7 +176,7 @@ export const useP2PManager = (
         session.settle({ status: 'cancelled' })
       }
     }
-  }, [socket, roomId, setView, getGeneration])
+  }, [socket, roomId, setView, getGeneration, viewStore])
 
   const shareFile = useCallback(
     (share: File | null, targets?: string[]) => {
@@ -173,7 +207,6 @@ export const useP2PManager = (
         const next: TransferView = {
           id: createRandomId(),
           file,
-          peer: peer.username,
           peerId: peer.id,
           revision: media.revision,
           direction: 'send',
@@ -189,14 +222,11 @@ export const useP2PManager = (
           () => active.current.delete(next.id),
         )
         active.current.set(next.id, transfer)
-        viewStore.setState(({ views }) => ({
-          views: views.filter(view => view.peerId !== peer.id),
-        }))
         setView(next)
         transfer.invite()
       }
     },
-    [socket, setView, viewStore],
+    [socket, setView],
   )
   return useMemo(
     () => ({
@@ -208,12 +238,6 @@ export const useP2PManager = (
           active.current.get(id)?.requestEnd({ status: 'rejected' }),
         cancelTransfer: (id: string) =>
           active.current.get(id)?.requestEnd({ status: 'cancelled' }),
-        dismiss: (id: string) => {
-          if (!active.current.has(id))
-            viewStore.setState(({ views }) => ({
-              views: views.filter(view => view.id !== id),
-            }))
-        },
         hasActive: () => active.current.size > 0,
       },
     }),

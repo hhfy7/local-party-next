@@ -143,7 +143,7 @@ test('按空格激活邀请按钮，同时保留播放器快捷键', async ({ pa
   const clear = page.getByRole('button', { name: '清空聊天记录' })
   await clear.click()
   const dialog = page.getByRole('dialog', {
-    name: '确定要清空所有聊天记录吗？',
+    name: '清空聊天记录？',
   })
   await expect(dialog).toHaveCount(1)
   await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()

@@ -12,6 +12,7 @@ import {
   promoteTransfers,
   enqueueTransfer,
 } from '../../state/transferState'
+import { snapshotMedia } from '../../state/media'
 import { appendMessage } from '../../state/chat'
 
 export const registerP2PHandlers = (
@@ -51,6 +52,9 @@ export const registerP2PHandlers = (
       !id ||
       id.length > 128 ||
       activeTransfers.has(id) ||
+      room.messages.some(
+        item => item.type === 'share' && item.transferId === id,
+      ) ||
       [...activeTransfers.values()].some(
         session =>
           session.roomId === room.id && session.receiverId === receiverId,
@@ -61,6 +65,7 @@ export const registerP2PHandlers = (
       !file ||
       typeof file.name !== 'string' ||
       !file.name ||
+      file.name.length > 255 ||
       typeof file.type !== 'string' ||
       !Number.isSafeInteger(file.size) ||
       file.size <= 0 ||
@@ -94,13 +99,19 @@ export const registerP2PHandlers = (
       receiverId: receiver.id,
       phase: 'invited',
     })
-    io.to(receiver.id).emit(
-      'receive_transfer_offer',
-      id,
-      file,
-      host.username,
+    appendMessage(io, room, {
+      type: 'share',
+      transferId: id,
+      sender: host.username,
+      recipient: receiver.username,
+      recipientClientId: receiver.clientId,
+      content: file.name,
+      size: file.size,
       revision,
-    )
+      position: snapshotMedia(room).playback?.timestamp ?? 0,
+      state: { status: 'offered' },
+    })
+    io.to(receiver.id).emit('receive_transfer_offer', id, file, revision)
   })
 
   socket.on('accept_transfer', id => {
@@ -111,7 +122,7 @@ export const registerP2PHandlers = (
       session.transfer.phase !== 'invited'
     )
       return
-    enqueueTransfer(session.transfer)
+    enqueueTransfer(io, session.transfer)
     io.to(session.peerId).emit('transfer_queued', id)
     socket.emit('transfer_queued', id)
     promoteTransfers(io, session.room.id)
@@ -141,7 +152,7 @@ export const registerP2PHandlers = (
     )
       return
     if (result.status === 'failed' && typeof result.reason !== 'string') return
-    const { room, transfer } = session
+    const { transfer } = session
     if (
       result.status === 'completed' &&
       (transfer.phase !== 'active' || socket.id !== transfer.receiverId)
@@ -153,13 +164,6 @@ export const registerP2PHandlers = (
     )
       return
     finishTransfer(io, transfer, result)
-    if (result.status === 'completed') {
-      appendMessage(io, room, {
-        type: 'system',
-        kind: 'transfer',
-        content: '视频传输完成',
-      })
-    }
   }
   socket.on('end_transfer', finish)
 }

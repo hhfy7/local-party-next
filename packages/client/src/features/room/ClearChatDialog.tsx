@@ -1,3 +1,5 @@
+import { useAppStore } from '@/stores/useAppStore'
+import { isActiveShare } from '@local-party/shared'
 import { Dialog } from '@/components/ui/Dialog'
 
 export function ClearChatDialog({
@@ -7,8 +9,12 @@ export function ClearChatDialog({
   onClose: () => void
   onConfirm: () => void
 }) {
+  const active = useAppStore(s => s.messages.some(isActiveShare))
   return (
-    <Dialog title="确定要清空所有聊天记录吗？" onCancel={onClose}>
+    <Dialog title="清空聊天记录？" onCancel={onClose}>
+      {active && (
+        <p className="text-muted mb-3 text-sm">进行中的分享会保留。</p>
+      )}
       <div className="flex gap-3">
         <button
           type="button"

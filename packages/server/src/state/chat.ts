@@ -1,6 +1,6 @@
 import type { RoomState } from './RoomState'
 import { randomUUID } from 'node:crypto'
-import { MAX_MESSAGES, type ChatMessage } from '@local-party/shared'
+import { mergeChatMessage, type ChatMessage } from '@local-party/shared'
 import type { Server } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -22,8 +22,6 @@ export function appendMessage(
     id,
     timestamp: Date.now(),
   }
-  room.messages.push(message)
-  if (room.messages.length > MAX_MESSAGES)
-    room.messages.splice(0, room.messages.length - MAX_MESSAGES)
+  room.messages = mergeChatMessage(room.messages, message)
   io.to(room.id).emit('receive_message', message)
 }

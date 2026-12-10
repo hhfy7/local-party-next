@@ -9,6 +9,8 @@ import {
 } from 'react'
 import { formatDuration } from '@local-party/shared'
 
+import { ShareMarkers } from './ShareMarkers'
+
 export function PlayerTimeline({
   playerRef,
   mediaRef,
@@ -183,6 +185,7 @@ export function PlayerTimeline({
               seek(event.currentTarget.valueAsNumber)
           }}
         />
+        <ShareMarkers duration={clock.duration} />
         {preview !== null && (
           <span className="player-scrub-time" aria-hidden="true">
             {formatDuration(preview)}
