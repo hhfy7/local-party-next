@@ -4,6 +4,7 @@ import { PlayerTimeline } from './PlayerTimeline'
 import toast from 'react-hot-toast'
 
 type Props = {
+  playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
   rate: number
   fullscreen: boolean
@@ -46,6 +47,7 @@ function toggleCaptions(track?: TextTrack) {
 }
 
 export function PlayerControls({
+  playerRef,
   mediaRef,
   rate,
   fullscreen,
@@ -103,7 +105,7 @@ export function PlayerControls({
   )
   return (
     <div className="player-controls" role="group" aria-label="播放控制">
-      <PlayerTimeline mediaRef={mediaRef} />
+      <PlayerTimeline playerRef={playerRef} mediaRef={mediaRef} />
       <div className="player-tools">
         <Tool
           icon={paused ? 'play' : 'pause'}

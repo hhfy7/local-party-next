@@ -156,6 +156,67 @@ test.describe('Video Playback Controls', () => {
     await expect(video).toHaveJSProperty('paused', false)
   })
 
+  test('画面和时间轴长按方向键时只预览，抬键只同步一次，Esc 放弃', async ({
+    page,
+    browser,
+  }) => {
+    const guest = await browser.newPage()
+    try {
+      const hostVideo = page.locator('video')
+      await page.getByRole('button', { name: '暂停', exact: true }).click()
+      const member = new RoomHelper(guest)
+      await member.joinRoom(page.url(), '成员', true)
+      await member.injectVideoFile(testVideo)
+      const guestVideo = guest.locator('video')
+      const slider = page.getByRole('slider', { name: '播放进度' })
+      const player = page.getByRole('region', { name: '视频播放器' })
+      const messages = page.getByText(/^跳转到了 /)
+      const peerMessages = guest.getByText(/^跳转到了 /)
+      const initial = await hostVideo.evaluate(
+        (v: HTMLVideoElement) => v.currentTime,
+      )
+      for (const [index, focus, key, target] of [
+        [0, player, 'ArrowRight', initial + 15],
+        [1, slider, 'ArrowLeft', initial],
+      ] as const) {
+        await focus.focus()
+        const before = await guestVideo.evaluate(
+          (v: HTMLVideoElement) => v.currentTime,
+        )
+        for (let i = 0; i < 3; i++) await page.keyboard.down(key)
+        await expect
+          .poll(() => slider.evaluate((s: HTMLInputElement) => s.valueAsNumber))
+          .toBeCloseTo(target, 1)
+        await expect(page.locator('.player-scrub-time')).toBeVisible()
+        await expect(hostVideo).toHaveAttribute('data-seeks', String(index))
+        expect(
+          await guestVideo.evaluate((v: HTMLVideoElement) => v.currentTime),
+        ).toBeCloseTo(before, 1)
+        await expect(messages).toHaveCount(index)
+        await page.keyboard.up(key)
+        await expect(messages).toHaveCount(index + 1)
+        await expect(peerMessages).toHaveCount(index + 1)
+        await expect(hostVideo).toHaveAttribute('data-seeks', String(index + 1))
+        await expect
+          .poll(() =>
+            guestVideo.evaluate((v: HTMLVideoElement) => v.currentTime),
+          )
+          .toBeCloseTo(target, 1)
+        await expect(guestVideo).toHaveJSProperty('paused', true)
+      }
+      await expect(slider).toBeFocused()
+      await expect(slider).toHaveCSS('outline-style', 'none')
+      await page.keyboard.down('ArrowRight')
+      await page.keyboard.press('Escape')
+      await page.keyboard.up('ArrowRight')
+      await expect(page.locator('.player-scrub-time')).toHaveCount(0)
+      await expect(messages).toHaveCount(2)
+      await expect(hostVideo).toHaveAttribute('data-seeks', '2')
+    } finally {
+      await guest.close()
+    }
+  })
+
   test('方向键触发准确的正反 5 秒跳转和服务端聊天反馈', async ({ page }) => {
     const video = page.locator('video')
     await video.evaluate((v: HTMLVideoElement) => {

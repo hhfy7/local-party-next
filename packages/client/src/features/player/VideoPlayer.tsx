@@ -183,14 +183,6 @@ export const VideoPlayer = memo(function VideoPlayer({
             event.preventDefault()
             void togglePlay()
             break
-          case 'arrowleft':
-            event.preventDefault()
-            skip(-5)
-            break
-          case 'arrowright':
-            event.preventDefault()
-            skip(5)
-            break
           case 'f':
             event.preventDefault()
             if (!event.repeat) void toggleFullscreen()
@@ -229,6 +221,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         )}
       </div>
       <PlayerControls
+        playerRef={container}
         mediaRef={mediaRef}
         rate={rate}
         fullscreen={fullscreen}
