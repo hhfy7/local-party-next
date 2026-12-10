@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
+import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
 import { MAX_CONTENT_LEN, type ChatMessage } from '@local-party/shared'
 
@@ -19,15 +20,14 @@ const Message = memo(function Message({
   animate: boolean
 }) {
   const time = timeFormat.format(message.timestamp)
+  if (message.type === 'share')
+    return <ShareCard message={message} time={time} />
   if (message.type === 'system') {
-    const highlighted = message.kind === 'transfer'
     return (
       <div
         className={`flex justify-center ${animate ? 'animate-message-in' : ''}`}
       >
-        <span
-          className={`flex flex-wrap items-center gap-1.5 px-2 py-1 text-xs ${highlighted ? 'text-accent' : 'text-muted'}`}
-        >
+        <span className="text-muted flex flex-wrap items-center gap-1.5 px-2 py-1 text-xs">
           <span className="font-mono text-[10px]">{time}</span>
           {message.username && (
             <span className="font-semibold">{message.username}</span>

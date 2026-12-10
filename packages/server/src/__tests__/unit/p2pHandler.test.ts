@@ -31,6 +31,7 @@ function room() {
   vi.spyOn(roomStore, 'findRoomByUserSocketId').mockImplementation(id =>
     room.users.some(user => user.id === id) ? room : undefined,
   )
+  vi.spyOn(roomStore, 'getRoom').mockReturnValue(room)
   const sent = vi.fn()
   const io = {
     to: (id: string) => ({
@@ -76,17 +77,24 @@ const file = {
   sha256: 'a'.repeat(64),
 }
 describe('两人房间的文件分享', () => {
-  it('只有房主可以发起，只有接收方确认完成才写一次聊天记录', () => {
+  it('一条分享记录从邀请更新至确认完成，发送者无法提前标记成功', () => {
     const r = room()
     r.guest('send_transfer_offer', 'wrong', file, 'host', 1)
     expect(activeTransfers.size).toBe(0)
     r.host('send_transfer_offer', 'first', file, 'guest', 1)
+    expect(r.room.messages).toMatchObject([
+      { state: { status: 'offered' }, revision: 1, position: 0 },
+    ])
     r.guest('accept_transfer', 'first')
     r.host('end_transfer', 'first', { status: 'completed' })
-    expect(r.room.messages).toHaveLength(0)
+    expect(r.room.messages).toMatchObject([
+      { type: 'share', content: file.name, state: { status: 'accepted' } },
+    ])
     r.guest('end_transfer', 'first', { status: 'completed' })
     r.guest('end_transfer', 'first', { status: 'completed' })
-    expect(r.room.messages).toHaveLength(1)
+    expect(r.room.messages).toMatchObject([
+      { type: 'share', state: { status: 'completed' } },
+    ])
     expect(r.sent).toHaveBeenCalledWith('host', 'transfer_ended', 'first', {
       status: 'completed',
     })
@@ -103,6 +111,9 @@ describe('两人房间的文件分享', () => {
     expect(activeTransfers.size).toBe(0)
     r.host('send_transfer_offer', '3', file, 'guest', 1)
     r.leave('guest')
+    expect(
+      r.room.messages.map(m => m.type === 'share' && m.state.status),
+    ).toEqual(['rejected', 'cancelled', 'failed'])
     expect(activeTransfers.size).toBe(0)
     expect(r.sent).toHaveBeenCalledWith(
       'host',

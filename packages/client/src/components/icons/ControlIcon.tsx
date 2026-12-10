@@ -1,4 +1,5 @@
 const paths = {
+  check: 'm5 12 4.5 4.5L19 7',
   play: 'm7 4 13 8-13 8Z',
   pause: 'M8 4v16m8-16v16',
   back: 'M4 10a8 8 0 1 1 1 8M4 4v6h6',

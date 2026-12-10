@@ -1,5 +1,13 @@
 import { subtitleFormat } from '@/features/subtitle/subtitle'
-import { useCallback, useEffect, useRef, useState, memo } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  useLayoutEffect,
+  memo,
+} from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
@@ -21,7 +29,7 @@ import {
   RoomNotFoundScreen,
 } from '@/components/ui/StatusScreens'
 import { SharePicker } from '@/features/transfer/SharePicker'
-import { P2POverlay } from '@/features/transfer/P2POverlay'
+import { ShareContext } from '@/features/transfer/shareContext'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
 import { ControlIcon } from '@/components/icons/ControlIcon'
@@ -87,6 +95,42 @@ function RoomGate({ roomId }: { roomId: string }) {
 
 const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [tab, setTab] = useState<'chat' | 'users' | 'info'>('chat')
+  const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
+  const socket = useAppStore(s => s.socket)
+  const openChat = useCallback(() => {
+    setSidebarOpen(true)
+    setTab('chat')
+  }, [])
+  useEffect(() => {
+    socket?.on('receive_transfer_offer', openChat)
+    return () => {
+      socket?.off('receive_transfer_offer', openChat)
+    }
+  }, [socket, openChat])
+  const showMessage = useCallback(
+    async (id: string) => {
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen()
+        } catch {
+          return toast.error('请先退出全屏查看分享')
+        }
+      }
+      openChat()
+      setFocusShare({ id })
+    },
+    [openChat],
+  )
+  useLayoutEffect(() => {
+    if (!focusShare) return
+    const card = document.getElementById('share-' + focusShare.id)
+    const log = card?.closest('[role="log"]')
+    if (card && log)
+      log.scrollTop +=
+        card.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
+    card?.focus({ preventScroll: true })
+  }, [focusShare])
   const [confirmation, setConfirmation] = useState<
     'leave' | 'pick' | 'drop' | null
   >(null)
@@ -176,6 +220,15 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   }, [])
 
   const canShare = !!fileIdentity && matchesRoomVideo(fileIdentity, hostFile)
+  const shareContext = useMemo(
+    () => ({
+      p2p,
+      matchesVideo: canShare,
+      retry: (peerId: string) => p2p.actions.shareFile(fileObject, [peerId]),
+      showMessage,
+    }),
+    [p2p, canShare, fileObject, showMessage],
+  )
   const share = useCallback(() => {
     if (!canShare || !fileObject) return
     if (users.length <= 2) p2p.actions.shareFile(fileObject)
@@ -219,145 +272,135 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       ? hostFile.fileName
       : undefined
   return (
-    <main
-      ref={layoutRef}
-      className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
-    >
-      <RoomHeader onLeave={requestLeave} />
-      <div
-        className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
+    <ShareContext.Provider value={shareContext}>
+      <main
+        ref={layoutRef}
+        className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
       >
-        <section className="cinema-main flex min-w-0 flex-col md:flex-1">
-          <div className="stage-heading">
-            <div className="stage-filename">
-              <ControlIcon name="film" />
-              <h1 className="truncate">{fileObject?.name || '候场'}</h1>
-              {fileObject && <small>{formatFileSize(fileObject.size)}</small>}
+        <RoomHeader onLeave={requestLeave} />
+        <div
+          className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
+        >
+          <section className="cinema-main flex min-w-0 flex-col md:flex-1">
+            <div className="stage-heading">
+              <div className="stage-filename">
+                <ControlIcon name="film" />
+                <h1 className="truncate">{fileObject?.name || '候场'}</h1>
+                {fileObject && <small>{formatFileSize(fileObject.size)}</small>}
+              </div>
+              <button
+                type="button"
+                className="tool-icon"
+                aria-label={sidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
+                title={sidebarOpen ? '沉浸模式' : '退出沉浸模式'}
+                aria-expanded={sidebarOpen}
+                onClick={toggleSidebar}
+              >
+                <ControlIcon name="sidebar" />
+              </button>
             </div>
-            <button
-              type="button"
-              className="tool-icon"
-              aria-label={sidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
-              title={sidebarOpen ? '沉浸模式' : '退出沉浸模式'}
-              aria-expanded={sidebarOpen}
-              onClick={toggleSidebar}
+            <VideoStage
+              ref={videoRef}
+              videoUrl={videoUrl}
+              requiredVideo={requiredVideo}
+              isReading={isReading}
+              verificationFraction={
+                fileObject?.size ? verifiedBytes / fileObject.size : 0
+              }
+              verificationText={
+                fileObject
+                  ? formatFileSize(verifiedBytes) +
+                    ' / ' +
+                    formatFileSize(fileObject.size)
+                  : ''
+              }
+              onCancelVerification={cancelVerification}
+              verificationFailed={verificationFailed}
+              followState={followState}
+              triggerResync={triggerResync}
+              cachedFileHandle={cachedFileHandle}
+              onRestore={restoreCachedVideo}
+              onPick={requestPick}
+              subtitle={subtitle}
+              onFileDrop={handleFileDrop}
+            />
+          </section>
+          {confirmation && (
+            <Dialog
+              title={confirmation === 'leave' ? '离开放映室？' : '更换影片？'}
+              onCancel={() => {
+                setConfirmation(null)
+                setDroppedFile(null)
+              }}
             >
-              <ControlIcon name="sidebar" />
-            </button>
-          </div>
-          <VideoStage
-            ref={videoRef}
-            videoUrl={videoUrl}
-            requiredVideo={requiredVideo}
-            isReading={isReading}
-            verificationFraction={
-              fileObject?.size ? verifiedBytes / fileObject.size : 0
-            }
-            verificationText={
-              fileObject
-                ? formatFileSize(verifiedBytes) +
-                  ' / ' +
-                  formatFileSize(fileObject.size)
-                : ''
-            }
-            onCancelVerification={cancelVerification}
-            verificationFailed={verificationFailed}
-            followState={followState}
-            triggerResync={triggerResync}
-            cachedFileHandle={cachedFileHandle}
-            onRestore={restoreCachedVideo}
+              <p className="mb-4">
+                当前文件分享尚未结束，此操作将取消正在进行的传输。
+              </p>
+              <div className="flex gap-2">
+                <button
+                  className="rounded-xl border px-4 py-2"
+                  onClick={() => {
+                    setConfirmation(null)
+                    setDroppedFile(null)
+                  }}
+                >
+                  返回
+                </button>
+                <button
+                  className="bg-accent text-on-accent rounded-xl px-4 py-2"
+                  onClick={() => {
+                    if (confirmation === 'leave') {
+                      leave()
+                      navigate('/')
+                    } else if (confirmation === 'drop' && droppedFile)
+                      void setVideoFile(droppedFile)
+                    else void pickFile()
+                    setDroppedFile(null)
+                    setConfirmation(null)
+                  }}
+                >
+                  确认{confirmation === 'leave' ? '离开' : '更换'}
+                </button>
+              </div>
+            </Dialog>
+          )}
+          {sharing && hostFile && (
+            <SharePicker
+              users={users.filter(
+                user => user.id !== useAppStore.getState().hostId,
+              )}
+              file={hostFile}
+              onShare={targets => {
+                p2p.actions.shareFile(fileObject, targets)
+                setSharing(false)
+              }}
+              onCancel={() => setSharing(false)}
+            />
+          )}
+          <RoomPanel
+            tab={tab}
+            onTabChange={setTab}
+            open={sidebarOpen}
+            file={fileObject}
+            hasVideo={!!videoUrl}
+            canShare={canShare}
+            received={isP2PVideo}
+            subtitleName={subtitle?.name ?? null}
+            onSubtitle={handleUploadSubtitle}
+            onRemoveSubtitle={removeSubtitle}
             onPick={requestPick}
-            subtitle={subtitle}
-            onFileDrop={handleFileDrop}
+            onShare={share}
+            onSave={saveFile}
           />
-        </section>
-        <P2POverlay
-          p2p={p2p}
-          onRetry={
-            isHost && canShare
-              ? peerId => {
-                  if (fileObject)
-                    p2p.actions.shareFile(
-                      fileObject,
-                      peerId ? [peerId] : undefined,
-                    )
-                }
-              : undefined
-          }
+        </div>
+        <input
+          id="hidden-file-input"
+          type="file"
+          accept="video/*"
+          onChange={handleInputSelect}
+          className="hidden"
         />
-        {confirmation && (
-          <Dialog
-            title={confirmation === 'leave' ? '离开放映室？' : '更换影片？'}
-            onCancel={() => {
-              setConfirmation(null)
-              setDroppedFile(null)
-            }}
-          >
-            <p className="mb-4">
-              当前文件分享尚未结束，此操作将取消正在进行的传输。
-            </p>
-            <div className="flex gap-2">
-              <button
-                className="rounded-xl border px-4 py-2"
-                onClick={() => {
-                  setConfirmation(null)
-                  setDroppedFile(null)
-                }}
-              >
-                返回
-              </button>
-              <button
-                className="bg-accent text-on-accent rounded-xl px-4 py-2"
-                onClick={() => {
-                  if (confirmation === 'leave') {
-                    leave()
-                    navigate('/')
-                  } else if (confirmation === 'drop' && droppedFile)
-                    void setVideoFile(droppedFile)
-                  else void pickFile()
-                  setDroppedFile(null)
-                  setConfirmation(null)
-                }}
-              >
-                确认{confirmation === 'leave' ? '离开' : '更换'}
-              </button>
-            </div>
-          </Dialog>
-        )}
-        {sharing && hostFile && (
-          <SharePicker
-            users={users.filter(
-              user => user.id !== useAppStore.getState().hostId,
-            )}
-            file={hostFile}
-            onShare={targets => {
-              p2p.actions.shareFile(fileObject, targets)
-              setSharing(false)
-            }}
-            onCancel={() => setSharing(false)}
-          />
-        )}
-        <RoomPanel
-          open={sidebarOpen}
-          file={fileObject}
-          hasVideo={!!videoUrl}
-          canShare={canShare}
-          received={isP2PVideo}
-          subtitleName={subtitle?.name ?? null}
-          onSubtitle={handleUploadSubtitle}
-          onRemoveSubtitle={removeSubtitle}
-          onPick={requestPick}
-          onShare={share}
-          onSave={saveFile}
-        />
-      </div>
-      <input
-        id="hidden-file-input"
-        type="file"
-        accept="video/*"
-        onChange={handleInputSelect}
-        className="hidden"
-      />
-    </main>
+      </main>
+    </ShareContext.Provider>
   )
 })

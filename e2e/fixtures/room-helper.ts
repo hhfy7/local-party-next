@@ -81,7 +81,8 @@ export class RoomHelper {
 
   async acceptTransfer() {
     await this.page
-      .getByRole('dialog', { name: '收到视频分享' })
+      .getByRole('log')
+      .getByRole('region', { name: '文件传输' })
       .getByRole('button', { name: '接受' })
       .click()
   }

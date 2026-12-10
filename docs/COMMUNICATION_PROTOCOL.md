@@ -4,11 +4,11 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 ## 房间会话
 
-- `create_room` / `join_room` 是带确认的请求（成功返回房间号，失败返回类型化 code 和显示文字），房间号为 5 位大写字母或数字，查询不区分大小写。输入由服务端验证。成功时先发送 `room_joined` 完整快照，再确认请求；快照包括成员与房主、最近 100 条消息、当前媒体与字幕、调用者恢复凭据。
+- `create_room` / `join_room` 是带确认的请求（成功返回房间号，失败返回类型化 code 和显示文字），房间号为 5 位大写字母或数字，查询不区分大小写。输入由服务端验证。成功时先发送 `room_joined` 完整快照，再确认请求；快照包括成员与房主、最多 100 条聊天记录、当前媒体与字幕、调用者恢复凭据。
 - `generate_invite_token` 仅允许房内成员请求。无密码房返回普通链接；密码房邀请 3 分钟有效。失效返回 `invalid_invite`，原页面可改用 4 位密码。返回成员提交同一客户端标识与本人恢复凭据。
 - `update_nickname` 后由 `user_updated` 广播确认后的数据，客户端更新自己的昵称缓存。加入/离开/房主变更分别使用 `user_joined`、`user_left`、`host_updated`。
 - `kick_user` 仅房主可调用；被移除客户端在当前房间关闭前不能加入，相同昵称/IP 的新成员在 5 分钟内受限。有效的其他成员恢复凭据不受临时 IP/昵称限制。
-- `send_message` 携带客户端请求 ID 和文本，由服务端按成员与 ID 去重并确认，记录成员身份及时间。系统消息有明确类别。服务器和前端都只保留最近 100 条；确认 ID 在 15 分钟内最多保留 2048 个，防止确认丢失后历史滚出导致重复发送。房主通过 `clear_chat_history` 清空，广播 `chat_cleared`。
+- `send_message` 携带客户端请求 ID 和文本，由服务端按成员与 ID 去重并确认，记录成员身份及时间。系统消息有明确类别。服务端和前端按消息 ID 原位更新。历史上限为 100 条，淘汰时保留未结束的分享；确认 ID 在 15 分钟内最多保留 2048 个，防止确认丢失后历史滚出导致重复发送。房主通过 `clear_chat_history` 清空已结束的记录，广播 `chat_cleared`。进行中的分享仍可操作。
 
 ## 影片权威状态
 
@@ -31,8 +31,8 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 每个接收者使用独立传输 ID，绑定房间和媒体 revision；每房间至多两笔建立直连或进行中，已接受的邀请依序排队；服务端只保留信令会话，不接收视频字节。
 
-1. 房主发送 `send_transfer_offer`（ID、文件信息、目标连接、媒体 revision）；服务端验证它对应已发布的影片，然后转发 `receive_transfer_offer` 给成员。邀请超过 120 秒未结束时客户端结束会话。
+1. 房主发送 `send_transfer_offer`（ID、文件信息、目标连接、媒体 revision）；服务端验证它对应已发布的影片，通过 `receive_message` 发布一张带发送者、接收者、文件名、大小、媒体版本和房间播放位置的分享卡，再向目标成员发送 `receive_transfer_offer`（ID、文件信息、版本）。邀请超过 120 秒未结束时客户端结束会话。
 2. 成员确认接收并成功准备内存或 OPFS 接收器后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
 3. 双方交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。接受后直连等待最多 45 秒。
 4. 有序 DataChannel 发送二进制分片（协商支持时 256 KiB，未知上限时 64 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列和应用接收窗口有上限。60 秒无进展时结束。
-5. 收齐并对比完整 SHA-256 后，接收端请求 `end_transfer` (completed)。只有接受过邀请的接收端可确认完成。服务端接受的首个终态经 `transfer_ended` 通知双方；成功文件才交给播放器。其他终态为 rejected、cancelled、failed。客户端等待终态确认最多 8 秒，随后本地释放并提示失败。离房或断线也结束传输。
+5. 收齐并对比完整 SHA-256 后，接收端请求 `end_transfer` (completed)。只有接受过邀请的接收端可确认完成。服务端接受的首个终态经 `transfer_ended` 通知双方；成功文件才交给播放器。其他终态为 rejected、cancelled、failed。客户端等待终态确认最多 8 秒，随后本地释放并提示失败。离房或断线也结束传输。接受与终态会以原消息 ID 更新全房的卡片。字节进度仅在两端更新。

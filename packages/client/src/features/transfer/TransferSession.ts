@@ -33,7 +33,6 @@ export interface TransferView {
   id: string
   direction: 'send' | 'receive'
   file: TransferFileInfo
-  peer: string
   peerId?: string
   revision: number
   phase: TransferPhase

@@ -104,6 +104,28 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().messages).toHaveLength(MAX_MESSAGES)
     expect(useAppStore.getState().messages[0].id).toBe('10')
   })
+  it('分享在滚动或清空历史后仍可接受，结果在原位更新并可清除', () => {
+    joinRoom()
+    const share = {
+      id: 'card',
+      type: 'share',
+      transferId: 'invite',
+      content: 'film.mp4',
+      state: { status: 'offered' },
+    }
+    const receive = listeners.get('receive_message')!
+    receive(share)
+    for (let i = 0; i < MAX_MESSAGES; i++)
+      receive({ id: String(i), type: 'text', content: 'hello' })
+    expect(useAppStore.getState().messages).toHaveLength(MAX_MESSAGES)
+    expect(useAppStore.getState().messages[0]).toEqual(share)
+    listeners.get('chat_cleared')?.()
+    expect(useAppStore.getState().messages).toEqual([share])
+    receive({ ...share, state: { status: 'completed' } })
+    expect(useAppStore.getState().messages).toHaveLength(1)
+    listeners.get('chat_cleared')?.()
+    expect(useAppStore.getState().messages).toEqual([])
+  })
   it('普通断线保留当前房间，主动离房后清空状态', () => {
     joinRoom()
     listeners.get('disconnect')?.()

@@ -1,5 +1,9 @@
 import { create } from 'zustand'
-import { MAX_MESSAGES, emptyMedia } from '@local-party/shared'
+import {
+  mergeChatMessage,
+  isActiveShare,
+  emptyMedia,
+} from '@local-party/shared'
 import { io, type Socket } from 'socket.io-client'
 import type {
   ChatMessage,
@@ -73,7 +77,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         roomName: data.roomName,
         hostId: data.hostId,
         users: data.users,
-        messages: data.history.slice(-MAX_MESSAGES),
+        messages: data.history,
         currentUser,
         media: data.media,
         playbackReceivedAt: performance.now(),
@@ -111,9 +115,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set(s => ({ users: s.users.filter(u => u.id !== id) })),
     )
     socket.on('receive_message', message =>
-      set(s => ({ messages: [...s.messages, message].slice(-MAX_MESSAGES) })),
+      set(s => ({ messages: mergeChatMessage(s.messages, message) })),
     )
-    socket.on('chat_cleared', () => set({ messages: [] }))
+    socket.on('chat_cleared', () =>
+      set(s => ({ messages: s.messages.filter(isActiveShare) })),
+    )
     socket.on('playback_updated', playback => {
       const media = get().media
       if (

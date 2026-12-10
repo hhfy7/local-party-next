@@ -156,7 +156,9 @@ try {
         v => v.getVideoPlaybackQuality().totalVideoFrames,
       )
       await host.getByRole('button', { name: '分享当前视频给成员' }).click()
-      const invite = guest.getByRole('dialog', { name: '收到视频分享' })
+      const invite = guest
+        .getByRole('log')
+        .getByRole('region', { name: '文件传输' })
       const transferStart = performance.now()
       console.log('verified', verifiedMs, 'ms; awaiting transfer')
       await invite.getByRole('button', { name: '接受', exact: true }).click()
