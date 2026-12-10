@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import {
   MAX_PARALLEL_TRANSFERS,
+  MAX_SHARE_RECIPIENTS,
+  isActiveShare,
   type FileIdentity,
   type User,
 } from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { formatFileSize } from '@/utils/fileHelpers'
@@ -21,11 +24,18 @@ export function SharePicker({
 }) {
   const matched = (u: User) =>
     u.fileHash === file.fileHash && u.fileSize === file.fileSize
-  const eligible = users.filter(u => !matched(u))
-  const [selected, setSelected] = useState(
-    () => new Set(eligible.map(u => u.id)),
+  const messages = useAppStore(s => s.messages)
+  const busy = new Set(
+    messages.flatMap(m =>
+      m.type === 'share' && isActiveShare(m) ? [m.recipientClientId] : [],
+    ),
   )
-  const targets = eligible.filter(u => selected.has(u.id)).map(u => u.id)
+  const [selected, setSelected] = useState<string[]>([])
+  const targets = users
+    .filter(
+      u => selected.includes(u.id) && !matched(u) && !busy.has(u.clientId),
+    )
+    .map(u => u.id)
   return (
     <Dialog title="分享影片" onCancel={onCancel} sheet>
       <p className="font-semibold break-all">{file.fileName}</p>
@@ -33,21 +43,9 @@ export function SharePicker({
         {formatFileSize(file.fileSize)} · 完整身份已验证
       </p>
       <div className="mt-5 mb-2 flex items-center justify-between text-sm">
-        <span className="font-semibold">请选择接收成员</span>
-        <button
-          className="text-accent text-xs font-semibold"
-          onClick={() =>
-            setSelected(
-              new Set(
-                targets.length === eligible.length
-                  ? []
-                  : eligible.map(u => u.id),
-              ),
-            )
-          }
-        >
-          {targets.length === eligible.length ? '取消全选' : '选择全部'}
-        </button>
+        <span className="font-semibold">
+          每次选择 1–{MAX_SHARE_RECIPIENTS} 位接收成员
+        </span>
       </div>
       <div className="grid gap-2">
         {users.map(user => (
@@ -56,20 +54,25 @@ export function SharePicker({
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">
               {user.username}
             </span>
-            {matched(user) ? (
+            {busy.has(user.clientId) ? (
+              <StatusBadge tone="ready">已有邀请</StatusBadge>
+            ) : matched(user) ? (
               <StatusBadge tone="ready">已匹配</StatusBadge>
             ) : (
               <input
                 type="checkbox"
                 aria-label={`邀请 ${user.username}`}
-                checked={selected.has(user.id)}
+                checked={targets.includes(user.id)}
+                disabled={
+                  !targets.includes(user.id) &&
+                  targets.length >= MAX_SHARE_RECIPIENTS
+                }
                 onChange={e =>
-                  setSelected(before => {
-                    const next = new Set(before)
-                    if (e.target.checked) next.add(user.id)
-                    else next.delete(user.id)
-                    return next
-                  })
+                  setSelected(
+                    e.target.checked
+                      ? [...targets, user.id]
+                      : targets.filter(id => id !== user.id),
+                  )
                 }
               />
             )}

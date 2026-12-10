@@ -79,9 +79,21 @@ const file = {
 describe('两人房间的文件分享', () => {
   it('一条分享记录从邀请更新至确认完成，发送者无法提前标记成功', () => {
     const r = room()
-    r.guest('send_transfer_offer', 'wrong', file, 'host', 1)
+    r.guest(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: 'wrong', receiverId: 'host' }],
+      vi.fn(),
+    )
     expect(activeTransfers.size).toBe(0)
-    r.host('send_transfer_offer', 'first', file, 'guest', 1)
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: 'first', receiverId: 'guest' }],
+      vi.fn(),
+    )
     expect(r.room.messages).toMatchObject([
       { state: { status: 'offered' }, revision: 1, position: 0 },
     ])
@@ -102,14 +114,32 @@ describe('两人房间的文件分享', () => {
   })
   it('拒绝、取消或离房会释放会话，迟到的旧事件不会结束下一笔传输', () => {
     const r = room()
-    r.host('send_transfer_offer', '1', file, 'guest', 1)
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: '1', receiverId: 'guest' }],
+      vi.fn(),
+    )
     r.guest('end_transfer', '1', { status: 'rejected' })
-    r.host('send_transfer_offer', '2', file, 'guest', 1)
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: '2', receiverId: 'guest' }],
+      vi.fn(),
+    )
     r.host('end_transfer', '1', { status: 'cancelled' })
     expect(activeTransfers.get('2')?.id).toBe('2')
     r.host('end_transfer', '2', { status: 'cancelled' })
     expect(activeTransfers.size).toBe(0)
-    r.host('send_transfer_offer', '3', file, 'guest', 1)
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: '3', receiverId: 'guest' }],
+      vi.fn(),
+    )
     r.leave('guest')
     expect(
       r.room.messages.map(m => m.type === 'share' && m.state.status),
@@ -122,6 +152,37 @@ describe('两人房间的文件分享', () => {
       expect.objectContaining({ status: 'failed' }),
     )
   })
+})
+
+it('单次最多邀请两位，整批校验后才建卡；之后可继续分享', () => {
+  const r = room()
+  for (const id of ['b', 'c', 'd'])
+    r.room.users.push(buildMockUser({ id, roomId: r.room.id }))
+  const ack = vi.fn()
+  const offer = (...peers: string[]) =>
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      peers.map(id => ({ id, receiverId: id })),
+      ack,
+    )
+  offer('guest', 'b', 'c')
+  expect(ack).toHaveBeenLastCalledWith(
+    expect.objectContaining({ success: false, code: 'invalid_input' }),
+  )
+  offer('guest', 'missing')
+  expect(ack).toHaveBeenLastCalledWith(
+    expect.objectContaining({ success: false, code: 'member_missing' }),
+  )
+  expect(r.room.messages).toHaveLength(0)
+  expect(activeTransfers.size).toBe(0)
+  offer('guest', 'b')
+  expect(ack).toHaveBeenLastCalledWith({ success: true })
+  offer('c', 'd')
+  expect(ack).toHaveBeenLastCalledWith({ success: true })
+  expect([...activeTransfers.keys()]).toEqual(['guest', 'b', 'c', 'd'])
+  expect(r.room.messages).toHaveLength(4)
 })
 
 it('同时接受三个分享时，仅两笔占用发送槽，释放后按队列继续', () => {

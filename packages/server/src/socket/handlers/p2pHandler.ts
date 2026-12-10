@@ -1,4 +1,8 @@
-import { MAX_TRANSFER_BYTES } from '@local-party/shared'
+import {
+  MAX_TRANSFER_BYTES,
+  MAX_SHARE_RECIPIENTS,
+  type User,
+} from '@local-party/shared'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -37,31 +41,33 @@ export const registerP2PHandlers = (
     return { room, transfer, peerId }
   }
 
-  socket.on('send_transfer_offer', (id, file, receiverId, revision) => {
+  socket.on('send_transfer_offer', (file, revision, targets, reply) => {
+    if (typeof reply !== 'function') return
     const room = roomStore.findRoomByUserSocketId(socket.id)
-    const receiver = room?.users.find(
-      user => user.id === receiverId && user.id !== socket.id,
+    const host = room?.users.find(user => user.id === socket.id)
+    if (!room || !host || socket.id !== room.hostId)
+      return reply({
+        success: false,
+        code: 'forbidden',
+        error: '只有房主可以分享视频',
+      })
+    if (
+      !Array.isArray(targets) ||
+      !targets.length ||
+      targets.length > MAX_SHARE_RECIPIENTS
     )
-    const host = room?.users.find(user => user.id === room.hostId)
-    let reason: string | undefined
-    if (!room || socket.id !== room.hostId) reason = '只有房主可以分享视频'
-    else if (!receiver) reason = '房间里没有其他用户'
-    else if (revision !== room.media.revision) reason = '影片已更换'
-    else if (
-      typeof id !== 'string' ||
-      !id ||
-      id.length > 128 ||
-      activeTransfers.has(id) ||
-      room.messages.some(
-        item => item.type === 'share' && item.transferId === id,
-      ) ||
-      [...activeTransfers.values()].some(
-        session =>
-          session.roomId === room.id && session.receiverId === receiverId,
-      )
-    )
-      reason = '该成员已有文件分享'
-    else if (
+      return reply({
+        success: false,
+        code: 'invalid_input',
+        error: '每次请选择一至两位接收成员',
+      })
+    if (revision !== room.media.revision)
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '影片已更换',
+      })
+    if (
       !file ||
       typeof file.name !== 'string' ||
       !file.name ||
@@ -73,45 +79,89 @@ export const registerP2PHandlers = (
       typeof file.sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/.test(file.sha256)
     )
-      reason = '文件信息无效'
-    else if (
-      room.media.file?.fileHash !== file.sha256 ||
-      room.media.file?.fileSize !== file.size
-    )
-      reason = '当前视频尚未验证'
-    else if (
-      receiver.fileHash === file.sha256 &&
-      receiver.fileSize === file.size
-    )
-      reason = '该成员已匹配影片'
-    if (reason || !room || !receiver || !host) {
-      socket.emit('transfer_ended', id, {
-        status: 'failed',
-        reason: reason ?? '房间已关闭',
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '文件信息无效',
       })
-      return
+    if (
+      room.media.file?.fileHash !== file.sha256 ||
+      room.media.file.fileSize !== file.size
+    )
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '当前视频尚未验证',
+      })
+
+    const batch: { id: string; receiver: User }[] = []
+    for (const target of targets) {
+      const receiver = room.users.find(
+        u => u.id === target?.receiverId && u.id !== socket.id,
+      )
+      if (!receiver)
+        return reply({
+          success: false,
+          code: 'member_missing',
+          error: '接收成员已离开，请重新选择',
+        })
+      const { id } = target
+      if (
+        typeof id !== 'string' ||
+        !id ||
+        id.length > 128 ||
+        activeTransfers.has(id) ||
+        batch.some(t => t.id === id || t.receiver.id === receiver.id) ||
+        room.messages.some(m => m.type === 'share' && m.transferId === id)
+      )
+        return reply({
+          success: false,
+          code: 'invalid_input',
+          error: '重复或无效的分享邀请',
+        })
+      if (
+        [...activeTransfers.values()].some(
+          t => t.roomId === room.id && t.receiverId === receiver.id,
+        )
+      )
+        return reply({
+          success: false,
+          code: 'busy',
+          error: '该成员已有文件分享',
+        })
+      if (receiver.fileHash === file.sha256 && receiver.fileSize === file.size)
+        return reply({
+          success: false,
+          code: 'invalid_media',
+          error: '该成员已匹配影片',
+        })
+      batch.push({ id, receiver })
     }
-    activeTransfers.set(id, {
-      roomId: room.id,
-      revision,
-      id,
-      senderId: socket.id,
-      receiverId: receiver.id,
-      phase: 'invited',
-    })
-    appendMessage(io, room, {
-      type: 'share',
-      transferId: id,
-      sender: host.username,
-      recipient: receiver.username,
-      recipientClientId: receiver.clientId,
-      content: file.name,
-      size: file.size,
-      revision,
-      position: snapshotMedia(room).playback?.timestamp ?? 0,
-      state: { status: 'offered' },
-    })
-    io.to(receiver.id).emit('receive_transfer_offer', id, file, revision)
+    const position = snapshotMedia(room).playback?.timestamp ?? 0
+    for (const { id, receiver } of batch) {
+      activeTransfers.set(id, {
+        roomId: room.id,
+        revision,
+        id,
+        senderId: socket.id,
+        receiverId: receiver.id,
+        phase: 'invited',
+      })
+      appendMessage(io, room, {
+        type: 'share',
+        transferId: id,
+        sender: host.username,
+        recipient: receiver.username,
+        recipientClientId: receiver.clientId,
+        content: file.name,
+        size: file.size,
+        revision,
+        position,
+        state: { status: 'offered' },
+      })
+      io.to(receiver.id).emit('receive_transfer_offer', id, file, revision)
+    }
+    reply({ success: true })
   })
 
   socket.on('accept_transfer', id => {

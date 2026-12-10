@@ -231,9 +231,11 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   )
   const share = useCallback(() => {
     if (!canShare || !fileObject) return
-    if (users.length <= 2) p2p.actions.shareFile(fileObject)
+    const peers = users.filter(u => u.id !== useAppStore.getState().hostId)
+    if (!peers.length) return toast.error('房间里还没有其他成员')
+    if (peers.length === 1) p2p.actions.shareFile(fileObject, [peers[0].id])
     else setSharing(true)
-  }, [p2p, fileObject, canShare, users.length])
+  }, [p2p, fileObject, canShare, users])
   const requestPick = () => {
     if (p2p.actions.hasActive()) setConfirmation('pick')
     else void pickFile()

@@ -6,7 +6,7 @@ const file = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
-test('八个独立会话，房主离开时优先移交给已匹配的成员并保留影片', async ({
+test('含房主七人，第八位满房，房主离开时优先移交给已匹配的成员并保留影片', async ({
   browser,
 }) => {
   test.setTimeout(120_000)
@@ -21,7 +21,7 @@ test('八个独立会话，房主离开时优先移交给已匹配的成员并�
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(file)
     const members = []
-    for (let i = 1; i <= 7; i++) {
+    for (let i = 1; i <= 6; i++) {
       const member = await newMember()
       await member.joinRoom(url, `成员${i}`, true)
       await expect(
@@ -29,16 +29,16 @@ test('八个独立会话，房主离开时优先移交给已匹配的成员并�
       ).toBeVisible()
       members.push(member)
     }
-    await expect(host.page.getByRole('article')).toHaveCount(8)
-    await expect(host.page.getByText('8 人在线', { exact: true })).toBeVisible()
+    await expect(host.page.getByRole('article')).toHaveCount(7)
+    await expect(host.page.getByText('7 人在线', { exact: true })).toBeVisible()
     const extra = await newMember()
     await extra.page.goto(url)
-    await extra.page.getByPlaceholder('例如: Jack').fill('第九位')
+    await extra.page.getByPlaceholder('例如: Jack').fill('第八位')
     await extra.page.getByRole('button', { name: '进入聚会' }).click()
-    await expect(extra.page.getByRole('alert')).toContainText('上限8人')
+    await expect(extra.page.getByRole('alert')).toContainText('上限7人')
     const matched = members[2]
     await matched.injectVideoFile(file)
-    await expect(host.page.getByText('2/8 就绪')).toBeVisible()
+    await expect(host.page.getByText('2/7 就绪')).toBeVisible()
     const subtitle = {
       name: 'sample.vtt',
       mimeType: 'text/vtt',
@@ -81,6 +81,11 @@ test('八个独立会话，房主离开时优先移交给已匹配的成员并�
       1.75,
     )
     await expect(matched.page.locator('video')).toHaveJSProperty('paused', true)
+    await expect(matched.page.getByRole('article')).toHaveCount(6)
+    await extra.page.getByRole('button', { name: '进入聚会' }).click()
+    await expect(
+      extra.page.getByRole('textbox', { name: '聊天消息' }),
+    ).toBeVisible()
     await expect(matched.page.getByRole('article')).toHaveCount(7)
     await expect(
       members[0].page.getByRole('heading', { name: '选择房主的视频' }),

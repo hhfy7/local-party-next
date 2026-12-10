@@ -227,35 +227,58 @@ for (const mib of [128, 132, 516]) {
   })
 }
 
-test('P2P 四人房间三个接收者独立确认，排队时聊天及主题切换不影响传输', async ({
+test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换', async ({
   browser,
 }) => {
   test.setTimeout(180_000)
   const { path, cleanup } = await sizedVideo(64)
   const host = new RoomHelper(await browser.newPage())
   const guests = await Promise.all(
-    [1, 2, 3].map(async () => new RoomHelper(await browser.newPage())),
+    [1, 2, 3, 4].map(async () => new RoomHelper(await browser.newPage())),
   )
   try {
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(path)
     for (let i = 0; i < guests.length; i++)
       await guests[i].joinRoom(url, `成员${i + 1}`, true)
-    await expect(host.page.getByRole('article')).toHaveCount(4)
+    await expect(host.page.getByRole('article')).toHaveCount(5)
     await host.shareVideo()
+    const picker = host.page.getByRole('dialog', { name: '分享影片' })
     await expect(
-      host.page.getByRole('dialog', { name: '分享影片' }),
+      picker.getByRole('button', { name: '邀请 0 位成员' }),
+    ).toBeDisabled()
+    await picker.getByLabel('邀请 成员1').check()
+    await picker.getByLabel('邀请 成员2').check()
+    await expect(picker.getByLabel('邀请 成员3')).toBeDisabled()
+    await picker.getByRole('button', { name: '邀请 2 位成员' }).click()
+    await expect(
+      guests[0].page.getByRole('button', { name: '接受', exact: true }),
     ).toBeVisible()
-    await host.page.getByRole('button', { name: '邀请 3 位成员' }).click()
+    await expect(
+      guests[2].page.getByRole('button', { name: '接受', exact: true }),
+    ).toHaveCount(0)
+    await host.shareVideo()
+    await expect(picker.getByText('已有邀请')).toHaveCount(2)
+    await picker.getByLabel('邀请 成员3').check()
+    await picker.getByLabel('邀请 成员4').check()
+    await picker.getByRole('button', { name: '邀请 2 位成员' }).click()
     for (const guest of guests) {
       await expect(
         guest.page.getByRole('log').getByRole('region', { name: '文件传输' }),
-      ).toHaveCount(3)
+      ).toHaveCount(4)
       await expect(
         guest.page.getByRole('button', { name: '接受', exact: true }),
       ).toHaveCount(1)
     }
-    await Promise.all(guests.map(guest => guest.acceptTransfer()))
+    await guests[3].page
+      .getByRole('button', { name: '拒绝', exact: true })
+      .click()
+    await expect(
+      host.page
+        .getByRole('region', { name: '文件传输' })
+        .filter({ hasText: '成员4' }),
+    ).toContainText('分享已被拒绝')
+    await Promise.all(guests.slice(0, 3).map(guest => guest.acceptTransfer()))
     await expect(
       host.page.getByText('等待发送槽位', { exact: true }),
     ).toBeVisible()
@@ -270,7 +293,7 @@ test('P2P 四人房间三个接收者独立确认，排队时聊天及主题切�
       guests[0].page.getByText('传输期间仍然可以聊天', { exact: true }),
     ).toBeVisible()
     await Promise.all(
-      guests.map(async (guest, i) => {
+      guests.slice(0, 3).map(async (guest, i) => {
         await expect(
           guest.page
             .getByRole('region', { name: '文件传输' })
@@ -283,7 +306,7 @@ test('P2P 四人房间三个接收者独立确认，排队时聊天及主题切�
         )
       }),
     )
-    await expect(host.page.getByText('4/4 就绪')).toBeVisible()
+    await expect(host.page.getByText('4/5 就绪')).toBeVisible()
   } finally {
     await Promise.all([host.page.close(), ...guests.map(g => g.page.close())])
     await cleanup()
