@@ -5,6 +5,7 @@ test.use({ ...devices['Pixel 5'] })
 
 test('缩短手机视口后，输入框仍在可操作的安全区域', async ({ page }) => {
   await new RoomHelper(page).createRoom('手机成员')
+  await page.getByRole('button', { name: '聊天', exact: true }).tap()
   const input = page.getByPlaceholder('聊点什么...').filter({ visible: true })
   const size = devices['Pixel 5'].viewport
   for (const { width, height } of [
@@ -23,6 +24,7 @@ test('缩短手机视口后，输入框仍在可操作的安全区域', async ({
 
 test('连续发送消息后最新消息和输入框仍可见', async ({ page }, testInfo) => {
   await new RoomHelper(page).createRoom('手机成员')
+  await page.getByRole('button', { name: '聊天', exact: true }).tap()
   const input = page.getByPlaceholder('聊点什么...').filter({ visible: true })
   for (let i = 1; i <= 15; i++) {
     await input.fill(`消息 ${i}`)

@@ -6,7 +6,7 @@ import {
   MAX_SHARE_RECIPIENTS,
   isActiveShare,
 } from '@local-party/shared'
-import type { ReceivedVideo } from './FileReceiver'
+import { cleanTemporaryTransfers, type ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
   TransferFileInfo,
@@ -56,6 +56,9 @@ export const useP2PManager = (
     },
     [viewStore],
   )
+  useEffect(() => {
+    void cleanTemporaryTransfers()
+  }, [])
   const active = useRef(new Map<string, TransferSession>())
   const receivedCallback = useRef(onFileReceived)
   const previous = useRef({ videoUrl, revision })
@@ -247,7 +250,8 @@ export const useP2PManager = (
       viewStore,
       actions: {
         shareFile,
-        acceptTransfer: (id: string) => active.current.get(id)?.accept(),
+        acceptTransfer: (id: string, chooseDestination = false) =>
+          active.current.get(id)?.accept(chooseDestination),
         rejectTransfer: (id: string) =>
           active.current.get(id)?.requestEnd({ status: 'rejected' }),
         cancelTransfer: (id: string) =>

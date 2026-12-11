@@ -9,10 +9,11 @@
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
-    "lint": "pnpm -r run lint && eslint e2e playwright.config.ts && tsc -p e2e/tsconfig.json",
+    "lint": "node scripts/check-doc-links.mjs && pnpm -r run lint && eslint e2e playwright.config.ts && tsc -p e2e/tsconfig.json",
     "format": "prettier --write .",
     "clean": "rm -rf node_modules packages/*/node_modules packages/*/dist",
     "test": "playwright test",
+    "verify": "pnpm lint && pnpm test:unit && pnpm test:no-p2p && pnpm build && pnpm smoke:production && pnpm test --grep P2P --workers=1",
     "test:ui": "playwright test --ui",
     "test:install": "playwright install --with-deps chromium",
     "test:no-p2p": "playwright test --grep-invert P2P",

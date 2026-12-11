@@ -15,6 +15,16 @@ export interface User {
 
 export const MAX_MESSAGES = 100
 export const MAX_USERNAME_LEN = 12
+
+export function normalizeNickname(value: unknown): string {
+  return typeof value === 'string'
+    ? value
+        .trim()
+        .slice(0, MAX_USERNAME_LEN)
+        .replace(/[\uD800-\uDBFF]$/u, '')
+        .trimEnd()
+    : ''
+}
 export const MAX_CONTENT_LEN = 200
 export const ROOM_CAPACITY = 7
 export const MAX_SHARE_RECIPIENTS = 2
@@ -51,6 +61,15 @@ export function isActiveShare(message: ChatMessage) {
   return (
     message.type === 'share' &&
     (message.state.status === 'offered' || message.state.status === 'accepted')
+  )
+}
+
+export function activeShareFor(history: ChatMessage[], clientId?: string) {
+  return history.find(
+    (item): item is ShareMessage =>
+      item.type === 'share' &&
+      isActiveShare(item) &&
+      (clientId === undefined || item.recipientClientId === clientId),
   )
 }
 
@@ -252,7 +271,7 @@ export interface TransferFileInfo {
 
 export type TransferResult =
   | { status: 'completed' | 'rejected' | 'cancelled' }
-  | { status: 'failed'; reason: string }
+  | { status: 'failed'; reason: string; details?: string }
 
 export const formatDuration = (seconds: number) => {
   const h = Math.floor(seconds / 3600)

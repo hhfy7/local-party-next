@@ -1,6 +1,6 @@
-import { test, expect, type Browser } from '@playwright/test'
+import { chromium, test, expect, type Browser } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { createReadStream, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { RoomHelper } from '../fixtures/room-helper'
 import { sizedVideo } from '../fixtures/sized-video'
@@ -20,8 +20,8 @@ async function withRoom(
   const viewport = mobile
     ? { width: 390, height: 844 }
     : { width: 1280, height: 800 }
-  const first = await browser.newContext({ viewport })
-  const second = await browser.newContext({ viewport })
+  const first = await browser.newContext({ viewport, hasTouch: mobile })
+  const second = await browser.newContext({ viewport, hasTouch: mobile })
   try {
     const host = new RoomHelper(await first.newPage())
     const guest = new RoomHelper(await second.newPage())
@@ -29,7 +29,7 @@ async function withRoom(
     await host.injectVideoFile(videoPath)
     await guest.joinRoom(url, '成员', true)
     await expect(
-      guest.page.getByPlaceholder('聊点什么...').filter({ visible: true }),
+      guest.page.getByRole('button', { name: '复制房间邀请链接' }),
     ).toBeVisible()
     await run(host, guest)
   } finally {
@@ -72,6 +72,10 @@ test.describe('P2P 房主向成员分享视频', () => {
             ).toBeInViewport({ ratio: 1 })
             await host.page.setViewportSize({ width: 390, height: 844 })
           }
+          if (mobile)
+            await guest.page
+              .getByRole('button', { name: /查看影片邀请/ })
+              .click()
           const invite = guest.page
             .getByRole('log')
             .getByRole('region', { name: '文件传输' })
@@ -168,28 +172,142 @@ test.describe('P2P 房主向成员分享视频', () => {
   })
 })
 
-for (const mib of [128, 132, 516]) {
+const sizes = process.env.P2P_LARGE
+  ? [1024, 4096]
+  : [128, 129, 130, 132, 256, 516]
+for (const mib of sizes) {
   test(`P2P ${mib}MiB 文件完整校验及存储边界，换片后释放`, async ({
     browser,
   }) => {
-    test.setTimeout(240_000)
-    const { path, size, cleanup } = await sizedVideo(mib)
-    const host = await browser.newPage()
-    const guest = await browser.newPage()
+    const budget = mib > 516 ? 15 * 60_000 : 240_000
+    test.setTimeout(budget)
+    const { path, size, cleanup } = await sizedVideo(mib, mib === 4096 ? 1 : 0)
+    const phone = { viewport: { width: 390, height: 844 }, hasTouch: true }
+    const host = await browser.newPage(mib === 256 ? phone : {})
+    // Private Chromium contexts have a smaller quota. Use a regular temporary
+    // profile for the multi-GiB cases, so OPFS is actually backed by disk.
+    const profile =
+      mib > 516
+        ? await chromium.launchPersistentContext('', { channel: 'chromium' })
+        : undefined
+    const guest = profile
+      ? await profile.newPage()
+      : await browser.newPage(mib === 129 ? phone : {})
     try {
+      if (mib === 130)
+        await guest.addInitScript(() => {
+          let requests = 0
+          Object.defineProperty(window, 'showSaveFilePicker', {
+            value: async () => {
+              if (++requests === 2)
+                throw new DOMException('Denied', 'NotAllowedError')
+              if (requests === 1)
+                throw new DOMException('Cancelled', 'AbortError')
+              return (await navigator.storage.getDirectory()).getFileHandle(
+                'chosen.mp4',
+                { create: true },
+              )
+            },
+          })
+        })
+      if (mib === 256)
+        await guest.addInitScript(() => {
+          Object.defineProperty(window, 'showSaveFilePicker', {
+            value: undefined,
+          })
+        })
+      if (mib === 129)
+        await guest.addInitScript(() => {
+          Object.defineProperty(navigator.storage, 'getDirectory', {
+            value: undefined,
+          })
+          const add = IDBObjectStore.prototype.add
+          IDBObjectStore.prototype.add = function (value, key) {
+            if (
+              this.name === 'blocks' &&
+              value instanceof Blob &&
+              value.size > 1 &&
+              !sessionStorage.quotaTested
+            ) {
+              sessionStorage.quotaTested = '1'
+              throw new DOMException('Storage full', 'QuotaExceededError')
+            }
+            return add.call(this, value, key)
+          }
+        })
       const room = new RoomHelper(host)
       const member = new RoomHelper(guest)
       const { url } = await room.createRoom('房主用户')
       await member.joinRoom(url, '成员', true)
-      await room.injectVideoFile(path)
+      await room.injectVideoFile(path, mib > 516 ? 120_000 : 10_000)
       await room.shareVideo()
-      await member.acceptTransfer()
-      await expect(
-        guest.getByRole('region', { name: '文件传输' }).getByRole('status'),
-      ).toHaveText('视频传输完成', { timeout: 200_000 })
+      if (mib === 129)
+        await guest.getByRole('button', { name: /查看影片邀请/ }).tap()
+      if (mib === 130) {
+        const choose = guest.getByRole('button', { name: '选择保存位置并接收' })
+        await choose.click()
+        await expect(
+          guest
+            .getByRole('status', { name: '' })
+            .filter({ hasText: '收到视频分享' }),
+        ).toBeVisible()
+        await choose.click()
+        await expect(guest.getByRole('alert')).toContainText('NotAllowedError')
+        await choose.click()
+      } else await member.acceptTransfer()
+      if (mib === 129) {
+        for (const peer of [guest, host]) {
+          const card = peer.getByRole('region', { name: '文件传输' })
+          await expect(card).toContainText('临时存储空间不足')
+          await card.getByText('传输详情').click()
+          await expect(card).toContainText(`已确认 0 / ${size} B`)
+          await expect(card).toContainText('接收端版本')
+        }
+        await host.getByRole('button', { name: '重新分享当前视频' }).click()
+        await member.acceptTransfer()
+      }
+      const status = guest
+        .getByRole('region', { name: '文件传输' })
+        .last()
+        .getByRole('status')
+      if (mib > 516) {
+        const cdp = await guest.context().newCDPSession(guest)
+        let peak = 0
+        const baseline = (await cdp.send('Runtime.getHeapUsage'))
+          .backingStorageSize
+        await expect
+          .poll(
+            async () => {
+              const sample = await cdp.send('Runtime.getHeapUsage')
+              peak = Math.max(peak, sample.backingStorageSize)
+              const label = await status.textContent()
+              if (label === '传输失败' || label === '分享已取消')
+                throw new Error(
+                  await status.locator('xpath=ancestor::section').innerText(),
+                )
+              return label
+            },
+            { timeout: budget - 30_000, intervals: [1000] },
+          )
+          .toBe('视频传输完成')
+        console.log('接收端 Chromium backingStorageSize (B)', {
+          size,
+          baseline,
+          peak,
+        })
+        await cdp.detach()
+      } else
+        await expect(status).toHaveText('视频传输完成', {
+          timeout: budget - 30_000,
+        })
       await expect(guest.locator('video')).toBeVisible()
       const stored = () =>
         guest.evaluate(async () => {
+          if (!navigator.storage.getDirectory) {
+            return (await indexedDB.databases())
+              .filter(entry => entry.name?.startsWith('local-party-incoming-'))
+              .map(() => 'IndexedDB')
+          }
           const root = await navigator.storage.getDirectory()
           let dir: FileSystemDirectoryHandle
           try {
@@ -204,7 +322,9 @@ for (const mib of [128, 132, 516]) {
           }
           return sizes
         })
-      expect(await stored()).toEqual(mib === 128 ? [] : [size])
+      expect(await stored()).toEqual(
+        mib === 128 || mib === 130 ? [] : mib === 129 ? ['IndexedDB'] : [size],
+      )
       const receivedSize = await guest
         .locator('video')
         .evaluate(async (video: HTMLVideoElement) => {
@@ -218,10 +338,42 @@ for (const mib of [128, 132, 516]) {
         })
       // OPFS receiver hands over a File only after full SHA-256 and server completion.
       expect(receivedSize).toBe(size)
+      if (mib === 256) {
+        const downloading = guest.waitForEvent('download')
+        await guest.getByRole('button', { name: '保存视频' }).click()
+        const exported = await downloading
+        const digest = async (file: string) => {
+          const hash = createHash('sha256')
+          for await (const chunk of createReadStream(file)) hash.update(chunk)
+          return hash.digest('hex')
+        }
+        expect(await digest((await exported.path())!)).toBe(await digest(path))
+        // The download URL keeps its source alive for this document's lifetime.
+        await guest.reload()
+        await expect(
+          guest.getByRole('button', { name: '复制房间邀请链接' }),
+        ).toBeVisible()
+      }
       await guest.locator('#hidden-file-input').setInputFiles(videoPath)
       await expect.poll(stored).toEqual([])
+      if (mib === 130) {
+        const destination = await guest.evaluate(async () => {
+          const handle = await (
+            await navigator.storage.getDirectory()
+          ).getFileHandle('chosen.mp4')
+          const bytes = await (await handle.getFile()).arrayBuffer()
+          return Array.from(
+            new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+            byte => byte.toString(16).padStart(2, '0'),
+          ).join('')
+        })
+        const hash = createHash('sha256')
+        for await (const chunk of createReadStream(path)) hash.update(chunk)
+        expect(destination).toBe(hash.digest('hex'))
+      }
     } finally {
       await Promise.all([host.close(), guest.close()])
+      await profile?.close()
       await cleanup()
     }
   })

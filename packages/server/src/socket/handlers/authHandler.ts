@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   emptyMedia,
   ROOM_CAPACITY,
-  MAX_USERNAME_LEN,
+  normalizeNickname,
 } from '@local-party/shared'
 import type { RoomState } from '../../state/RoomState'
 import { snapshotMedia, resetMedia } from '../../state/media'
@@ -36,11 +36,11 @@ export const registerAuthHandlers = (
       })
       return
     }
+    const safeUsername = normalizeNickname(data?.username)
     if (
       !data ||
       typeof data.roomName !== 'string' ||
-      typeof data.username !== 'string' ||
-      !data.username.trim() ||
+      !safeUsername ||
       typeof data.clientId !== 'string' ||
       !data.clientId ||
       data.clientId.length > 128 ||
@@ -49,7 +49,7 @@ export const registerAuthHandlers = (
       callback({ success: false, code: 'invalid_input', error: '房间信息无效' })
       return
     }
-    const { roomName, username, password, clientId } = data
+    const { roomName, password, clientId } = data
     // 校验密码格式：必须为4位数字（如果有设置）
     if (password && !/^\d{4}$/.test(password)) {
       callback({
@@ -60,7 +60,6 @@ export const registerAuthHandlers = (
       return
     }
 
-    const safeUsername = username.trim().substring(0, MAX_USERNAME_LEN)
     let roomId = generateRoomId()
     while (roomStore.getRoom(roomId)) roomId = generateRoomId()
 
@@ -107,11 +106,11 @@ export const registerAuthHandlers = (
   // --- 加入房间 ---
   socket.on('join_room', (data, callback) => {
     if (typeof callback !== 'function') return
+    const safeUsername = normalizeNickname(data?.username)
     if (
       !data ||
       typeof data.roomId !== 'string' ||
-      typeof data.username !== 'string' ||
-      !data.username.trim() ||
+      !safeUsername ||
       typeof data.clientId !== 'string' ||
       !data.clientId ||
       data.clientId.length > 128 ||
@@ -122,14 +121,7 @@ export const registerAuthHandlers = (
       callback({ success: false, code: 'invalid_input', error: '加入信息无效' })
       return
     }
-    const {
-      roomId: code,
-      username,
-      password,
-      token,
-      clientId,
-      resumeToken,
-    } = data
+    const { roomId: code, password, token, clientId, resumeToken } = data
     const room = findRoomByCode(code)
 
     if (!room) {
@@ -175,7 +167,7 @@ export const registerAuthHandlers = (
       const ban = room.bannedUsers.find(
         record =>
           (clientIp && record.ip === clientIp) ||
-          record.username === username ||
+          record.username === safeUsername ||
           record.clientId === clientId,
       )
       if (ban) {
@@ -281,7 +273,6 @@ export const registerAuthHandlers = (
       io.to(roomId).emit('host_updated', socket.id)
     }
 
-    const safeUsername = username.trim().substring(0, MAX_USERNAME_LEN)
     const newUser: User = {
       id: socket.id,
       username: safeUsername,
@@ -318,8 +309,8 @@ export const registerAuthHandlers = (
       callback({ success: false, code: 'not_connected', error: '房间尚未连接' })
       return
     }
-    const name = typeof nickname === 'string' ? nickname.trim() : ''
-    if (!name || name.length > MAX_USERNAME_LEN) {
+    const name = normalizeNickname(nickname)
+    if (!name) {
       callback({
         success: false,
         code: 'invalid_input',

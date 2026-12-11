@@ -1,4 +1,4 @@
-import { MAX_USERNAME_LEN } from '@local-party/shared'
+import { MAX_USERNAME_LEN, normalizeNickname } from '@local-party/shared'
 import { useState, type FormEvent } from 'react'
 import { BackIcon, EyeIcon, EyeOffIcon } from '@/components/icons'
 import { getNickname } from '@/utils/storage'
@@ -37,8 +37,8 @@ export function JoinModal({
 
   const handleJoin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (connected && !pending && name.trim())
-      onJoin(name.trim(), useToken ? undefined : password)
+    if (connected && !pending && normalizeNickname(name))
+      onJoin(normalizeNickname(name), useToken ? undefined : password)
   }
 
   return (
@@ -150,7 +150,7 @@ export function JoinModal({
           )}
           <button
             type="submit"
-            disabled={!connected || !name.trim() || pending}
+            disabled={!connected || !normalizeNickname(name) || pending}
             className="bg-accent text-on-accent hover:bg-accent-hover min-h-11 w-full rounded-xl px-4 py-2.5 font-semibold disabled:opacity-50"
           >
             {pending ? '正在加入…' : connected ? '进入聚会' : '正在连接…'}

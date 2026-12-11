@@ -27,7 +27,7 @@ export function RoomHeader({ onLeave }: { onLeave: () => void }) {
   const socket = useAppStore(s => s.socket)
   const [clear, setClear] = useState(false)
   return (
-    <header className="room-header">
+    <header className="room-header" data-solo={count === 1}>
       <div className="room-header-identity">
         <div className="room-brand">
           <Brand />
@@ -39,7 +39,10 @@ export function RoomHeader({ onLeave }: { onLeave: () => void }) {
             <span className="text-accent font-mono font-semibold">
               {roomId}
             </span>
-            <span className="mobile-count"> · {count} 人</span>
+            <span className="mobile-count">
+              {' '}
+              · {connected ? count + ' 人' : '正在重连'}
+            </span>
           </p>
         </div>
       </div>
