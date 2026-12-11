@@ -53,7 +53,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!existing.active) existing.connect()
       return
     }
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io()
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
+      auth: { build: window.getAppVersion?.().commitHash },
+    })
     socket.on('connect', () => set({ connected: true, connectionError: false }))
     socket.on('connect_error', () =>
       set({ connected: false, connectionError: true }),

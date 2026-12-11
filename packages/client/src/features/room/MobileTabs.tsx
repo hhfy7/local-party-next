@@ -1,9 +1,15 @@
+export type PanelTab = 'room' | 'chat' | 'users' | 'info'
 interface MobileTabsProps {
-  activeTab: 'chat' | 'users' | 'info'
-  onTabChange: (tab: 'chat' | 'users' | 'info') => void
+  activeTab: PanelTab
+  notice?: string
+  onTabChange: (tab: PanelTab) => void
 }
 
-export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
+export const MobileTabs = ({
+  activeTab,
+  notice,
+  onTabChange,
+}: MobileTabsProps) => {
   const tabs = [
     {
       id: 'chat',
@@ -69,7 +75,7 @@ export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
       {tabs.map(tab => (
         <button
           key={tab.id}
-          onClick={() => onTabChange(tab.id)}
+          onClick={() => onTabChange(activeTab === tab.id ? 'room' : tab.id)}
           aria-pressed={activeTab === tab.id}
           className={`relative flex flex-1 items-center justify-center gap-2 py-3 text-sm font-bold transition-colors ${
             activeTab === tab.id
@@ -78,13 +84,17 @@ export const MobileTabs = ({ activeTab, onTabChange }: MobileTabsProps) => {
           }`}
         >
           <span>{tab.icon}</span>
-          <span>{tab.label}</span>
+          <span>
+            {tab.label}
+            {tab.id === 'chat' && notice && <small> · {notice}</small>}
+          </span>
         </button>
       ))}
       <span
         aria-hidden="true"
         className="ease-smooth bg-accent pointer-events-none absolute bottom-0 left-0 h-0.5 w-1/3 transition-transform duration-150"
         style={{
+          opacity: activeTab === 'room' ? 0 : 1,
           transform: `translateX(${tabs.findIndex(tab => tab.id === activeTab) * 100}%)`,
         }}
       />

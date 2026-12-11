@@ -1226,3 +1226,42 @@
 .home-actions .cinema-button--primary:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
+
+@media (max-width: 767px) {
+  .room-header[data-solo='true'] .invite-icon {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .room-header[data-solo='true'] .invite-icon span {
+    display: inline;
+  }
+  .room-body[data-mobile-panel='room'] .cinema-main {
+    flex: 1;
+    min-height: 0;
+  }
+  .room-body[data-mobile-panel='room'] .video-stage,
+  .room-body[data-mobile-panel='room'] .empty-cinema {
+    flex: 1;
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+  }
+  .room-body[data-mobile-panel='room'] .cinema-room-panel {
+    flex: none;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .room-body[data-mobile-panel='room'] .panel-content {
+    display: none;
+  }
+  .mobile-room-action {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    padding: 12px 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+}

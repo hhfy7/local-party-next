@@ -6,7 +6,21 @@ test.use({ ...devices['Pixel 5'] })
 test('手机在聊天、成员、设置之间切换', async ({ page }, testInfo) => {
   await new RoomHelper(page).createRoom('移动端用户')
   const chat = page.getByRole('button', { name: '聊天', exact: true })
-  await chat.click()
+  await expect(
+    page.getByRole('button', { name: '复制房间邀请链接' }),
+  ).toBeInViewport()
+  await expect(page.getByRole('textbox', { name: '聊天消息' })).toBeHidden()
+  await testInfo.attach('候场首屏', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await chat.tap()
+  const draft = page.getByRole('textbox', { name: '聊天消息' })
+  await draft.fill('稍后再发')
+  await chat.tap()
+  await expect(draft).toBeHidden()
+  await chat.tap()
+  await expect(draft).toHaveValue('稍后再发')
   const tabTop = (await chat.boundingBox())!.y
   await expect(
     page.getByPlaceholder('聊点什么...').filter({ visible: true }),

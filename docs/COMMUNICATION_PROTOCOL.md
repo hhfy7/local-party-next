@@ -32,7 +32,9 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 每个接收者使用独立传输 ID，绑定房间和媒体 revision；每房间至多两笔建立直连或进行中，已接受的邀请依序排队；服务端只保留信令会话，不接收视频字节。
 
 1. 房主发送 `send_transfer_offer`（文件信息、媒体 revision、含一至两项的目标列表、确认回调）；每项包含独立传输 ID 和接收连接 ID。服务端先核对整批成员与已发布的影片，再逐人创建邀请，通过 `receive_message` 发布一张带发送者、接收者、文件名、大小、媒体版本和房间播放位置的分享卡，再向目标成员发送 `receive_transfer_offer`（ID、文件信息、版本）。邀请超过 120 秒未结束时客户端结束会话。
-2. 成员确认接收并成功准备内存或 OPFS 接收器后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
+2. 成员确认接收并成功准备内存、OPFS、IndexedDB 或用户选择的可写文件后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
 3. 双方交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。接受后直连等待最多 45 秒。
-4. 有序 DataChannel 发送二进制分片（协商支持时 256 KiB，未知上限时 64 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列和应用接收窗口有上限。60 秒无进展时结束。
+4. 有序 DataChannel 发送二进制分片（协商支持时 256 KiB，未知上限时 16 KiB，同步拒绝消息长度后从同一偏移减半重试，最小重试分片为 1 KiB）；接收方在真实写入后回报十进制文本累计字节，每约 150 ms 刷新。发送队列最多 512 KiB，待确认字节最多 4 MiB。60 秒无进展时结束。
 5. 收齐并对比完整 SHA-256 后，接收端请求 `end_transfer` (completed)。只有接受过邀请的接收端可确认完成。服务端接受的首个终态经 `transfer_ended` 通知双方；成功文件才交给播放器。其他终态为 rejected、cancelled、failed。客户端等待终态确认最多 8 秒，随后本地释放并提示失败。离房或断线也结束传输。接受与终态会以原消息 ID 更新全房的卡片。字节进度仅在两端更新。
+
+失败结果由面向用户的 `reason` 和可选的 `details` 组成。卡片可展开并复制诊断。发生错误的一端报告阶段、已确认字节、文件总字节、首片与通道上限；信令服务用两端连接握手中的构建标识补齐版本。连接尚未建立时相应数值显示未知。

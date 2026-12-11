@@ -33,6 +33,7 @@ import { ShareContext } from '@/features/transfer/shareContext'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import type { PanelTab } from '@/features/room/MobileTabs'
 import { RoomPanel } from '@/features/room/RoomPanel'
 import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
 
@@ -95,7 +96,9 @@ function RoomGate({ roomId }: { roomId: string }) {
 
 const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [tab, setTab] = useState<'chat' | 'users' | 'info'>('chat')
+  const [tab, setTab] = useState<PanelTab>(() =>
+    window.matchMedia('(min-width: 768px)').matches ? 'chat' : 'room',
+  )
   const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
   const socket = useAppStore(s => s.socket)
   const openChat = useCallback(() => {
@@ -103,9 +106,12 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     setTab('chat')
   }, [])
   useEffect(() => {
-    socket?.on('receive_transfer_offer', openChat)
+    const incoming = () => {
+      if (window.matchMedia('(min-width: 768px)').matches) openChat()
+    }
+    socket?.on('receive_transfer_offer', incoming)
     return () => {
-      socket?.off('receive_transfer_offer', openChat)
+      socket?.off('receive_transfer_offer', incoming)
     }
   }, [socket, openChat])
   const showMessage = useCallback(
@@ -233,9 +239,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     if (!canShare || !fileObject) return
     const peers = users.filter(u => u.id !== useAppStore.getState().hostId)
     if (!peers.length) return toast.error('房间里还没有其他成员')
+    openChat()
     if (peers.length === 1) p2p.actions.shareFile(fileObject, [peers[0].id])
     else setSharing(true)
-  }, [p2p, fileObject, canShare, users])
+  }, [p2p, fileObject, canShare, users, openChat])
   const requestPick = () => {
     if (p2p.actions.hasActive()) setConfirmation('pick')
     else void pickFile()
@@ -281,6 +288,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       >
         <RoomHeader onLeave={requestLeave} />
         <div
+          data-mobile-panel={tab}
           className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
         >
           <section className="cinema-main flex min-w-0 flex-col md:flex-1">

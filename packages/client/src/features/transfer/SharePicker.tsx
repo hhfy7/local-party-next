@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   MAX_PARALLEL_TRANSFERS,
   MAX_SHARE_RECIPIENTS,
-  isActiveShare,
+  activeShareFor,
   type FileIdentity,
   type User,
 } from '@local-party/shared'
@@ -25,16 +25,10 @@ export function SharePicker({
   const matched = (u: User) =>
     u.fileHash === file.fileHash && u.fileSize === file.fileSize
   const messages = useAppStore(s => s.messages)
-  const busy = new Set(
-    messages.flatMap(m =>
-      m.type === 'share' && isActiveShare(m) ? [m.recipientClientId] : [],
-    ),
-  )
+  const busy = (user: User) => !!activeShareFor(messages, user.clientId)
   const [selected, setSelected] = useState<string[]>([])
   const targets = users
-    .filter(
-      u => selected.includes(u.id) && !matched(u) && !busy.has(u.clientId),
-    )
+    .filter(u => selected.includes(u.id) && !matched(u) && !busy(u))
     .map(u => u.id)
   return (
     <Dialog title="分享影片" onCancel={onCancel} sheet>
@@ -54,7 +48,7 @@ export function SharePicker({
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">
               {user.username}
             </span>
-            {busy.has(user.clientId) ? (
+            {busy(user) ? (
               <StatusBadge tone="ready">已有邀请</StatusBadge>
             ) : matched(user) ? (
               <StatusBadge tone="ready">已匹配</StatusBadge>

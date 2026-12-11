@@ -26,6 +26,8 @@ describe('FileReceiver', () => {
       { size: 1, name: 'a', type: '', sha256: await sha256('a') },
       'test',
     )
+    await expect(receiver.append(new ArrayBuffer(0))).rejects.toThrow('空分片')
+    expect(receiver.bytesReceived).toBe(0)
     await expect(receiver.append(new ArrayBuffer(2))).rejects.toThrow(
       '文件大小',
     )

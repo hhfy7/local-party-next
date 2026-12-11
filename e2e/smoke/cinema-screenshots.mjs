@@ -20,9 +20,9 @@ try {
     colorScheme: 'dark',
   })
   const theme = host.getByRole('combobox', { name: '放映室主题' })
-  const capture = async name => {
-    await host.waitForTimeout(250)
-    await host.screenshot({ path: join(directory, name + '.png') })
+  const capture = async (name, page = host) => {
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(directory, name + '.png') })
   }
   await host.goto(server.base)
   await theme.selectOption('dark')
@@ -88,12 +88,27 @@ try {
   await theme.selectOption('light')
   await host.getByRole('button', { name: '分享当前视频给成员' }).click()
   await capture('light-share')
-  await host.keyboard.press('Escape')
+  const recipient = members[2]
+  await recipient.setViewportSize({ width: 390, height: 844 })
+  await recipient.getByRole('button', { name: '聊天', exact: true }).click()
+  await host.getByRole('checkbox', { name: /宁/ }).check()
+  await host.getByRole('button', { name: '邀请 1 位成员' }).click()
+  const invitation = recipient.getByRole('button', { name: /查看影片邀请/ })
+  await expect(invitation).toBeInViewport()
+  await capture('mobile-incoming', recipient)
+  await invitation.click()
+  await expect(
+    recipient.getByRole('button', { name: '接受', exact: true }),
+  ).toBeInViewport()
+  await capture('mobile-share-card', recipient)
   await host.setViewportSize({ width: 390, height: 844 })
+  await host.getByRole('button', { name: '聊天', exact: true }).click()
+  await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeHidden()
   await theme.selectOption('dark')
   await capture('night-mobile')
   await theme.selectOption('light')
   await capture('light-mobile')
+  await host.getByRole('button', { name: '聊天', exact: true }).click()
   await host.setViewportSize({ width: 320, height: 270 })
   await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeInViewport({
     ratio: 1,

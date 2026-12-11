@@ -213,7 +213,26 @@ export const registerP2PHandlers = (
       (transfer.phase !== 'invited' || socket.id !== transfer.receiverId)
     )
       return
-    finishTransfer(io, transfer, result)
+    if (result.status === 'failed') {
+      const build = (id: string) => {
+        const hash = io.sockets.sockets.get(id)?.handshake.auth?.build
+        return typeof hash === 'string' && /^[0-9a-f]{7,64}$/.test(hash)
+          ? hash.slice(0, 12)
+          : '未知'
+      }
+      finishTransfer(io, transfer, {
+        status: 'failed',
+        reason: result.reason.slice(0, 500),
+        details: [
+          typeof result.details === 'string'
+            ? result.details.slice(0, 300)
+            : '',
+          `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      })
+    } else finishTransfer(io, transfer, { status: result.status })
   }
   socket.on('end_transfer', finish)
 }

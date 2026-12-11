@@ -120,16 +120,46 @@ test('首页晚加入取得既有字幕，房主换片自动清除旧字幕', as
     await expect(member.locator('video track')).toHaveAttribute('src', /^blob:/)
     const { readFile } = await import('node:fs/promises')
     const original = await readFile('e2e/test-assets/small-video.mp4')
-    await host.locator('#hidden-file-input').setInputFiles({
+    const nextFilm = {
       name: 'next.mp4',
       mimeType: 'video/mp4',
       buffer: Buffer.concat([
         original,
         Buffer.from([0, 0, 0, 9, 102, 114, 101, 101, 1]),
       ]),
-    })
+    }
+    await host.locator('#hidden-file-input').setInputFiles(nextFilm)
     await expect(host.locator('video track')).toHaveCount(0)
     await expect(member.locator('video track')).toHaveCount(0)
+    await member.reload()
+    const late = await browser.newPage()
+    try {
+      await new RoomHelper(late).joinRoom(host.url(), '迟到成员', true)
+      for (const peer of [member, late]) {
+        await peer.locator('#hidden-file-input').setInputFiles(nextFilm)
+        await expect(peer.locator('video')).toBeVisible()
+        await expect(peer.locator('video track')).toHaveCount(0)
+      }
+      await host.getByLabel('选择字幕文件').setInputFiles({
+        name: 'B.srt',
+        mimeType: 'application/x-subrip',
+        buffer: Buffer.from('1\n00:00:00,000 --> 00:00:10,000\n第二部影片\n'),
+      })
+      for (const peer of [host, member, late]) {
+        await expect(peer.locator('video track')).toHaveAttribute(
+          'src',
+          /^blob:/,
+        )
+        const text = await peer
+          .locator('video track')
+          .evaluate(async (track: HTMLTrackElement) =>
+            (await fetch(track.src)).text(),
+          )
+        expect(text).toContain('第二部影片')
+      }
+    } finally {
+      await late.close()
+    }
   } finally {
     await Promise.all([host.close(), member.close()])
   }

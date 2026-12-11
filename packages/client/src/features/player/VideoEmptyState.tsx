@@ -1,3 +1,5 @@
+import { activeShareFor } from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
 import { useState } from 'react'
 import { scenes, getSceneIndex } from '@/features/room/screeningScenes'
 import { Button } from '@/components/ui/CinemaUI'
@@ -17,6 +19,11 @@ export function VideoEmptyState({
   requiredVideo,
   isReading,
 }: VideoEmptyStateProps) {
+  const shareStatus = useAppStore(
+    s =>
+      s.currentUser &&
+      activeShareFor(s.messages, s.currentUser.clientId)?.state.status,
+  )
   const [scene] = useState(() => scenes[getSceneIndex()])
   return (
     <section className="empty-cinema">
@@ -37,7 +44,11 @@ export function VideoEmptyState({
         </p>
         {requiredVideo && (
           <p className="text-body mt-2 text-sm">
-            请选择同一个视频文件，或等待房主分享。
+            {shareStatus === 'offered'
+              ? '已收到房主的邀请，可以接收这部影片。'
+              : shareStatus === 'accepted'
+                ? '已接受分享，可以查看传输进度。'
+                : '请选择同一个视频文件，或等待房主分享。'}
           </p>
         )}
         {isReading && (

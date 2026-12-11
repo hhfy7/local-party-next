@@ -1,4 +1,4 @@
-import { MAX_USERNAME_LEN } from '@local-party/shared'
+import { MAX_USERNAME_LEN, normalizeNickname } from '@local-party/shared'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Dialog } from '@/components/ui/Dialog'
 import { ControlIcon } from '@/components/icons/ControlIcon'
@@ -35,7 +35,7 @@ export function NameEditor({
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (pending || composing.current) return
-    const name = draft.trim()
+    const name = normalizeNickname(draft)
     if (!name) {
       setError('请输入昵称')
       return
