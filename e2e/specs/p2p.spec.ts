@@ -194,6 +194,12 @@ for (const mib of sizes) {
       ? await profile.newPage()
       : await browser.newPage(mib === 129 ? phone : {})
     try {
+      if (mib === 132)
+        await guest.addInitScript(() => {
+          Object.defineProperty(navigator.storage, 'estimate', {
+            value: async () => ({ quota: 1024, usage: 0 }),
+          })
+        })
       if (mib === 130)
         await guest.addInitScript(() => {
           let requests = 0
@@ -241,6 +247,14 @@ for (const mib of sizes) {
       await member.joinRoom(url, '成员', true)
       await room.injectVideoFile(path, mib > 516 ? 120_000 : 10_000)
       await room.shareVideo()
+      if (mib === 132) {
+        const card = guest.getByRole('region', { name: '文件传输' })
+        await expect(card).toContainText('浏览器估计可用 1 KB')
+        await expect(
+          card.getByRole('button', { name: '接受', exact: true }),
+        ).toBeEnabled()
+      }
+
       if (mib === 129)
         await guest.getByRole('button', { name: /查看影片邀请/ }).tap()
       if (mib === 130) {
