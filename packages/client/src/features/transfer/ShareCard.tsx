@@ -1,5 +1,5 @@
 import './share-card.css'
-import { memo, useContext, useState } from 'react'
+import { memo, useContext, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import {
   formatDuration,
@@ -11,6 +11,30 @@ import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 import { MEMORY_TRANSFER_LIMIT } from './FileReceiver'
 import { ShareContext } from './shareContext'
+
+function StorageHint({ size }: { size: number }) {
+  const [available, setAvailable] = useState<number>()
+  useEffect(() => {
+    let mounted = true
+    void navigator.storage
+      ?.estimate?.()
+      .then(({ quota, usage }) => {
+        if (mounted && quota !== undefined && usage !== undefined)
+          setAvailable(Math.max(0, quota - usage))
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [])
+  return (
+    <p className="text-muted text-xs">
+      {available !== undefined && available < size
+        ? `浏览器估计可用 ${formatFileSize(available)}，小于影片大小。${window.showSaveFilePicker ? '建议选择保存位置。' : '可以释放空间，或通过系统传送后在房间选片。'}`
+        : '普通接收需要足够的浏览器临时存储空间。'}
+    </p>
+  )
+}
 
 export const ShareCard = memo(function ShareCard({
   message,
@@ -155,9 +179,7 @@ export const ShareCard = memo(function ShareCard({
         <div className="share-decision">
           {view?.reason && <p role="alert">{view.reason}</p>}
           {message.size > MEMORY_TRANSFER_LIMIT && (
-            <p className="text-muted text-xs">
-              普通接收需要足够的浏览器临时存储空间。
-            </p>
+            <StorageHint size={message.size} />
           )}
           {message.size > MEMORY_TRANSFER_LIMIT &&
             window.showSaveFilePicker && (
