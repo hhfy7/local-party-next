@@ -203,17 +203,17 @@ export function emptyMedia(revision = 0): RoomMedia {
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
   room_closed: (sessionId: string, stopped: boolean) => void
-  room_joined: (data: {
-    sessionId: string
-    alias: string
-    roomId: string
-    roomName: string
-    hostId: string
-    history: ChatMessage[]
-    users: User[]
-    resumeToken: string
-    media: RoomMedia
-  }) => void
+  room_joined: (
+    data: RoomRef & {
+      alias: string
+      roomName: string
+      hostId: string
+      history: ChatMessage[]
+      users: User[]
+      resumeToken: string
+      media: RoomMedia
+    },
+  ) => void
   user_joined: (user: User) => void
   user_left: (userId: string) => void
   user_updated: (user: User) => void

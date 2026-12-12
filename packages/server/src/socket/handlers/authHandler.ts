@@ -27,6 +27,23 @@ export const registerAuthHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
+  function enterRoom(room: RoomState, user: User, resumeToken: string) {
+    const session = screening(room)
+    const ref = { roomId: room.id, sessionId: session.id }
+    socket.join(room.id)
+    socket.emit('room_joined', {
+      ...ref,
+      alias: session.alias(user.clientId),
+      roomName: room.name,
+      hostId: room.hostId,
+      history: room.messages,
+      users: room.users,
+      resumeToken,
+      media: snapshotMedia(room),
+    })
+    return ref
+  }
+
   // --- 创建房间 ---
   let creating = false
   socket.on('create_room', async (data, callback) => {
@@ -115,21 +132,8 @@ export const registerAuthHandlers = (
     }
     leaveRoom(io, socket, true)
     roomStore.createRoom(newRoom)
-    socket.join(roomId)
-
-    socket.emit('room_joined', {
-      sessionId: session.id,
-      alias: session.alias(clientId),
-      roomId,
-      roomName: newRoom.name,
-      hostId: newRoom.hostId,
-      resumeToken,
-      history: [],
-      users: [newUser],
-      media: newRoom.media,
-    })
-
-    callback({ success: true, roomId, sessionId: session.id })
+    const ref = enterRoom(newRoom, newUser, resumeToken)
+    callback({ success: true, ...ref })
   })
 
   // --- 加入房间 ---
@@ -333,23 +337,9 @@ export const registerAuthHandlers = (
     roomStore.addMember(room, newUser)
     session.event(isReturning ? 'returned' : 'joined', clientId)
     if (room.hostId === socket.id) session.event('host', clientId)
-    socket.join(roomId)
-
-    socket.emit('room_joined', {
-      sessionId: session.id,
-      alias: session.alias(clientId),
-      roomId,
-      roomName: room.name,
-      hostId: room.hostId,
-      history: room.messages,
-      users: room.users,
-      resumeToken: membershipToken,
-      media: snapshotMedia(room),
-    })
-
+    const ref = enterRoom(room, newUser, membershipToken)
     socket.to(roomId).emit('user_joined', newUser)
-
-    callback({ success: true, roomId, sessionId: session.id })
+    callback({ success: true, ...ref })
   })
 
   socket.on('update_nickname', (nickname, callback) => {

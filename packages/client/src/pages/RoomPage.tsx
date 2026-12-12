@@ -1,14 +1,6 @@
 import { DiagnosticNotice } from '@/features/room/DiagnosticNotice'
 import { subtitleFormat } from '@/features/subtitle/subtitle'
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useMemo,
-  useLayoutEffect,
-  memo,
-} from 'react'
+import { useCallback, useEffect, useRef, useState, useMemo, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
@@ -39,7 +31,8 @@ import { RoomHeader } from '@/features/room/RoomHeader'
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { VideoActions } from '@/features/player/VideoActions'
-import { RoomPanel, type PanelTab } from '@/features/room/RoomPanel'
+import { useRoomLayout } from '@/features/room/useRoomLayout'
+import { RoomPanel } from '@/features/room/RoomPanel'
 import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
 
 export function RoomPage() {
@@ -106,51 +99,20 @@ function RoomGate({ roomId }: { roomId: string }) {
 }
 
 const ActiveRoom = memo(function ActiveRoom() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [tab, setTab] = useState<PanelTab>('chat')
+  const {
+    layoutRef,
+    sidebarOpen,
+    toggleSidebar,
+    tab,
+    setTab,
+    openChat,
+    showMessage,
+  } = useRoomLayout()
   const {
     active: picker,
     open: openPicker,
     close: closePicker,
   } = useSourcePicker()
-  const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
-  const socket = useAppStore(s => s.socket)
-  const openChat = useCallback(() => {
-    setSidebarOpen(true)
-    setTab('chat')
-  }, [])
-  useEffect(() => {
-    const incoming = () => {
-      openChat()
-    }
-    socket?.on('receive_transfer_offer', incoming)
-    return () => {
-      socket?.off('receive_transfer_offer', incoming)
-    }
-  }, [socket, openChat])
-  const showMessage = useCallback(
-    async (id: string) => {
-      if (document.fullscreenElement) {
-        try {
-          await document.exitFullscreen()
-        } catch {
-          return toast.error('请先退出全屏查看分享')
-        }
-      }
-      openChat()
-      setFocusShare({ id })
-    },
-    [openChat],
-  )
-  useLayoutEffect(() => {
-    if (!focusShare) return
-    const card = document.getElementById('share-' + focusShare.id)
-    const log = card?.closest('[role="log"]')
-    if (card && log)
-      log.scrollTop +=
-        card.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
-    card?.focus({ preventScroll: true })
-  }, [focusShare])
   const [confirmation, setConfirmation] = useState<
     'leave' | 'pick' | 'drop' | null
   >(null)
@@ -161,7 +123,6 @@ const ActiveRoom = memo(function ActiveRoom() {
   const sessionId = useAppStore(s => s.sessionId)
   const leave = useAppStore(s => s.leaveRoom)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const layoutRef = useRef<HTMLElement>(null)
   const hostFile = useAppStore(s => roomFile(s.media))
   const online = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source : null,
@@ -212,49 +173,6 @@ const ActiveRoom = memo(function ActiveRoom() {
     [setVideoFile],
   )
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
-  const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
-  // Android resizes the layout viewport, while iOS may only resize its visual viewport.
-  useEffect(() => {
-    const viewport = window.visualViewport
-    if (!viewport) return
-    let frame = 0
-    const resize = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        const root = layoutRef.current
-        if (!root) return
-        if (
-          Math.abs(viewport.scale - 1) < 0.01 &&
-          window.innerHeight - viewport.height > 4
-        )
-          root.style.setProperty(
-            '--usable-viewport-height',
-            Math.round(viewport.height) + 'px',
-          )
-        else root.style.removeProperty('--usable-viewport-height')
-      })
-    }
-    resize()
-    viewport.addEventListener('resize', resize)
-    return () => {
-      cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', resize)
-    }
-  }, [])
-
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Escape' &&
-        !document.querySelector('dialog[open],:popover-open,.source-picker') &&
-        !document.fullscreenElement
-      )
-        setSidebarOpen(true)
-    }
-    document.addEventListener('keydown', escape)
-    return () => document.removeEventListener('keydown', escape)
-  }, [])
-
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
   const shareContext = useMemo(
     () => ({

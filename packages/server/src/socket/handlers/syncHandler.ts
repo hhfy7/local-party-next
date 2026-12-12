@@ -10,13 +10,7 @@ import { invalidateTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
 import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
-import {
-  MAX_CONTENT_LEN,
-  roomFile,
-  sameFile,
-  formatDuration,
-  isActiveShare,
-} from '@local-party/shared'
+import { roomFile, sameFile, formatDuration } from '@local-party/shared'
 
 function validIdentity(file: FileIdentity) {
   return (
@@ -192,58 +186,5 @@ export function registerSyncHandlers(
       content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
     reply({ success: true })
-  })
-
-  socket.on('send_message', (data, reply) => {
-    if (typeof reply !== 'function') return
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
-    if (
-      !room ||
-      !user ||
-      !data ||
-      typeof data.content !== 'string' ||
-      !data.content.trim() ||
-      typeof data.id !== 'string' ||
-      !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
-    ) {
-      reply({ success: false })
-      return
-    }
-    const id = user.clientId + ':' + data.id
-    const receipts = (room.chatReceipts ??= new Map())
-    const now = Date.now()
-    // Keep acknowledgement IDs beyond the visible history; retries do not duplicate messages.
-    for (const [key, time] of receipts) {
-      if (now - time > 15 * 60_000) receipts.delete(key)
-      else break
-    }
-    if (
-      !receipts.has(id) &&
-      !room.messages.some(message => message.id === id)
-    ) {
-      receipts.set(id, now)
-      while (receipts.size > 2048)
-        receipts.delete(receipts.keys().next().value!)
-      appendMessage(
-        io,
-        room,
-        {
-          type: 'text',
-          memberId: user.clientId,
-          username: user.username,
-          content: data.content.trim().substring(0, MAX_CONTENT_LEN),
-        },
-        id,
-      )
-    }
-    reply({ success: true })
-  })
-
-  socket.on('clear_chat_history', () => {
-    const room = currentRoom()
-    if (!room || room.hostId !== socket.id) return
-    room.messages = room.messages.filter(isActiveShare)
-    io.to(room.id).emit('chat_cleared')
   })
 }

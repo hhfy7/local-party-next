@@ -6,7 +6,7 @@ import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Brand, Button, fieldClass } from '@/components/ui/CinemaUI'
 import { useAppStore } from '@/stores/useAppStore'
 import { clearLastRoom, getLastRoom, getNickname } from '@/utils/storage'
-import { Appearance } from './Appearance'
+import { RoomAppearance } from './RoomAppearance'
 import { useScene } from './screeningScenes'
 import { DiagnosticNotice } from './DiagnosticNotice'
 import { parseRoomLink, roomPath } from './roomLink'
@@ -114,7 +114,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     <main className="cinema-home">
       <header className="cinema-topbar">
         <Brand />
-        <Appearance />
+        <RoomAppearance />
       </header>
       <div className="home-split">
         <section className="entry-art">
