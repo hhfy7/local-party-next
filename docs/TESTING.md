@@ -33,12 +33,12 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 ## 管理与存储回归
 
 - [管理页](../e2e/specs/admin.spec.ts)验证匿名拒绝、写操作来源、登录和退出、无观影连接、刷新和窄屏返回、断网禁用关房、关房响应丢失后只读查询、两端退出与旧邀请失效。四个浏览器上下文先入房播放，模拟单个解码器等待，再打开管理页查异常与恢复。另以 132 MiB 影片在两人接收、一人排队时关房，核对四端退出、三笔取消和排队成员未被递补。
-- [服务端](../packages/server/src/__tests__/unit/admin.test.ts)覆盖独占、版本不匹配、模拟时间清理、同号新场、同数量换人或重试、两笔传输加一笔排队时并发关房、写入失败及恢复。播放器和接收端分别用受控时钟验证缓冲、纠偏、补报和写入停滞的边界。
+- [服务端](../packages/server/src/__tests__/unit/admin.test.ts)覆盖独占、版本 1 原地升级保留旧事件、版本不匹配、倍速与反馈过期时的房主进度、模拟时间清理、同号新场、同数量换人或重试、两笔传输加一笔排队时并发关房、写入失败及恢复。播放器和接收端分别用受控时钟验证缓冲、纠偏、补报和写入停滞的边界。
 - [生产恢复探针](../e2e/smoke/database.mjs)在关房意图提交后直接结束子进程。重开原库后核对实际结束时间未知、操作未确认，再备份、恢复到新文件并重复核对。单独执行用 `pnpm build && node e2e/smoke/database.mjs`。
 
 ## 哔哩哔哩点播
 
-[服务端单测](../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片和并发刷新。[播放器单测](../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。`pnpm test online-video` 从正常选片入口运行[浏览器回归](../e2e/specs/online-video.spec.ts)。Playwright 的测试服务预加载[平台响应样本](../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。双端用例还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、视频 ID 和播放地址。
+[服务端单测](../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。`pnpm test online-video` 从正常选片入口运行[浏览器回归](../e2e/specs/online-video.spec.ts)。Playwright 的测试服务预加载[平台响应样本](../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。双端用例还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、视频 ID 和播放地址。`pnpm test online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后的匿名历史。
 
 可选真实网络验收在 `pnpm build` 后运行 `node e2e/smoke/bilibili.mjs`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从粘贴视频链接开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mjs https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
 

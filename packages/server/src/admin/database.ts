@@ -57,9 +57,18 @@ export function database(file: string) {
             operation TEXT PRIMARY KEY, sessionId TEXT, at INTEGER, reason TEXT, people INTEGER, tasks INTEGER, result TEXT
           );
           CREATE INDEX actions ON operations(sessionId);
-          PRAGMA user_version=1;
         `)
-      } else if (version !== 1) throw Error('数据库版本不匹配')
+      } else if (version !== 1 && version !== 2) throw Error('数据库版本不匹配')
+      // Extend the event log in place. Existing rows keep NULL (not observed).
+      if (version !== 2)
+        db.exec(`
+        ALTER TABLE events ADD COLUMN source TEXT;
+        ALTER TABLE events ADD COLUMN phase TEXT;
+        ALTER TABLE events ADD COLUMN result TEXT;
+        ALTER TABLE events ADD COLUMN elapsed INTEGER;
+        ALTER TABLE events ADD COLUMN error TEXT;
+        PRAGMA user_version=2;
+      `)
       const now = Date.now()
       db.exec(`UPDATE operations SET result='unknown' WHERE result='pending';
                UPDATE tasks SET status='interrupted' WHERE status NOT IN ${terminal};`)
@@ -88,7 +97,7 @@ export function database(file: string) {
     if (result.changes) {
       if (e)
         db.prepare(
-          'INSERT INTO events(sessionId,at,member,kind,outcome,taskId,step) VALUES(?,?,?,?,?,?,?)',
+          'INSERT INTO events(sessionId,at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
         ).run(
           s.sessionId,
           e.at,
@@ -97,6 +106,11 @@ export function database(file: string) {
           e.outcome,
           e.taskId ?? null,
           e.step ?? null,
+          e.source ?? null,
+          e.phase ?? null,
+          e.result ?? null,
+          e.elapsed ?? null,
+          e.error ?? null,
         )
       if (t)
         db.prepare(
@@ -130,6 +144,11 @@ export function database(file: string) {
       .prepare(
         `SELECT ${columns},
       (SELECT group_concat(DISTINCT kind) FROM events WHERE sessionId=s.sessionId AND kind IN (${problems.map(() => '?').join(',')})) issues,
+      (SELECT group_concat(DISTINCT source) FROM events WHERE sessionId=s.sessionId AND kind='media') sources,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='media') selections,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source='bilibili' AND outcome='started') loadFailures,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source='bilibili' AND outcome='recovered') loadRecovered,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='sourceFailed') sourceFailures,
       (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId) total,
       (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId AND status='completed') completed
       FROM sessions s WHERE reason IS NOT NULL AND COALESCE(ended,discovered)>=? AND COALESCE(ended,discovered)<?
@@ -156,9 +175,10 @@ export function database(file: string) {
         .get(id) ?? null
     return {
       rows: rows.slice(0, 50).map(
-        ({ issues, ...row }) =>
+        ({ issues, sources, ...row }) =>
           ({
             ...row,
+            sources: sources ? String(sources).split(',') : [],
             problems: issues ? (String(issues).split(',') as Problem[]) : [],
           }) as HistoryRow,
       ),
@@ -168,7 +188,7 @@ export function database(file: string) {
         ? []
         : db
             .prepare(
-              'SELECT at,member,kind,outcome,taskId,step FROM events WHERE sessionId=? ORDER BY seq',
+              'SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error FROM events WHERE sessionId=? ORDER BY seq',
             )
             .all(id),
       tasks: !selected
@@ -197,7 +217,7 @@ export function database(file: string) {
       case 'cleanup':
         return transaction(() => cleanup(Date.now()))
       case 'probe':
-        return transaction(() => db.exec('PRAGMA user_version=1'))
+        return transaction(() => db.exec('PRAGMA user_version=2'))
       case 'create':
         return transaction(() => {
           const s = request.change.session

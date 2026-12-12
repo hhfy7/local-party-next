@@ -7,6 +7,7 @@ import type {
   VideoCandidate,
 } from '@local-party/shared'
 import { parseVideoLink } from '@local-party/shared/videoLinks'
+import { PlatformWindow } from '../../admin/sourceQuality'
 import { screening } from '../../admin/screening'
 import { identifyVideo } from '../../sources/registry'
 import { registerSourceHandlers } from '../../socket/handlers/sourceHandler'
@@ -299,6 +300,10 @@ describe('在线选片权限与版本', () => {
     const selecting = owner.request('select_video', await identify())
     room.hostId = 'guest'
     expect(await selecting).toMatchObject({ code: 'invalid_media' })
+    expect(screening(room).live(false).attempt).toBeUndefined()
+    expect(screening(room).events.some(e => e.kind === 'sourceFailed')).toBe(
+      false,
+    )
     expect(room.media.source?.kind).toBe('file')
   })
   it('同一故障共用一次刷新，旧地址复用最新结果，过期请求不会回写新片', async () => {
@@ -325,6 +330,150 @@ describe('在线选片权限与版本', () => {
     const late = owner.request('refresh_stream', { revision, version: 2 })
     resetMedia(room, { kind: 'file', file: film })
     expect(await late).toMatchObject({ code: 'invalid_media' })
+    expect(
+      screening(room).events.filter(e => e.phase === 'refresh'),
+    ).toHaveLength(1)
     expect(room.media.source?.kind).toBe('file')
+  })
+})
+
+it('识别失败和换片失败与当前放映隔离，过时响应不产生失败记录', async () => {
+  const { owner, room, fetch, identify } = setup()
+  const s = screening(room)
+  const choice = await identify()
+  expect(s.live(false).attempt).toMatchObject({
+    phase: 'identify',
+    result: 'ok',
+  })
+  await owner.request('select_video', choice)
+  expect(s.live(false).attempt).toBeUndefined()
+  const current = s.live(false).playback
+  expect(current).toMatchObject({
+    part: 2,
+    source: 'bilibili',
+    estimated: true,
+    duration: 21,
+    identifyMs: expect.any(Number),
+    resolveMs: expect.any(Number),
+  })
+  owner.send('online_ready', { revision: room.media.revision, duration: 23 })
+  expect(s.live(false).playback).toMatchObject({
+    duration: 23,
+    estimated: false,
+  })
+  fetch.mockRejectedValueOnce(
+    new DOMException('sensitive text', 'TimeoutError'),
+  )
+  await owner.request('identify_video', link)
+  expect(s.live(false)).toMatchObject({
+    attempt: { phase: 'identify', result: 'timeout' },
+    attention: false,
+  })
+  const another = await identify()
+  fetch.mockResolvedValueOnce(json({ format: 'dash' }))
+  await owner.request('select_video', another)
+  expect(s.live(false)).toMatchObject({
+    attempt: { phase: 'resolve', result: 'unsupported' },
+    playback: { part: 2, duration: 23 },
+    attention: false,
+  })
+  expect(JSON.stringify(s.live(false))).not.toMatch(
+    /sensitive|开场|结束|短片|BV1PnnK61E6r|bilivideo|vd_source|videoId|https:/,
+  )
+  fetch.mockRejectedValueOnce(new Error('late'))
+  const late = owner.request('identify_video', link)
+  const next = identify()
+  await Promise.all([late, next])
+  expect(s.events.filter(e => e.kind === 'sourceFailed')).toHaveLength(2)
+  expect(s.events.filter(e => e.kind === 'media')).toHaveLength(1)
+})
+
+it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟到和原始错误', async () => {
+  vi.useFakeTimers()
+  const { room, owner, member, guest, identify } = setup()
+  await owner.request('select_video', await identify())
+  const s = screening(room)
+  const revision = room.media.revision
+  owner.send('playback_command', {
+    revision,
+    state: 'playing',
+    timestamp: 8,
+    kind: 'play',
+    rate: 1,
+  })
+  member.send('update_follow_state', 'following')
+  const base = { revision, sessionId: s.id, seq: 1 }
+  const retry = {
+    ...base,
+    kind: 'stream',
+    state: 'retry',
+    error: 'decode',
+  } as const
+  s.report(guest, retry)
+  expect(s.live(false).members[1].recovery).toBeUndefined()
+  member.send('online_ready', { revision, duration: null })
+  s.report(guest, { ...retry, revision: revision - 1 })
+  s.report(guest, { ...retry, error: 'https://private' as 'decode' })
+  expect(s.live(false).members[1].error).toBeUndefined()
+  s.report(guest, { ...retry, state: 'refreshing' })
+  s.report(guest, { ...retry, state: 'decoding' })
+  expect(s.live(false).members[1]).toMatchObject({
+    recovery: 'decoding',
+    error: 'decode',
+    ready: false,
+  })
+  vi.advanceTimersByTime(8000)
+  member.send('online_ready', { revision, duration: 22 })
+  expect(s.events[s.events.length - 1]).toMatchObject({
+    kind: 'playError',
+    outcome: 'recovered',
+    elapsed: 8000,
+  })
+  expect(s.live(false).members[1].recovery).toBeUndefined()
+  expect(s.summary.together).toBeNull()
+  vi.advanceTimersByTime(2000)
+  s.report(guest, { ...base, kind: 'player', issue: null, playing: true })
+  expect(s.events).toContainEqual(
+    expect.objectContaining({ kind: 'resumed', member: 'B', elapsed: 10000 }),
+  )
+  expect(JSON.stringify(s.live(false))).not.toContain('private')
+  member.send('online_ready', { revision, duration: null })
+  s.resetPlayback()
+  expect(s.live(false).members[1].issue).toBe('playError')
+  member.send('online_ready', { revision, duration: 22 })
+  const command = { revision, timestamp: 10, rate: 1 }
+  owner.send('playback_command', { ...command, kind: 'pause', state: 'paused' })
+  vi.advanceTimersByTime(60000)
+  owner.send('playback_command', { ...command, kind: 'play', state: 'playing' })
+  s.report(guest, { ...base, kind: 'player', issue: null, playing: true })
+  expect(s.events.filter(e => e.kind === 'resumed')).toHaveLength(1)
+})
+
+it('近十分钟按请求计次，受影响场次与成员去重，窗口外不保留样本', () => {
+  const window = new PlatformWindow()
+  const start = 6000000
+  window.request('s1', 'identify', 'ok', start)
+  window.request('s1', 'resolve', 'timeout', start)
+  window.request('s1', 'resolve', 'timeout', start + 60000)
+  window.request('s2', 'resolve', 'unsupported', start + 60000)
+  window.failed('s1:B', start)
+  window.failed('s1:B', start + 120000)
+  window.recovered(1300, start)
+  window.recovered(2700, start + 120000)
+  const stats = window.read(start + 120000)
+  expect(stats.requests).toMatchObject([
+    { phase: 'identify', total: 1, failed: 0, lastSuccess: start },
+    { phase: 'resolve', total: 3, failed: 3, affected: 2 },
+    { phase: 'refresh', total: 0 },
+  ])
+  expect(stats).toMatchObject({
+    affectedMembers: 1,
+    recoveries: 2,
+    meanRecoveryMs: 2000,
+  })
+  expect(window.read(start + 600000).requests[0].total).toBe(0)
+  expect(window.read(start + 720000)).toMatchObject({
+    affectedMembers: 0,
+    recoveries: 0,
   })
 })

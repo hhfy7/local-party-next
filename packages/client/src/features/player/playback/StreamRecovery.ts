@@ -4,6 +4,7 @@ import type {
 } from '@local-party/shared'
 import type { Socket } from 'socket.io-client'
 import { matchesRoomVideo, type OnlineSession } from '../videoIdentity'
+import { report } from '@/features/room/diagnostics'
 import { useAppStore } from '@/stores/useAppStore'
 
 export type StreamStatus = 'refreshing' | 'failed' | null
@@ -55,7 +56,26 @@ export class StreamRecovery {
     )
   }
 
+  private reportRecovery(state: 'retry' | 'refreshing' | 'decoding') {
+    if (!this.current()) return
+    const code = this.video.error?.code
+    const error =
+      code === 2
+        ? 'network'
+        : code === 3
+          ? 'decode'
+          : code === 4
+            ? 'format'
+            : undefined
+    report(
+      { kind: 'stream', state, error },
+      useAppStore.getState().media.revision,
+    )
+  }
+
   private setStatus(status: StreamStatus) {
+    if (status)
+      this.reportRecovery(status === 'failed' ? 'retry' : 'refreshing')
     this.status = status
     if (
       !this.disposed &&
@@ -123,6 +143,7 @@ export class StreamRecovery {
         return this.setStatus('failed')
       this.version = result.stream.version
       this.loading = true
+      this.reportRecovery('decoding')
       this.video.src = result.stream.url
     } catch {
       if (!this.disposed) this.setStatus('failed')

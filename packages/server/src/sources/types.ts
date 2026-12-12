@@ -18,7 +18,10 @@ export interface VideoDetails {
   parts: { part: VideoPart; resolve: () => Promise<string> }[]
 }
 
-export type VideoResolver = (url: URL) => Promise<VideoDetails>
+export type VideoResolver = (
+  url: URL,
+  onRequest?: () => void,
+) => Promise<VideoDetails>
 
 export interface IdentifiedVideo extends VideoDetails {
   provider: VideoCandidate['provider']
