@@ -19,6 +19,8 @@ pnpm dev
 
 ## 单容器部署
 
+首次配置时，在宿主机的项目根目录执行 `cp -n .env.example .env`，将[模板](.env.example)复制为 `.env`。编辑与 `docker-compose.yml` 同级的 `.env`，Compose 启动时会自动读取。用 `LP_DATA_DIR` 指定 SQLite 的存储目录，用 `LP_BIND_ADDRESS` 指定发布 3000 端口的地址。示例和生效方式见[宿主机配置](docs/DEPLOYMENT_GUIDE.md#宿主机配置)。
+
 本机在根目录执行 `TAG=local docker compose up -d --build --wait`，打开 [放映室](http://localhost:3000/local-party/)。一个 Node.js 进程提供前端页面和房间服务，应用文件只有 `app.cjs` 和 `public/`。推送到 `master` 并通过检查后，服务器拉取同一提交再构建镜像。原双容器环境先按[首次切换说明](docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)操作。
 
 ## 管理与场次记录
