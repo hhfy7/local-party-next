@@ -115,7 +115,12 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
   const { url } = await host.createRoom('房主用户')
   const guest = await browser.newPage()
   try {
-    await Promise.all([serveVideo(guest), serveVideo(page)])
+    let requests = 0
+    await guest.route(cdn, route => {
+      requests++
+      return serveRange(route)
+    })
+    await serveVideo(page)
     await new RoomHelper(guest).joinRoom(url, '成员甲')
     await expect(
       guest.getByRole('button', { name: '粘贴视频链接' }),
@@ -128,6 +133,7 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
     await expect(guest.locator('video')).toHaveCount(0)
     await page.getByRole('button', { name: '放入房间' }).click()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
+    expect(requests).toBe(1)
     const main = page.locator('video')
     const other = guest.locator('video')
     await expect(other).toHaveAttribute('src', /bilivideo\.com\/102\//)
@@ -270,6 +276,85 @@ test('手机首帧时长晚到、普通播放受限，房主前后跳转仍能�
     ).toBeDisabled()
   } finally {
     await guest.close()
+  }
+})
+
+test('暂停后手机入房，自动或点击加载画面，保持静音暂停并跟上最新进度', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  await serveVideo(page)
+  await identify(page)
+  await page.getByRole('button', { name: '放入房间' }).click()
+  await expect(page.getByText('1/1 可播放')).toBeVisible()
+  const skip = page.getByRole('button', { name: '前进 10 秒' })
+  await skip.click()
+  await expect(page.getByText('房间已暂停')).toBeVisible()
+
+  const join = async (name: string, blockFirstLoad: boolean) => {
+    const guest = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    })
+    await serveVideo(guest)
+    await guest.addInitScript(block => {
+      // Simulate a browser ignoring preload="auto". Keep real playback and
+      // decoding, but require a second, explicit load on one of the phones.
+      const proto = HTMLVideoElement.prototype
+      const setAttribute = proto.setAttribute
+      proto.setAttribute = function (key, value) {
+        setAttribute.call(this, key, key === 'preload' ? 'none' : value)
+      }
+      const load = proto.load
+      proto.load = function () {
+        if (block) {
+          block = false
+          return
+        }
+        load.call(this)
+      }
+      document.addEventListener(
+        'play',
+        () => {
+          document.body.dataset.played = 'true'
+        },
+        true,
+      )
+    }, blockFirstLoad)
+    await new RoomHelper(guest).joinRoom(url, name, true)
+    return guest
+  }
+  const automatic = await join('自动加载', false)
+  const manual = await join('手动加载', true)
+  try {
+    const load = manual.getByRole('button', { name: '点击加载画面' })
+    await expect(load).toBeVisible()
+    await expect(manual.getByText('房主已暂停 · 00:10')).toBeVisible()
+    await expect(page.getByText('2/3 可播放')).toBeVisible()
+    await expect(automatic.locator('video')).toHaveJSProperty('currentTime', 10)
+    await skip.click()
+    await expect(manual.getByText('房主已暂停 · 00:20')).toBeVisible()
+    await load.tap()
+    await expect(load).toBeHidden()
+    await expect(page.getByText('3/3 可播放')).toBeVisible()
+    for (const peer of [page, automatic, manual]) {
+      const video = peer.locator('video')
+      await expect(video).toHaveJSProperty('currentTime', 20)
+      await expect(video).toHaveJSProperty('paused', true)
+      await expect(peer.locator('body')).not.toHaveAttribute(
+        'data-played',
+        'true',
+      )
+    }
+    await expect(page.getByText('临时暂停')).toHaveCount(0)
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    for (const guest of [automatic, manual])
+      await expect(guest.locator('video')).toHaveJSProperty('paused', false)
+  } finally {
+    await automatic.close()
+    await manual.close()
   }
 })
 

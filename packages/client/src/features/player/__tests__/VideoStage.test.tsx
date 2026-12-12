@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createRef, type ComponentProps } from 'react'
+import { emptyMedia } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { VideoStage } from '../VideoStage'
@@ -207,6 +208,59 @@ it('本地解码失败可重新选片，旧错误不带入新片，在线故障�
   })
   fireEvent.error(props.ref.current!)
   expect(screen.queryByRole('button', { name: '重新选择' })).toBeNull()
+})
+
+it('暂停进房遇到慢网络时延后提示，点击只加载本机，换片不保留旧提示', () => {
+  const url = 'https://test.bilivideo.com/movie.mp4'
+  useAppStore.setState({
+    connected: true,
+    hostId: 'other',
+    media: {
+      ...emptyMedia(1),
+      source: {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'bilibili', name: '哔哩哔哩' },
+        videoId: 'BV1WJyFzvEzD',
+        title: '影片',
+        part: { id: 'p1', label: 'P1', durationSeconds: 720 },
+        stream: { url, version: 1 },
+      },
+      playback: {
+        revision: 1,
+        sequence: 1,
+        lastSeek: null,
+        state: 'paused',
+        kind: 'pause',
+        timestamp: 306,
+        rate: 1,
+        sampledAt: Date.now(),
+      },
+    },
+  })
+  const { video, play, props, renderState } = mount({
+    videoUrl: url,
+    onlineKey: 'first',
+  })
+  const load = vi.spyOn(video, 'load').mockImplementation(() => {})
+  Object.defineProperty(video, 'networkState', {
+    value: HTMLMediaElement.NETWORK_LOADING,
+  })
+  act(() => vi.advanceTimersByTime(14999))
+  expect(screen.queryByText('点击加载画面')).toBeNull()
+  act(() => vi.advanceTimersByTime(1))
+  expect(screen.getByText('房主已暂停 · 05:06')).toBeVisible()
+  expect(load).not.toHaveBeenCalled()
+  fireEvent.click(button('点击加载画面'))
+  expect(button('正在加载画面…')).toBeDisabled()
+  expect(load).toHaveBeenCalledOnce()
+  expect(play).not.toHaveBeenCalled()
+  expect(props.triggerResync).not.toHaveBeenCalled()
+  renderState({ onlineKey: 'second' })
+  expect(screen.queryByText('房主已暂停 · 05:06')).toBeNull()
+  fireEvent.loadedData(props.ref.current!)
+  act(() => vi.advanceTimersByTime(16000))
+  expect(screen.queryByText('点击加载画面')).toBeNull()
 })
 
 it('空格只切换当前画面，按键修饰及控件上的按键不会误触播放，暂停后控制栏恢复', async () => {
