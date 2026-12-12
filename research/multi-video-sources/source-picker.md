@@ -4,7 +4,7 @@
 
 **建议的交互**　识别只生成房主能看到的候选影片。确认「放入房间」或「确认换片」才更改全房影片。一次识别就能看到结果，不要求预选平台。更换已经播放的影片会清除字幕并从零暂停，单独确认能避免一次粘贴错误中断全员。
 
-[打开交互稿](source-picker.html) · [现有放映室设计](../DESIGN.md) · [技术证据](bilibili/README.md)
+[多视频源调研](README.md) · [打开交互稿](source-picker.html) · [现有放映室设计](../../DESIGN.md) · [哔哩哔哩复测](bilibili/README.md)
 
 ## 先试三个场景
 
@@ -70,16 +70,16 @@
 
 ## 对照 work 的实现边界
 
-| 当前入口                                                                                                                                                                                                               | 后续改造点                                                                                                                                             |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [候场](../packages/client/src/features/player/VideoEmptyState.tsx)、[媒体工具](../packages/client/src/features/player/VideoActions.tsx)、[房间页](../packages/client/src/pages/RoomPage.tsx)                           | 复用同一选片表单和草稿状态。保留本地快速选片。把字幕权限与文件分享资格分开                                                                             |
-| [媒体模型](../packages/shared/src/types.ts)、[同步处理](../packages/server/src/socket/handlers/syncHandler.ts)、[房间快照](../packages/server/src/state/media.ts)                                                      | 房间使用带类型的媒体身份。本地继续 SHA-256 和大小，线上用平台、稳定视频 ID 和分集 ID。不要拿 URL 充当文件哈希。保持 revision 和 sequence，另设地址版本 |
-| [播放舞台](../packages/client/src/features/player/VideoStage.tsx)、[同步钩子](../packages/client/src/features/player/useVideoSync.ts)、[控制器](../packages/client/src/features/player/playback/PlaybackController.ts) | 当前用 URL 作 React key，换址可能重挂播放器并发送空媒体。换址要保留会话，隔离切换 src 引起的原生暂停等事件，等待 metadata 后定位并恢复                 |
-| [成员](../packages/client/src/features/room/UserItem.tsx)、[移交](../packages/server/src/state/roomMembership.ts)、[字幕](../packages/client/src/features/subtitle/useSubtitle.ts)                                     | 用匹配的媒体身份和当次加载状态判断在线就绪。移交沿用匹配优先、暂停和新 revision 规则。字幕跟随影片，刷新地址保留                                       |
-| [传输](../packages/server/src/socket/handlers/p2pHandler.ts)                                                                                                                                                           | 只有本地文件可以发起传输。真实换片使旧传输失效，清理文件与 Worker 时避免误伤新会话                                                                     |
+| 当前入口                                                                                                                                                                                                                        | 后续改造点                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [候场](../../packages/client/src/features/player/VideoEmptyState.tsx)、[媒体工具](../../packages/client/src/features/player/VideoActions.tsx)、[房间页](../../packages/client/src/pages/RoomPage.tsx)                           | 复用同一选片表单和草稿状态。保留本地快速选片。把字幕权限与文件分享资格分开                                                                             |
+| [媒体模型](../../packages/shared/src/types.ts)、[同步处理](../../packages/server/src/socket/handlers/syncHandler.ts)、[房间快照](../../packages/server/src/state/media.ts)                                                      | 房间使用带类型的媒体身份。本地继续 SHA-256 和大小，线上用平台、稳定视频 ID 和分集 ID。不要拿 URL 充当文件哈希。保持 revision 和 sequence，另设地址版本 |
+| [播放舞台](../../packages/client/src/features/player/VideoStage.tsx)、[同步钩子](../../packages/client/src/features/player/useVideoSync.ts)、[控制器](../../packages/client/src/features/player/playback/PlaybackController.ts) | 当前用 URL 作 React key，换址可能重挂播放器并发送空媒体。换址要保留会话，隔离切换 src 引起的原生暂停等事件，等待 metadata 后定位并恢复                 |
+| [成员](../../packages/client/src/features/room/UserItem.tsx)、[移交](../../packages/server/src/state/roomMembership.ts)、[字幕](../../packages/client/src/features/subtitle/useSubtitle.ts)                                     | 用匹配的媒体身份和当次加载状态判断在线就绪。移交沿用匹配优先、暂停和新 revision 规则。字幕跟随影片，刷新地址保留                                       |
+| [传输](../../packages/server/src/socket/handlers/p2pHandler.ts)                                                                                                                                                                 | 只有本地文件可以发起传输。真实换片使旧传输失效，清理文件与 Worker 时避免误伤新会话                                                                     |
 
 ## 尚未完成的验证
 
 - 现有房间使用了占位文件，正式协议仍需测试真实身份、换源期间旧命令、房主移交、重连和撤销；无权成员不得自行换片。在线与本地反复切换不能丢失新快照或误触 P2P。
 - 不同公网、真实手机、完整长片和多人并发尚缺证据。首播、未缓冲跳转、单端恢复、双端恢复分别验收，不能用解析成功率替代。
-- 交互稿只验证输入、识别结果、换片与失败反馈。正式 UI 仍应在现有主题、短屏、软键盘、无障碍和真实媒体权限下验证。相关基线见[测试说明](../docs/TESTING.md)。
+- 交互稿只验证输入、识别结果、换片与失败反馈。正式 UI 仍应在现有主题、短屏、软键盘、无障碍和真实媒体权限下验证。相关基线见[测试说明](../../docs/TESTING.md)。
