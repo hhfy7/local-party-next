@@ -13,7 +13,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { Dialog } from '@/components/ui/Dialog'
 import { formatFileSize } from '@/utils/fileHelpers'
-import { matchesRoomVideo } from '@/features/player/videoIdentity'
+import { roomFile, sameFile, type MediaSource } from '@local-party/shared'
 import { useRoomLogic } from '@/features/room/useRoomLogic'
 import {
   useFileHandler,
@@ -147,7 +147,13 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const leave = useAppStore(s => s.leaveRoom)
   const videoRef = useRef<HTMLVideoElement>(null)
   const layoutRef = useRef<HTMLElement>(null)
-  const hostFile = useAppStore(s => s.media.file)
+  const hostFile = useAppStore(s => roomFile(s.media))
+  const online = useAppStore(s =>
+    s.media.source?.kind === 'online' ? s.media.source : null,
+  )
+  const onlineRevision = useAppStore(s =>
+    s.media.source?.kind === 'online' ? s.media.revision : undefined,
+  )
   const isHost = useAppStore(
     s => !!s.currentUser && s.currentUser.id === s.hostId,
   )
@@ -165,23 +171,36 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     handleInputSelect,
     restoreCachedVideo,
     pickFile,
-    videoUrl,
+    videoUrl: localUrl,
     setVideoFile,
   } = useFileHandler(roomId)
-  const { followState, triggerResync } = useVideoSync(
-    videoRef,
-    videoUrl,
-    fileIdentity,
+  useEffect(
+    () =>
+      useAppStore.subscribe((state, previous) => {
+        if (
+          state.media.source?.kind === 'online' &&
+          state.media.source !== previous.media.source
+        )
+          cancelVerification()
+      }),
+    [cancelVerification],
   )
+  const identity = useMemo<MediaSource | null>(
+    () => online ?? (fileIdentity && { kind: 'file', file: fileIdentity }),
+    [online, fileIdentity],
+  )
+  const videoUrl = online?.stream.url ?? localUrl
+  const { followState, triggerResync, streamStatus, retryStream } =
+    useVideoSync(videoRef, localUrl, identity)
   const { subtitle, handleUploadSubtitle, removeSubtitle } =
-    useSubtitle(fileIdentity)
+    useSubtitle(identity)
   const receiveFile = useCallback(
     ({ file, identity, release }: ReceivedVideo) => {
       void setVideoFile(file, true, identity, release)
     },
     [setVideoFile],
   )
-  const p2p = useP2PManager(receiveFile, videoUrl, getGeneration)
+  const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
   // Android resizes the layout viewport, while iOS may only resize its visual viewport.
   useEffect(() => {
@@ -225,7 +244,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     return () => document.removeEventListener('keydown', escape)
   }, [])
 
-  const canShare = !!fileIdentity && matchesRoomVideo(fileIdentity, hostFile)
+  const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
   const shareContext = useMemo(
     () => ({
       p2p,
@@ -263,13 +282,14 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
         file.type.startsWith('video/') ||
         VIDEO_EXTENSIONS.some(ext => name.endsWith(ext))
       ) {
+        if (online && !isHost) return toast.error('只有房主可以更换在线影片')
         if (p2p.actions.hasActive()) {
           setDroppedFile(file)
           setConfirmation('drop')
         } else void setVideoFile(file)
       } else toast.error('不支持的文件格式')
     },
-    [handleUploadSubtitle, setVideoFile, p2p.actions],
+    [handleUploadSubtitle, setVideoFile, p2p.actions, online, isHost],
   )
 
   const requiredVideo =
@@ -277,7 +297,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     !isReading &&
     !verificationFailed &&
     hostFile &&
-    !matchesRoomVideo(fileIdentity, hostFile)
+    !sameFile(fileIdentity, hostFile)
       ? hostFile.fileName
       : undefined
   return (
@@ -292,11 +312,22 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
           className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
         >
           <section className="cinema-main flex min-w-0 flex-col md:flex-1">
-            <div className="stage-heading">
+            <div className="stage-heading" data-online={!!online}>
               <div className="stage-filename">
                 <ControlIcon name="film" />
-                <h1 className="truncate">{fileObject?.name || '候场'}</h1>
-                {fileObject && <small>{formatFileSize(fileObject.size)}</small>}
+                <h1 className="truncate" title={online?.title}>
+                  {online?.title || fileObject?.name || '候场'}
+                </h1>
+                {online ? (
+                  <small
+                    className="max-w-[45%] truncate"
+                    title={online.part.label}
+                  >
+                    {online.provider.name} · {online.part.label}
+                  </small>
+                ) : (
+                  fileObject && <small>{formatFileSize(fileObject.size)}</small>
+                )}
               </div>
               <button
                 type="button"
@@ -312,6 +343,9 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             <VideoStage
               ref={videoRef}
               videoUrl={videoUrl}
+              onlineRevision={onlineRevision}
+              streamStatus={streamStatus}
+              retryStream={retryStream}
               requiredVideo={requiredVideo}
               isReading={isReading}
               verificationFraction={
@@ -407,6 +441,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
           id="hidden-file-input"
           type="file"
           accept="video/*"
+          disabled={!!online && !isHost}
           onChange={handleInputSelect}
           className="hidden"
         />

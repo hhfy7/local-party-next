@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FileIdentity, PlaybackSnapshot } from '@local-party/shared'
+import type {
+  FileIdentity,
+  PlaybackSnapshot,
+  OnlineVideo,
+} from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { PlaybackController } from './PlaybackController'
 import { correction, targetTime } from './syncPolicy'
@@ -12,7 +16,17 @@ const file: FileIdentity = {
 const other = { ...file, fileHash: 'b'.repeat(64) }
 const self = { id: 'self', username: '我', clientId: 'member', roomId: 'room' }
 
+const online: OnlineVideo = {
+  kind: 'online',
+  provider: { id: 'bilibili', name: '哔哩哔哩' },
+  videoId: 'BV1B7411m7LV',
+  title: '短片',
+  part: { id: 'p2', label: 'P2', durationSeconds: 100 },
+  stream: { url: 'https://test.bilivideo.com/a.mp4', version: 1 },
+}
+
 class Media extends EventTarget {
+  src = ''
   readyState = 1
   duration = 100
   currentTime = 0
@@ -53,7 +67,7 @@ function snapshot(
 let controller: PlaybackController | undefined
 function setup(
   host = false,
-  identity = file,
+  source?: OnlineVideo,
   initial = snapshot(0, 'restore', 0, true),
 ) {
   const socket = {
@@ -70,16 +84,23 @@ function setup(
     connected: true,
     currentUser: self,
     hostId: host ? self.id : 'host',
-    media: { revision: 1, file, playback: initial, subtitle: null },
+    media: {
+      revision: 1,
+      source: source ?? { kind: 'file', file },
+      playback: initial,
+      subtitle: null,
+    },
     playbackReceivedAt: performance.now(),
   })
   const video = new Media()
   const manual = vi.fn()
+  const streamStatus = vi.fn()
   controller = new PlaybackController(
     video as unknown as HTMLVideoElement,
-    identity,
+    source ?? { kind: 'file', file },
     useAppStore.getState().socket!,
     manual,
+    streamStatus,
   )
   controller.start()
   const update = (playback: PlaybackSnapshot) =>
@@ -87,7 +108,7 @@ function setup(
       media: { ...state.media, playback },
       playbackReceivedAt: performance.now(),
     }))
-  return { video, socket, manual, update, controller }
+  return { video, socket, manual, update, controller, streamStatus }
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -118,7 +139,7 @@ describe('播放快照和媒体控制', () => {
     useAppStore.setState({
       media: {
         revision: 2,
-        file: other,
+        source: { kind: 'file', file: other },
         subtitle: null,
         playback: snapshot(0, 'restore', 0, true, 2),
       },
@@ -277,7 +298,7 @@ describe('播放快照和媒体控制', () => {
     useAppStore.setState({
       media: {
         revision: 2,
-        file,
+        source: { kind: 'file', file },
         playback: snapshot(0, 'restore', 29, true, 2),
         subtitle: null,
       },
@@ -383,4 +404,132 @@ it('成员正在解码目标时心跳不重新定位，下一条离散跳转仍�
   expect(video.currentTime).toBeCloseTo(35, 1)
   update(snapshot(3, 'seek', 20, false))
   expect(video.currentTime).toBeCloseTo(20, 1)
+})
+
+describe('在线影片换址', () => {
+  const replacement = {
+    success: true,
+    stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
+  }
+  it('首帧才报告就绪，换址期间隔离原生事件，成员按最近一次命令定位', async () => {
+    const { video, socket, update, manual, streamStatus } = setup(false, online)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'online_ready',
+      expect.anything(),
+    )
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
+    expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+      revision: 1,
+      duration: 100,
+    })
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    expect(video.src).toBe(replacement.stream.url)
+    expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+    video.dispatchEvent(new Event('pause'))
+    video.dispatchEvent(new Event('seeking'))
+    video.dispatchEvent(new Event('ratechange'))
+    update(snapshot(2, 'seek', 52, true))
+    expect(video.currentTime).toBe(0)
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(52)
+    expect(manual).toHaveBeenLastCalledWith('following')
+    video.dispatchEvent(new Event('error'))
+    expect(streamStatus).toHaveBeenLastCalledWith('failed')
+    expect(
+      socket.emitWithAck.mock.calls.filter(
+        ([event]) => event === 'refresh_stream',
+      ),
+    ).toHaveLength(1)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'update_media',
+      expect.anything(),
+    )
+  })
+  it('房主故障先等待，加载后恢复跳转目标、播放意图和倍速', async () => {
+    const { video, socket } = setup(true, online)
+    await video.play()
+    video.playbackRate = 1.75
+    video.currentTime = 60
+    video.seeking = true
+    video.dispatchEvent(new Event('seeking'))
+    socket.emit.mockClear()
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    video.currentTime = 0
+    video.playbackRate = 1
+    video.pause()
+    vi.advanceTimersByTime(2500)
+    expect(socket.emit).toHaveBeenCalledWith(
+      'playback_command',
+      expect.objectContaining({
+        kind: 'waiting',
+        state: 'waiting',
+        timestamp: 60,
+        rate: 1.75,
+      }),
+    )
+    video.dispatchEvent(new Event('loadedmetadata'))
+    video.dispatchEvent(new Event('seeked'))
+    await Promise.resolve()
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'playback_command',
+      expect.objectContaining({
+        kind: 'restore',
+        state: 'playing',
+        timestamp: 60,
+        rate: 1.75,
+      }),
+    )
+    expect(
+      socket.emit.mock.calls.filter(([event]) => event === 'playback_command'),
+    ).toHaveLength(2)
+  })
+  it('已脱离成员保留个人位置与速度，追赶后再按房间快照播放', async () => {
+    const { video, socket, update, controller, manual } = setup(false, online)
+    video.currentTime = 24
+    video.playbackRate = 0.75
+    video.dispatchEvent(new Event('seeking'))
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    video.currentTime = 0
+    video.playbackRate = 1
+    update(snapshot(2, 'play', 40, false))
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video).toMatchObject({
+      currentTime: 24,
+      playbackRate: 0.75,
+      paused: true,
+    })
+    expect(manual).toHaveBeenLastCalledWith('local')
+    controller.resync()
+    expect(video).toMatchObject({
+      currentTime: 40,
+      playbackRate: 1,
+      paused: false,
+    })
+  })
+  it('播放地址失效导致的 play 拒绝不会被当成自动播放权限错误', async () => {
+    const { video, manual, update } = setup(false, online)
+    video.play.mockRejectedValueOnce(
+      new DOMException('Source failed', 'NotSupportedError'),
+    )
+    update(snapshot(1, 'play', 1, false))
+    await Promise.resolve()
+    expect(manual).toHaveBeenLastCalledWith('following')
+  })
+  it('换片后丢弃旧请求，不覆盖新播放器', async () => {
+    const { video, socket } = setup(false, online)
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    useAppStore.setState({
+      media: { source: null, revision: 2, playback: null, subtitle: null },
+    })
+    await Promise.resolve()
+    expect(video.src).toBe('')
+  })
 })

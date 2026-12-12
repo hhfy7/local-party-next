@@ -1,0 +1,225 @@
+import { randomUUID } from 'node:crypto'
+import type { Server, Socket } from 'socket.io'
+import type {
+  ClientToServerEvents,
+  Failure,
+  ServerToClientEvents,
+  StreamAddress,
+} from '@local-party/shared'
+import { identifyVideo, SourceError } from '../../sources/bilibili'
+import { roomStore } from '../../state/roomStore'
+import type { RoomState } from '../../state/RoomState'
+import { resetMedia } from '../../state/media'
+import { invalidateTransfers } from '../../state/transferState'
+
+const stale: Failure = {
+  success: false,
+  code: 'invalid_media',
+  error: '影片或选片信息已失效，请重新识别',
+}
+const forbidden: Failure = {
+  success: false,
+  code: 'forbidden',
+  error: '只有当前房主可以选片',
+}
+const busy: Failure = {
+  success: false,
+  code: 'busy',
+  error: '操作频繁，请稍后重试',
+}
+
+function failure(error: unknown): Failure {
+  if (error instanceof SourceError)
+    return { success: false, code: error.code, error: error.message }
+  return {
+    success: false,
+    code: 'source_unavailable',
+    error: '暂时无法获取视频信息，请稍后重试',
+  }
+}
+
+function allow(attempts: number[]) {
+  const now = Date.now()
+  while (attempts.length && attempts[0] <= now - 60_000) attempts.shift()
+  if (attempts.length >= 12) return false
+  attempts.push(now)
+  return true
+}
+
+interface Candidate {
+  id: string
+  room: RoomState
+  revision: number
+  expires: number
+  video: Awaited<ReturnType<typeof identifyVideo>>
+}
+
+export function registerSourceHandlers(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  socket: Socket<ClientToServerEvents, ServerToClientEvents>,
+) {
+  const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
+  let candidate: Candidate | undefined
+  let request = 0
+  let selecting = false
+  const attempts: number[] = []
+
+  socket.on('identify_video', async (input, reply) => {
+    if (typeof reply !== 'function') return
+    const room = currentRoom()
+    if (!room || room.hostId !== socket.id) return reply(forbidden)
+    if (typeof input !== 'string' || !input.trim() || input.length > 2048)
+      return reply({
+        success: false,
+        code: 'invalid_input',
+        error: '请粘贴完整的哔哩哔哩视频链接',
+      })
+    if (selecting || !allow(attempts)) return reply(busy)
+    const generation = ++request
+    const revision = room.media.revision
+    candidate = undefined
+    try {
+      const video = await identifyVideo(input)
+      if (
+        generation !== request ||
+        currentRoom() !== room ||
+        room.hostId !== socket.id ||
+        room.media.revision !== revision
+      )
+        return reply(stale)
+      candidate = {
+        id: randomUUID(),
+        room,
+        revision,
+        expires: Date.now() + 5 * 60_000,
+        video,
+      }
+      reply({
+        success: true,
+        candidate: { candidateId: candidate.id, ...video.info },
+      })
+    } catch (error) {
+      reply(failure(error))
+    }
+  })
+
+  socket.on('select_video', async (data, reply) => {
+    if (typeof reply !== 'function') return
+    const room = currentRoom()
+    if (!room || room.hostId !== socket.id) return reply(forbidden)
+    const choice = candidate
+    if (
+      !choice ||
+      choice.room !== room ||
+      choice.id !== data?.candidateId ||
+      choice.expires <= Date.now() ||
+      choice.revision !== data.revision ||
+      choice.revision !== room.media.revision
+    )
+      return reply(stale)
+    const { info, videoId, streams } = choice.video
+    const part = info.parts.find(p => p.id === data.partId)
+    const getUrl = streams.get(data.partId)
+    if (!part || !getUrl)
+      return reply({
+        success: false,
+        code: 'part_missing',
+        error: '请重新选择分 P',
+      })
+    if (selecting || !allow(attempts)) return reply(busy)
+    selecting = true
+    try {
+      const url = await getUrl()
+      if (
+        currentRoom() !== room ||
+        room.hostId !== socket.id ||
+        room.media.revision !== choice.revision ||
+        choice.expires <= Date.now() ||
+        candidate !== choice
+      )
+        return reply(stale)
+      candidate = undefined
+      invalidateTransfers(io, room.id)
+      resetMedia(room, {
+        kind: 'online',
+        provider: info.provider,
+        videoId,
+        title: info.title,
+        part,
+        stream: { version: 1, url },
+      })
+      room.stream = { resolve: getUrl, attempts: [] }
+      io.to(room.id).emit('media_updated', room.media)
+      for (const user of room.users) io.to(room.id).emit('user_updated', user)
+      reply({ success: true })
+    } catch (error) {
+      reply(failure(error))
+    } finally {
+      selecting = false
+    }
+  })
+
+  socket.on('online_ready', data => {
+    const room = currentRoom()
+    const user = room?.users.find(u => u.id === socket.id)
+    if (
+      !room ||
+      !user ||
+      room.media.source?.kind !== 'online' ||
+      data?.revision !== room.media.revision
+    )
+      return
+    if (data.duration === null) {
+      user.onlinePlayback = { revision: data.revision, status: 'failed' }
+      delete user.videoDuration
+    } else {
+      if (!Number.isFinite(data.duration) || data.duration <= 0) return
+      user.onlinePlayback = { revision: data.revision, status: 'ready' }
+      user.videoDuration = data.duration
+    }
+    io.to(room.id).emit('user_updated', user)
+  })
+
+  socket.on('refresh_stream', async (data, reply) => {
+    if (typeof reply !== 'function') return
+    const room = currentRoom()
+    const source = room?.media.source
+    const session = room?.stream
+    if (
+      !room ||
+      !session ||
+      source?.kind !== 'online' ||
+      data?.revision !== room.media.revision ||
+      !Number.isSafeInteger(data.version) ||
+      data.version < 1 ||
+      data.version > source.stream.version
+    )
+      return reply(stale)
+    if (data.version < source.stream.version)
+      return reply({ success: true, stream: source.stream })
+    const revision = room.media.revision
+    try {
+      if (!session.pending) {
+        if (!allow(session.attempts)) return reply(busy)
+        const pending = session
+          .resolve()
+          .then((url): StreamAddress => {
+            const stream = { version: data.version + 1, url }
+            if (room.media.revision === revision && room.stream === session)
+              source.stream = stream
+            return stream
+          })
+          .finally(() => {
+            if (session.pending === pending) delete session.pending
+          })
+        session.pending = pending
+      }
+      const stream = await session.pending
+      if (currentRoom() !== room || room.media.revision !== revision)
+        return reply(stale)
+      reply({ success: true, stream })
+    } catch (error) {
+      reply(failure(error))
+    }
+  })
+}

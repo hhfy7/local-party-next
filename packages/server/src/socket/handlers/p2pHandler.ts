@@ -1,5 +1,6 @@
 import {
   MAX_TRANSFER_BYTES,
+  roomFile,
   MAX_SHARE_RECIPIENTS,
   type User,
 } from '@local-party/shared'
@@ -84,10 +85,8 @@ export const registerP2PHandlers = (
         code: 'invalid_media',
         error: '文件信息无效',
       })
-    if (
-      room.media.file?.fileHash !== file.sha256 ||
-      room.media.file.fileSize !== file.size
-    )
+    const published = roomFile(room.media)
+    if (published?.fileHash !== file.sha256 || published.fileSize !== file.size)
       return reply({
         success: false,
         code: 'invalid_media',

@@ -11,6 +11,7 @@ export interface User {
   fileName?: string // 文件名
   fileSize?: number
   fileHash?: string
+  onlinePlayback?: { revision: number; status: 'ready' | 'failed' }
 }
 
 export const MAX_MESSAGES = 100
@@ -92,6 +93,54 @@ export interface FileIdentity {
   fileHash: string
 }
 
+export interface VideoPart {
+  id: string
+  label: string
+  durationSeconds: number
+}
+
+export interface VideoCandidate {
+  candidateId: string
+  provider: { id: string; name: string }
+  title: string
+  parts: VideoPart[]
+  selectedPartId: string
+}
+
+export interface StreamAddress {
+  version: number
+  url: string
+}
+
+export interface OnlineVideo {
+  kind: 'online'
+  provider: VideoCandidate['provider']
+  videoId: string
+  title: string
+  part: VideoPart
+  stream: StreamAddress
+}
+
+export type MediaSource = { kind: 'file'; file: FileIdentity } | OnlineVideo
+
+export function roomFile(media: RoomMedia) {
+  return media.source?.kind === 'file' ? media.source.file : null
+}
+
+export function sameFile(
+  a: Partial<FileIdentity> | null,
+  b: FileIdentity | null,
+) {
+  return !!a && !!b && a.fileHash === b.fileHash && a.fileSize === b.fileSize
+}
+
+export function isReady(user: User, media: RoomMedia) {
+  return media.source?.kind === 'online'
+    ? user.onlinePlayback?.revision === media.revision &&
+        user.onlinePlayback.status === 'ready'
+    : sameFile(user, roomFile(media))
+}
+
 export interface PlaybackCommand {
   revision: number
   kind:
@@ -120,13 +169,13 @@ export interface Subtitle {
 
 export interface RoomMedia {
   revision: number
-  file: FileIdentity | null
+  source: MediaSource | null
   playback: PlaybackSnapshot | null
   subtitle: Subtitle | null
 }
 
 export function emptyMedia(revision = 0): RoomMedia {
-  return { revision, file: null, playback: null, subtitle: null }
+  return { revision, source: null, playback: null, subtitle: null }
 }
 
 // Socket 服务端事件 (Server -> Client)
@@ -180,6 +229,9 @@ export type ErrorCode =
   | 'cancelled'
   | 'timeout'
   | 'invalid_media'
+  | 'unsupported_source'
+  | 'part_missing'
+  | 'source_unavailable'
   | 'maintenance'
 
 export type Failure = { success: false; code: ErrorCode; error: string }
@@ -219,7 +271,24 @@ export interface ClientToServerEvents {
     data: { id: string; content: string },
     reply: (result: { success: boolean }) => void,
   ) => void
-  update_media: (data: { file: FileIdentity | null; duration?: number }) => void
+  update_media: (
+    data:
+      | { file: FileIdentity; duration: number }
+      | { file: null; revision: number },
+  ) => void
+  identify_video: (
+    input: string,
+    reply: (result: Reply<{ candidate: VideoCandidate }>) => void,
+  ) => void
+  select_video: (
+    data: { candidateId: string; partId: string; revision: number },
+    reply: (result: Reply) => void,
+  ) => void
+  online_ready: (data: { revision: number; duration: number | null }) => void
+  refresh_stream: (
+    data: { revision: number; version: number },
+    reply: (result: Reply<{ stream: StreamAddress }>) => void,
+  ) => void
   update_follow_state: (status: FollowState) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (

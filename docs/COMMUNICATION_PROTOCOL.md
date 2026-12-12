@@ -15,21 +15,29 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 `RoomMedia` 由服务端持有：
 
 - `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增（匹配者接任保留当前影片与字幕）。
-- `file`：文件名、大小、完整 SHA-256；没有文件时为 null。
+- `source` 为 null、`{ kind: "file", file }` 或 `OnlineVideo`。本地身份包含文件名、大小和完整 SHA-256。在线身份含来源、稳定视频 ID、片名与分 P，另带临时 `stream: { version, url }`。
 - `playback`：当前版本、服务端 sequence、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
 - `subtitle`：当前媒体归属的 WebVTT 文本和文件名，未上传为 null。
 
 流程：
 
-1. 浏览器先准备本地预览，后台验证完整 SHA-256。完成身份与媒体元数据后通过 `update_media` 更新自己的已选影片和时长；显式换片先上报 `file: null`。
+1. 浏览器先准备本地预览，后台验证完整 SHA-256。完成身份与媒体元数据后通过 `update_media` 更新自己的已选影片和时长；显式撤销先上报 `{ file: null, revision }`。在线片只接受房主针对当前版本的撤销，迟到的文件信息不能覆盖在线片。
 2. 房主的不同文件使服务端开启新 revision，将 playback 初始化为零秒暂停并清空字幕，向全房发送 `media_updated`；成员状态使用 `user_updated`。
-3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、文件存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件。
+3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。
 4. `measure_latency` 是轻量确认请求，用于客户端估算一程延迟。服务端用单调时钟投影重入时的播放时间，成员用接收时的单调时钟继续估算。
 5. 房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT 或 null 移除字幕，不超过 500 KB。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从 `room_joined.media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
 
+### 在线点播
+
+1. 房主粘贴完整视频链接。客户端清除片段和除 `p` 外的查询参数，再发送 `identify_video(url)`。服务端只接受最多 2048 个字符的哔哩哔哩视频详情页链接，核对协议、域名和路径后，仅使用提取的编号和分 P 访问固定平台 API，禁止跟随重定向。确认回包中的 `candidate` 含候选 ID、来源、标题、分集、各集时长和默认分集 ID。候选只在当前房主连接和房间版本内有效，五分钟后失效，再次识别使先前候选失效。Socket.IO 的请求确认和页面请求序号隔离过时结果。
+2. `select_video({ candidateId, partId, revision })` 再次检查房主、房间、版本与候选。取址成功且上下文仍有效才取消旧传输、清除字幕和成员文件状态，广播新的 `media_updated` 和 `user_updated`。起始地址版本为 1，影片从零暂停。识别或取址失败保留原片。错误码包括 `unsupported_source`、`part_missing`、`source_unavailable` 与 `invalid_media`。
+3. 成员和房主发送 `online_ready({ revision, duration })`。首帧解码后提交实际时长，出错时提交 null。服务端只接受在线片的当前版本，通过 `onlinePlayback` 广播成员的影片版本和就绪或失败状态，成功时附带时长。就绪人数与移交资格使用同一判断。
+4. `refresh_stream({ revision, version })` 只允许当前成员请求。较旧版本直接取得最新地址，当前版本合并并发解析，未来版本或已换片的请求被拒。只向请求者返回 `{ stream }`，不推进影片 revision 或播放 sequence。重连或字幕快照不会强制健康播放器换址。识别与选片共用每连接每分钟 12 次的限制，换址按当前房间影片每分钟最多解析 12 次。
+5. 网络或来源错误自动换址一次，重新出帧五秒内再失败需手动重试。解码失败直接提示重试。自动播放被拒使用播放授权入口。房主发生错误时以 `waiting` 冻结进度，恢复后发送 `restore`。成员单端故障不改变房间播放状态。
+
 ## WebRTC 文件
 
-每个接收者使用独立传输 ID，绑定房间和媒体 revision；每房间至多两笔建立直连或进行中，已接受的邀请依序排队；服务端只保留信令会话，不接收视频字节。
+只允许已验证的本地文件。每个接收者使用独立传输 ID，绑定房间和媒体 revision；每房间至多两笔建立直连或进行中，已接受的邀请依序排队；服务端只保留信令会话，不接收视频字节。
 
 1. 房主发送 `send_transfer_offer`（文件信息、媒体 revision、含一至两项的目标列表、确认回调）；每项包含独立传输 ID 和接收连接 ID。服务端先核对整批成员与已发布的影片，再逐人创建邀请，通过 `receive_message` 发布一张带发送者、接收者、文件名、大小、媒体版本和房间播放位置的分享卡，再向目标成员发送 `receive_transfer_offer`（ID、文件信息、版本）。邀请超过 120 秒未结束时客户端结束会话。
 2. 成员确认接收并成功准备内存、OPFS、IndexedDB 或用户选择的可写文件后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。

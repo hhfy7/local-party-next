@@ -1,3 +1,4 @@
+import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
 import { memo, useCallback, useEffect, useRef, useState, type Ref } from 'react'
 import type { Subtitle, FollowState } from '@local-party/shared'
@@ -10,7 +11,9 @@ interface Props {
   ref: Ref<HTMLVideoElement>
   src: string
   subtitle: Subtitle | null
-  onError: React.ReactEventHandler<HTMLVideoElement>
+  streamStatus: StreamStatus
+  retryStream: () => void
+  onError?: React.ReactEventHandler<HTMLVideoElement>
   followState: FollowState
 }
 type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
@@ -21,6 +24,8 @@ export const VideoPlayer = memo(function VideoPlayer({
   src,
   subtitle,
   onError,
+  streamStatus,
+  retryStream,
   followState,
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement>(null)
@@ -202,6 +207,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         onLoadedMetadata={event => {
           event.currentTarget.preload = 'auto'
         }}
+        onEmptied={() => setFrameReady(false)}
         onLoadedData={() => setFrameReady(true)}
         onError={onError}
       >
@@ -220,6 +226,26 @@ export const VideoPlayer = memo(function VideoPlayer({
           </span>
         )}
       </div>
+      {streamStatus && (
+        <div
+          role="status"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 p-3 text-center text-sm text-white"
+        >
+          {streamStatus === 'refreshing' ? (
+            '正在重新获取播放地址…'
+          ) : (
+            <>
+              在线视频加载失败，请检查网络或更换影片
+              <button
+                className="rounded-full bg-white px-5 py-2 text-black"
+                onClick={retryStream}
+              >
+                重试
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <PlayerControls
         playerRef={container}
         mediaRef={mediaRef}

@@ -1,4 +1,10 @@
-import type { FileIdentity } from '@local-party/shared'
+import {
+  roomFile,
+  sameFile,
+  type FileIdentity,
+  type MediaSource,
+  type RoomMedia,
+} from '@local-party/shared'
 
 export function readVideoIdentity(
   file: File,
@@ -46,14 +52,8 @@ export function readVideoIdentity(
   })
 }
 
-export function matchesRoomVideo(
-  local: FileIdentity | null,
-  host: FileIdentity | null,
-) {
-  return (
-    !!local &&
-    !!host &&
-    local.fileHash === host.fileHash &&
-    local.fileSize === host.fileSize
-  )
+export function matchesRoomVideo(source: MediaSource | null, media: RoomMedia) {
+  return source?.kind === 'online'
+    ? source === media.source
+    : sameFile(source?.file ?? null, roomFile(media))
 }

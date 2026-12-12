@@ -101,7 +101,7 @@ export function LandingPage() {
                 <em>cinema.</em>
               </h1>
               <p className="home-description">
-                选一部本地影片，和朋友同步观看。
+                和朋友同步观看本地影片或哔哩哔哩视频。
               </p>
               <div className="home-actions">
                 <Button variant="primary" onClick={() => switchView('create')}>
