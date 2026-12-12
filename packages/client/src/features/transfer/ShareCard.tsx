@@ -2,6 +2,7 @@ import './share-card.css'
 import { memo, useContext, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import {
+  roomFile,
   formatDuration,
   isActiveShare,
   type ShareMessage,
@@ -63,7 +64,7 @@ export const ShareCard = memo(function ShareCard({
       user =>
         user.clientId === message.recipientClientId &&
         user.id !== s.hostId &&
-        (user.fileHash !== s.media.file?.fileHash ||
+        (user.fileHash !== roomFile(s.media)?.fileHash ||
           user.fileSize !== message.size),
     )?.id
   })

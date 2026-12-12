@@ -1,4 +1,10 @@
-import type { FileIdentity } from '@local-party/shared'
+import {
+  roomFile,
+  sameFile,
+  type FileIdentity,
+  onlineSessionKey,
+  type RoomMedia,
+} from '@local-party/shared'
 
 export function readVideoIdentity(
   file: File,
@@ -46,14 +52,32 @@ export function readVideoIdentity(
   })
 }
 
+export type OnlineSession = {
+  kind: 'online'
+  key: string
+  initialStreamVersion: number
+}
+export type PlaybackIdentity =
+  OnlineSession | { kind: 'file'; file: FileIdentity }
+
+export function playbackIdentity(
+  media: RoomMedia,
+  file: FileIdentity | null,
+): PlaybackIdentity | null {
+  if (media.source?.kind === 'online')
+    return {
+      kind: 'online',
+      key: onlineSessionKey(media)!,
+      initialStreamVersion: media.source.stream.version,
+    }
+  return file && { kind: 'file', file }
+}
+
 export function matchesRoomVideo(
-  local: FileIdentity | null,
-  host: FileIdentity | null,
+  identity: PlaybackIdentity | null,
+  media: RoomMedia,
 ) {
-  return (
-    !!local &&
-    !!host &&
-    local.fileHash === host.fileHash &&
-    local.fileSize === host.fileSize
-  )
+  return identity?.kind === 'online'
+    ? identity.key === onlineSessionKey(media)
+    : sameFile(identity?.file ?? null, roomFile(media))
 }

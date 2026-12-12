@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { readSubtitle, subtitleFormat } from '@/features/subtitle/subtitle'
-import { matchesRoomVideo } from '@/features/player/videoIdentity'
-import type { FileIdentity } from '@local-party/shared'
+import {
+  matchesRoomVideo,
+  type PlaybackIdentity,
+} from '@/features/player/videoIdentity'
 import toast from 'react-hot-toast'
 
-export function useSubtitle(identity: FileIdentity | null) {
-  const roomFile = useAppStore(s => s.media.file)
+export function useSubtitle(identity: PlaybackIdentity | null) {
+  const matches = useAppStore(s => matchesRoomVideo(identity, s.media))
   const subtitle = useAppStore(s => s.media.subtitle)
   const request = useRef(0)
   useEffect(
@@ -23,7 +25,7 @@ export function useSubtitle(identity: FileIdentity | null) {
       if (
         !socket?.connected ||
         currentUser?.id !== hostId ||
-        !matchesRoomVideo(identity, media.file)
+        !matchesRoomVideo(identity, media)
       ) {
         toast.error('请先完成当前视频的验证')
         return
@@ -77,7 +79,7 @@ export function useSubtitle(identity: FileIdentity | null) {
   }, [])
   return {
     removeSubtitle,
-    subtitle: matchesRoomVideo(identity, roomFile) ? subtitle : null,
+    subtitle: matches ? subtitle : null,
     handleUploadSubtitle,
   }
 }

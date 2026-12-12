@@ -1,5 +1,5 @@
 import { SessionInfo } from './DiagnosticNotice'
-import { activeShareFor } from '@local-party/shared'
+import { activeShareFor, isReady, roomFile } from '@local-party/shared'
 import { useContext, useState, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
@@ -67,12 +67,11 @@ export function RoomPanel({
   )
   const hasTarget = useAppStore(
     s =>
-      s.media.file &&
+      roomFile(s.media) &&
       s.users.some(
         peer =>
           peer.id !== host &&
-          (peer.fileHash !== s.media.file?.fileHash ||
-            peer.fileSize !== s.media.file?.fileSize) &&
+          !isReady(peer, s.media) &&
           !activeShareFor(s.messages, peer.clientId),
       ),
   )

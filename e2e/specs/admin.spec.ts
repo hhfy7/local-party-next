@@ -1,14 +1,8 @@
 import { sizedVideo } from '../fixtures/sized-video'
 import { fileURLToPath } from 'node:url'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
-
-async function login(page: Page) {
-  await page.goto('/admin')
-  await page.getByLabel('管理口令').fill('cinema-test-only')
-  await page.getByRole('button', { name: '登录' }).click()
-  await expect(page.getByText('活跃房间')).toBeVisible()
-}
+import { loginAdmin } from '../fixtures/auth-helper'
 
 test('管理接口独立鉴权，退出即失效，管理页无观影连接', async ({ page }) => {
   const sockets: string[] = []
@@ -34,7 +28,7 @@ test('管理接口独立鉴权，退出即失效，管理页无观影连接', as
   await page.getByLabel('管理口令').fill('wrong')
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.getByRole('alert')).toContainText('口令有误')
-  await login(page)
+  await loginAdmin(page)
   const cookie = (await page.context().cookies()).find(
     c => c.name === 'lp_admin',
   )
@@ -69,7 +63,7 @@ test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢�
     const { roomId, url } = await new RoomHelper(host).createRoom('专场房主')
     const sessionId = new URL(url).searchParams.get('session')!
     await new RoomHelper(guest).joinRoom(url, '专场访客', true)
-    await login(page)
+    await loginAdmin(page)
     await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
     const detail = page.getByRole('article')
     await expect(detail).toContainText('专场访客')
@@ -166,7 +160,7 @@ test('四人先入房观影，后台随后能按昵称定位单个缓冲成员�
       Object.defineProperty(v, 'readyState', { value: 2, configurable: true })
       v.dispatchEvent(new Event('waiting'))
     })
-    await login(page)
+    await loginAdmin(page)
     await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
     const details = page.getByRole('article')
     await expect(details).toContainText('首次共同开播')
@@ -202,7 +196,7 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
     await host.injectVideoFile(path)
     for (const [i, guest] of guests.entries())
       await guest.joinRoom(url, '接收者' + (i + 1))
-    await login(page)
+    await loginAdmin(page)
     await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
     for (const batch of [[1, 2], [3]]) {
       await host.shareVideo()

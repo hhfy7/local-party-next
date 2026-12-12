@@ -3,6 +3,7 @@ import {
   mergeChatMessage,
   isActiveShare,
   emptyMedia,
+  onlineSessionKey,
 } from '@local-party/shared'
 import { io, type Socket } from 'socket.io-client'
 import type {
@@ -36,6 +37,21 @@ interface AppState {
   playbackReceivedAt: number
   connect: () => void
   leaveRoom: () => void
+}
+
+// Refreshes are private to a failed player. A subtitle update or reconnect
+// must not switch a healthy player to a different signed URL.
+function preserveStream(media: RoomMedia, previous: AppState) {
+  if (
+    media.source?.kind === 'online' &&
+    previous.media.source?.kind === 'online' &&
+    onlineSessionKey(media) === onlineSessionKey(previous.media)
+  )
+    return {
+      ...media,
+      source: { ...media.source, stream: previous.media.source.stream },
+    }
+  return media
 }
 
 const emptyRoom = {
@@ -110,7 +126,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         users: data.users,
         messages: data.history,
         currentUser,
-        media: data.media,
+        media:
+          get().sessionId === data.sessionId
+            ? preserveStream(data.media, get())
+            : data.media,
         playbackReceivedAt: performance.now(),
       })
     })
@@ -140,7 +159,10 @@ export const useAppStore = create<AppState>((set, get) => ({
             (previous.playback?.sequence ?? -1))
       )
         return
-      set({ media, playbackReceivedAt: performance.now() })
+      set({
+        media: preserveStream(media, get()),
+        playbackReceivedAt: performance.now(),
+      })
     })
     socket.on('user_left', id =>
       set(s => ({ users: s.users.filter(u => u.id !== id) })),

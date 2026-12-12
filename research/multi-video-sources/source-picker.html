@@ -490,7 +490,7 @@
       <div id="idle">
         <span class="kicker">海岸放映室　/　候场</span>
         <h1 id="heading">今天看什么？</h1>
-        <p id="hint">粘贴视频链接或 BV 号，自动识别来源。</p>
+        <p id="hint">粘贴哔哩哔哩视频链接，核对影片后放入房间。</p>
       </div>
       <div id="home">
         <form id="picker">
@@ -511,10 +511,11 @@
             </svg>
             <input
               id="url"
-              aria-label="视频链接或 BV 号"
+              aria-label="哔哩哔哩视频链接"
+              inputmode="url"
               required
               maxlength="2048"
-              placeholder="视频链接或 BV 号"
+              placeholder="粘贴哔哩哔哩视频链接"
               spellcheck="false"
               autocorrect="off"
               autocapitalize="none"
@@ -627,7 +628,7 @@
       $('heading').textContent = guest ? '等待房主选片' : '今天看什么？'
       $('hint').textContent = guest
         ? '房主选好在线视频后，会在这里自动加载。'
-        : '粘贴视频链接或 BV 号，自动识别来源。'
+        : '粘贴哔哩哔哩视频链接，核对影片后放入房间。'
       $('stage').classList.toggle('active', !!film)
       $('screen').hidden = !film
       $('hs').textContent = film ? '已就绪' : '选片中'
@@ -706,32 +707,22 @@
           title: '海岸手记',
           parts: ['P1 潮汐', 'P2 灯塔', 'P3 归航'],
         })
-      let id = val
-      if (/^https?:[/][/]/i.test(val)) {
-        let url
-        try {
-          url = new URL(val)
-        } catch {
-          return fail('链接不完整，请检查后重试。')
-        }
-        if (
-          !['www.bilibili.com', 'm.bilibili.com', 'bilibili.com'].includes(
-            url.hostname,
-          )
-        )
-          return fail('暂不支持这个来源。试试哔哩哔哩视频链接或本地文件。')
-        id = url.pathname.split('/')[2]
-        if (!/^[/]video[/]BV[A-Za-z0-9]{10}[/]?$/.test(url.pathname))
-          return fail('请粘贴视频详情页链接。')
-        if (
-          id === sample &&
-          url.searchParams.has('p') &&
-          url.searchParams.get('p') !== '1'
-        )
-          return fail('此离线样本仅有第 1 P。可点「多分 P 示例」体验分集。')
-      }
-      if (!/^BV[A-Za-z0-9]{10}$/.test(id))
-        return fail('请粘贴完整的视频链接，或输入以 BV 开头的 12 位编号。')
+      const url = URL.parse(val)
+      if (!url || !/^https?:$/.test(url.protocol))
+        return fail('请粘贴完整的哔哩哔哩视频链接。')
+      if (
+        !['www.bilibili.com', 'm.bilibili.com', 'bilibili.com'].includes(
+          url.hostname,
+        ) ||
+        url.username ||
+        url.password ||
+        url.port
+      )
+        return fail('暂不支持这个来源。试试哔哩哔哩视频链接或本地文件。')
+      const id = url.pathname.match(/^[/]video[/](BV[A-Za-z0-9]{10})[/]?$/)?.[1]
+      if (!id) return fail('请粘贴视频详情页链接。')
+      if (id === sample && (url.searchParams.get('p') ?? '1') !== '1')
+        return fail('此离线样本仅有第 1 P。可点「多分 P 示例」体验分集。')
       if (id !== sample)
         return fail(
           '已识别为哔哩哔哩。离线稿没有此视频的资料，请用「填入示例」继续体验。',

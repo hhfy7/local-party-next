@@ -1,0 +1,39 @@
+2026-12-12T00:14:50.394Z seek mock /check_room
+2026-12-12T00:14:50.416Z first mock /check_room
+2026-12-12T00:14:50.433Z follower mock /check_room
+2026-12-12T00:14:50.534Z follower bytes=0- 403
+2026-12-12T00:14:50.623Z follower 🔕 链接有效性检测已暂停
+2026-12-12T00:14:50.833Z first mock /resolve
+2026-12-12T00:14:50.848Z first bytes=0- 403
+2026-12-12T00:14:50.862Z seek mock /resolve
+2026-12-12T00:14:50.878Z seek bytes=0- 206
+2026-12-12T00:14:50.885Z first 🔕 链接有效性检测已暂停
+2026-12-12T00:14:51.228Z seek 🔕 链接有效性检测已暂停
+2026-12-12T00:14:51.825Z seek before seek 30.855
+2026-12-12T00:14:51.832Z seek bytes=12320768- 403
+2026-12-12T00:15:06.132Z follower post-failure [ '/check_room' ] {
+  error: 4,
+  paused: true,
+  pos: 0,
+  monitor: false,
+  retry: false,
+  isMaster: false
+}
+2026-12-12T00:15:06.395Z first post-failure [ '/check_room', '/resolve' ] {
+  error: 4,
+  paused: true,
+  pos: 0,
+  monitor: false,
+  retry: false,
+  isMaster: true
+}
+2026-12-12T00:15:06.400Z first mock /refresh_stream
+2026-12-12T00:15:06.410Z first manually invoked positive control [ '/check_room', '/resolve', '/refresh_stream' ]
+2026-12-12T00:15:07.356Z seek post-failure [ '/check_room', '/resolve' ] {
+  error: 2,
+  paused: true,
+  pos: 385,
+  monitor: false,
+  retry: false,
+  isMaster: true
+}
