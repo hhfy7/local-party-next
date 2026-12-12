@@ -23,6 +23,8 @@ pnpm dev
 
 本机在根目录执行 `TAG=local docker compose up -d --build --wait`，打开 [放映室](http://localhost:3000/local-party/)。一个 Node.js 进程提供前端页面和房间服务，应用文件只有 `app.cjs` 和 `public/`。推送到 `master` 并通过检查后，服务器拉取同一提交再构建镜像。原双容器环境先按[首次切换说明](docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)操作。
 
+用 `docker compose logs --tail 100 -f local-party` 查看服务端日志。默认每份 10 MiB，保留 3 份。按房间查故障、调整级别和轮转大小见[服务端日志](docs/DEPLOYMENT_GUIDE.md#服务端日志)。
+
 ## 管理与场次记录
 
 单人管理入口为开发环境 `/admin`、生产环境 `/local-party/admin`。运行 `node scripts/admin-key.mjs generate`，将原口令保存在密码管理器，服务端只配置 `LP_ADMIN_HASH`。未配置时管理功能关闭。登录后可查看实时诊断、查询场次和确认关房。

@@ -321,7 +321,7 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
       createMockSocket({ id: 'a' }) as unknown as Parameters<
         typeof leaveRoom
       >[1],
-      true,
+      'leave',
     )
     vi.advanceTimersByTime(1)
     expect(room.hostId).toBe(healthy ? 'c' : 'b')

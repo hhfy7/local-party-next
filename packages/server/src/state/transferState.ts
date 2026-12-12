@@ -10,6 +10,7 @@ import {
 import type { Server } from 'socket.io'
 
 import { roomStore } from './roomStore'
+import { log, logRef } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 interface Transfer {
@@ -24,6 +25,16 @@ interface Transfer {
 }
 export const activeTransfers = new Map<string, Transfer>()
 let queueSequence = 0
+
+function transferContext(transfer: Transfer) {
+  const room = roomStore.getRoom(transfer.roomId)
+  return {
+    room: room && logRef(room),
+    transfer: logRef(transfer),
+    revision: transfer.revision,
+  }
+}
+
 function publishState(
   io: RoomServer,
   transfer: Transfer,
@@ -42,7 +53,12 @@ function publishState(
 export function inviteTransfer(io: RoomServer, transfer: Transfer) {
   activeTransfers.set(transfer.id, transfer)
   transfer.invitationTimer = setTimeout(() => {
-    finishTransfer(io, transfer, { status: 'failed', reason: '分享邀请已超时' })
+    finishTransfer(
+      io,
+      transfer,
+      { status: 'failed', reason: '分享邀请已超时' },
+      'invitation_timeout',
+    )
   }, TRANSFER_OFFER_TIMEOUT)
 }
 
@@ -53,6 +69,7 @@ export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
   delete transfer.invitationTimer
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
+  log('transfer.queued', transferContext(transfer))
   publishState(io, transfer, { status: 'accepted' })
 }
 
@@ -72,6 +89,7 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     session.phase = 'active'
     const room = roomStore.getRoom(roomId)
     if (room) screening(room).transfers.step(session.id, 'connecting')
+    log('transfer.started', transferContext(session))
     io.to(session.receiverId).emit('transfer_accepted', session.id)
     io.to(session.senderId).emit('transfer_accepted', session.id)
   }
@@ -81,14 +99,36 @@ export function finishTransfer(
   io: RoomServer,
   transfer: Transfer,
   result: TransferResult,
+  trigger:
+    | 'sender'
+    | 'receiver'
+    | 'sender_left'
+    | 'receiver_left'
+    | 'media_changed'
+    | 'admin_close'
+    | 'invitation_timeout'
+    | 'receiver_matched',
   promote = true,
-  source?: string,
 ) {
   if (activeTransfers.get(transfer.id) !== transfer) return
   clearTimeout(transfer.invitationTimer)
   const room = roomStore.getRoom(transfer.roomId)
-  if (room) screening(room).transfers.finish(transfer.id, result, source)
+  if (room) {
+    const source =
+      trigger === 'sender' || trigger === 'sender_left'
+        ? transfer.senderId
+        : trigger === 'receiver' || trigger === 'receiver_left'
+          ? transfer.receiverId
+          : undefined
+    screening(room).transfers.finish(transfer.id, result, source)
+  }
   activeTransfers.delete(transfer.id)
+  log(result.status === 'failed' ? 'transfer.failed' : 'transfer.ended', {
+    ...transferContext(transfer),
+    phase: transfer.phase,
+    status: result.status,
+    trigger,
+  })
   publishState(io, transfer, result)
   io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)
   io.to(transfer.receiverId).emit('transfer_ended', transfer.id, result)
@@ -113,16 +153,20 @@ export function endTransferOnLeave(
           reason: '对方已离开房间，请重新分享',
           failure: 'disconnected',
         },
+        transfer.senderId === socketId ? 'sender_left' : 'receiver_left',
         false,
-        socketId,
       )
   }
   promoteTransfers(io, roomId)
 }
 
-export function invalidateTransfers(io: RoomServer, roomId: string) {
+export function invalidateTransfers(
+  io: RoomServer,
+  roomId: string,
+  trigger: 'media_changed' | 'admin_close' = 'media_changed',
+) {
   for (const transfer of activeTransfers.values()) {
     if (transfer.roomId === roomId)
-      finishTransfer(io, transfer, { status: 'cancelled' }, false)
+      finishTransfer(io, transfer, { status: 'cancelled' }, trigger, false)
   }
 }

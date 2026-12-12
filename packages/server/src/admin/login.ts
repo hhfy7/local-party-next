@@ -1,6 +1,7 @@
 import { scrypt, timingSafeEqual } from 'node:crypto'
 import { isIP, SocketAddress } from 'node:net'
 import { promisify } from 'node:util'
+import { log } from '../logger'
 
 const derive = promisify(scrypt)
 const windowMs = 5 * 60_000
@@ -20,7 +21,7 @@ function normalize(ip?: string) {
 export function clientAddress(proxy?: string) {
   const trusted = normalize(proxy)
   if (proxy && !trusted) {
-    console.error('LP_ADMIN_TRUSTED_PROXY 必须是单个 IP 地址，管理接口已禁用')
+    log('admin.disabled', { code: 'invalid_trusted_proxy' })
     return
   }
   return (peer?: string, forwarded?: string) => {
@@ -36,7 +37,7 @@ type Result = 'ok' | 'invalid' | { retryAfter: number }
 export function createLogin(hash?: string) {
   const config = hash?.match(/^([0-9a-f]{32}):([0-9a-f]{128})$/)
   if (!config) {
-    if (hash) console.error('LP_ADMIN_HASH 格式无效，管理接口已禁用')
+    if (hash) log('admin.disabled', { code: 'invalid_admin_hash' })
     return
   }
   const salt = Buffer.from(config[1], 'hex')

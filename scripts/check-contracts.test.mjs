@@ -13,6 +13,19 @@ function wire({ client, server, ...rest }) {
 }
 const protocol = '`leave_room` and `kicked`'
 
+test('Engine.IO 握手失败是本地事件，同名的业务监听仍需检查', () => {
+  const inputs = { shared, client, server, protocol }
+  const listen = target =>
+    checkEvents(
+      wire({
+        ...inputs,
+        server: server + `; ${target}.on('connection_error', log)`,
+      }),
+    )
+  assert.deepEqual(listen('io.engine'), [])
+  assert.ok(listen('socket').some(error => error.includes('connection_error')))
+})
+
 test('双向协议检查忽略注释，故意漏声明、发送、监听或文档均失败', () => {
   const inputs = { shared, client, server, protocol }
   assert.deepEqual(checkEvents(wire(inputs)), [])

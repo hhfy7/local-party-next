@@ -42,7 +42,7 @@ function end(io: RoomServer, room: RoomState, record?: CloseRecord) {
   roomStore.cancelCleanup(room.id)
   roomStore.cancelHostProtection(room.id)
   if (record) {
-    invalidateTransfers(io, room.id)
+    invalidateTransfers(io, room.id, 'admin_close')
     io.to(room.id).emit('room_closed', session.id, record.tasks > 0)
   } else {
     // Shutdown interrupts unfinished transfers, it is not a user cancellation.

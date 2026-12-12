@@ -1,6 +1,7 @@
 import { screening } from '../admin/screening'
 import { discardCandidate, type RoomState } from './RoomState'
 import { ROOM_CAPACITY, type User } from '@local-party/shared'
+import { log, logRef } from '../logger'
 
 const rooms = new Map<string, RoomState>()
 let draining = false
@@ -84,8 +85,10 @@ export const roomStore = {
       roomId,
       setTimeout(() => {
         const room = rooms.get(roomId)
-        if (room && room.users.length === 0) roomStore.deleteRoom(roomId)
-        else cleanupTimers.delete(roomId)
+        if (room && room.users.length === 0) {
+          roomStore.deleteRoom(roomId)
+          log('room.expired', { room: logRef(room) })
+        } else cleanupTimers.delete(roomId)
       }, EMPTY_ROOM_TTL),
     )
   },

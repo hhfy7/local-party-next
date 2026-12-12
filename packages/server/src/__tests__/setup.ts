@@ -13,6 +13,7 @@ global.console = {
 // Mock process.env
 process.env.NODE_ENV = 'test'
 process.env.PORT = '4000'
+process.env.LOG_LEVEL = 'info'
 
 // Mock setTimeout and setInterval to use fake timers
 vi.useFakeTimers()

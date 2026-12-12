@@ -9,6 +9,7 @@ import type {
   ServerToClientEvents,
 } from '@local-party/shared'
 import { registerRoomHandlers } from './socket/roomHandler'
+import { log } from './logger'
 import { roomStore } from './state/roomStore'
 
 import { openJournal, closeJournal, databasePath } from './admin/journal'
@@ -75,7 +76,9 @@ export async function createPartyServer(
   for (const action of ['drain', 'resume'] as const) {
     app.post('/maintenance/' + action, (_req, res) => {
       roomStore.setDraining(action === 'drain')
-      res.json({ activeRooms: roomStore.activeRoomCount() })
+      const activeRooms = roomStore.activeRoomCount()
+      log('server.maintenance', { action, activeRooms })
+      res.json({ activeRooms })
     })
   }
 
@@ -86,12 +89,32 @@ export async function createPartyServer(
       serveClient: false,
     },
   )
+  io.engine.on('connection_error', error => {
+    log('socket.handshake_failed', { code: error.code })
+  })
   io.on('connection', socket => {
     if (clientBuild !== null) socket.emit('client_build', clientBuild)
     registerRoomHandlers(io, socket)
   })
 
   app.use('/api/admin', adminRouter(io, hash))
+  // Express's default error output may include the full invitation URL.
+  const handleError: express.ErrorRequestHandler = (
+    error,
+    _req,
+    res,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express requires four parameters.
+    _next,
+  ) => {
+    const status = error?.status ?? error?.statusCode
+    const code =
+      Number.isInteger(status) && status >= 400 && status < 600 ? status : 500
+    if (code >= 500) log('http.failed', { status: code })
+    if (res.headersSent) res.destroy()
+    else res.sendStatus(code)
+  }
+  app.use(handleError)
+
   const timer = setInterval(tick, 1000)
   async function close() {
     clearInterval(timer)
