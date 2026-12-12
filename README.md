@@ -40,7 +40,7 @@ pnpm dev
 
 ## 测试
 
-首次运行 E2E 前执行 `pnpm test:install`，随后用 `pnpm verify` 运行完整门禁，包含真实 WebRTC 直传。测试服务独立启动，不占用日常开发房间。运行 `pnpm lint`、`pnpm test:unit`、`pnpm build` 验证工程质量；生产构建后运行 `pnpm smoke:production`、`pnpm perf:room`，使用 FFmpeg 的组合压力探针为 `pnpm perf:combined`。
+首次运行 E2E 前执行 `pnpm test:install`，随后用 `pnpm verify` 运行完整门禁，包含真实 WebRTC 直传。测试服务独立启动，不占用日常开发房间。可单独运行 `pnpm lint`、`pnpm test:unit`、`pnpm build`。用 `pnpm test:coverage` 运行与 CI 一致的单测及覆盖率检查。生产构建后运行 `pnpm smoke:production`、`pnpm perf:room`，使用 FFmpeg 的组合压力探针为 `pnpm perf:combined`。
 
 ## 项目文档
 
