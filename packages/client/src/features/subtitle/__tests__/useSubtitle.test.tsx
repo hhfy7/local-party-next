@@ -107,6 +107,25 @@ it('P2-02 原生解析丢句时拒绝发布，保留旧轨，重选成功释放�
   expect(document.querySelector('video[hidden]')).toBeNull()
 })
 
+it('首句混入 VTT 头部时，不能把浏览器留下的第二句发布到房间', async () => {
+  const { result } = renderHook(() => useSubtitle(identity))
+  const text =
+    'WEBVTT\n00:00:xx.000 --> 00:00:03.000\n第一句\n\n00:00:04.000 --> 00:00:07.000\n第二句'
+  cueCount = 1
+  const upload = result.current.handleUploadSubtitle(
+    new File([text], '损坏.vtt'),
+  )
+  await vi.advanceTimersByTimeAsync(0)
+  document
+    .querySelector('video[hidden] track')
+    ?.dispatchEvent(new Event('load'))
+  await upload
+  expect(emitWithAck).not.toHaveBeenCalled()
+  expect(result.current.subtitle).toEqual(old)
+  expect(toast.error).toHaveBeenCalledWith('字幕第 2 行前缺少空行')
+  expect(toast.success).not.toHaveBeenCalled()
+})
+
 it('P2-02 字幕输入可重选，无效行号和校验超时均不改变已有字幕', async () => {
   const { result } = renderHook(() => useSubtitle(identity))
   render(
