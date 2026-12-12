@@ -6,8 +6,10 @@ import type {
   RoomSession,
   Reply,
 } from '@local-party/shared'
-import { registerAuthHandlers } from '../../socket/handlers/authHandler'
+import { registerRoomHandlers } from '../../socket/roomHandler'
+import { resetMedia } from '../../state/media'
 import { roomStore, hostTransferTimers } from '../../state/roomStore'
+import { activeTransfers } from '../../state/transferState'
 import {
   allocateSeat,
   authorizeJoin,
@@ -25,6 +27,7 @@ type Create = Parameters<ClientToServerEvents['create_room']>[0]
 type Join = Parameters<ClientToServerEvents['join_room']>[0]
 type Events = ClientToServerEvents & { disconnect: () => void }
 type Confirm = (err: Error | null, current: boolean) => void
+const film = { fileName: 'film.mp4', fileSize: 8, fileHash: 'a'.repeat(64) }
 
 function success<T extends object>(reply: Reply<T>) {
   if (!reply.success) throw new Error(reply.error)
@@ -36,9 +39,9 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
     timeout: vi.fn().mockReturnThis(),
   })
   server.sockets.sockets.set(id, socket)
-  registerAuthHandlers(
-    server as unknown as Parameters<typeof registerAuthHandlers>[0],
-    socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+  registerRoomHandlers(
+    server as unknown as Parameters<typeof registerRoomHandlers>[0],
+    socket as unknown as Parameters<typeof registerRoomHandlers>[1],
   )
   function handler<K extends keyof Events>(event: K): Events[K] {
     const call = socket.on.mock.calls.find(([name]) => name === event)
@@ -109,6 +112,9 @@ function fixture(password?: string) {
 }
 
 afterEach(() => {
+  for (const transfer of activeTransfers.values())
+    clearTimeout(transfer.invitationTimer)
+  activeTransfers.clear()
   for (const id of Object.keys(roomStore.getAllRooms()))
     roomStore.deleteRoom(id)
   roomStore.setDraining(false)
@@ -397,6 +403,46 @@ describe('P1-04 超时和 P1-05 退出', () => {
       guest.join(room.id, { ...host.user, session: created }).success,
     ).toBe(true)
   })
+  it('同一连接确认后才能再次加入，旧请求不能退出新席位', () => {
+    const { guest, room } = fixture()
+    const first = success(guest.join(room.id, {}, false))
+    expect(guest.join(room.id, { session: first })).toMatchObject({
+      success: false,
+      code: 'busy',
+    })
+    guest.handler('room_received')(first.requestId, true)
+    const renewed = success(guest.join(room.id, { session: first }))
+    guest.leave(first.requestId)
+    expect(renewed.resumeToken).not.toBe(first.resumeToken)
+    expect(room.users.map(user => user.id)).toEqual(['host', 'guest'])
+    expect(guest.socket.disconnect).not.toHaveBeenCalled()
+    guest.leave(renewed.requestId)
+    expect(room.users.map(user => user.id)).toEqual(['host'])
+  })
+  it('新凭据未能落盘且回执丢失时，原凭据可恢复这次中断的请求', () => {
+    const { room, io, guest } = fixture('1234')
+    const first = success(guest.join(room.id, { password: '1234' }))
+    guest.disconnect()
+    const next = browser(io, 'next')
+    const identity = { ...guest.user, session: first }
+    const pending = success(next.join(room.id, identity, false))
+    next.disconnect()
+
+    const retry = browser(io, 'retry')
+    expect(
+      retry.join(room.id, { ...identity, previousRequestId: 'unrelated' }),
+    ).toMatchObject({ code: 'identity_conflict' })
+    const restored = success(
+      retry.join(room.id, {
+        ...identity,
+        previousRequestId: pending.requestId,
+      }),
+    )
+    expect(restored.resumeToken).not.toBe(first.resumeToken)
+    expect(restored.users).toContainEqual(
+      expect.objectContaining({ id: 'retry', clientId: guest.user.clientId }),
+    )
+  })
   it.each(['首次加入', '替换原凭据'])(
     'P1-04 %s已落盘但 room_received 前断线，可凭本次快照恢复且不能再次抢占',
     stage => {
@@ -444,6 +490,122 @@ describe('P1-04 超时和 P1-05 退出', () => {
 })
 
 describe('恢复、替换、移交和清理', () => {
+  it('接收者被新标签接管时结束旧直传，按接受顺序补位且不影响并行传输', () => {
+    const { host, guest, created, room, io } = fixture()
+    const joined = success(guest.join(room.id))
+    const [b, c, d] = ['b', 'c', 'd'].map(id => browser(io, id))
+    for (const peer of [b, c, d]) success(peer.join(room.id))
+    host.handler('publish_file')({
+      requestId: created.requestId,
+      revision: 0,
+      file: film,
+    })
+    for (const batch of [
+      ['guest', 'b'],
+      ['c', 'd'],
+    ]) {
+      const reply = vi.fn()
+      host.handler('send_transfer_offer')(
+        {
+          name: film.fileName,
+          size: film.fileSize,
+          sha256: film.fileHash,
+          type: 'video/mp4',
+        },
+        room.media.revision,
+        batch.map(receiverId => ({ receiverId, id: 't-' + receiverId })),
+        reply,
+      )
+      expect(reply).toHaveBeenCalledExactlyOnceWith({ success: true })
+    }
+    for (const peer of [guest, b, d, c])
+      peer.handler('accept_transfer')('t-' + peer.socket.id)
+    expect(activeTransfers.get('t-guest')?.phase).toBe('active')
+    expect(activeTransfers.get('t-d')?.phase).toBe('queued')
+
+    const toHost = vi.fn()
+    io.to.mockImplementation((id: string) => ({
+      emit: id === 'host' ? toHost : vi.fn(),
+    }))
+    const next = browser(io, 'next')
+    const restored = success(
+      next.join(room.id, { ...guest.user, session: joined }),
+    )
+    expect(guest.socket.disconnect).toHaveBeenCalledWith(true)
+    expect(activeTransfers.has('t-guest')).toBe(false)
+    const oldShare = restored.history.find(
+      message => message.type === 'share' && message.transferId === 't-guest',
+    )
+    expect(oldShare).toMatchObject({ state: { status: 'failed' } })
+    expect(toHost.mock.calls).toEqual([
+      [
+        'transfer_ended',
+        't-guest',
+        expect.objectContaining({ status: 'failed' }),
+      ],
+      ['transfer_accepted', 't-d'],
+    ])
+    guest.handler('end_transfer')('t-guest', { status: 'completed' })
+    expect(activeTransfers.get('t-b')?.phase).toBe('active')
+    expect(activeTransfers.get('t-d')?.phase).toBe('active')
+    expect(activeTransfers.get('t-c')?.phase).toBe('queued')
+    b.handler('end_transfer')('t-b', { status: 'completed' })
+    expect(toHost).toHaveBeenLastCalledWith('transfer_accepted', 't-c')
+    for (const peer of [c, d])
+      peer.handler('end_transfer')('t-' + peer.socket.id, {
+        status: 'completed',
+      })
+    expect(activeTransfers.size).toBe(0)
+  })
+  it('在线影片重连后仍匹配当前版本，但需新设备重新报告就绪', () => {
+    const { guest, room, io } = fixture()
+    resetMedia(room, {
+      kind: 'online',
+      player: 'youtube',
+      provider: { id: 'youtube', name: 'YouTube' },
+      videoId: 'M7lc1UVf-VE',
+      title: '点播',
+      part: { id: 'main', label: '点播', durationSeconds: 120 },
+    })
+    const joined = success(guest.join(room.id))
+    const { revision } = room.media
+    guest.handler('online_ready')({ revision, duration: 120 })
+    expect(room.users.find(user => user.id === 'guest')?.playbackStatus).toBe(
+      'ready',
+    )
+    const next = browser(io, 'next')
+    const restored = success(
+      next.join(room.id, { ...guest.user, session: joined }),
+    )
+    expect(restored.users.find(user => user.id === 'next')).toMatchObject({
+      matchedRevision: revision,
+      playbackStatus: 'loading',
+    })
+    next.handler('online_ready')({ revision, duration: 120 })
+    expect(room.users.find(user => user.id === 'next')?.playbackStatus).toBe(
+      'ready',
+    )
+  })
+  it('保护期结束后其他成员接管空房，首次快照不继承旧影片和进度', () => {
+    const { host, guest, room, created } = fixture()
+    host.handler('publish_file')({
+      requestId: created.requestId,
+      revision: 0,
+      file: film,
+    })
+    const { revision } = room.media
+    host.disconnect()
+    vi.advanceTimersByTime(5000)
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
+    const joined = success(guest.join(room.id))
+    expect(joined.hostId).toBe('guest')
+    expect(joined.media).toEqual({
+      revision: revision + 1,
+      source: null,
+      playback: null,
+      subtitle: null,
+    })
+  })
   it('替换只影响本人，轮换凭据后旧标签不能抢回或删除新连接', () => {
     const { room, host, guest, io, created } = fixture()
     success(guest.join(room.id))

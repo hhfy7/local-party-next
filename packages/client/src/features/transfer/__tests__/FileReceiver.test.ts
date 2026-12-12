@@ -4,6 +4,7 @@ import {
   FileReceiver,
   MEMORY_TRANSFER_LIMIT,
   RECEIVE_WINDOW,
+  type ReceivedVideo,
 } from '../FileReceiver'
 import { sha256 } from 'hash-wasm'
 
@@ -112,6 +113,64 @@ it('A4 OPFS 试写配额失败后不接受文件、释放临时文件与锁', as
   expect(release).toHaveBeenCalledOnce()
 })
 
+it('OPFS 试写通过后耗尽空间，不能确认未写入的分片，清理时释放文件与锁', async () => {
+  const { write, abort, close, remove, release } = disk()
+  vi.stubGlobal('showSaveFilePicker', vi.fn())
+  const receiver = await FileReceiver.open(large, id)
+  await receiver.append(new ArrayBuffer(1))
+  const written = vi.fn()
+  const fail = vi.fn()
+  write.mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
+  receiver.enqueue(new ArrayBuffer(2), vi.fn(), written, fail)
+  await receiver.whenIdle
+  expect(fail).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/QuotaExceededError.*选择保存位置/),
+    'quota',
+  )
+  expect(written).not.toHaveBeenCalled()
+  expect(receiver.bytesReceived).toBe(1)
+  await receiver.dispose()
+  expect(abort).toHaveBeenCalledOnce()
+  expect(close).not.toHaveBeenCalled()
+  expect(remove).toHaveBeenCalledExactlyOnceWith(id)
+  expect(release).toHaveBeenCalledOnce()
+})
+
+it.each(['关闭失败', '回读短缺'])(
+  '校验通过但目标文件%s，不能交付给播放器',
+  async problem => {
+    const close = vi.fn(async () => {})
+    const abort = vi.fn(async () => {})
+    if (problem === '关闭失败')
+      close.mockRejectedValueOnce(
+        new DOMException('failed', 'NotReadableError'),
+      )
+    const getFile = vi.fn(async () => new File(['1'], 'target.mp4'))
+    const handle = {
+      getFile,
+      createWritable: async () => ({
+        write: vi.fn(),
+        truncate: vi.fn(),
+        close,
+        abort,
+      }),
+    } as unknown as FileSystemFileHandle
+    const receiver = await FileReceiver.open(
+      { ...large, size: 2, sha256: await sha256('12') },
+      id,
+      handle,
+    )
+    await expect(receiver.append(Uint8Array.of(49, 50).buffer)).rejects.toThrow(
+      problem === '关闭失败' ? 'NotReadableError' : '写入不完整',
+    )
+    expect(receiver.committing).toBe(false)
+    await receiver.dispose()
+    expect(close).toHaveBeenCalledOnce()
+    expect(getFile).toHaveBeenCalledTimes(problem === '关闭失败' ? 0 : 1)
+    expect(abort).toHaveBeenCalledTimes(problem === '关闭失败' ? 1 : 0)
+  },
+)
+
 it('A4 拒绝不可用的临时存储，允许用户换设备', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
@@ -192,5 +251,54 @@ it('A4 非二进制、空片和超窗分片不进入写入队列', async () => {
   expect(fail).toHaveBeenCalledTimes(3)
   expect(done).not.toHaveBeenCalled()
   expect(receiver.bytesReceived).toBe(0)
+  await receiver.dispose()
+})
+
+it('Blob 与二进制分片按入队顺序校验，写入前就拒绝超过约定总量的分片', async () => {
+  const receiver = await FileReceiver.open(
+    { ...large, size: 3, sha256: await sha256('123') },
+    id,
+  )
+  const written = vi.fn<(video?: ReceivedVideo) => void>()
+  const verifying = vi.fn()
+  const fail = vi.fn()
+  receiver.enqueue(new Blob(['12']), verifying, written, fail)
+  receiver.enqueue(Uint8Array.of(51).buffer, verifying, written, fail)
+  receiver.enqueue(new ArrayBuffer(1), verifying, written, fail)
+  expect(fail).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('超过声明的文件大小'),
+  )
+  expect(receiver.bytesReceived).toBe(0)
+  await receiver.whenIdle
+  expect(verifying).toHaveBeenCalledOnce()
+  expect(written).toHaveBeenCalledTimes(2)
+  expect(written).toHaveBeenNthCalledWith(1, undefined)
+  const video = written.mock.calls[1][0]
+  expect(video?.file.size).toBe(3)
+  await video?.release()
+})
+
+it('读取 Blob 期间取消，当前和后续分片都不写入、不回报进度或失败', async () => {
+  const life = new AbortController()
+  const receiver = await FileReceiver.open(
+    { ...large, size: 3 },
+    id,
+    undefined,
+    life.signal,
+  )
+  const chunk = new Blob(['12'])
+  const read = vi
+    .spyOn(chunk, 'arrayBuffer')
+    .mockImplementationOnce(async () => {
+      life.abort()
+      return Uint8Array.of(49, 50).buffer
+    })
+  const callback = vi.fn()
+  receiver.enqueue(chunk, callback, callback, callback)
+  receiver.enqueue(Uint8Array.of(51).buffer, callback, callback, callback)
+  await receiver.whenIdle
+  expect(read).toHaveBeenCalledOnce()
+  expect(receiver.bytesReceived).toBe(0)
+  expect(callback).not.toHaveBeenCalled()
   await receiver.dispose()
 })
