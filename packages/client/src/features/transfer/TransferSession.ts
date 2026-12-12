@@ -1,3 +1,4 @@
+import { report } from '@/features/room/diagnostics'
 import type { Socket } from 'socket.io-client'
 import { TRANSFER_OFFER_TIMEOUT } from '@local-party/shared'
 import type {
@@ -7,12 +8,15 @@ import type {
   TransferFileInfo,
   TransferIceCandidate,
   TransferResult,
+  FailureKind,
+  TransferStep,
 } from '@local-party/shared'
 import { createRandomId } from '@/utils/randomId'
 import { RTC_CONFIG } from '@/features/transfer/rtcConfig'
 import { FileSender } from '@/features/transfer/FileSender'
 import {
   FileReceiver,
+  ReceiveError,
   type ReceivedVideo,
 } from '@/features/transfer/FileReceiver'
 
@@ -57,6 +61,56 @@ export class TransferSession {
   private lastRender = 0
   private rateAt = 0
   private rateBytes = 0
+
+  private progressReport?: ReturnType<typeof setInterval>
+  private stallTimer?: ReturnType<typeof setTimeout>
+  private stalled = false
+  private lastWritten = 0
+
+  private observeStep() {
+    const { phase, id, revision } = this.view
+    if (this.view.direction !== 'receive') return
+    if (
+      ![
+        'invited',
+        'preparing',
+        'connecting',
+        'transferring',
+        'confirming',
+      ].includes(phase)
+    )
+      return
+    report(
+      {
+        kind: 'receive',
+        transferId: id,
+        step: phase as TransferStep,
+        bytes: this.receiver?.bytesReceived ?? 0,
+        stalled: this.stalled,
+      },
+      revision,
+    )
+  }
+
+  private wrote() {
+    this.lastWritten = performance.now()
+    if (this.stalled) {
+      this.stalled = false
+      this.observeStep()
+    }
+    if (this.stallTimer) return
+    const check = () => {
+      if (this.view.phase !== 'transferring') return
+      const remaining = 15000 - (performance.now() - this.lastWritten)
+      if (remaining > 0) this.stallTimer = setTimeout(check, remaining)
+      else {
+        this.stallTimer = undefined
+        this.stalled = true
+        this.observeStep()
+      }
+    }
+    this.stallTimer = setTimeout(check, 15000)
+  }
 
   private get stopped() {
     return this.finalized || this.view.phase === 'settling'
@@ -118,7 +172,10 @@ export class TransferSession {
       this.receiver = receiver
       this.socket.emit('accept_transfer', this.view.id)
     } catch (error) {
-      this.fail(error instanceof Error ? error.message : '无法准备接收文件')
+      this.fail(
+        error instanceof Error ? error.message : '无法准备接收文件',
+        error instanceof ReceiveError ? error.category : 'storage',
+      )
     }
   }
 
@@ -176,7 +233,7 @@ export class TransferSession {
           this.sendSource,
           channel,
           pc.sctp?.maxMessageSize,
-          reason => this.fail(reason),
+          (reason, kind) => this.fail(reason, kind),
         )
         this.sender.start()
       }
@@ -238,6 +295,7 @@ export class TransferSession {
                 phase: 'confirming',
               }),
             video => {
+              if (this.view.phase === 'transferring') this.wrote()
               this.watchProgress()
               if (video) {
                 this.receivedFile = video
@@ -254,7 +312,7 @@ export class TransferSession {
                 })
               }
             },
-            reason => this.fail(reason),
+            (reason, kind) => this.fail(reason, kind ?? 'protocol'),
           )
         }
       }
@@ -282,7 +340,7 @@ export class TransferSession {
     // 最后一片入队后，对端可能已收齐并关闭通道，房间的完成通知仍在路上。
     if (this.sender?.allQueued || this.receiver?.allQueued)
       this.update({ phase: 'confirming' })
-    else this.fail(reason)
+    else this.fail(reason, 'connection')
   }
 
   private async sendDescription(
@@ -331,7 +389,7 @@ export class TransferSession {
 
   private startTimer(ms: number, message: string) {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.fail(message), ms)
+    this.timer = setTimeout(() => this.fail(message, 'timeout'), ms)
   }
 
   private watchProgress() {
@@ -364,7 +422,19 @@ export class TransferSession {
     const progressOnly =
       this.view.phase === 'transferring' &&
       (!change.phase || change.phase === this.view.phase)
+    const changed = change.phase && change.phase !== this.view.phase
     this.view = { ...this.view, ...change }
+    if (changed && this.view.direction === 'receive') {
+      clearInterval(this.progressReport)
+      clearTimeout(this.stallTimer)
+      this.stallTimer = undefined
+      this.stalled = false
+      if (change.phase === 'transferring') {
+        this.wrote()
+        this.progressReport = setInterval(() => this.observeStep(), 10000)
+      }
+      this.observeStep()
+    }
     const remaining = 150 - (performance.now() - this.lastRender)
     if (progressOnly && remaining > 0) {
       this.renderTimer ??= setTimeout(this.render, remaining)
@@ -374,7 +444,12 @@ export class TransferSession {
     }
   }
 
-  private fail(reason: string) {
+  private fail(
+    reason: string,
+    failure: FailureKind = this.view.phase === 'connecting'
+      ? 'connection'
+      : 'unknown',
+  ) {
     if (this.stopped) return
     const stages: Partial<Record<TransferPhase, string>> = {
       invited: '邀请',
@@ -396,6 +471,11 @@ export class TransferSession {
     this.requestEnd({
       status: 'failed',
       reason,
+      failure,
+      step:
+        this.view.phase === 'waiting'
+          ? 'invited'
+          : (this.view.phase as TransferStep),
       details: diagnostic.join('\n'),
     })
   }

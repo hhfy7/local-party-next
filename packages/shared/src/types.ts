@@ -225,6 +225,7 @@ export function emptyMedia(revision = 0): RoomMedia {
 
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
+  room_closed: (instanceId: string, stopped: boolean) => void
   client_build: (buildTime: string) => void
   confirm_room: (requestId: string, reply: (current: boolean) => void) => void
   user_joined: (user: User) => void
@@ -235,7 +236,7 @@ export interface ServerToClientEvents {
   playback_updated: (playback: PlaybackSnapshot) => void
   receive_message: (msg: ChatMessage) => void
   chat_cleared: () => void
-  kicked: (reason: string) => void
+  kicked: (reason: string, cause: 'removed' | 'replaced' | 'timeout') => void
 
   // 房主邀请成员接收文件，成员同意后交换 WebRTC 信令
   receive_transfer_offer: (
@@ -257,6 +258,8 @@ export type ErrorCode =
   | 'wrong_password'
   | 'invalid_invite'
   | 'room_missing'
+  | 'session_ended'
+  | 'storage_unavailable'
   | 'room_full'
   | 'banned'
   | 'identity_conflict'
@@ -285,6 +288,7 @@ export type RoomReply = Reply<
     requestId: string
     roomId: string
     roomName: string
+    alias: string
     hostId: string
     history: ChatMessage[]
     users: User[]
@@ -294,6 +298,7 @@ export type RoomReply = Reply<
 
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {
+  diagnostic: (data: Diagnostic) => void
   join_room: (
     data: {
       requestId: string
@@ -302,6 +307,7 @@ export interface ClientToServerEvents {
       clientId: string
       password?: string
       token?: string
+      instanceId?: string
       session?: RoomSession
       previousRequestId?: string
     },
@@ -399,7 +405,13 @@ export interface TransferFileInfo {
 
 export type TransferResult =
   | { status: 'completed' | 'rejected' | 'cancelled' }
-  | { status: 'failed'; reason: string; details?: string }
+  | {
+      status: 'failed'
+      reason: string
+      details?: string
+      step?: TransferStep
+      failure?: FailureKind
+    }
 
 export const formatDuration = (seconds: number) => {
   const h = Math.floor(seconds / 3600)
@@ -407,4 +419,230 @@ export const formatDuration = (seconds: number) => {
   const s = Math.floor(seconds % 60)
   const pad = (n: number) => n.toString().padStart(2, '0')
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+}
+
+// Diagnostic messages contain only observations. Room membership supplies identity.
+export const playbackIssues = [
+  'buffering',
+  'blocked',
+  'playError',
+  'previewError',
+  'drift',
+] as const
+export type PlaybackIssue = (typeof playbackIssues)[number]
+export const problems = [
+  ...playbackIssues,
+  'stalled',
+  'failed',
+  'missing',
+  'sourceFailed',
+] as const
+export type Problem = (typeof problems)[number]
+export const transferSteps = [
+  'invited',
+  'preparing',
+  'queued',
+  'connecting',
+  'transferring',
+  'confirming',
+] as const
+export type TransferStep = (typeof transferSteps)[number]
+export const failureKinds = [
+  'quota',
+  'storage',
+  'integrity',
+  'connection',
+  'timeout',
+  'read',
+  'send',
+  'protocol',
+  'disconnected',
+  'unknown',
+] as const
+export type FailureKind = (typeof failureKinds)[number]
+export type Diagnostic = {
+  sessionId: string
+  revision: number
+  seq: number
+} & (
+  | {
+      kind: 'stream'
+      state: 'refreshing' | 'decoding' | 'retry'
+      error?: StreamError
+    }
+  | { kind: 'player'; playing: boolean; issue: PlaybackIssue | null }
+  | {
+      kind: 'receive'
+      transferId: string
+      step: TransferStep
+      bytes: number
+      stalled: boolean
+    }
+)
+export const closeReasons = ['abuse', 'support', 'maintenance'] as const
+export type CloseReason = (typeof closeReasons)[number]
+export interface CloseRequest {
+  sessionId: string
+  operation: string
+  impact: string
+  reason: CloseReason
+}
+export interface CloseRecord {
+  operation: string
+  sessionId: string
+  at: number
+  reason: CloseReason
+  people: number
+  tasks: number
+  result: 'pending' | 'closed' | 'changed' | 'unknown'
+}
+export type Ending = 'empty' | 'admin' | 'interrupted'
+export interface SessionSummary {
+  sessionId: string
+  started: number
+  lastActive: number
+  ended: number | null
+  reason: Ending | null
+  peak: number
+  together: number | null
+  gap: number
+}
+export type TaskStatus = TransferStep | TransferResult['status'] | 'interrupted'
+export interface TaskRecord {
+  taskId: string
+  sender: string
+  receiver: string
+  started: number
+  updated: number
+  status: TaskStatus
+  step: TransferStep
+  side: 'sender' | 'receiver' | null
+  failure: FailureKind | null
+}
+// Only coarse classifications cross the admin boundary. No media identities.
+export type SourceKind = 'file' | 'bilibili' | 'youtube'
+export const sourcePhases = ['identify', 'resolve', 'refresh'] as const
+export type SourcePhase = (typeof sourcePhases)[number]
+export type SourceResult =
+  'ok' | 'timeout' | 'unsupported' | 'part' | 'unavailable'
+export type StreamError = 'network' | 'decode' | 'format'
+export interface SourceAttempt {
+  phase: 'identify' | 'resolve'
+  at: number
+  result?: SourceResult
+  elapsed?: number
+}
+export interface LivePlayback {
+  source: SourceKind
+  part?: number
+  duration?: number
+  estimated: boolean
+  position?: number
+  rate?: number
+  identifyMs?: number
+  resolveMs?: number
+}
+export interface PlatformHealth {
+  since: number
+  requests: {
+    phase: SourcePhase
+    total: number
+    failed: number
+    affected: number
+    lastSuccess?: number
+  }[]
+  affectedMembers: number
+  recoveries: number
+  meanRecoveryMs?: number
+}
+export type Activity =
+  | 'created'
+  | 'joined'
+  | 'returned'
+  | 'left'
+  | 'disconnected'
+  | 'host'
+  | 'media'
+  | 'sourceOk'
+  | 'address'
+  | 'retry'
+  | 'resumed'
+  | 'frame'
+  | 'matched'
+  | 'together'
+  | 'empty'
+  | 'admin'
+  | 'interrupted'
+  | 'task'
+  | Problem
+export interface RoomEvent {
+  at: number
+  member: string | null
+  kind: Activity
+  outcome: 'started' | 'recovered' | 'unknown' | null
+  taskId?: string
+  step?: TaskStatus
+  source?: SourceKind
+  phase?: SourcePhase
+  result?: SourceResult
+  elapsed?: number
+  error?: StreamError
+}
+export interface LiveTask extends TaskRecord {
+  percent?: number
+  speed?: number
+  feedback?: number
+  stalled?: boolean
+  stale?: boolean
+}
+export interface LiveMember {
+  alias: string
+  name: string
+  host: boolean
+  ready: boolean
+  issueSince?: number
+  recovery?: 'refreshing' | 'decoding' | 'retry'
+  error?: StreamError
+  mode: FollowState | 'host'
+  playing: boolean
+  feedback?: number
+  issue?: PlaybackIssue
+  stale: boolean
+}
+export interface LiveRoom extends SessionSummary {
+  playback?: LivePlayback
+  attempt?: SourceAttempt
+  code: string
+  name: string
+  stage: PlaybackCommand['state'] | 'lobby' | 'reconnecting' | 'empty'
+  members: LiveMember[]
+  tasks: LiveTask[]
+  attention: boolean
+  missing: boolean
+  impact: string
+  events: RoomEvent[]
+}
+export interface Dashboard {
+  platform: PlatformHealth
+  rooms: LiveRoom[]
+  writable: boolean
+  at: number
+}
+export interface HistoryRow extends SessionSummary {
+  sources: SourceKind[]
+  selections: number
+  loadFailures: number
+  loadRecovered: number
+  sourceFailures: number
+  problems: Problem[]
+  total: number
+  completed: number
+}
+export interface HistoryPage {
+  rows: HistoryRow[]
+  more: boolean
+  selected: SessionSummary | null
+  events: RoomEvent[]
+  tasks: TaskRecord[]
+  operations: CloseRecord[]
 }

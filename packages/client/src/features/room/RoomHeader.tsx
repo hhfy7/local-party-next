@@ -1,7 +1,7 @@
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
-import { Appearance } from './Appearance'
+import { RoomAppearance } from './RoomAppearance'
 import { RoomInviteButton } from './RoomInviteButton'
 
 export function RoomHeader({
@@ -46,7 +46,7 @@ export function RoomHeader({
           </StatusBadge>
         </span>
         <RoomInviteButton roomId={roomId ?? ''} />
-        <Appearance />
+        <RoomAppearance />
         <button
           type="button"
           className="header-icon sidebar-toggle"

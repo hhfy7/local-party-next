@@ -12,6 +12,7 @@ export interface RoomMember extends User {
   candidate?: {
     id: string
     revision: number
+    identifyMs: number
     expires: number
     video: IdentifiedVideo
     timer: NodeJS.Timeout

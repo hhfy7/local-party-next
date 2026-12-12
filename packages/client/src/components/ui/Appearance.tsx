@@ -1,7 +1,6 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
-import { getTheme, setTheme } from '@/components/ui/theme'
-import { scenes, useScene } from './screeningScenes'
+import { getTheme, setTheme } from './theme'
 
 const modes = [
   ['system', '自动'],
@@ -9,10 +8,9 @@ const modes = [
   ['dark', '夜场'],
 ] as const
 
-export function Appearance() {
+export function Appearance({ children }: { children?: ReactNode }) {
   const id = useId()
   const [theme, changeTheme] = useState(getTheme)
-  const { scene, select } = useScene()
   return (
     <>
       <button
@@ -46,23 +44,7 @@ export function Appearance() {
             </button>
           ))}
         </div>
-        <p className="flex items-center justify-between">
-          候场背景<span className="text-muted text-xs">仅自己可见</span>
-        </p>
-        <div className="scene-choices" role="group" aria-label="选择候场画面">
-          {scenes.map(item => (
-            <button
-              type="button"
-              key={item.id}
-              aria-pressed={scene === item}
-              aria-label={'选择' + item.name + '候场画面'}
-              onClick={() => select(item)}
-            >
-              <img src={item.image} alt="" />
-              {item.name}
-            </button>
-          ))}
-        </div>
+        {children}
       </div>
     </>
   )

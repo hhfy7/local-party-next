@@ -1,13 +1,5 @@
 import { subtitleFormat } from '@/features/subtitle/subtitle'
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useMemo,
-  useLayoutEffect,
-  memo,
-} from 'react'
+import { useCallback, useRef, useState, useMemo, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
@@ -22,7 +14,7 @@ import {
   VIDEO_EXTENSIONS,
 } from '@/features/player/useFileHandler'
 import { useVideoSync } from '@/features/player/useVideoSync'
-import { pendingOffer } from '@/features/transfer/transferInbox'
+import { useRoomLayout } from '@/features/room/useRoomLayout'
 import { useP2PManager } from '@/features/transfer/useP2PManager'
 import { useSubtitle } from '@/features/subtitle/useSubtitle'
 import { RoomEntry } from '@/features/room/RoomEntry'
@@ -38,12 +30,12 @@ import { RoomHeader } from '@/features/room/RoomHeader'
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { VideoActions } from '@/features/player/VideoActions'
-import { RoomPanel, type PanelTab } from '@/features/room/RoomPanel'
+import { RoomPanel } from '@/features/room/RoomPanel'
 import {
   publicationIntent,
   type Publication,
 } from '@/features/player/localMedia'
-import { invitationToken } from '@/features/room/roomLink'
+import { roomPath, invitationToken } from '@/features/room/roomLink'
 
 export function RoomPage() {
   const { roomId } = useParams<{ roomId: string }>()
@@ -96,8 +88,12 @@ function RoomGate({ roomId }: { roomId: string }) {
         }}
       />
     )
-  if (invitationToken(location.hash))
-    return <Navigate replace to={{ ...location, hash: '' }} />
+  if (
+    instanceId &&
+    (invitationToken(location.hash) ||
+      !new URLSearchParams(location.search).has('session'))
+  )
+    return <Navigate replace to={roomPath({ roomId, instanceId })} />
   return <ActiveRoom key={instanceId} instanceId={instanceId ?? undefined} />
 }
 
@@ -106,49 +102,20 @@ const ActiveRoom = memo(function ActiveRoom({
 }: {
   instanceId?: string
 }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [tab, setTab] = useState<PanelTab>('chat')
+  const {
+    layoutRef,
+    sidebarOpen,
+    toggleSidebar,
+    tab,
+    setTab,
+    openChat,
+    showMessage,
+  } = useRoomLayout()
   const {
     active: picker,
     open: openPicker,
     close: closePicker,
   } = useSourcePicker()
-  const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
-  const openChat = useCallback(() => {
-    setSidebarOpen(true)
-    setTab('chat')
-  }, [])
-  useEffect(
-    () =>
-      useAppStore.subscribe((state, previous) => {
-        const incoming = pendingOffer(state)
-        if (incoming && incoming !== pendingOffer(previous)) openChat()
-      }),
-    [openChat],
-  )
-  const showMessage = useCallback(
-    async (id: string) => {
-      if (document.fullscreenElement) {
-        try {
-          await document.exitFullscreen()
-        } catch {
-          return void toast.error('请先退出全屏查看分享')
-        }
-      }
-      openChat()
-      setFocusShare({ id })
-    },
-    [openChat],
-  )
-  useLayoutEffect(() => {
-    if (!focusShare) return
-    const card = document.getElementById('share-' + focusShare.id)
-    const log = card?.closest('[role="log"]')
-    if (card && log)
-      log.scrollTop +=
-        card.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
-    card?.focus({ preventScroll: true })
-  }, [focusShare])
   const [confirmation, setConfirmation] = useState<
     'leave' | 'pick' | 'drop' | null
   >(null)
@@ -161,7 +128,6 @@ const ActiveRoom = memo(function ActiveRoom({
   const users = useAppStore(s => s.users)
   const leave = useAppStore(s => s.leaveRoom)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const layoutRef = useRef<HTMLElement>(null)
   const hostFile = useAppStore(s => roomFile(s.media))
   const online = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source : null,
@@ -203,49 +169,6 @@ const ActiveRoom = memo(function ActiveRoom({
   const { subtitle, handleUploadSubtitle, removeSubtitle } =
     useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
-  const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
-  // Android resizes the layout viewport, while iOS may only resize its visual viewport.
-  useEffect(() => {
-    const viewport = window.visualViewport
-    if (!viewport) return
-    let frame = 0
-    const resize = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        const root = layoutRef.current
-        if (!root) return
-        if (
-          Math.abs(viewport.scale - 1) < 0.01 &&
-          window.innerHeight - viewport.height > 4
-        )
-          root.style.setProperty(
-            '--usable-viewport-height',
-            Math.round(viewport.height) + 'px',
-          )
-        else root.style.removeProperty('--usable-viewport-height')
-      })
-    }
-    resize()
-    viewport.addEventListener('resize', resize)
-    return () => {
-      cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', resize)
-    }
-  }, [])
-
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Escape' &&
-        !document.querySelector('dialog[open],:popover-open,.source-picker') &&
-        !document.fullscreenElement
-      )
-        setSidebarOpen(true)
-    }
-    document.addEventListener('keydown', escape)
-    return () => document.removeEventListener('keydown', escape)
-  }, [])
-
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
   const shareContext = useMemo(
     () => ({

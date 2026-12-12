@@ -4,6 +4,8 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
 } from '@local-party/shared'
+import { screening } from '../../admin/screening'
+import { registerChatHandlers } from '../../socket/handlers/chatHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { roomStore } from '../../state/roomStore'
@@ -48,6 +50,7 @@ function setupRoom() {
       ServerToClientEvents
     >
     registerSyncHandlers(io, client)
+    registerChatHandlers(io, client)
     registerP2PHandlers(io, client)
     return Object.fromEntries(socket.on.mock.calls) as ClientToServerEvents
   }
@@ -162,7 +165,7 @@ describe('媒体协议服务端权限', () => {
     expect(room.messages).toMatchObject([{ type: 'system', kind: 'playback' }])
   })
 
-  it('只有当前版本的房主可以移除字幕，拒绝请求不留消息或广播', () => {
+  it('只有当前版本的房主可以更新字幕，更新不算换片，拒绝请求不留消息或广播', () => {
     const { owner, member, room, notify } = setupRoom()
     owner.publish_file({ requestId: 'current', file: film, revision: 0 })
     const { revision } = room.media
@@ -195,6 +198,9 @@ describe('媒体协议服务端权限', () => {
       { kind: 'subtitle' },
       { kind: 'subtitle', content: '房主已移除字幕' },
     ])
+    expect(
+      screening(room).events.filter(event => event.kind === 'media'),
+    ).toHaveLength(1)
   })
 
   it('P1-01 / P1-02 只有房主能发布，成员仅上报匹配，广播丢弃多余字段', () => {

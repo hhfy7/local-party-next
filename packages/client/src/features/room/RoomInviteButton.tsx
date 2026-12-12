@@ -5,12 +5,13 @@ import { useAppStore } from '@/stores/useAppStore'
 
 export function RoomInviteButton({ roomId }: { roomId: string }) {
   const socket = useAppStore(state => state.socket)
+  const instanceId = useAppStore(state => state.instanceId)
   const connected = useAppStore(state => state.connected)
   const [pending, setPending] = useState(false)
   const [manualLink, setManualLink] = useState<URL | null>(null)
 
   const copyInvite = async () => {
-    if (!socket) return
+    if (!socket || !instanceId) return
     setManualLink(null)
     setPending(true)
     try {
@@ -23,7 +24,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       }
 
       const url = new URL(window.location.href)
-      url.search = ''
+      url.search = new URLSearchParams({ session: instanceId }).toString()
       url.hash = ''
       if (reply.token)
         url.hash = new URLSearchParams({ token: reply.token }).toString()

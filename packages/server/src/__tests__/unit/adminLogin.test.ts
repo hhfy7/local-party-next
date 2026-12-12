@@ -1,0 +1,134 @@
+import { randomBytes, scryptSync } from 'node:crypto'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import express from 'express'
+import { afterEach, expect, it, vi } from 'vitest'
+import { clientAddress, createLogin } from '../../admin/login'
+import { adminRouter } from '../../admin/router'
+
+const password = randomBytes(32).toString('base64url')
+const salt = randomBytes(16)
+const hash =
+  salt.toString('hex') + ':' + scryptSync(password, salt, 64).toString('hex')
+afterEach(() => vi.unstubAllEnvs())
+
+it('直连忽略转发头，只允许指定的单跳代理，折叠 IPv4 映射和 IPv6 的不同写法', () => {
+  const peer = '::ffff:127.0.0.1'
+  expect(clientAddress()!(peer, '192.0.2.1')).toBe('127.0.0.1')
+  const address = clientAddress('127.0.0.1')!
+  expect(address(peer, '192.0.2.1, 2001:DB8::01')).toBe('2001:db8::1')
+  expect(address('192.0.2.2', '192.0.2.3')).toBe('192.0.2.2')
+  expect(address(peer)).toBeUndefined()
+  expect(address(peer, 'invalid')).toBeUndefined()
+  expect(clientAddress('true')).toBeUndefined()
+})
+
+it('管理配置错误日志只记录分类，不包含哈希或代理输入', () => {
+  createLogin('private-hash')
+  clientAddress('private-proxy')
+  const entries = vi
+    .mocked(console.error)
+    .mock.calls.map(([line]) => JSON.parse(line))
+  expect(entries).toMatchObject([
+    { event: 'admin.disabled', code: 'invalid_admin_hash' },
+    { event: 'admin.disabled', code: 'invalid_trusted_proxy' },
+  ])
+  expect(JSON.stringify(entries)).not.toContain('private')
+})
+
+it('成功清空失败记录，滑动窗口淘汰旧记录，并发验证不能绕过限制', async () => {
+  const login = createLogin(hash)!
+  const first = login('one', password)
+  expect(await login('one', password)).toEqual({ retryAfter: 1 })
+  const second = login('two', password)
+  expect(await login('three', password)).toEqual({ retryAfter: 1 })
+  expect(await Promise.all([first, second])).toEqual(['ok', 'ok'])
+  const fail = () => login('one', 'wrong')
+  for (let i = 0; i < 4; i++) expect(await fail()).toBe('invalid')
+  expect(await login('one', password)).toBe('ok')
+  expect(await fail()).toBe('invalid')
+  vi.advanceTimersByTime(5 * 60_000)
+  for (let i = 0; i < 4; i++) expect(await fail()).toBe('invalid')
+  expect(await fail()).toEqual({ retryAfter: 900 })
+})
+
+async function withServer(
+  config: string,
+  run: (base: string) => Promise<void>,
+) {
+  const app = express()
+  app.use(
+    '/api/admin',
+    adminRouter({} as Parameters<typeof adminRouter>[0], config),
+  )
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    await run('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+}
+
+it('未配置、无效哈希或代理配置有误均禁用管理接口', async () => {
+  vi.stubEnv('LP_ADMIN_TRUSTED_PROXY', 'true')
+  await withServer(hash, async base => {
+    expect((await fetch(base + '/api/admin/live')).status).toBe(503)
+  })
+  vi.stubEnv('LP_ADMIN_TRUSTED_PROXY', '')
+  for (const config of ['', 'invalid']) {
+    await withServer(config, async base => {
+      expect((await fetch(base + '/api/admin/live')).status).toBe(503)
+    })
+  }
+})
+
+it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地址及原有会话不受影响', async () => {
+  vi.useRealTimers()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.stubEnv('LP_ADMIN_TRUSTED_PROXY', '127.0.0.1')
+  await withServer(hash, async base => {
+    const login = (
+      key: string,
+      ip = '192.0.2.1',
+      origin = base.replace('http:', 'https:'),
+    ) =>
+      fetch(base + '/api/admin/login', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          'Content-Type': 'application/json',
+          'X-Local-Party': 'admin',
+          'X-Forwarded-For': ip,
+        },
+        body: JSON.stringify({ password: key }),
+      })
+    expect(
+      (await login(password, '192.0.2.1', 'https://other.invalid')).status,
+    ).toBe(403)
+    const response = await login(password)
+    const cookie = response.headers.get('set-cookie')!
+    expect(cookie).toMatch(/HttpOnly.*Secure.*SameSite=Strict/)
+    expect(cookie).not.toContain(password)
+    const live = () =>
+      fetch(base + '/api/admin/live', {
+        headers: { cookie: cookie.split(';')[0] },
+      })
+    for (let i = 1; i <= 4; i++) expect((await login('wrong')).status).toBe(401)
+    const fifth = await login('wrong')
+    expect(fifth.status).toBe(429)
+    expect(fifth.headers.get('retry-after')).toBe('900')
+    vi.advanceTimersByTime(899_000)
+    const denied = await login(password, '::ffff:192.0.2.1')
+    expect(denied.status).toBe(429)
+    expect(denied.headers.get('retry-after')).toBe('1')
+    expect(denied.headers.get('set-cookie')).toBeNull()
+    expect((await live()).status).toBe(200)
+    expect((await login(password, '192.0.2.2')).status).toBe(200)
+    vi.advanceTimersByTime(1000)
+    expect((await login(password)).status).toBe(200)
+    vi.advanceTimersByTime(8 * 3600_000)
+    expect((await live()).status).toBe(401)
+  })
+})

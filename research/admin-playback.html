@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>放映室管理 · 播放诊断交互稿</title>
+    <style>
+      :root {
+        --ink: #21251f;
+        --soft: #60685f;
+        --line: #e4e6de;
+        --green: #1b684e;
+        --deep: #283c33;
+        --mint: #e8f2eb;
+        --gold: #92521b;
+        --honey: #fcf1e0;
+        --red: #ab3d2e;
+        --paper: #fff;
+        --page: #f8f7f2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          14px/1.55 system-ui,
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        margin: auto;
+        max-width: 1192px;
+        padding: 0 28px 22px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        background: none;
+        padding: 0;
+        border: 0;
+      }
+      button:focus-visible {
+        outline: 3px solid var(--green);
+        outline-offset: -3px;
+      }
+      button:hover {
+        color: var(--green);
+      }
+      .row,
+      header,
+      nav,
+      .brand,
+      .tools {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header {
+        padding: 22px 0;
+        border-bottom: 1px solid #d6d9d0;
+      }
+      .brand {
+        font-weight: 780;
+        letter-spacing: -0.6px;
+        font-size: 21px;
+      }
+      .film {
+        display: block;
+        width: 34px;
+        height: 18px;
+        background: linear-gradient(
+          to right,
+          #d67b50 34%,
+          #e7c077 34% 67%,
+          #73ac99 67%
+        );
+        transform: skewX(-12deg);
+      }
+      small,
+      .meta,
+      time {
+        font-size: 13px;
+        color: var(--soft);
+        font-weight: 400;
+      }
+      nav {
+        justify-content: flex-start;
+        gap: 24px;
+        margin: 17px 0;
+      }
+      nav button {
+        font-size: 18px;
+        font-weight: 650;
+        color: var(--soft);
+        padding: 6px 0;
+        border-bottom: 3px solid transparent;
+      }
+      nav [aria-pressed='true'] {
+        border-color: var(--deep);
+        color: var(--deep);
+      }
+      nav small {
+        margin-left: auto;
+      }
+      .stats,
+      aside,
+      article {
+        border-radius: 14px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        padding: 18px 0;
+        margin-bottom: 18px;
+      }
+      .stat {
+        padding: 0 24px;
+        border-left: 1px solid var(--line);
+        display: grid;
+        gap: 4px;
+      }
+      .stat:first-child {
+        border: 0;
+      }
+      .stat b {
+        font-size: 28px;
+        line-height: 1.12;
+        font-weight: 640;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(300px, 32%) 1fr;
+        gap: 18px;
+        align-items: start;
+      }
+      aside {
+        overflow: hidden;
+      }
+      aside button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 16px 18px;
+        border-top: 1px solid var(--line);
+      }
+      aside button[aria-pressed='true'] {
+        background: #eff5ef;
+        box-shadow: inset 4px 0 var(--green);
+      }
+      aside button:not([aria-pressed='true']):hover {
+        background: var(--page);
+      }
+      aside .meta {
+        margin-top: 5px;
+      }
+      aside .line {
+        margin-top: 6px;
+        font-size: 13px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 22px;
+        line-height: 1.4;
+      }
+      h2 {
+        font-size: 15px;
+      }
+      aside h2 {
+        padding: 14px 18px;
+      }
+      aside b {
+        font-size: 16px;
+      }
+      section {
+        padding: 18px 24px;
+      }
+      section + section {
+        border-top: 1px solid var(--line);
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 6px;
+        font-size: 12px;
+        white-space: nowrap;
+        padding: 3px 9px;
+        font-weight: 600;
+        background: var(--mint);
+        color: var(--green);
+      }
+      .tag:before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .tag.warn,
+      .hint.warn {
+        background: var(--honey);
+        color: var(--gold);
+      }
+      .tag.quiet {
+        color: var(--soft);
+        background: #f0f1eb;
+      }
+      .warn {
+        color: var(--gold);
+      }
+      .good {
+        color: var(--green);
+      }
+      .strong {
+        font-weight: 650;
+      }
+      .title .meta {
+        margin: 3px 0 0;
+      }
+      .track {
+        margin-top: 17px;
+        font-size: 13px;
+        color: var(--soft);
+      }
+      .track b {
+        font-size: 17px;
+        color: var(--ink);
+      }
+      progress {
+        display: block;
+        border: none;
+        width: 100%;
+        border-radius: 6px;
+        height: 6px;
+        margin: 8px 0 0;
+        background: var(--line);
+        accent-color: var(--green);
+        overflow: hidden;
+      }
+      progress::-webkit-progress-bar {
+        background: var(--line);
+      }
+      progress::-webkit-progress-value {
+        background: var(--green);
+        border-radius: 6px;
+      }
+      progress::-moz-progress-bar {
+        background: var(--green);
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-top: 18px;
+      }
+      .facts > div {
+        border-left: 1px solid var(--line);
+        padding-left: 18px;
+      }
+      .facts > div:first-child {
+        border: none;
+        padding-left: 0;
+      }
+      .facts b span::before {
+        content: ' · ';
+      }
+      .facts b {
+        display: block;
+        margin-top: 2px;
+        font-weight: 600;
+      }
+      .hint {
+        color: var(--green);
+        background: var(--mint);
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        margin: 0 24px 2px;
+      }
+      .hint p {
+        margin-top: 3px;
+        font-size: 13px;
+      }
+      .hint button {
+        border: 1px solid currentColor;
+        border-radius: 7px;
+        flex: none;
+        padding: 6px 11px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .member {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .member:last-child {
+        border: none;
+        padding-bottom: 0;
+      }
+      .person {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .person i {
+        font-style: normal;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        background: #f0f2eb;
+        color: var(--deep);
+        border-radius: 50%;
+        height: 28px;
+        width: 28px;
+        font-weight: 600;
+      }
+      .member > span:last-child {
+        text-align: right;
+      }
+      h2.row {
+        margin-bottom: 5px;
+      }
+      .timeline {
+        margin-top: 10px;
+      }
+      .event {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        gap: 10px;
+        align-items: baseline;
+        margin-top: 5px;
+        font-size: 13px;
+      }
+      .event span {
+        padding-left: 15px;
+        position: relative;
+      }
+      .event span:before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        position: absolute;
+        left: 0;
+        top: 8px;
+      }
+      footer {
+        padding-top: 14px;
+        color: var(--soft);
+        font-size: 12px;
+      }
+      .back {
+        display: none;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 790px) {
+        main {
+          max-width: 650px;
+          padding: 0 14px 22px;
+        }
+        header {
+          padding: 16px 0;
+        }
+        .brand {
+          font-size: 18px;
+          gap: 9px;
+        }
+        .film {
+          width: 27px;
+          height: 15px;
+        }
+        .layout {
+          display: block;
+        }
+        main[data-open='true'] aside,
+        main[data-open='true'] .stats,
+        main[data-open='false'] article {
+          display: none;
+        }
+        .back {
+          display: block;
+          margin: 0 0 12px;
+          font-weight: 600;
+          color: var(--green);
+        }
+        nav {
+          gap: 16px;
+          margin: 12px 0;
+        }
+        nav button {
+          font-size: 16px;
+        }
+        nav small {
+          font-size: 12px;
+        }
+        .stats {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 12px 0;
+          padding: 14px 0;
+        }
+        .stat {
+          padding: 0 12px;
+          flex: 1;
+          white-space: nowrap;
+        }
+        .stat b {
+          font-size: 23px;
+        }
+        .stat small {
+          font-size: 12px;
+        }
+        section {
+          padding: 16px;
+        }
+        .hint {
+          margin: 0 16px;
+          align-items: flex-start;
+          flex-direction: column;
+        }
+        .facts {
+          gap: 6px;
+        }
+        .facts b {
+          font-size: 13px;
+          text-wrap: balance;
+        }
+        .facts b span {
+          display: block;
+        }
+        .facts b span::before {
+          content: none;
+        }
+        .facts > div {
+          padding-left: 8px;
+        }
+        .member {
+          grid-template-columns: 1fr auto;
+          column-gap: 6px;
+          row-gap: 0;
+        }
+        .member > span:last-child {
+          grid-column: 1 / -1;
+          text-align: left;
+          padding-left: 37px;
+        }
+        h1 {
+          font-size: 20px;
+        }
+        .meta,
+        small {
+          font-size: 12px;
+        }
+        .track {
+          font-size: 12px;
+        }
+        .track b {
+          font-size: 15px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main data-open="false">
+      <header>
+        <div class="brand"><span class="film"></span>Local Party</div>
+        <small>播放诊断交互稿 · 示例数据</small>
+      </header>
+      <nav aria-label="管理视图">
+        <button id="live">实时看板</button><button id="past">房间记录</button
+        ><small id="stamp"></small>
+      </nav>
+      <div class="stats"></div>
+      <button class="back" hidden>← 返回列表</button>
+      <div class="layout">
+        <aside aria-label="房间列表"></aside>
+        <article aria-live="polite" tabindex="-1"></article>
+      </div>
+      <footer>
+        离线演示 ·
+        选择房间查看诊断。所有昵称、场次与事件均为虚构数据，不连接实际服务。
+      </footer>
+    </main>
+    <script>
+      const online = '哔哩哔哩'
+      const rooms = [
+        {
+          name: '晚风放映室',
+          code: 'K3H7M',
+          source: online,
+          part: 'P2',
+          state: '播放中',
+          scope: '1 人加载失败',
+          ready: 2,
+          pos: 1112,
+          duration: 2730,
+          rate: '1.25×',
+          info: ['识别成功 · 0.6 秒', '取址成功 · 0.9 秒', '2 / 3 人就绪'],
+          title: '小川加载失败，已换址，等待首帧',
+          help: '房主与另一位成员仍在播放。若新地址仍无法加载，请小川在播放器中点「重试」。',
+          members: [
+            ['阿远', '房主播放中', '2 秒前反馈'],
+            ['小川', '等待新地址首帧', '失败已持续 6 秒', 1],
+            ['南山', '跟随播放', '12 秒前反馈'],
+          ],
+          events: [
+            ['20:16:28', 'B · 已获取新地址，等待首帧'],
+            ['20:16:24', 'B · 浏览器加载失败，开始换址', 1],
+            ['20:01:39', 'A 与 C · 首次共同开播'],
+            ['20:01:34', '哔哩哔哩 · P2 放入房间'],
+          ],
+        },
+        {
+          name: '周末小聚',
+          code: 'A7T6N',
+          source: online,
+          part: 'P1',
+          state: '房主缓冲',
+          scope: '房主缓冲 · 2 人等待',
+          ready: 3,
+          pos: 472,
+          duration: 1798,
+          rate: '1×',
+          info: ['识别成功 · 0.4 秒', '取址成功 · 0.7 秒', '3 / 3 人就绪'],
+          title: '房主已缓冲 8 秒，另两人正在等房主',
+          help: '优先检查房主端的播放状态。两位成员都已解出首帧，等待不重复计为本机卡顿。',
+          members: [
+            ['林子', '房主缓冲中', '已持续 8 秒', 1],
+            ['花卷', '等待房主', '4 秒前反馈'],
+            ['黄豆', '等待房主', '4 秒前反馈'],
+          ],
+          events: [
+            ['20:16:22', 'A · 房主缓冲，房间进度停在 07:52', 1],
+            ['20:08:30', 'A 与 B · 首次共同开播'],
+            ['20:08:26', '哔哩哔哩 · P1 放入房间'],
+          ],
+        },
+        {
+          name: '午后俱乐部',
+          code: 'J9X4B',
+          source: online,
+          part: 'P3',
+          state: '播放中',
+          scope: '换片失败 · 原片继续播放',
+          ready: 2,
+          pos: 868,
+          duration: 1620,
+          rate: '1×',
+          info: ['识别成功 · 0.5 秒', '取址成功 · 0.8 秒', '2 / 2 人就绪'],
+          title: '最近一次换片未成功，当前 P3 正常播放',
+          help: '新片已识别，但未取得支持的单段 MP4。建议房主换一条公开视频链接，当前播放无需重试。',
+          members: [
+            ['阿橙', '房主播放中', '1 秒前反馈'],
+            ['青木', '跟随播放', '10 秒前反馈'],
+          ],
+          events: [
+            ['20:16:19', '新片 · 取址失败，当前格式不支持', 1],
+            ['20:16:12', '新片 · 识别成功，等待房主确认'],
+            ['20:02:02', 'A 与 B · 首次共同开播'],
+            ['20:01:55', '哔哩哔哩 · P3 放入房间'],
+          ],
+        },
+        {
+          name: '片单交换所',
+          code: 'R3T8K',
+          source: '本地文件',
+          state: '已暂停',
+          scope: '1 笔文件分享进行中',
+          ready: 2,
+          pos: 315,
+          duration: 3618,
+          rate: '1×',
+          info: ['2 / 3 人匹配', '1 笔进行中', '64% · 6.2 MiB/s'],
+          title: '小满正在接收本地文件',
+          help: '上方进度条显示房主播放位置。文件接收进度单独计算，接收完成后还需校验。',
+          members: [
+            ['森森', '房主已暂停', '已匹配'],
+            ['小满', '接收中 · 64%', '6.2 MiB/s'],
+            ['明亮', '跟随暂停', '已匹配'],
+          ],
+          events: [
+            ['20:16:01', 'B · 开始接收文件'],
+            ['20:15:50', 'A → B · 发出分享邀请'],
+            ['20:15:20', 'C · 影片已匹配'],
+          ],
+        },
+      ]
+      const recovered = {
+        ...rooms[0],
+        scope: '小川已恢复跟随',
+        ready: 3,
+        pos: 1117,
+        info: ['识别成功 · 0.6 秒', '取址成功 · 0.9 秒', '3 / 3 人就绪'],
+        title: '小川已恢复跟随，其他成员未报告中断',
+        help: '故障发生后第 8 秒解出首帧，第 10 秒恢复跟随播放。此次故障已结束。',
+        members: [
+          ['阿远', '房主播放中', '2 秒前反馈'],
+          ['小川', '跟随播放', '刚刚恢复'],
+          ['南山', '跟随播放', '16 秒前反馈'],
+        ],
+        events: [
+          ['20:16:34', 'B · 已恢复跟随播放', 2],
+          ['20:16:32', 'B · 首帧已恢复', 2],
+          ...rooms[0].events.slice(0, 2),
+        ],
+      }
+      const historyRooms = [
+        {
+          name: '今天 18:32',
+          code: 'ae36cbe981e4b2f9de10',
+          state: '自然结束',
+          source: '哔哩哔哩',
+          scope: '峰值 3 人 · 1 人加载失败后恢复',
+          title: '1 人加载失败，8 秒后恢复首帧',
+          help: '本场选片 1 次。成员 B 换址后恢复播放，其余两端未报告异常。',
+          events: [
+            ['18:46:10', 'B · 恢复跟随播放', 2],
+            ['18:46:08', 'B · 首帧恢复', 2],
+            ['18:46:02', 'B · 换址成功'],
+            ['18:46:00', 'B · 加载失败', 1],
+            ['18:33:11', '首次共同开播'],
+            ['18:33:08', '第 1 次选片 · 哔哩哔哩，取址成功'],
+          ],
+        },
+        {
+          name: '今天 16:12',
+          code: 'bcb129fac321505fe218',
+          state: '自然结束',
+          source: '本地文件 → 哔哩哔哩',
+          scope: '峰值 2 人 · 分享完成 1/1',
+          title: '本场先看本地文件，随后改为在线点播',
+          help: '两次选片分别记录。只有本地文件产生了分享任务。',
+          events: [
+            ['16:50:27', 'B · 首帧就绪'],
+            ['16:50:25', '第 2 次选片 · 哔哩哔哩，取址成功'],
+            ['16:19:20', '首次共同开播'],
+            ['16:19:16', 'A → B · 文件分享完成'],
+            ['16:12:10', '第 1 次选片 · 本地文件'],
+          ],
+        },
+      ]
+      const $ = selector => document.querySelector(selector)
+      let past = false,
+        chosen = 0,
+        after = false
+      const phone = matchMedia('(max-width:790px)')
+      const tone = n => (n === 1 ? 'warn' : n === 2 ? 'good' : '')
+      const time = seconds =>
+        [
+          ...(seconds >= 3600 ? [Math.floor(seconds / 3600)] : []),
+          Math.floor(seconds / 60) % 60,
+          seconds % 60,
+        ]
+          .map(n => String(n).padStart(2, '0'))
+          .join(':')
+      function show(open) {
+        $('main').dataset.open = String(open)
+        $('.back').hidden = !open
+        if (phone.matches) window.scrollTo(0, 0)
+      }
+      function draw() {
+        const data = past
+          ? historyRooms
+          : rooms.map((r, i) => (i === 0 && after ? recovered : r))
+        const r = data[chosen]
+        const urgent = i => !past && (i === 1 || (!after && i === 0))
+        const badge = (room, i) =>
+          `<span class="tag ${urgent(i) ? 'warn' : past || i === 3 ? 'quiet' : ''}">${room.state}</span>`
+        $('#live').setAttribute('aria-pressed', String(!past))
+        $('#past').setAttribute('aria-pressed', String(past))
+        $('#stamp').textContent = past
+          ? '已结束场次'
+          : (after ? '20:16:34' : '20:16:30') + ' 更新'
+        $('.stats').hidden = past
+        $('.stats').innerHTML = [
+          ['活跃房间', 4],
+          ['房内在线', 11],
+          ['在线点播', 3],
+          ['P2P 任务', 1],
+          ['需关注房间', after ? 1 : 2],
+        ]
+          .map(
+            ([name, num], i) =>
+              `<div class="stat"><small>${name}</small><b class="${i === 4 ? 'warn' : ''}">${num}</b></div>`,
+          )
+          .join('')
+        $('aside').innerHTML =
+          `<h2>${past ? '房间记录' : '活跃房间'}</h2>` +
+          data
+            .map(
+              (room, i) =>
+                `<button aria-pressed="${i === chosen}" data-i="${i}"><span class="row"><b>${room.name}</b>${badge(room, i)}</span><div class="meta">${past ? room.source : room.code + ' · ' + room.source + ' · ' + room.ready + '/' + room.members.length + (room.part ? ' 就绪' : ' 匹配')}</div><div class="line ${urgent(i) ? 'warn' : !past && i === 0 ? 'good' : ''}">${room.scope}</div></button>`,
+            )
+            .join('')
+        const meta = past
+          ? '场次 ' + r.code
+          : '房间 ' +
+            r.code +
+            ' · ' +
+            r.source +
+            (r.part ? ' · ' + r.part : '') +
+            ' · 房主 ' +
+            r.members[0][0]
+        const factNames = r.part
+          ? ['当前影片识别', '播放地址', '首帧解码']
+          : ['文件匹配', 'P2P 分享', '文件接收进度']
+        const facts = (r.info ?? []).map((info, i) => {
+          const [status, value] = info.split(' · ')
+          return `<div><small>${factNames[i]}</small><b>${status}${value ? `<span>${value}</span>` : ''}</b></div>`
+        })
+        const progress = past
+          ? ''
+          : `<div class="row track"><span><b>${time(r.pos)}</b> / ${time(r.duration)}</span><span>房主进度 · ${r.rate} · ${Math.round((r.pos / r.duration) * 100)}%</span></div><progress aria-label="房主进度" value="${r.pos}" max="${r.duration}"></progress>
+  <div class="facts">${facts.join('')}</div>`
+        const members = past
+          ? ''
+          : `<section><h2 class="row">在线成员 <small>${r.members.length} 人</small></h2>${r.members.map(([name, state, when, issue], i) => `<div class="member"><div class="person"><i>${String.fromCharCode(65 + i)}</i><b>${name}</b>${i === 0 ? '<small>房主</small>' : ''}</div><span class="${tone(issue)}">${state}</span><span class="meta">${when}</span></div>`).join('')}</section>`
+        $('article').innerHTML = `<section class="title">
+    <div class="row"><h1>${past ? r.source : r.name}</h1>${badge(r, chosen)}</div><div class="meta">${meta}</div>${progress}</section>
+    <div class="hint ${urgent(chosen) || (!past && chosen === 2) ? 'warn' : ''}"><div><b>${r.title}</b><p>${r.help}</p></div>${!past && chosen === 0 ? `<button id="jump">${after ? '回看故障时' : '查看 4 秒后 →'}</button>` : ''}</div>
+    ${members}
+    <section><h2>事件时间线</h2><div class="timeline">${r.events.map(([at, text, n]) => `<div class="event"><time>${at}</time><span class="${tone(n)}">${text}</span></div>`).join('')}</div></section>`
+        $('aside')
+          .querySelectorAll('button')
+          .forEach(
+            button =>
+              (button.onclick = () => {
+                chosen = Number(button.dataset.i)
+                draw()
+                show(true)
+                if (phone.matches) $('article').focus({ preventScroll: true })
+                else $('aside [aria-pressed=true]').focus()
+              }),
+          )
+        if ($('#jump'))
+          $('#jump').onclick = () => {
+            after = !after
+            draw()
+            $('#jump').focus({ preventScroll: true })
+          }
+      }
+      $('#live').onclick = () => {
+        past = false
+        chosen = 0
+        show(false)
+        draw()
+      }
+      $('#past').onclick = () => {
+        past = true
+        chosen = 0
+        show(false)
+        draw()
+      }
+      $('.back').onclick = () => {
+        show(false)
+        $('aside [aria-pressed=true]').focus()
+      }
+      draw()
+    </script>
+  </body>
+</html>

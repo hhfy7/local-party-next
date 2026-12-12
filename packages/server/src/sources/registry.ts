@@ -8,10 +8,10 @@ const resolvers: Record<VideoSiteId, VideoResolver> = {
   youtube: identifyYouTube,
 }
 
-export async function identifyVideo({
-  provider,
-  url,
-}: VideoLink): Promise<IdentifiedVideo> {
-  const details = await resolvers[provider.id](url)
+export async function identifyVideo(
+  { provider, url }: VideoLink,
+  onRequest?: () => void,
+): Promise<IdentifiedVideo> {
+  const details = await resolvers[provider.id](url, onRequest)
   return { ...details, provider }
 }

@@ -105,6 +105,39 @@ describe('YouTube 房间控制', () => {
     ])
     expect(commands()[2]).toMatchObject({ timestamp: 17 })
   })
+  it('成员实际播放后才上报共同播放，持续跟随补报，缓冲和恢复各报一次', () => {
+    const { sync, socket, player, update } = setup()
+    useAppStore.setState({ instanceId: 'screening' })
+    const reports = () =>
+      socket.emit.mock.calls
+        .filter(([event]) => event === 'diagnostic')
+        .map(([, data]) => data)
+    update({ kind: 'play', state: 'playing' })
+    vi.advanceTimersByTime(1000)
+    expect(reports()).toHaveLength(0)
+    sync.catchUp()
+    sync.sample()
+    expect(reports()).toMatchObject([
+      {
+        kind: 'player',
+        sessionId: 'screening',
+        revision: 1,
+        playing: true,
+        issue: null,
+      },
+    ])
+    vi.advanceTimersByTime(30_000)
+    expect(reports()).toHaveLength(2)
+    player.state = 3
+    sync.sample()
+    vi.advanceTimersByTime(3000)
+    player.state = 1
+    sync.sample()
+    expect(reports().slice(2)).toMatchObject([
+      { playing: false, issue: 'buffering' },
+      { playing: true, issue: null },
+    ])
+  })
   it('未授权时不自动播放，成员按最新快照追赶，不将远程指令回传', () => {
     const { sync, player, commands, consent, status, update } = setup()
     update({ kind: 'play', state: 'playing', timestamp: 8 })
@@ -417,7 +450,7 @@ describe('P1-09 缓冲与主动操作', () => {
 it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、临时暂停和恢复', () => {
   const { player, sync, status, update } = setup()
   const video = document.createElement('video')
-  const native = new FollowerPlayback(video, vi.fn())
+  const native = new FollowerPlayback(video, vi.fn(), vi.fn())
   const step = (change: Partial<PlaybackSnapshot>) => {
     update(change)
     const { media } = useAppStore.getState()

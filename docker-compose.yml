@@ -19,10 +19,14 @@ services:
         max-file: '${LOG_MAX_FILES:-3}'
         compress: 'true'
     environment:
+      LP_ADMIN_HASH: ${LP_ADMIN_HASH:-}
+      LP_ADMIN_TRUSTED_PROXY: ${LP_ADMIN_TRUSTED_PROXY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    volumes:
+      - ${LP_DATA_DIR:-party-data}:/app/data
     ports:
-      - '3000:4000'
+      - '${LP_BIND_ADDRESS:-0.0.0.0}:3000:4000'
     deploy:
       resources:
         limits:
@@ -30,3 +34,6 @@ services:
           memory: 512M
         reservations:
           memory: 128M
+
+volumes:
+  party-data:

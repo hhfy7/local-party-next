@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RoomReply } from '@local-party/shared'
 import { emptyMedia } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import { getRoomSession, saveRoomSession } from '@/utils/storage'
+import {
+  getRoomSession,
+  saveRoomSession,
+  getLastRoom,
+  saveLastRoom,
+} from '@/utils/storage'
 
 type Snapshot = Extract<RoomReply, { success: true }>
 
@@ -55,6 +60,7 @@ function connect(store = useAppStore) {
       success: true,
       requestId,
       roomId: 'ROOM1',
+      alias: 'A',
       instanceId: 'instance-' + index,
       roomName: '测试',
       hostId: socket.id,
@@ -76,6 +82,29 @@ function connect(store = useAppStore) {
 }
 
 describe('P1-04 房间请求生命周期', () => {
+  it('旧邀请不携带或清除同一房号的新场凭据', async () => {
+    const { socket, pending } = connect()
+    const session = { instanceId: 'current', resumeToken: 'secret' }
+    saveRoomSession('ROOM1', session)
+    saveLastRoom('ROOM1')
+    const request = useAppStore.getState().requestRoom({
+      kind: 'join',
+      input: { roomId: 'ROOM1', username: '用户', instanceId: 'old' },
+    })
+    expect(socket.emit).toHaveBeenCalledWith(
+      'join_room',
+      expect.objectContaining({ instanceId: 'old', session: undefined }),
+      expect.any(Function),
+    )
+    pending[0].reply(null, {
+      success: false,
+      code: 'session_ended',
+      error: '本场放映已结束',
+    })
+    expect(await request).toMatchObject({ code: 'session_ended' })
+    expect(getRoomSession('ROOM1')).toEqual(session)
+    expect(getLastRoom()).toBe('ROOM1')
+  })
   it('重复提交不覆盖首笔请求，只为首笔确认入房', async () => {
     const { join, socket, pending, success } = connect()
     const first = join()

@@ -2,6 +2,7 @@ import { activeShareFor, canPlay } from '@local-party/shared'
 import { useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
+import { SessionInfo } from './DiagnosticNotice'
 import { UserList } from './UserList'
 import { NameEditor } from './NameEditor'
 import { ClearChatButton } from './ClearChatDialog'
@@ -75,6 +76,7 @@ export function RoomPanel({
       </div>
       <div className="panel-users">
         <UserList ready={ready} editName={() => setEditing(true)} />
+        <SessionInfo />
       </div>
       <ChatPanel />
       {user && editing && (

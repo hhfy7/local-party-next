@@ -4,6 +4,20 @@ export function invitationToken(hash: string) {
   return new URLSearchParams(hash.slice(1)).get('token') || undefined
 }
 
+export function roomPath({
+  roomId,
+  instanceId,
+}: {
+  roomId: string
+  instanceId?: string
+}) {
+  return (
+    '/room/' +
+    roomId +
+    (instanceId ? '?session=' + encodeURIComponent(instanceId) : '')
+  )
+}
+
 export function parseRoomLink(value: string) {
   const input = value.trim()
   if (/^[a-z0-9]{5}$/i.test(input)) return { roomId: input.toUpperCase() }
@@ -17,6 +31,7 @@ export function parseRoomLink(value: string) {
     if (url.origin === location.origin && !url.username && !url.password && id)
       return {
         roomId: id.toUpperCase(),
+        instanceId: url.searchParams.get('session') ?? undefined,
         token: invitationToken(url.hash),
       }
   } catch {

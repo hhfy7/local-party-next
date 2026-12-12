@@ -27,6 +27,9 @@ import {
 } from '../../state/roomMembership'
 import { generateToken } from '../../utils/token'
 
+import { screening } from '../../admin/screening'
+
+const reserved = new Set<string>()
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type Acknowledge = (reply: RoomReply) => void
@@ -66,21 +69,26 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
       }
     | undefined
 
-  function confirm(requestId: string, reply: Acknowledge, enter: () => void) {
+  function confirm(
+    requestId: string,
+    reply: Acknowledge,
+    enter: (current: () => boolean) => void,
+  ) {
     const attempt = { requestId }
     challenge = attempt
     socket
       .timeout(ROOM_REQUEST_TIMEOUT)
       .emit('confirm_room', requestId, (error, current) => {
         if (challenge !== attempt) return
-        challenge = undefined
-        if (error || current !== true)
+        if (error || current !== true) {
+          challenge = undefined
           return reply({
             success: false,
             code: 'cancelled',
             error: '已取消进入房间',
           })
-        enter()
+        }
+        enter(() => challenge === attempt)
       })
   }
 
@@ -103,6 +111,7 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
     existingToken?: string,
     replaced = false,
   ) {
+    challenge = undefined
     const previous = room.resumeTokens.get(member.clientId)
     const credential: { token: string; requestId: string } = {
       token: randomUUID(),
@@ -116,7 +125,7 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
       timer: setTimeout(() => {
         if (membership !== requestId) return
         release('timeout')
-        socket.emit('kicked', '房间确认超时，请重新加入')
+        socket.emit('kicked', '房间确认超时，请重新加入', 'timeout')
       }, 10000),
       confirm: persisted => {
         // A blocked replacement write must not invalidate the credential still
@@ -144,7 +153,7 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
       },
     }
     socket.join(room.id)
-    reply(roomSnapshot(room, requestId, credential.token))
+    reply(roomSnapshot(room, requestId, credential.token, member.clientId))
   }
 
   socket.on('room_received', (requestId, persisted) => {
@@ -184,14 +193,32 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
         code: 'invalid_password',
         error: '密码必须是4位数字',
       })
-    confirm(data.requestId, reply, () => {
+    confirm(data.requestId, reply, async current => {
       if (roomStore.isDraining())
         return reply({
           success: false,
           code: 'maintenance',
           error: '放映室正在维护，请稍后创建',
         })
-      const { room, host } = newRoom({ ...data, username }, socket.id)
+      const { room, host } = newRoom({ ...data, username }, socket.id, reserved)
+      const session = screening(room)
+      reserved.add(room.id)
+      try {
+        const pending = session.create()
+        if (pending) await pending
+      } catch {
+        return reply({
+          success: false,
+          code: 'storage_unavailable',
+          error: '场次记录暂时无法保存，请稍后再建房',
+        })
+      } finally {
+        reserved.delete(room.id)
+      }
+      if (!current() || socket.disconnected || roomStore.isDraining()) {
+        void session.end('empty')
+        return reply({ success: false, code: 'cancelled', error: '建房已取消' })
+      }
       release('switch')
       roomStore.createRoom(room)
       admit(room, host, data.requestId, reply, 'room.created')
@@ -208,6 +235,7 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
       !validEntry(data) ||
       !username ||
       typeof data.roomId !== 'string' ||
+      (data.instanceId !== undefined && typeof data.instanceId !== 'string') ||
       (data.token !== undefined && typeof data.token !== 'string') ||
       (data.previousRequestId !== undefined &&
         typeof data.previousRequestId !== 'string') ||
@@ -219,6 +247,12 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
         success: false,
         code: 'invalid_input',
         error: '加入信息无效',
+      })
+    if (data.instanceId !== undefined && room?.instanceId !== data.instanceId)
+      return reply({
+        success: false,
+        code: 'session_ended',
+        error: '本场放映已结束。',
       })
     if (!room)
       return reply({
@@ -261,9 +295,10 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
         if (duplicate.id !== socket.id)
           endTransferOnLeave(io, room.id, duplicate.id)
         roomStore.removeMember(room, duplicate.id)
+        screening(room).leave(duplicate, false)
         if (duplicate.id !== socket.id) {
           const old = io.sockets.sockets.get(duplicate.id)
-          old?.emit('kicked', '您已在其他标签页或设备登录')
+          old?.emit('kicked', '您已在其他标签页或设备登录', 'replaced')
           old?.disconnect(true)
         }
         io.to(room.id).emit('user_left', duplicate.id)
@@ -282,6 +317,11 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
         member.playbackStatus = 'loading'
       }
       roomStore.addMember(room, member)
+      screening(room).event(
+        data.session ? 'returned' : 'joined',
+        member.clientId,
+      )
+      if (seat.host) screening(room).event('host', member.clientId)
       admit(
         room,
         member,
@@ -398,7 +438,7 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
         member: memberNumber(room, targetUser.clientId),
       })
       // 通知被踢用户
-      targetSocket.emit('kicked', '您已被房主移出房间')
+      targetSocket.emit('kicked', '您已被房主移出房间', 'removed')
       // 强制断开连接
       targetSocket.disconnect(true)
 

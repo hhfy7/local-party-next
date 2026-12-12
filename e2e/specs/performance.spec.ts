@@ -27,6 +27,7 @@ test('百条聊天记录下输入不重新计算历史消息，移动桌面共�
   for (let i = 0; i < 100; i++) {
     await chat.fill(`消息 ${i}`)
     await chat.press('Enter')
+    // The composer only accepts a new submission after the previous acknowledgement.
     await expect(chat).toHaveValue('')
   }
   await expect(page.locator('[data-message-id]')).toHaveCount(100)

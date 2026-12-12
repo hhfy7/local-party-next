@@ -46,7 +46,11 @@ it('单人房间断线后，5 秒保护期内仍计入活动房间，期满仅�
 
 it('维护排空时保留已有房间，健康检查和恢复接口反映实际活动数', async () => {
   vi.useRealTimers()
-  const { httpServer, close } = createPartyServer()
+  const { httpServer, close } = await createPartyServer(
+    undefined,
+    ':memory:',
+    '',
+  )
   try {
     httpServer.listen(0, '127.0.0.1')
     await once(httpServer, 'listening')

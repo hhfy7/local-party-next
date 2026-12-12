@@ -21,4 +21,9 @@ packages/*/dist/
 **/dist/
 dist/
 
-**/.env
+.env
+.env.*
+!/.env.example
+*.sqlite*
+*.db*
+/backups/

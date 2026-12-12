@@ -124,6 +124,7 @@ describe('两人房间的文件分享', () => {
     host('end_transfer', 't-guest', { status: 'cancelled' })
     const result = {
       status: 'failed',
+      failure: 'unknown',
       reason,
       details: details + '\n发送端版本 0123456789ab · 接收端版本 未知',
     }
@@ -146,6 +147,7 @@ describe('两人房间的文件分享', () => {
     host('end_transfer', 't-guest', { status: 'failed', reason: '读文件失败' })
     const result = {
       status: 'failed',
+      failure: 'unknown',
       reason: '读文件失败',
       details: '发送端版本 未知 · 接收端版本 未知',
     }

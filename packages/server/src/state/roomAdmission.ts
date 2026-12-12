@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { screening } from '../admin/screening'
 import {
   ROOM_CAPACITY,
   emptyMedia,
@@ -8,7 +8,7 @@ import {
   type User,
 } from '@local-party/shared'
 import { verifyToken } from '../utils/token'
-import { generateRoomId } from '../utils/idGenerator'
+import { generateRecordId, generateRoomId } from '../utils/idGenerator'
 import { snapshotMedia } from './media'
 import { publicUser } from './publicUser'
 import type { RoomState } from './RoomState'
@@ -18,9 +18,13 @@ type Join = Parameters<ClientToServerEvents['join_room']>[0]
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
 const BAN_MS = 5 * 60_000
 
-export function newRoom(input: Create, socketId: string) {
+export function newRoom(
+  input: Create,
+  socketId: string,
+  reserved: ReadonlySet<string>,
+) {
   let id = generateRoomId()
-  while (roomStore.getRoom(id)) id = generateRoomId()
+  while (roomStore.getRoom(id) || reserved.has(id)) id = generateRoomId()
   const host: User = {
     id: socketId,
     roomId: id,
@@ -29,7 +33,7 @@ export function newRoom(input: Create, socketId: string) {
   }
   const room: RoomState = {
     id,
-    instanceId: randomUUID(),
+    instanceId: generateRecordId(),
     name: input.roomName.trim().substring(0, 30) || host.username + '的房间',
     password: input.password,
     hostId: host.id,
@@ -163,12 +167,14 @@ export function roomSnapshot(
   room: RoomState,
   requestId: string,
   resumeToken: string,
+  clientId: string,
 ): RoomReply {
   return {
     success: true,
     requestId,
     roomId: room.id,
     instanceId: room.instanceId,
+    alias: screening(room).alias(clientId),
     roomName: room.name,
     hostId: room.hostId,
     users: room.users.map(publicUser),

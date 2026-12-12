@@ -109,8 +109,11 @@ export function clearRoomSession(roomId: string, expected: RoomSession) {
   if (
     current?.instanceId === expected.instanceId &&
     current.resumeToken === expected.resumeToken
-  )
+  ) {
     write(sessionKey(roomId), null)
+    if (getLastRoom() === roomId) clearLastRoom()
+    void clearVideoHandle(expected.instanceId).catch(() => {})
+  }
 }
 
 export function saveRoomSession(roomId: string, session: RoomSession) {
