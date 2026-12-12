@@ -13,7 +13,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 [本地首页](http://localhost:5173/)。前端和后端会一起启动。浏览器通过前端的 `/socket.io/` 连接房间，Vite 把请求转发到本机 4000 端口。
+前端和后端会一起启动。请打开本次启动时终端 `Local` 一行显示的地址，默认是 [http://localhost:5173/](http://localhost:5173/)。如果 5173 已被其他项目占用，Vite 可能改用 5174 等其他端口。浏览器通过前端的 `/socket.io/` 连接房间，Vite 把请求转发到本机 4000 端口。
 
 同一局域网的手机可访问 Vite 在终端输出的 Network 地址。使用普通 HTTP 或浏览器不支持文件句柄时，通过系统文件选择器打开视频。远程访问时，部署入口应提供可信的 HTTPS。
 

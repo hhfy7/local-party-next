@@ -6,6 +6,7 @@
 
 1. [工程执行稿](2026-12-12-project-review/01-engineering.md)　按五个阶段完成六项架构调整和 15 项缺陷修复，独立验证性能与自动化测试。依赖版本不变。
 2. [产品讨论备忘](2026-12-12-project-review/02-product.md)　保留聊天选片等候选，等工程验收后再讨论，暂不开发。
+3. [工程复测记录](2026-12-12-project-review/03-acceptance.md)　逐项列出修复提交、回归、环境限制和[原始测量](2026-12-12-project-review/03-measurements.json)。
 
 ## 多视频源同屏
 
