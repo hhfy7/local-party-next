@@ -6,7 +6,6 @@ import {
   type ClientToServerEvents,
   type RoomReply,
   type ServerToClientEvents,
-  type User,
 } from '@local-party/shared'
 import type { RoomMember, RoomState } from '../../state/RoomState'
 import {
@@ -110,7 +109,7 @@ export const registerAuthHandlers = (
     member: RoomMember,
     requestId: string,
     reply: Acknowledge,
-    event: 'room.created' | 'room.joined' | 'room.resumed',
+    kind: 'created' | 'joined' | 'returned',
     existingToken?: string,
     replaced = false,
   ) {
@@ -121,7 +120,6 @@ export const registerAuthHandlers = (
       requestId,
     }
     room.resumeTokens.set(member.clientId, credential)
-    member.awaitingReceipt = true
     membership = requestId
     // A missing final ACK must not strand a seat or lock out a first-time guest.
     receipt = {
@@ -131,18 +129,18 @@ export const registerAuthHandlers = (
         socket.emit('kicked', '房间确认超时，请重新加入', 'timeout')
       }, 10000),
       confirm: persisted => {
+        if (
+          roomStore.getRoom(room.id) !== room ||
+          !room.users.includes(member) ||
+          room.resumeTokens.get(member.clientId) !== credential
+        )
+          return
         // A blocked replacement write must not invalidate the credential still
         // on disk. The new request ID nevertheless supersedes the old tab.
         if (!persisted && existingToken) credential.token = existingToken
         room.interruptedReceipts?.delete(member.clientId)
         delete member.awaitingReceipt
-        log(event, {
-          room: logRef(room),
-          member: memberNumber(room, member.clientId),
-          host: room.hostId === member.id,
-          members: room.users.length,
-          replaced,
-        })
+        screening(room).confirmed(member, kind, replaced)
         if (!room.hostId) promoteHost(io, room)
       },
       rollback: interrupted => {
@@ -221,7 +219,7 @@ export const registerAuthHandlers = (
       }
       release('switch')
       roomStore.createRoom(room)
-      admit(room, host, data.requestId, reply, 'room.created')
+      admit(room, host, data.requestId, reply, 'created')
     })
   })
 
@@ -274,7 +272,8 @@ export const registerAuthHandlers = (
         Date.now(),
       )
       if (denied) return reply(denied)
-      const member: User = {
+      const member: RoomMember = {
+        awaitingReceipt: true,
         id: socket.id,
         roomId: room.id,
         username,
@@ -295,7 +294,7 @@ export const registerAuthHandlers = (
         if (duplicate.id !== socket.id)
           endTransferOnLeave(io, room.id, duplicate.id)
         roomStore.removeMember(room, duplicate.id)
-        screening(room).leave(duplicate, false)
+        screening(room).leave(duplicate, 'replaced')
         if (duplicate.id !== socket.id) {
           const old = io.sockets.sockets.get(duplicate.id)
           old?.emit('kicked', '您已在其他标签页或设备登录', 'replaced')
@@ -317,17 +316,12 @@ export const registerAuthHandlers = (
         member.playbackStatus = 'loading'
       }
       roomStore.addMember(room, member)
-      screening(room).event(
-        data.session ? 'returned' : 'joined',
-        member.clientId,
-      )
-      if (seat.host) screening(room).event('host', member.clientId)
       admit(
         room,
         member,
         data.requestId,
         reply,
-        data.session ? 'room.resumed' : 'room.joined',
+        data.session ? 'returned' : 'joined',
         data.session?.resumeToken,
         !!duplicate,
       )

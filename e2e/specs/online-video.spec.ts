@@ -830,7 +830,7 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
     await page.getByRole('button', { name: '确认换片' }).click()
     await expect(page.getByRole('alert')).toContainText('单段 MP4')
     await refresh()
-    await expect(detail).toContainText('最近换片 · 取址失败')
+    await expect(detail).toContainText('最近换片 · 哔哩哔哩 · 取址失败')
     await expect(detail).toContainText('当前影片未更换')
     await expect(detail).toContainText('哔哩哔哩 · P2')
     await expect(detail).toContainText('B · 播放失败 · 已恢复')

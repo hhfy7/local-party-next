@@ -102,7 +102,7 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 
 首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。原双容器沿用相同项目与卷时先停旧后端，避免同时持锁。
 
-启动先检查独占锁、文件权限和结构版本。结构版本 1 会在事务中升级到 2，已有记录保留。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。历史不存 IP、昵称、聊天、口令、片名、视频或播放链接。重启保留历史，在线房间会结束。
+启动先检查独占锁、文件权限和结构版本。结构版本 1 和 2 在[同一事务](../packages/server/src/storage/migrations.ts)内升级到 3，保留已有记录。新增日志引用和离场分类对旧记录留空。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。历史不存 IP、昵称、聊天、口令、片名、视频或播放链接。重启保留历史，在线房间会结束。
 
 升级或迁移前确认房间空闲，记录镜像标签并停服。[备份脚本](../scripts/backup-admin.mjs)使用 SQLite 备份 API，检查结构版本、完整性和外键，拒绝覆盖已有备份。下面的 Compose 示例先从停稳的容器导出整个目录，再用 Node.js 24 校验。直接启动时传入实际库文件和新备份路径即可。
 
@@ -114,7 +114,7 @@ node scripts/backup-admin.mjs "$archive/source/local-party.sqlite" "$archive/bac
 docker compose start local-party
 ```
 
-把备份和标签移到受保护的持久目录，按需清理临时副本。恢复时停服并保留原卷，在新目录中将备份命名为 `local-party.sqlite`，设置属主与权限，再修改 `LP_DATA_DIR` 并用匹配镜像重建。验证健康状态与管理页历史。不要混用原库日志和备份。部署脚本回滚只切换镜像，不降级数据库。旧版本只支持结构 1 时请使用升级前的备份并保留新库。
+把备份和标签移到受保护的持久目录，按需清理临时副本。恢复时停服并保留原卷，在新目录中将备份命名为 `local-party.sqlite`，设置属主与权限，再修改 `LP_DATA_DIR` 并用匹配镜像重建。验证健康状态与管理页历史。不要混用原库日志和备份。部署脚本回滚只切换镜像，不降级数据库。若回滚镜像无法读取结构 3，使用升级前的备份并保留新库。
 
 ## 手动部署
 
@@ -197,11 +197,12 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 docker compose logs --no-log-prefix --tail 100 -f local-party
 ```
 
-应用每行输出一条 JSON，包含 UTC 时间 `time`、级别 `level`、事件名 `event` 和中文说明 `message`。先按发生时间找到告警，再用其中的 `room` 查看前后经过。下例第二条命令中的编号需换成日志里的值。
+应用每行输出一条 JSON，包含 UTC 时间 `time`、级别 `level`、事件名 `event` 和中文说明 `message`。先按发生时间找到告警，再用其中的 `room` 查看前后经过。可以从管理看板或历史详情复制房间、分享日志编号，替换下例中的 12 位编号。旧场次没有这些引用。
 
 ```sh
 docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -E '"level":"(warn|error)"'
 docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"room":"a4f3086d12bc"'
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"transfer":"302cd176a8fe"'
 ```
 
 | 排查问题                   | 先看哪些字段                                                                                                                                                                                                        |
@@ -212,6 +213,11 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"room
 | 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房、换片或管理员关房）。`transfer.started` 只说明已分配槽位。浏览器之间的连接和写入细节在聊天分享卡里。            |
 
 `room` 和 `transfer` 是随机生成的日志编号，无法用来进房。`member` 是房内首次加入序号，同一身份恢复后保持不变。`revision` 区分房间的不同影片版本。应用日志不写入房号、昵称、IP、凭据、聊天和字幕内容、文件信息、视频链接或 WebRTC 信令。另有反向代理时，单独检查其访问日志是否保留邀请路径及查询参数。
+
+- 入房确认成功才发出 `room.created`、`room.joined` 或 `room.resumed`。未确认席位释放时 `room.left` 含 `confirmed=false` 和 `departure`，例如 `timeout`。
+- 请求的 `phase`、`result` 和 `durationMs` 对应历史中的阶段、结果和耗时。`upstream=false` 表示尚未发出平台请求。设备恢复首帧记录 `media.frame_recovered`，恢复同步播放记录 `media.resumed`，首次共同开播记录 `media.together`。
+- 分享失败用 `side`、`step` 和 `failure` 对照历史任务。比如 `receiver`、`preparing`、`quota` 表示接收端准备存储时空间不足。`phase` 表示服务端分配状态，`step` 表示具体传输步骤。两者可以不同。
+- `admin.room_closed` 对每次关房只记录一次，含固定原因、影响人数、任务数和结果是否已落库的 `recorded`。若为假，稍后在管理页复核操作结果。写入意图后影响对象改变会记录 `admin.close_changed`。
 
 管理配置错误会记录 `admin.disabled`，错误码区分哈希和受信代理，日志不含配置值。管理员关房中止分享时，`transfer.ended` 的 `trigger` 为 `admin_close`。
 

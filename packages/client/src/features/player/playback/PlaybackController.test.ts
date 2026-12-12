@@ -831,11 +831,7 @@ describe('在线影片换址', () => {
 
   it.each([
     ['新版本重放原片', 2, online],
-    [
-      '改平台',
-      1,
-      { ...online, provider: { ...online.provider, id: 'another' } },
-    ],
+    ['改平台', 1, { ...online, provider: { id: 'youtube', name: 'YouTube' } }],
     ['改视频', 1, { ...online, videoId: 'another' }],
     ['改分集', 1, { ...online, part: { ...online.part, id: 'p3' } }],
   ] as const)(

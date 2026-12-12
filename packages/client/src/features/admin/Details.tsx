@@ -19,6 +19,7 @@ import {
   clock,
   date,
   condition,
+  presence,
   readableTime,
   sourceReason,
 } from './labels'
@@ -26,16 +27,23 @@ import { Guidance, PlaybackPanel, PlaybackHistory } from './PlaybackQuality'
 import { request, RequestError } from './api'
 import { formatFileSize } from '@/utils/fileHelpers'
 
-function SessionNumber({ id }: { id: string }) {
+function CopyNumber({
+  id,
+  label = '场次编号',
+}: {
+  id: string
+  label?: string
+}) {
   return (
     <button
       className="adm-number"
-      title="复制场次编号"
+      title={'复制' + label}
+      aria-label={'复制' + label}
       onClick={async e => {
         const node = e.currentTarget
         try {
           await navigator.clipboard.writeText(id)
-          toast.success('场次编号已复制')
+          toast.success(label + '已复制')
         } catch {
           window.getSelection()?.selectAllChildren(node)
           toast('已选中编号，请手动复制')
@@ -56,6 +64,21 @@ function SessionNumber({ id }: { id: string }) {
         <path d="M13 4V3H3v10h1" />
       </svg>
     </button>
+  )
+}
+
+function LogReference({
+  id,
+  task = false,
+}: {
+  id: string | null
+  task?: boolean
+}) {
+  const label = task ? '分享日志' : '房间日志'
+  return (
+    <span className="adm-log">
+      {label} {id ? <CopyNumber id={id} label={label + '编号'} /> : '未记录'}
+    </span>
   )
 }
 
@@ -82,11 +105,14 @@ function Timeline({ events }: { events: RoomEvent[] }) {
               {e.phase
                 ? labels[e.phase] + (e.result === 'ok' ? '成功' : '失败')
                 : labels[e.kind]}
-              {e.kind === 'media' && e.source && ' · ' + labels[e.source]}
+              {e.departure &&
+                e.departure !== 'disconnect' &&
+                ' · ' + labels[e.departure]}
               {e.result && e.result !== 'ok' && ' · ' + sourceReason[e.result]}
               {e.error && ' · ' + labels[e.error]}
               {e.step && e.kind !== 'failed' ? ' · ' + labels[e.step] : ''}
               {e.outcome ? ' · ' + labels[e.outcome] : ''}
+              {e.source && ' · ' + labels[e.source]}
               {e.elapsed != null &&
                 e.outcome !== 'unknown' &&
                 ' · ' + readableTime(e.elapsed)}
@@ -104,6 +130,7 @@ function TaskLine({ task }: { task: LiveTask | TaskRecord }) {
       <span>
         {task.sender} → {task.receiver} {labels[task.status]}
       </span>
+      <LogReference id={task.transferLogRef} task />
       {task.failure && (
         <span className="text-danger">
           {task.side && labels[task.side] + ' · '}
@@ -165,7 +192,7 @@ function CloseDialog({
       <p className="text-muted my-2 text-sm">
         场次 {room.sessionId}
         <br />
-        创建于 {date(room.started)} · {room.members.length} 人在线
+        创建于 {date(room.started)} · {presence(room)}
       </p>
       <p>所有成员将退出，{room.tasks.length} 笔分享将停止。</p>
       {room.tasks.map(t => (
@@ -282,7 +309,10 @@ export function RoomDetails({
           房间 {room.code} · {date(room.started)} 创建 · 房主{' '}
           {room.members.find(m => m.host)?.name ?? '离线'}
         </p>
-        <SessionNumber id={room.sessionId} />
+        <div className="adm-between">
+          <CopyNumber id={room.sessionId} />
+          <LogReference id={room.roomLogRef} />
+        </div>
         {!!room.gap && <p className="adm-notice">本场记录可能不完整</p>}
         <PlaybackPanel room={room} />
         <Guidance room={room} at={at} />
@@ -291,7 +321,9 @@ export function RoomDetails({
         <h3>
           在线成员{' '}
           <small>
-            {room.members.length} / {ROOM_CAPACITY}
+            {room.online} / {ROOM_CAPACITY}
+            {room.members.length > room.online &&
+              ' · ' + (room.members.length - room.online) + ' 人确认中'}
           </small>
         </h3>
         {room.members.map(m => (
@@ -352,7 +384,10 @@ export function HistoryDetails({ page }: { page: HistoryPage }) {
             <h2>场次记录</h2>
             <StatusBadge>{s.reason && labels[s.reason]}</StatusBadge>
           </div>
-          <SessionNumber id={s.sessionId} />
+          <div className="adm-between">
+            <CopyNumber id={s.sessionId} />
+            <LogReference id={s.roomLogRef} />
+          </div>
           <p className="adm-meta">
             {date(s.started)} — {date(s.ended)} · 峰值 {s.peak} 人
           </p>
@@ -373,7 +408,7 @@ export function HistoryDetails({ page }: { page: HistoryPage }) {
           <h3>关房操作</h3>
           {page.operations.map(op => (
             <div key={op.operation}>
-              {!s && <SessionNumber id={op.sessionId} />}
+              {!s && <CopyNumber id={op.sessionId} />}
               <p>
                 {date(op.at)} · {labels[op.reason]} ·{' '}
                 {op.result === 'unknown' ? '结果未确认' : labels[op.result]}

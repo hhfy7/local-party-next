@@ -18,6 +18,12 @@ export const labels = {
   format: '浏览器无法加载此媒体',
   created: '创建房间',
   joined: '加入房间',
+  unconfirmed: '入房未确认',
+  leave: '主动退出',
+  switch: '切换房间',
+  replaced: '其他连接接替',
+  removed: '被房主移出',
+  disconnect: '连接断开',
   returned: '重新进入',
   left: '离开房间',
   disconnected: '连接中断',
@@ -101,9 +107,9 @@ export function readableTime(ms: number) {
 }
 export function readiness(room: LiveRoom) {
   return (
-    room.members.filter(m => m.ready).length +
+    room.members.filter(m => m.confirmed && m.ready).length +
     '/' +
-    room.members.length +
+    room.online +
     (room.playback?.source === 'file' ? ' 匹配' : ' 就绪')
   )
 }
@@ -125,6 +131,7 @@ export const clock = (at: number) =>
     hour12: false,
   })
 export function condition(member: LiveMember, room: LiveRoom) {
+  if (!member.confirmed) return '等待入房确认'
   if (member.stale) return labels.missing
   if (member.recovery === 'refreshing') return '正在换址'
   if (member.recovery === 'decoding') return '等待新地址首帧'
@@ -159,4 +166,11 @@ export function attention(room: LiveRoom) {
     )
   }
   return issues
+}
+
+export function presence(room: LiveRoom) {
+  const waiting = room.members.length - room.online
+  return (
+    room.online + ' 人在线' + (waiting ? ' · ' + waiting + ' 人确认中' : '')
+  )
 }

@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   RoomMedia,
   StreamAddress,
+  Reply,
   User,
 } from '@local-party/shared'
 
@@ -40,7 +41,7 @@ export interface RoomState {
   media: RoomMedia
   stream?: {
     resolve: () => Promise<string>
-    pending?: Promise<StreamAddress>
+    pending?: Promise<Reply<{ stream: StreamAddress }>>
     attempts: number[]
   }
   playbackAt?: number

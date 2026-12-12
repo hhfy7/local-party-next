@@ -165,7 +165,7 @@ describe('影片身份与播放资格', () => {
     expect(key({ ...source, stream: { url: 'new', version: 2 } })).toBe(current)
     expect(key(source, 3)).not.toBe(current)
     expect(
-      key({ ...source, provider: { ...source.provider, id: 'other' } }),
+      key({ ...source, provider: { id: 'youtube', name: 'YouTube' } }),
     ).not.toBe(current)
     expect(key({ ...source, videoId: 'other' })).not.toBe(current)
     expect(key({ ...source, part: { ...source.part, id: '2' } })).not.toBe(

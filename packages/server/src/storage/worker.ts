@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
-import { database, UnsupportedSchema } from './database'
+import { database } from './database'
+import { UnsupportedSchema } from './migrations'
 import type { Request } from './messages'
 
 // SQLite extended codes carry the primary result in the low byte.

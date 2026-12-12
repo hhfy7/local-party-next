@@ -1,34 +1,23 @@
+import { PlaybackQuality } from './playbackQuality'
+import { SourceRequests } from './sourceRequests'
 import { TransferQuality } from './transferQuality'
-import { canPlay, playbackIssues } from '@local-party/shared'
+import { canPlay } from '@local-party/shared'
 import type {
   CloseRecord,
+  Departure,
   Diagnostic,
   Ending,
   LiveRoom,
-  LiveMember,
-  SourceAttempt,
-  SourcePhase,
-  SourceResult,
-  PlaybackIssue,
   RoomEvent,
   SessionSummary,
   TaskRecord,
   User,
 } from '@local-party/shared'
-import type { RoomState } from '../state/RoomState'
+import { log, logRef, memberNumber } from '../logger'
+import type { RoomState, RoomMember } from '../state/RoomState'
 import type { Change } from './records'
-import { livePlayback, platform } from './sourceQuality'
+import { livePlayback } from './sourceQuality'
 
-interface Feedback {
-  issueSince?: number
-  recovery?: LiveMember['recovery']
-  error?: LiveMember['error']
-  resumeFrom?: number
-  playing: boolean
-  at?: number
-  issue?: PlaybackIssue
-  stale?: boolean
-}
 const sessions = new WeakMap<RoomState, Screening>()
 export function screening(room: RoomState) {
   let s = sessions.get(room)
@@ -42,32 +31,40 @@ export function screening(room: RoomState) {
 class Screening {
   readonly summary: SessionSummary
   readonly events: RoomEvent[] = []
-  private feedback = new Map<string, Feedback>()
+  readonly playback: PlaybackQuality
   readonly transfers = new TransferQuality(
     clientId => this.alias(clientId),
     (event, task) => this.save(event, task),
   )
   private staged?: Change[]
-  private waitingAt?: number
-  private attempt?: SourceAttempt
+  readonly sources: SourceRequests
   private timings?: { identifyMs: number; resolveMs: number }
-  private playingSince?: number
   private lastSaved = Date.now()
   private room: RoomState
 
   constructor(room: RoomState) {
     this.room = room
+    this.playback = new PlaybackQuality(
+      room,
+      id => this.alias(id),
+      this.event.bind(this),
+    )
+    this.sources = new SourceRequests(room, event => this.save(event))
     const now = Date.now()
     this.summary = {
       sessionId: room.instanceId,
+      roomLogRef: logRef(room),
       started: now,
       lastActive: now,
-      peak: room.users.length,
+      peak: this.online,
       together: null,
       ended: null,
       reason: null,
       gap: 0,
     }
+  }
+  private get online() {
+    return this.room.users.filter(user => !user.awaitingReceipt).length
   }
   get id() {
     return this.summary.sessionId
@@ -97,7 +94,6 @@ class Screening {
     const now = Date.now()
     this.lastSaved = now
     if (this.room.users.length) this.summary.lastActive = now
-    this.summary.peak = Math.max(this.room.users.length, this.summary.peak)
     const change: Change = {
       session: { ...this.summary },
       event,
@@ -116,69 +112,91 @@ class Screening {
     outcome: RoomEvent['outcome'] = null,
     detail?: Pick<
       RoomEvent,
-      'source' | 'phase' | 'result' | 'elapsed' | 'error'
+      'source' | 'phase' | 'result' | 'elapsed' | 'error' | 'departure'
     >,
   ) {
-    if (!this.summary.reason)
-      this.save({
-        kind,
-        at: Date.now(),
-        member: clientId ? this.alias(clientId) : null,
-        outcome,
-        ...detail,
-      })
-  }
-  // Only the latest valid candidate can affect the live selection status.
-  startRequest(phase: SourcePhase) {
+    if (this.summary.reason) return
     const at = Date.now()
-    const revision = this.room.media.revision
-    const attempt = phase === 'refresh' ? undefined : { phase, at }
-    if (attempt) this.attempt = attempt
-    return (result?: SourceResult) => {
-      if (
-        this.closing ||
-        revision !== this.room.media.revision ||
-        (attempt && attempt !== this.attempt)
-      )
-        return
-      if (!result) {
-        if (attempt) this.attempt = undefined
-        return
-      }
-      const now = Date.now()
-      const elapsed = Math.max(0, now - at)
-      if (attempt) this.attempt = { ...attempt, result, elapsed, at: now }
-      platform.request(this.id, phase, result, now)
-      this.event(
-        result === 'ok' ? 'sourceOk' : 'sourceFailed',
-        undefined,
-        null,
-        { phase, result, elapsed, source: 'bilibili' },
-      )
-      return elapsed
+    if (kind === 'together') {
+      if (this.summary.together !== null) return
+      this.summary.together = at
     }
+    if (kind === 'together' || kind === 'resumed')
+      log(kind === 'together' ? 'media.together' : 'media.resumed', {
+        room: logRef(this.room),
+        revision: this.room.media.revision,
+        member: clientId ? memberNumber(this.room, clientId) : undefined,
+        durationMs:
+          kind === 'together'
+            ? Math.max(0, at - this.summary.started)
+            : detail?.elapsed,
+      })
+    this.save({
+      kind,
+      at,
+      member: clientId ? this.alias(clientId) : null,
+      outcome,
+      ...detail,
+    })
   }
-  private clear(user: User) {
-    const prev = this.feedback.get(user.id)
-    if (prev?.stale) this.event('missing', user.clientId, 'unknown')
-    if (prev?.issue) this.event(prev.issue, user.clientId, 'unknown')
-    this.feedback.delete(user.id)
+  confirmed(
+    member: RoomMember,
+    kind: 'created' | 'joined' | 'returned',
+    replaced: boolean,
+  ) {
+    const members = this.online
+    const host = member.id === this.room.hostId
+    this.summary.peak = Math.max(this.summary.peak, members)
+    // The durable creation already owns the 'created' event.
+    if (kind === 'created') this.save()
+    else {
+      this.event(kind, member.clientId)
+      if (host) this.event('host', member.clientId)
+    }
+    const admission = {
+      created: 'room.created',
+      joined: 'room.joined',
+      returned: 'room.resumed',
+    } as const
+    log(admission[kind], {
+      room: logRef(this.room),
+      member: memberNumber(this.room, member.clientId),
+      host,
+      members,
+      replaced,
+    })
   }
-  leave(user: User, permanent: boolean) {
-    this.clear(user)
+  leave(
+    user: RoomMember,
+    departure: Departure,
+    reason: string = departure,
+    recoveryMs?: number,
+  ) {
+    this.playback.clear(user)
     this.summary.lastActive = Date.now()
-    this.event(permanent ? 'left' : 'disconnected', user.clientId)
-    if (this.room.hostId === user.id) this.resetPlayback()
+    const host = this.room.hostId === user.id
+    const confirmed = !user.awaitingReceipt
+    const kind = !confirmed
+      ? 'unconfirmed'
+      : departure === 'disconnect' || departure === 'replaced'
+        ? 'disconnected'
+        : 'left'
+    this.event(kind, user.clientId, null, { departure })
+    log('room.left', {
+      room: logRef(this.room),
+      member: memberNumber(this.room, user.clientId),
+      host,
+      reason,
+      departure,
+      confirmed,
+      members: this.online,
+      recoveryMs: host ? recoveryMs : undefined,
+    })
+    if (host) this.resetPlayback()
   }
   resetPlayback() {
-    this.attempt = undefined
-    for (const user of this.room.users) {
-      // A host reconnect does not fix a viewer's failed stream.
-      if (user.playbackStatus === 'failed') continue
-      this.clear(user)
-    }
-    this.waitingAt = undefined
-    this.playingSince = undefined
+    this.sources.clear()
+    this.playback.reset()
   }
   media(
     user: User,
@@ -191,299 +209,37 @@ class Screening {
       const source = this.room.media.source
       if (source)
         this.event('media', user.clientId, null, {
-          source:
-            source.kind === 'file'
-              ? 'file'
-              : source.player === 'youtube'
-                ? 'youtube'
-                : 'bilibili',
+          source: source.kind === 'file' ? 'file' : source.provider.id,
         })
     } else {
-      this.clear(user)
+      this.playback.clear(user)
       if (canPlay(user, this.room.media)) this.event('matched', user.clientId)
     }
   }
-  onlineReady(user: User) {
-    const media = this.room.media.source
-    if (media?.kind !== 'online') return
-    const source = media.player === 'youtube' ? 'youtube' : 'bilibili'
-    const ready = canPlay(user, this.room.media)
-    const prev = this.feedback.get(user.id)
-    if (prev?.stale) this.event('missing', user.clientId, 'recovered')
-    const now = Date.now()
-    const recovered = ready && prev?.issue === 'playError'
-    const since = prev?.issueSince
-    const elapsed = since === undefined ? undefined : Math.max(0, now - since)
-    if (prev?.issue)
-      this.event(
-        prev.issue,
-        user.clientId,
-        recovered ? 'recovered' : 'unknown',
-        { source, elapsed },
-      )
-    if (!ready) {
-      if (source === 'bilibili')
-        platform.failed(this.id + ':' + this.alias(user.clientId), now)
-      this.event('playError', user.clientId, 'started', { source })
-    } else {
-      if (source === 'bilibili' && recovered && elapsed !== undefined)
-        platform.recovered(elapsed, now)
-      if (!recovered) this.event('frame', user.clientId)
-    }
-    this.feedback.set(user.id, {
-      at: now,
-      playing: ready && !!prev?.playing,
-      issue: ready ? undefined : 'playError',
-      issueSince: ready ? undefined : now,
-      resumeFrom:
-        recovered &&
-        (this.room.media.playback?.state === 'playing' ||
-          this.room.media.playback?.state === 'waiting')
-          ? since
-          : undefined,
-    })
-  }
-  playback() {
-    const state = this.room.media.playback?.state
-    const host = this.room.users.find(m => m.id === this.room.hostId)
-    if (!host) return
-    const now = Date.now()
-    const f = this.feedback.get(host.id) ?? { playing: false }
-    f.at = now
-    f.playing = state === 'playing'
-    if (state === 'waiting') this.waitingAt ??= now
-    else this.waitingAt = undefined
-    if (state === 'playing') this.playingSince ??= now
-    else this.playingSince = undefined
-    if (state !== 'playing' && state !== 'waiting')
-      for (const feedback of this.feedback.values())
-        feedback.resumeFrom = undefined
-    if (f.issue === 'buffering' && state !== 'waiting') {
-      this.event(
-        'buffering',
-        host.clientId,
-        state === 'playing' ? 'recovered' : 'unknown',
-        {
-          elapsed:
-            f.issueSince === undefined
-              ? undefined
-              : Math.max(0, now - f.issueSince),
-        },
-      )
-      f.issue = undefined
-      f.issueSince = undefined
-    }
-    if (f.stale) {
-      this.event('missing', host.clientId, 'recovered')
-      f.stale = false
-    }
-    if (f.resumeFrom !== undefined && state === 'playing' && !f.issue) {
-      this.event('resumed', host.clientId, null, {
-        elapsed: Math.max(0, now - f.resumeFrom),
-      })
-      f.resumeFrom = undefined
-    }
-    this.feedback.set(host.id, f)
-  }
-  private player(user: User, d: Extract<Diagnostic, { kind: 'player' }>) {
-    if (
-      typeof d.playing !== 'boolean' ||
-      (d.issue !== null && !playbackIssues.includes(d.issue))
-    )
-      return
-    const host = user.id === this.room.hostId
-    const matched = canPlay(user, this.room.media)
-    if (this.room.media.source?.kind === 'online' && !matched) return
-    if (
-      d.issue &&
-      d.issue !== 'playError' &&
-      d.issue !== 'previewError' &&
-      (!matched || host)
-    )
-      return
-    if (
-      d.issue === 'drift' &&
-      (user.followState !== 'following' ||
-        this.room.media.playback?.state !== 'playing')
-    )
-      return
-    if (
-      d.issue === 'buffering' &&
-      (this.room.media.playback?.state !== 'playing' ||
-        user.followState === 'paused')
-    )
-      return
-    const old = this.feedback.get(user.id)
-    const issue = d.issue ?? undefined
-    if (old?.stale) this.event('missing', user.clientId, 'recovered')
-    if (old?.issue !== issue) {
-      if (old?.issue)
-        this.event(
-          old.issue,
-          user.clientId,
-          d.playing ? 'recovered' : 'unknown',
-          {
-            elapsed:
-              old.issueSince === undefined
-                ? undefined
-                : Math.max(0, Date.now() - old.issueSince),
-          },
-        )
-      if (issue) this.event(issue, user.clientId, 'started')
-    }
-    const playing = matched && d.playing && user.followState === 'following'
-    const now = Date.now()
-    let resumeFrom =
-      user.followState === 'paused' || user.followState === 'offline'
-        ? undefined
-        : old?.resumeFrom
-    if (
-      resumeFrom !== undefined &&
-      playing &&
-      !issue &&
-      this.room.media.playback?.state === 'playing'
-    ) {
-      this.event('resumed', user.clientId, null, {
-        elapsed: Math.max(0, now - resumeFrom),
-      })
-      resumeFrom = undefined
-    }
-    this.feedback.set(user.id, {
-      at: now,
-      playing,
-      issue,
-      resumeFrom,
-      issueSince:
-        issue === undefined
-          ? undefined
-          : old?.issue === issue
-            ? old.issueSince
-            : now,
-    })
-    if (
-      !host &&
-      playing &&
-      !issue &&
-      !this.summary.together &&
-      user.followState === 'following' &&
-      this.room.media.playback?.state === 'playing'
-    ) {
-      this.summary.together = Date.now()
-      this.event('together', user.clientId)
-    }
-  }
-  report(user: User, d: Diagnostic) {
+  report(user: RoomMember, d: Diagnostic) {
     if (
       this.closing ||
+      user.awaitingReceipt ||
       d.sessionId !== this.id ||
       d.revision !== this.room.media.revision
     )
       return
-    if (d.kind === 'player') return this.player(user, d)
-    if (d.kind === 'stream') {
-      const f = this.feedback.get(user.id)
-      if (
-        this.room.media.source?.kind !== 'online' ||
-        f?.issue !== 'playError' ||
-        canPlay(user, this.room.media) ||
-        f.recovery === d.state
-      )
-        return
-      if (
-        d.state !== 'refreshing' &&
-        d.state !== 'decoding' &&
-        d.state !== 'retry'
-      )
-        return
-      const error = d.error
-      if (error === 'network' || error === 'decode' || error === 'format')
-        f.error = error
-      f.at = Date.now()
-      f.recovery = d.state
-      if (d.state !== 'refreshing')
-        this.event(
-          d.state === 'retry' ? 'retry' : 'address',
-          user.clientId,
-          null,
-          { error: f.error },
-        )
-      return
-    }
     if (d.kind === 'receive') this.transfers.report(user, d)
+    else this.playback.report(user, d)
   }
   tick(now: number) {
     if (this.closing) return
     const room = this.room
     if (room.users.length && now - this.lastSaved >= 60000) this.save()
-    for (const user of room.users) {
-      // A failed online source suspends heartbeats until the next decoded frame.
-      if (user.playbackStatus === 'failed') continue
-      const f = this.feedback.get(user.id) ?? { playing: false }
-      if (
-        user.id === room.hostId &&
-        this.waitingAt &&
-        now - this.waitingAt >= 2000 &&
-        !f.issue &&
-        !f.stale
-      ) {
-        f.issue = 'buffering'
-        f.issueSince = this.waitingAt
-        this.event('buffering', user.clientId, 'started')
-      }
-      const expected =
-        user.id === room.hostId
-          ? (this.playingSince ?? this.waitingAt)
-          : canPlay(user, room.media) && user.followState !== 'paused'
-            ? this.playingSince
-            : undefined
-      if (
-        expected &&
-        !f.stale &&
-        now - Math.max(expected, f.at ?? 0) >=
-          (user.id === room.hostId ? 8000 : 90000)
-      ) {
-        if (f.issue) this.event(f.issue, user.clientId, 'unknown')
-        f.issue = undefined
-        f.issueSince = undefined
-        f.resumeFrom = undefined
-        f.stale = true
-        this.event('missing', user.clientId, 'started')
-      }
-      this.feedback.set(user.id, f)
-    }
+    this.playback.tick(now)
     this.transfers.tick(now)
   }
   live(protectedHost: boolean): LiveRoom {
     const room = this.room
-    const members = room.users.map(user => {
-      const f = this.feedback.get(user.id)
-      const host = room.hostId === user.id
-      const ready = canPlay(user, room.media)
-      return {
-        alias: this.alias(user.clientId),
-        name: user.username,
-        host,
-        ready,
-        issueSince: f?.issueSince,
-        recovery: f?.recovery,
-        error: f?.error,
-        mode: host
-          ? ('host' as const)
-          : ready
-            ? (user.followState ?? 'following')
-            : ('unmatched' as const),
-        playing: f?.playing ?? false,
-        feedback: f?.at,
-        issue: f?.issue,
-        stale: !!f?.stale,
-      }
-    })
+    const members = this.playback.members()
     const tasks = this.transfers.live()
     const host = members.find(m => m.host)
-    const attempt =
-      this.attempt && Date.now() - this.attempt.at < 300000
-        ? this.attempt
-        : undefined
+    const attempt = this.sources.latest()
     const playback = livePlayback(
       room,
       protectedHost || !host || host.stale || !!host.issue,
@@ -493,6 +249,7 @@ class Screening {
       ...this.summary,
       playback,
       attempt,
+      online: this.online,
       code: room.id,
       name: room.name,
       members,
@@ -519,7 +276,7 @@ class Screening {
   }
   end(reason: Ending, operation?: CloseRecord) {
     if (this.summary.reason) return
-    for (const user of this.room.users) this.clear(user)
+    for (const user of this.room.users) this.playback.clear(user)
     this.transfers.end()
     this.summary.reason = reason
     this.summary.ended = Date.now()

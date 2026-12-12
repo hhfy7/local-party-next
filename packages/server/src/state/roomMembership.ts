@@ -30,19 +30,13 @@ export function leaveRoom(
   const member = roomStore.removeMember(room, socket.id)
   if (!member) return
   const host = room.hostId === socket.id
-  const recoveryMs =
-    reason === 'leave' || reason === 'switch' || reason === 'timeout'
-      ? 0
-      : HOST_RECOVERY_MS
-  screening(room).leave(member, recoveryMs === 0)
-  log('room.left', {
-    room: logRef(room),
-    member: memberNumber(room, member.clientId),
-    host,
-    reason,
-    members: room.users.length,
-    recoveryMs: host ? recoveryMs : undefined,
-  })
+  const departure = room.bannedClients.has(member.clientId)
+    ? 'removed'
+    : reason === 'leave' || reason === 'switch' || reason === 'timeout'
+      ? reason
+      : 'disconnect'
+  const recoveryMs = departure === 'disconnect' ? HOST_RECOVERY_MS : 0
+  screening(room).leave(member, departure, reason, recoveryMs)
   endTransferOnLeave(io, room.id, socket.id)
   socket.leave(room.id)
   io.to(room.id).emit('user_left', socket.id)
