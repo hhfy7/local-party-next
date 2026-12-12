@@ -22,6 +22,8 @@ class Peer {
   }
   remoteDescription: RTCSessionDescriptionInit | null = null
   localDescription: RTCSessionDescriptionInit | null = null
+  connectionState: RTCPeerConnectionState = 'connecting'
+  onconnectionstatechange: (() => void) | null = null
   channel = new Channel()
   onicecandidate: ((event: { candidate: RTCIceCandidateInit }) => void) | null =
     null
@@ -67,6 +69,13 @@ function setup(direction: 'send' | 'receive') {
   )
   return { session, socket, received, end }
 }
+async function startReceiver(saveToDevice = false) {
+  const context = setup('receive')
+  await context.session.accept(saveToDevice)
+  context.session.queue()
+  context.session.startReceiving()
+  return { ...context, peer: Peer.last }
+}
 const candidate = {
   candidate: 'candidate',
   sdpMid: '0',
@@ -81,11 +90,7 @@ describe('TransferSession', () => {
     vi.unstubAllGlobals()
   })
   it('接受后建连，先到的 ICE 等 SDP 就绪再应用一次', async () => {
-    const { session, socket } = setup('receive')
-    await session.accept()
-    session.queue()
-    session.startReceiving()
-    const peer = Peer.last
+    const { session, socket, peer } = await startReceiver()
     await session.addCandidate(candidate)
     expect(peer.addIceCandidate).not.toHaveBeenCalled()
     await session.applyDescription({ type: 'offer', sdp: 'remote' })
@@ -103,6 +108,85 @@ describe('TransferSession', () => {
     )
     session.requestEnd({ status: 'cancelled' })
     session.settle({ status: 'cancelled' })
+  })
+  it('远端 SDP 被拒绝时立即报告协商失败，不应用候选地址或生成应答', async () => {
+    const { session, socket, peer, end } = await startReceiver()
+    await session.addCandidate(candidate)
+    vi.spyOn(peer, 'setRemoteDescription').mockRejectedValueOnce(
+      new Error('SDP rejected'),
+    )
+    socket.emit.mockClear()
+    await session.applyDescription({ type: 'offer', sdp: 'bad' })
+    expect(peer.addIceCandidate).not.toHaveBeenCalled()
+    expect(peer.createAnswer).not.toHaveBeenCalled()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        reason: expect.stringContaining('协商'),
+      }),
+    )
+    session.settle({ status: 'failed', reason: '协商失败' })
+    expect(end).toHaveBeenCalledOnce()
+    expect(peer.close).toHaveBeenCalledOnce()
+  })
+  it('SDP 就绪后应用 ICE 失败，只报告一次，不再转发后续地址', async () => {
+    const { session, socket, peer } = await startReceiver()
+    await session.applyDescription({ type: 'offer', sdp: 'remote' })
+    socket.emit.mockClear()
+    peer.addIceCandidate.mockRejectedValueOnce(new Error('ICE rejected'))
+    await session.addCandidate(candidate)
+    await session.addCandidate(candidate)
+    peer.onicecandidate?.({ candidate })
+    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate)
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        reason: expect.stringContaining('网络地址'),
+      }),
+    )
+    session.settle({ status: 'failed', reason: '地址无效' })
+  })
+  it('等待远端 SDP 时取消，迟到的成功结果不能应用 ICE 或发出 answer', async () => {
+    const { session, socket, peer } = await startReceiver()
+    await session.addCandidate(candidate)
+    socket.emit.mockClear()
+    const applying = session.applyDescription({ type: 'offer', sdp: 'remote' })
+    session.requestEnd({ status: 'cancelled' })
+    await applying
+    expect(peer.addIceCandidate).not.toHaveBeenCalled()
+    expect(peer.createAnswer).not.toHaveBeenCalled()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith('end_transfer', 't1', {
+      status: 'cancelled',
+    })
+    session.settle({ status: 'cancelled' })
+  })
+  it('重复数据通道不能顶替原通道，连接失败后只结算一次', async () => {
+    const { session, socket, peer, received } = await startReceiver()
+    const duplicate = new Channel()
+    peer.ondatachannel?.({ channel: peer.channel })
+    peer.ondatachannel?.({ channel: duplicate })
+    expect(duplicate.close).toHaveBeenCalledOnce()
+    expect(peer.channel.close).not.toHaveBeenCalled()
+    peer.connectionState = 'connected'
+    peer.onconnectionstatechange?.()
+    expect(session.view.phase).toBe('transferring')
+    socket.emit.mockClear()
+    peer.connectionState = 'failed'
+    peer.onconnectionstatechange?.()
+    peer.channel.onclose?.()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({ status: 'failed' }),
+    )
+    session.settle({ status: 'failed', reason: '连接中断' })
+    expect(peer.channel.close).toHaveBeenCalledOnce()
+    expect(duplicate.close).toHaveBeenCalledOnce()
+    expect(received).not.toHaveBeenCalled()
   })
   it('取消会使未完成的 offer 作废', async () => {
     const { session, socket } = setup('send')
@@ -241,12 +325,29 @@ describe('TransferSession', () => {
       details: expect.stringContaining('发送端 · 传输 · 已确认 2 /'),
     })
   })
-  it('接收满额后只确认一次，并传出文件给播放器', async () => {
-    const { session, socket, received, end } = setup('receive')
-    await session.accept()
+  it('发送端拒绝二进制进度，失败结算期间再收到有效 ACK 也不更新进度', async () => {
+    const { session, socket } = setup('send')
     session.queue()
-    session.startReceiving()
-    const peer = Peer.last
+    await session.startSending()
+    const { channel } = Peer.last
+    channel.onopen?.()
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+    socket.emit.mockClear()
+    channel.onmessage?.({ data: Uint8Array.of(49).buffer })
+    channel.onmessage?.({ data: '1' })
+    expect(session.view).toMatchObject({ bytes: 0, phase: 'settling' })
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        reason: expect.stringContaining('进度无效'),
+      }),
+    )
+    session.settle({ status: 'failed', reason: '进度无效' })
+  })
+  it('接收满额后只确认一次，并传出文件给播放器', async () => {
+    const { session, socket, received, end, peer } = await startReceiver()
     peer.ondatachannel?.({ channel: peer.channel })
     peer.channel.onmessage?.({ data: Uint8Array.of(49, 50).buffer })
     await vi.waitFor(() => expect(peer.channel.send).toHaveBeenCalledOnce())
@@ -266,11 +367,7 @@ describe('TransferSession', () => {
     expect(end).toHaveBeenCalledOnce()
   })
   it('接收不足时中断，不能交给播放器', async () => {
-    const { session, socket, received } = setup('receive')
-    await session.accept()
-    session.queue()
-    session.startReceiving()
-    const peer = Peer.last
+    const { session, socket, received, peer } = await startReceiver()
     peer.ondatachannel?.({ channel: peer.channel })
     peer.channel.onmessage?.({ data: new ArrayBuffer(1) })
     await vi.waitFor(() => expect(peer.channel.send).toHaveBeenCalledOnce())
@@ -292,6 +389,27 @@ describe('P1-07 目标文件提交与房间确认', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
+  it.each(['AbortError', 'NotAllowedError'])(
+    '保存位置选择器返回 %s 后保留邀请，可改用普通接收且不重复接受',
+    async name => {
+      const { session, socket } = setup('receive')
+      vi.stubGlobal('showSaveFilePicker', () =>
+        Promise.reject(new DOMException('picker failed', name)),
+      )
+      await session.accept(true)
+      expect(session.view.phase).toBe('invited')
+      if (name === 'AbortError') expect(session.view.reason).toBeUndefined()
+      else expect(session.view.reason).toContain(name)
+      expect(socket.emit).not.toHaveBeenCalled()
+      await Promise.all([session.accept(), session.accept()])
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'accept_transfer',
+        't1',
+      )
+      expect(session.view.reason).toBeUndefined()
+      session.settle({ status: 'cancelled' })
+    },
+  )
   it.each(['选择文件', '打开写入器'])(
     '%s期间换片，迟到的结果不能接受邀请或提交文件',
     async stage => {
@@ -331,6 +449,35 @@ describe('P1-07 目标文件提交与房间确认', () => {
       expect(end).toHaveBeenCalledOnce()
     },
   )
+  it('目标文件关闭后回读字节不足，房间确认失败时不能提示本机已保存', async () => {
+    const close = vi.fn()
+    vi.stubGlobal('showSaveFilePicker', async () => ({
+      createWritable: async () => ({
+        write: vi.fn(),
+        truncate: vi.fn(),
+        close,
+      }),
+      getFile: async () => new File(['12'], 'chosen.mp4'),
+    }))
+    const { session, socket, peer, received } = await startReceiver(true)
+    peer.ondatachannel?.({ channel: peer.channel })
+    socket.emit.mockClear()
+    peer.channel.onmessage?.({ data: Uint8Array.of(49, 50, 51).buffer })
+    await vi.waitFor(() => expect(session.view.phase).toBe('settling'))
+    expect(close).toHaveBeenCalledOnce()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        reason: expect.stringContaining('写入不完整'),
+      }),
+    )
+    session.settle(socket.emit.mock.calls[0][2])
+    expect(session.view.phase).toBe('failed')
+    expect(session.view.reason).toContain('写入不完整')
+    expect(received).not.toHaveBeenCalled()
+  })
   it.each(['写入时', '关闭过程中', '关闭后', '超时', '已确认'])(
     '%s 只结算一次，不要覆盖已保存文件',
     async stage => {
