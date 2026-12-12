@@ -25,7 +25,7 @@ pnpm dev
 
 ## 单容器部署
 
-首次配置时，在宿主机的项目根目录执行 `cp -n .env.example .env`，将[模板](.env.example)复制为 `.env`。编辑与 `docker-compose.yml` 同级的 `.env`，Compose 启动时会自动读取。用 `LP_DATA_DIR` 指定 SQLite 的存储目录，用 `LP_BIND_ADDRESS` 指定发布 3000 端口的地址。示例和生效方式见[宿主机配置](docs/DEPLOYMENT_GUIDE.md#宿主机配置)。
+普通观影和 SQLite 无需配置 `.env`。启用后台、YouTube 或自定义数据目录时，按[配置清单](docs/DEPLOYMENT_GUIDE.md#宿主机配置)填写仓库根目录的 `.env`。
 
 本机在根目录执行 `TAG=local docker compose up -d --build --wait`，打开 [放映室](http://localhost:3000/local-party/)。一个 Node.js 进程提供前端页面和房间服务，应用文件只有 `app.cjs` 和 `public/`。推送到 `master` 并通过检查后，服务器拉取同一提交再构建镜像。原双容器环境先按[首次切换说明](docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)操作。
 
@@ -33,12 +33,10 @@ pnpm dev
 
 ## 管理与场次记录
 
-本地开发和 Docker Compose 都读取仓库根目录的 `.env`。每台机器各自从[统一模板](.env.example)创建一份。运行 `node scripts/admin-key.mjs generate`，把 `lp_` 开头的随机口令存入浏览器密码管理器。只把输出中的 `LP_ADMIN_HASH=...` 整行写入 `.env`。留空时关闭管理接口，SQLite 仍记录场次。
+- **本地登录**只需在根目录 `.env` 填写 `LP_ADMIN_HASH`，重启 `pnpm dev` 后打开 [管理页](http://localhost:5173/admin)。见[生成和验证口令](docs/DEPLOYMENT_GUIDE.md#本地开发登录)。
+- **网站登录**使用 `/local-party/admin`。同机 Nginx 部署见[三项配置与转发规则](docs/DEPLOYMENT_GUIDE.md#通过-nginx-访问管理后台)。
 
-- **本地开发**时 `LP_ADMIN_TRUSTED_PROXY` 留空。重启 `pnpm dev`，打开 [本机管理页](http://localhost:5173/admin)。详见[本地口令设置](docs/DEPLOYMENT_GUIDE.md#本地开发登录)。
-- **网站部署**时先[配置 Nginx 和可信代理](docs/DEPLOYMENT_GUIDE.md#通过-nginx-访问管理后台)，再从网站的 `/local-party/admin` 登录。
-
-SQLite 使用 Node.js 24 内置模块。Compose 默认外置到 `party-data` 卷，设置 `LP_DATA_DIR` 可改用宿主机目录。场次记录保留 7 天，关房操作保留 30 天。详见[口令生成、验证和代理配置](docs/DEPLOYMENT_GUIDE.md#管理入口与口令)及[数据挂载与备份](docs/DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复)。
+关闭管理接口后 SQLite 仍记录场次。场次记录保留 7 天，关房操作保留 30 天。Compose 默认使用 `party-data` 命名卷。见[数据挂载与备份](docs/DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复)。
 
 ## 使用
 
