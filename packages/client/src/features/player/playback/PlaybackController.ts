@@ -45,6 +45,7 @@ export class PlaybackController {
   private heartbeat?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
   private stream?: StreamRecovery
+  private requestedPausedFrame = false
   private resume: PlaybackPosition | null = null
   private playIntent: boolean | null = null
 
@@ -188,6 +189,7 @@ export class PlaybackController {
     const change = this.updateSession(host)
     if (!ready) {
       this.follower.sync(media, matches, null)
+      this.loadPausedFrame()
       return this.publishFollowState()
     }
     this.stream?.ready()
@@ -208,6 +210,30 @@ export class PlaybackController {
       Number.isFinite(this.video.duration) &&
       this.video.duration > 0
     )
+  }
+
+  // Some browsers suspend preload before fetching even the metadata. load()
+  // restarts the resource, so never interrupt a download or a seek in progress.
+  private loadPausedFrame = () => {
+    if (
+      !this.stream?.needsFrame ||
+      this.requestedPausedFrame ||
+      this.video.readyState !== 0 ||
+      this.video.networkState !== HTMLMediaElement.NETWORK_IDLE ||
+      !this.video.paused ||
+      !this.joined() ||
+      this.follower.state !== 'following'
+    )
+      return
+    const { hostId, media } = useAppStore.getState()
+    if (
+      hostId === this.socket.id ||
+      media.playback?.state !== 'paused' ||
+      !matchesRoomVideo(this.identity, media)
+    )
+      return
+    this.requestedPausedFrame = true
+    this.video.load()
   }
 
   private updateSession(host: boolean): SessionChange {
@@ -450,6 +476,12 @@ export class PlaybackController {
   }
 
   private readonly playbackEvents: Record<string, () => void> = {
+    suspend: this.loadPausedFrame,
+    emptied: () => {
+      // A manual load after metadata discards the seek, but the room may
+      // remain paused on the very same sequence.
+      if (this.stream && !this.isHost) this.follower.resetSource()
+    },
     play: this.onPlay,
     pause: this.onPause,
     seeking: this.onSeeking,

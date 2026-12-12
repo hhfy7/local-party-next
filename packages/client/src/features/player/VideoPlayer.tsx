@@ -1,7 +1,11 @@
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
 import { memo, useCallback, useEffect, useRef, useState, type Ref } from 'react'
-import type { Subtitle, FollowState } from '@local-party/shared'
+import {
+  formatDuration,
+  type Subtitle,
+  type FollowState,
+} from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { PlayerControls } from './PlayerControls'
@@ -19,6 +23,54 @@ interface Props {
 }
 type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 type Zone = 'left' | 'center' | 'right'
+
+function PausedFramePrompt({
+  videoRef,
+  position,
+}: {
+  videoRef: React.RefObject<HTMLVideoElement | null>
+  position: number
+}) {
+  const [phase, setPhase] = useState<'waiting' | 'prompt' | 'loading'>(
+    'waiting',
+  )
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || phase === 'prompt') return
+    // Give an active download more time than a deferred preload.
+    const prompt = () => setPhase('prompt')
+    const idle = setTimeout(() => {
+      if (video.networkState !== HTMLMediaElement.NETWORK_LOADING) prompt()
+    }, 3000)
+    const timeout = setTimeout(prompt, 15000)
+    return () => {
+      clearTimeout(idle)
+      clearTimeout(timeout)
+    }
+  }, [videoRef, phase])
+
+  if (phase === 'waiting') return null
+  return (
+    <div className="pointer-events-none absolute inset-0 bottom-12 z-10 flex flex-col items-center justify-center gap-2 text-center text-sm text-white">
+      <span role="status" className="tabular-nums">
+        房主已暂停 · {formatDuration(position)}
+      </span>
+      <button
+        className="pointer-events-auto rounded-full bg-white px-5 py-3 font-medium text-black disabled:opacity-60"
+        disabled={phase === 'loading'}
+        onClick={() => {
+          const video = videoRef.current
+          if (!video || video.error || !video.paused || video.readyState >= 2)
+            return
+          setPhase('loading')
+          video.load()
+        }}
+      >
+        {phase === 'prompt' ? '点击加载画面' : '正在加载画面…'}
+      </button>
+    </div>
+  )
+}
 
 export const VideoPlayer = memo(function VideoPlayer({
   ref,
@@ -42,6 +94,14 @@ export const VideoPlayer = memo(function VideoPlayer({
   const roomRate = useAppStore(s => s.media.playback?.rate ?? 1)
   const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
   const roomPlaying = useAppStore(s => s.media.playback?.state === 'playing')
+  const pausedAt = useAppStore(s =>
+    s.connected &&
+    s.media.source?.kind === 'online' &&
+    s.media.source.player === 'native' &&
+    s.media.playback?.state === 'paused'
+      ? s.media.playback.timestamp
+      : null,
+  )
   const waitingForHost = !isHost && !roomPlaying && followState !== 'paused'
   const [feedback, setFeedback] = useState<{
     label: string
@@ -249,6 +309,13 @@ export const VideoPlayer = memo(function VideoPlayer({
           临时暂停 · 点击播放跟上房主
         </span>
       )}
+      {!isHost &&
+        followState === 'following' &&
+        !frameReady &&
+        !streamStatus &&
+        pausedAt !== null && (
+          <PausedFramePrompt videoRef={mediaRef} position={pausedAt} />
+        )}
       {streamStatus && (
         <div
           role="status"

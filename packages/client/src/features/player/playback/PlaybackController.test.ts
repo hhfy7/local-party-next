@@ -29,6 +29,8 @@ const online: OnlineVideo = {
 class Media extends EventTarget {
   src = ''
   readyState = 1
+  networkState: number = HTMLMediaElement.NETWORK_LOADING
+  load = vi.fn()
   duration = 100
   currentTime = 0
   paused = true
@@ -585,6 +587,77 @@ it('成员正在解码目标时心跳不重新定位，下一条离散跳转仍�
   video.seeking = false
   video.dispatchEvent(new Event('seeked'))
   expect(manual).toHaveBeenLastCalledWith('following')
+})
+
+describe('房主已暂停时加载在线画面', () => {
+  it('只对停止预加载的成员补一次请求，收到时长后定位到最新进度，出帧才就绪', () => {
+    const { video, socket, update, manual } = setup(false, online)
+    video.readyState = 0
+    video.duration = NaN
+    update(snapshot(1, 'seek', 12, true))
+    vi.advanceTimersByTime(16000)
+    expect(video.load).not.toHaveBeenCalled()
+
+    video.networkState = HTMLMediaElement.NETWORK_IDLE
+    video.dispatchEvent(new Event('suspend'))
+    video.dispatchEvent(new Event('suspend'))
+    update(snapshot(2, 'seek', 35, true))
+    expect(video.load).toHaveBeenCalledOnce()
+    expect(video.play).not.toHaveBeenCalled()
+    expect(video.currentTime).toBe(0)
+    video.readyState = 1
+    video.duration = 100
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(35)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'online_ready',
+      expect.anything(),
+    )
+    video.readyState = 2
+    video.dispatchEvent(new Event('seeked'))
+    expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+      revision: 1,
+      duration: 100,
+    })
+    expect(manual).toHaveBeenLastCalledWith('following')
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'playback_command',
+      expect.anything(),
+    )
+    update(snapshot(3, 'play', 35, false))
+    expect(video.play).toHaveBeenCalledOnce()
+  })
+
+  it('仅有元数据时手动重载，同一条暂停快照仍能重新定位', () => {
+    const { video, manual } = setup(
+      false,
+      online,
+      snapshot(2, 'pause', 53, true),
+    )
+    video.networkState = HTMLMediaElement.NETWORK_IDLE
+    video.dispatchEvent(new Event('suspend'))
+    expect(video.load).not.toHaveBeenCalled()
+    expect(video.currentTime).toBe(53)
+    video.currentTime = 0
+    video.readyState = 0
+    video.dispatchEvent(new Event('emptied'))
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
+    expect(video.currentTime).toBe(53)
+    expect(video.play).not.toHaveBeenCalled()
+    expect(manual).toHaveBeenLastCalledWith('following')
+  })
+
+  it.each([
+    ['房主', true, online],
+    ['本地文件', false, undefined],
+  ] as const)('%s 不触发在线成员的补加载', (_, host, source) => {
+    const { video } = setup(host, source)
+    video.readyState = 0
+    video.networkState = HTMLMediaElement.NETWORK_IDLE
+    video.dispatchEvent(new Event('suspend'))
+    expect(video.load).not.toHaveBeenCalled()
+  })
 })
 
 describe('在线影片换址', () => {
