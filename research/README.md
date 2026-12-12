@@ -6,3 +6,4 @@
 
 - [选片提案](multi-video-sources/source-picker.md) · [离线交互稿](multi-video-sources/source-picker.html)
 - [哔哩哔哩直连、同步与故障复测](multi-video-sources/bilibili/README.md)
+- [YouTube 与抖音同屏可行性、官方接口与浏览器实测](multi-video-sources/youtube-douyin/README.md)
