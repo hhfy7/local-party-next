@@ -17,6 +17,7 @@ import { roomStore, hostTransferTimers } from '../../state/roomStore'
 import { leaveRoom } from '../../state/roomMembership'
 import { generateRoomId } from '../../utils/idGenerator'
 import { generateToken, verifyToken } from '../../utils/token'
+import { log, logRef, logRejections, memberNumber } from '../../logger'
 
 const findRoomByCode = (code: string) =>
   typeof code === 'string' ? roomStore.getRoom(code.toUpperCase()) : undefined
@@ -26,8 +27,9 @@ export const registerAuthHandlers = (
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
   // --- 创建房间 ---
-  socket.on('create_room', (data, callback) => {
-    if (typeof callback !== 'function') return
+  socket.on('create_room', (data, reply) => {
+    if (typeof reply !== 'function') return
+    const callback = logRejections('create_room', undefined, reply)
     if (roomStore.isDraining()) {
       callback({
         success: false,
@@ -85,7 +87,7 @@ export const registerAuthHandlers = (
       bannedClients: new Set(),
     }
 
-    leaveRoom(io, socket, true)
+    leaveRoom(io, socket, 'switch')
     roomStore.createRoom(newRoom)
     socket.join(roomId)
 
@@ -99,13 +101,18 @@ export const registerAuthHandlers = (
       media: newRoom.media,
     })
 
-    console.log(`[Create] Room:${roomId} created by ${safeUsername}`)
+    log('room.created', {
+      room: logRef(newRoom),
+      member: memberNumber(newRoom, clientId),
+    })
     callback({ success: true, roomId })
   })
 
   // --- 加入房间 ---
-  socket.on('join_room', (data, callback) => {
-    if (typeof callback !== 'function') return
+  socket.on('join_room', (data, reply) => {
+    if (typeof reply !== 'function') return
+    const room = findRoomByCode(data?.roomId)
+    const callback = logRejections('join_room', room, reply)
     const safeUsername = normalizeNickname(data?.username)
     if (
       !data ||
@@ -121,8 +128,7 @@ export const registerAuthHandlers = (
       callback({ success: false, code: 'invalid_input', error: '加入信息无效' })
       return
     }
-    const { roomId: code, password, token, clientId, resumeToken } = data
-    const room = findRoomByCode(code)
+    const { password, token, clientId, resumeToken } = data
 
     if (!room) {
       callback({ success: false, code: 'room_missing', error: '房间不存在' })
@@ -239,7 +245,8 @@ export const registerAuthHandlers = (
       })
       return
     }
-    if (previousRoom && previousRoom.id !== room.id) leaveRoom(io, socket, true)
+    if (previousRoom && previousRoom.id !== room.id)
+      leaveRoom(io, socket, 'switch')
 
     const replacingHost = duplicate?.id === room.hostId
     if (duplicate) {
@@ -295,9 +302,13 @@ export const registerAuthHandlers = (
 
     socket.to(roomId).emit('user_joined', newUser)
 
-    console.log(
-      `[Join] ${safeUsername} joined Room:${roomId}. Total: ${room.users.length}`,
-    )
+    log(isReturning ? 'room.resumed' : 'room.joined', {
+      room: logRef(room),
+      member: memberNumber(room, clientId),
+      host: room.hostId === socket.id,
+      replaced: !!duplicate,
+      members: room.users.length,
+    })
     callback({ success: true, roomId })
   })
 
@@ -344,10 +355,11 @@ export const registerAuthHandlers = (
   })
 
   // --- 踢人 (Kick User) ---
-  socket.on('kick_user', (data, callback) => {
-    if (typeof callback !== 'function') return
+  socket.on('kick_user', (data, reply) => {
+    if (typeof reply !== 'function') return
     const targetUserId = data?.targetUserId
     const room = roomStore.findRoomByUserSocketId(socket.id)
+    const callback = logRejections('kick_user', room, reply)
 
     // 1. 验证房间存在
     if (!room) {
@@ -402,6 +414,10 @@ export const registerAuthHandlers = (
       }
 
       // 通知被踢用户
+      log('room.kicked', {
+        room: logRef(room),
+        member: memberNumber(room, targetUser.clientId),
+      })
       targetSocket.emit('kicked', '您已被房主移出房间')
       // 强制断开连接
       targetSocket.disconnect(true)
@@ -410,13 +426,9 @@ export const registerAuthHandlers = (
       leaveRoom(io, targetSocket)
     }
 
-    console.log(
-      `[Kick] ${room.users.find(u => u.id === socket.id)?.username} kicked ${targetUser.username} from Room:${room.id}`,
-    )
-
     callback({ success: true })
   })
 
-  socket.on('leave_room', () => leaveRoom(io, socket, true))
-  socket.on('disconnect', () => leaveRoom(io, socket))
+  socket.on('leave_room', () => leaveRoom(io, socket, 'leave'))
+  socket.on('disconnect', reason => leaveRoom(io, socket, reason))
 }

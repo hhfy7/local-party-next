@@ -189,6 +189,43 @@ describe('哔哩哔哩输入边界', () => {
 })
 
 describe('在线选片权限与版本', () => {
+  it('合并换址失败只记一次，不记录原始异常、分享参数或播放地址', async () => {
+    vi.stubEnv('LOG_LEVEL', 'debug')
+    const { owner, member, room, identify, fetch } = setup()
+    await owner.request('select_video', await identify())
+    const data = { revision: room.media.revision, version: 1 }
+    fetch.mockRejectedValueOnce(
+      new DOMException('private-error', 'TimeoutError'),
+    )
+    await Promise.all([
+      owner.request('refresh_stream', data),
+      member.request('refresh_stream', data),
+    ])
+    const warnings = vi.mocked(console.warn).mock.calls
+    expect(warnings).toHaveLength(1)
+    expect(JSON.parse(warnings[0][0])).toMatchObject({
+      event: 'source.failed',
+      source: 'bilibili',
+      action: 'refresh_stream',
+      revision: data.revision,
+      reason: 'timeout',
+      durationMs: expect.any(Number),
+    })
+    const output = JSON.stringify([
+      warnings,
+      vi.mocked(console.info).mock.calls,
+      vi.mocked(console.debug).mock.calls,
+    ])
+    for (const secret of [
+      'private-error',
+      'https://',
+      'vd_source',
+      id,
+      view.title,
+    ])
+      expect(output).not.toContain(secret)
+  })
+
   it('识别和解析失败不打断原片，候选只给当前房主并在五分钟后过期', async () => {
     vi.useFakeTimers()
     const { owner, member, room, fetch, emit, identify } = setup()
@@ -401,6 +438,17 @@ describe('YouTube 官方播放器', () => {
         error: expect.stringContaining('暂不支持 YouTube'),
       })
       expect(JSON.stringify(result)).not.toContain('private-value')
+      expect(console.warn).toHaveBeenCalledTimes(1)
+      const [line] = vi.mocked(console.warn).mock.calls[0]
+      expect(JSON.parse(line)).toMatchObject({
+        event: 'source.failed',
+        action: 'identify_video',
+        source: 'youtube',
+        reason: 'upstream_http',
+        status,
+      })
+      expect(line).not.toContain('private-value')
+      expect(line).not.toContain(videoId)
       expect(emit).not.toHaveBeenCalled()
       expect(room.media).toEqual(before)
       expect(room.stream).toBeDefined()

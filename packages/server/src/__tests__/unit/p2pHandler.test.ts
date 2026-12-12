@@ -215,7 +215,12 @@ it('同时接受三个分享时，仅两笔占用发送槽，释放后按队列�
     'active',
     'queued',
   ])
-  finishTransfer(io, activeTransfers.get('one')!, { status: 'cancelled' })
+  finishTransfer(
+    io,
+    activeTransfers.get('one')!,
+    { status: 'cancelled' },
+    'sender',
+  )
   expect(activeTransfers.get('three')?.phase).toBe('active')
   expect(sent).toHaveBeenCalledWith('three', 'transfer_accepted', 'three')
 })

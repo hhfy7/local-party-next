@@ -5,6 +5,7 @@ import {
   type RoomMedia,
 } from '@local-party/shared'
 import type { RoomState } from './RoomState'
+import { log, logRef } from '../logger'
 
 export function resetMedia(room: RoomState, source: MediaSource | null) {
   const revision = room.media.revision + 1
@@ -32,6 +33,12 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
       sampledAt: Date.now(),
     }
   room.playbackAt = performance.now()
+  log('media.changed', {
+    room: logRef(room),
+    revision,
+    source:
+      source?.kind === 'online' ? source.provider.id : (source?.kind ?? 'none'),
+  })
 }
 
 export function recordPlayback(room: RoomState, command: PlaybackCommand) {

@@ -45,7 +45,10 @@ export async function identifyYouTube(link: URL): Promise<VideoDetails> {
   // parseVideoLink canonicalizes watch, embed, Shorts and youtu.be links.
   const videoId = link.searchParams.get('v')!
   const key = process.env.YOUTUBE_API_KEY?.trim()
-  if (!key) throw new SourceError('source_unavailable', unavailable)
+  if (!key)
+    throw new SourceError('source_unavailable', unavailable, {
+      reason: 'missing_api_key',
+    })
   const params = new URLSearchParams({
     id: videoId,
     part: 'id,snippet,status,contentDetails',
@@ -66,6 +69,7 @@ export async function identifyYouTube(link: URL): Promise<VideoDetails> {
       [400, 401, 403, 429].includes(response.status)
         ? unavailable
         : '暂时无法连接 YouTube，请稍后重试',
+      { reason: 'upstream_http', status: response.status },
     )
   const { items } = (await response.json()) as { items?: Video[] }
   const item = items?.[0]

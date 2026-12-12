@@ -16,6 +16,7 @@ import { roomStore } from '../../state/roomStore'
 import type { RoomState } from '../../state/RoomState'
 import { resetMedia } from '../../state/media'
 import { invalidateTransfers } from '../../state/transferState'
+import { log, logRef, memberNumber } from '../../logger'
 
 const stale: Failure = {
   success: false,
@@ -40,6 +41,38 @@ function failure(error: unknown): Failure {
     success: false,
     code: 'source_unavailable',
     error: '暂时无法获取视频信息，请稍后重试',
+  }
+}
+
+// Log the provider call once, even when several devices await the same renewal.
+async function requestSource<T>(
+  room: RoomState,
+  source: string,
+  action: 'identify_video' | 'select_video' | 'refresh_stream',
+  request: () => Promise<T>,
+) {
+  const revision = room.media.revision
+  const start = performance.now()
+  try {
+    return await request()
+  } catch (error) {
+    log('source.failed', {
+      room: logRef(room),
+      revision,
+      source,
+      action,
+      durationMs: Math.round(performance.now() - start),
+      code: failure(error).code,
+      ...(error instanceof SourceError
+        ? error.diagnostic
+        : {
+            reason:
+              error instanceof Error && error.name === 'TimeoutError'
+                ? 'timeout'
+                : 'unexpected',
+          }),
+    })
+    throw error
   }
 }
 
@@ -87,7 +120,12 @@ export function registerSourceHandlers(
     if (!link.success) return reply(link)
     if (!allowSite(link.provider.id)) return reply(busy)
     try {
-      const video = await identifyVideo(link)
+      const video = await requestSource(
+        room,
+        link.provider.id,
+        'identify_video',
+        () => identifyVideo(link),
+      )
       if (
         generation !== request ||
         currentRoom() !== room ||
@@ -148,7 +186,15 @@ export function registerSourceHandlers(
         selected.player === 'native'
           ? {
               player: selected.player,
-              stream: { version: 1, url: await selected.resolve() },
+              stream: {
+                version: 1,
+                url: await requestSource(
+                  room,
+                  provider.id,
+                  'select_video',
+                  selected.resolve,
+                ),
+              },
             }
           : { player: selected.player }
       if (
@@ -192,6 +238,16 @@ export function registerSourceHandlers(
     )
       return
     if (data.duration === null) {
+      if (
+        user.onlinePlayback?.status !== 'failed' ||
+        user.onlinePlayback.revision !== data.revision
+      )
+        log('media.playback_failed', {
+          room: logRef(room),
+          member: memberNumber(room, user.clientId),
+          source: room.media.source.provider.id,
+          revision: data.revision,
+        })
       user.onlinePlayback = { revision: data.revision, status: 'failed' }
       delete user.videoDuration
     } else {
@@ -224,12 +280,23 @@ export function registerSourceHandlers(
     try {
       if (!session.pending) {
         if (!allow(session.attempts)) return reply(busy)
-        const pending = session
-          .resolve()
+        const pending = requestSource(
+          room,
+          source.provider.id,
+          'refresh_stream',
+          session.resolve,
+        )
           .then((url): StreamAddress => {
             const stream = { version: data.version + 1, url }
-            if (room.media.revision === revision && room.stream === session)
+            if (room.media.revision === revision && room.stream === session) {
               source.stream = stream
+              log('source.refreshed', {
+                room: logRef(room),
+                source: source.provider.id,
+                revision,
+                version: stream.version,
+              })
+            }
             return stream
           })
           .finally(() => {
