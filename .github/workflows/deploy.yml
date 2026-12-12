@@ -23,7 +23,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm test:unit
+      - run: pnpm test:coverage
       - run: pnpm test:install
       - run: pnpm test:no-p2p
       - run: test -z "$(git status --porcelain)"
