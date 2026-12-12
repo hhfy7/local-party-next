@@ -9,7 +9,9 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 | `packages/client/src/App.tsx`、`pages/`     | 路由、房间加入门槛、播放器与侧栏组装。房间页面按需加载。                                         |
 | `packages/client/src/stores/useAppStore.ts` | Socket 连接、房间快照、当前成员、最多 100 条消息（保留进行中的分享）。组件只订阅实际需要的切片。 |
 | `packages/client/src/features/admin/`       | 独立按需加载的管理入口、登录、实时与历史视图，沿用当前主题。                                     |
-| `packages/server/src/admin/`                | 固定管理口令与会话、诊断归并、场次生命周期、强制关房和 SQLite 工作线程。                         |
+| `packages/server/src/admin/`                | 登录和鉴权、读取看板与历史、校验管理操作并发起关房。                                             |
+| `packages/server/src/sessions/`             | 归并房间已确认的动作，计算播放、传输和片源诊断，生成看板及匿名记录。                             |
+| `packages/server/src/storage/`              | SQLite 工作线程、记录补写与故障报告、结构升级和分页查询。                                        |
 | `packages/client/src/features/room/`        | 创建/加入表单、恢复请求、房间面板和布局、候场背景、邀请、昵称与管理操作。                        |
 | `packages/client/src/features/chat/`        | 持久于当前房间的聊天草稿、滚动状态和单实例消息列表。既有消息不随输入更新。                       |
 | `packages/client/src/features/player/`      | 选片、文件身份与 Blob URL、原生与 YouTube 播放、同步和直连地址恢复。                             |
@@ -19,7 +21,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 | `packages/server/src/sources/`              | 在线来源的输入解析、元数据和播放地址。平台 API 参数只在服务端构造。                              |
 | `packages/server/src/state/`                | 房间成员索引、房主恢复/移交、媒体及聊天领域状态；服务端专有模型 `RoomState`。                    |
 | `packages/server/src/socket/handlers/`      | Socket 输入验证、授权、事件绑定、反馈及信令转发。                                                |
-| `packages/shared/src/types.ts`              | 当前传输协议的类型、媒体和消息模型、共享容量限制。                                               |
+| `packages/shared/src/types.ts`              | 观影协议、媒体和消息模型、共享容量限制，统一导出 [管理类型](../packages/shared/src/admin.ts)。    |
 
 ## 房间、身份与媒体
 
@@ -79,6 +81,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 - 邀请和回房链接中的 `session` 对应房间的 `instanceId`，也是诊断与历史记录的 `sessionId`。每个新场次由服务端生成 80 位随机标识。免密凭据仅放在 fragment。入房成功回执包含本人代号。记录使用与房间相同的成员顺序。
 
 - [管理页](../packages/client/src/features/admin/AdminPage.tsx)只读取同源管理接口。[快照请求](../packages/client/src/features/admin/useAdminSnapshot.ts)在页面可见时约每 5 秒刷新，切换查询或隐藏页面时取消在途请求。活跃房间包含有人的房间和房主恢复期，在线人数与峰值只算完成入房确认的成员，待确认席位单列且仍计入容量和关房影响，每位接收者一个任务。需关注按活跃房间去重，缺报另列。空房等待回收时保留原场次。实时看板按需读取当前房间名和在线昵称。
+- [历史查询](../packages/server/src/storage/history.ts)先选取本页场次再计算统计。选中场次的播放概况按全场计算，事件和分享分开分页。已结束场次的明细不再修改，操作已确认时页面只轮询列表、场次是否还在保留期内及关房结果。切页、切换场次或手动刷新才重新读取详情，过期或退出登录会清除当前详情。
 - [片源统计](../packages/server/src/sessions/sourceQuality.ts)只摘取已放入房间的来源、数字分 P、时长、房主位置与倍速。正常播放时用快照估算位置，房主失联、反馈过期或播放异常时保留最后上报值。房主实测时长优先，平台时长标为估计值。最近选片尝试单独展示，识别或取址失败保留原片。当前无片时的选片失败才计入需关注。
 - [选片处理](../packages/server/src/socket/handlers/sourceHandler.ts)先排除过期候选，再由[单次请求结果](../packages/server/src/sessions/sourceRequests.ts)生成回执、日志、实时状态和历史。哔哩哔哩和 YouTube 的实际请求均计入单场。近 10 分钟仅对哔哩哔哩按分钟汇总在进程内，服务重启清空。并发换址仅计一次，复用地址不计请求。受影响成员、首帧恢复与实际恢复同步播放分别以浏览器反馈为准，不能通过换址成功推断播放成功。统计不主动探测平台，不新增周期上报。
 - [传输诊断](../packages/server/src/sessions/transferQuality.ts)按接收者校验进度，计算速率、停滞和缺报。排队、递补和最终结果由[分享状态机](../packages/server/src/state/transferState.ts)决定。诊断事件和任务交回场次统一保存，关房时与场次结束记录一起提交。

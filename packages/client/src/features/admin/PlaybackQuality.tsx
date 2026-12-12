@@ -2,8 +2,7 @@ import {
   formatDuration,
   type LiveRoom,
   type PlatformHealth,
-  sourcePhases,
-  type RoomEvent,
+  type PlaybackSummary,
 } from '@local-party/shared'
 import { clock, labels, readiness, readableTime, sourceReason } from './labels'
 
@@ -225,59 +224,51 @@ export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
   )
 }
 
-export function PlaybackHistory({ events }: { events: RoomEvent[] }) {
-  const media = events.filter(e => e.kind === 'media')
-  const requests = events.filter(e => e.phase)
-  const count = (kind: RoomEvent['kind'], outcome: RoomEvent['outcome']) =>
-    events.filter(e => e.kind === kind && e.outcome === outcome).length
-  const buffering = count('buffering', 'started')
-  const resolved = events.filter(
-    e =>
-      e.kind === 'buffering' && e.outcome === 'recovered' && e.elapsed != null,
-  )
-  const failed = events.filter(
-    e =>
-      e.kind === 'playError' &&
-      (e.source === 'bilibili' || e.source === 'youtube'),
-  )
+export function PlaybackHistory({ summary }: { summary: PlaybackSummary }) {
+  const {
+    selections,
+    recentSources,
+    requests,
+    loadFailures,
+    loadRecovered,
+    affected,
+    buffering,
+    bufferRecovered,
+    bufferMs,
+  } = summary
   return (
     <section className="adm-section">
       <h3>播放概况</h3>
       <p className="adm-meta">
-        {media.length
+        {selections
           ? '选片 ' +
-            media.length +
+            selections +
             ' 次 · ' +
-            media
-              .map(e => (e.source ? labels[e.source] : '来源未记录'))
+            (selections > recentSources.length
+              ? '最近 ' + recentSources.length + ' 次 '
+              : '') +
+            recentSources
+              .map(source => (source ? labels[source] : '来源未记录'))
               .join(' → ')
           : '未记录选片'}
       </p>
-      {sourcePhases.map(phase => {
-        const samples = requests.filter(e => e.phase === phase)
-        return (
-          samples.length > 0 && (
-            <p className="adm-meta" key={phase}>
-              {labels[phase]} {samples.length} 次 · 成功{' '}
-              {samples.filter(e => e.result === 'ok').length} 次 · 失败{' '}
-              {samples.filter(e => e.kind === 'sourceFailed').length} 次
-            </p>
-          )
-        )
-      })}
-      {failed.length > 0 && (
+      {requests.map(({ phase, total, failed }) => (
+        <p className="adm-meta" key={phase}>
+          {labels[phase]} {total} 次 · 成功 {total - failed} 次 · 失败 {failed}{' '}
+          次
+        </p>
+      ))}
+      {loadFailures > 0 && (
         <p className="adm-meta">
-          在线加载失败 {failed.filter(e => e.outcome === 'started').length} 次 ·
-          涉及 {new Set(failed.map(e => e.member)).size} 人 · 首帧恢复{' '}
-          {failed.filter(e => e.outcome === 'recovered').length} 次
+          在线加载失败 {loadFailures} 次 · 涉及 {affected} 人 · 首帧恢复{' '}
+          {loadRecovered} 次
         </p>
       )}
       {buffering > 0 && (
         <p className="adm-meta">
-          缓冲 {buffering} 次 · 已恢复 {count('buffering', 'recovered')} 次
-          {resolved.length > 0 &&
-            ' · 已确认的成员缓冲时间合计 ' +
-              readableTime(resolved.reduce((n, e) => n + (e.elapsed ?? 0), 0))}
+          缓冲 {buffering} 次 · 已恢复 {bufferRecovered} 次
+          {bufferMs != null &&
+            ' · 已确认的成员缓冲时间合计 ' + readableTime(bufferMs)}
         </p>
       )}
     </section>

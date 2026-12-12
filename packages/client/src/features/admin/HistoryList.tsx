@@ -1,0 +1,167 @@
+import {
+  historyPageSize,
+  problems,
+  type HistoryPage,
+} from '@local-party/shared'
+import { Button, StatusBadge } from '@/components/ui/CinemaUI'
+import { labels, date } from './labels'
+import { selectSession } from './historyQuery'
+
+export function HistoryList({
+  page,
+  params,
+  change,
+  select,
+}: {
+  page: HistoryPage
+  params: URLSearchParams
+  change: (params: URLSearchParams) => void
+  select: (id: string) => void
+}) {
+  const selected = params.get('selected')
+  const offset = Number(params.get('offset') || 0)
+  const search = params.get('sessionId')
+  const key = ['from', 'to', 'sessionId', 'problem']
+    .map(k => params.get(k))
+    .join('/')
+  const turn = (amount: number) => {
+    const next = selectSession(params, '')
+    next.set('offset', String(Math.max(0, offset + amount)))
+    change(next)
+  }
+  return (
+    <>
+      <form
+        className="adm-filter"
+        key={key}
+        onSubmit={event => {
+          event.preventDefault()
+          const next = new URLSearchParams({ view: 'history' })
+          for (const [key, value] of new FormData(event.currentTarget)) {
+            const input = String(value).trim()
+            if (input) next.set(key, input)
+          }
+          change(next)
+        }}
+      >
+        <label>
+          结束日期从
+          <input
+            name="from"
+            className="cinema-field"
+            type="date"
+            defaultValue={params.get('from') ?? ''}
+          />
+        </label>
+        <label>
+          到
+          <input
+            name="to"
+            className="cinema-field"
+            type="date"
+            defaultValue={params.get('to') ?? ''}
+          />
+        </label>
+        <input
+          className="cinema-field col-span-2"
+          name="sessionId"
+          placeholder="场次编号"
+          aria-label="场次编号"
+          pattern="[0-9a-f]{20}"
+          title="请输入完整的 20 位场次编号"
+          defaultValue={search ?? ''}
+        />
+        <select
+          name="problem"
+          aria-label="异常类型"
+          className="cinema-field"
+          defaultValue={params.get('problem') ?? ''}
+        >
+          <option value="">全部异常类型</option>
+          {problems.map(p => (
+            <option key={p} value={p}>
+              {labels[p]}
+            </option>
+          ))}
+        </select>
+        <div className="flex justify-end">
+          <Button
+            type="reset"
+            variant="quiet"
+            onClick={() => change(new URLSearchParams({ view: 'history' }))}
+          >
+            重置
+          </Button>
+          <Button variant="primary" type="submit">
+            查询
+          </Button>
+        </div>
+      </form>
+      {page.rows.map(row => (
+        <button
+          key={row.sessionId}
+          className="adm-row"
+          aria-pressed={selected === row.sessionId}
+          onClick={() => select(row.sessionId)}
+        >
+          <span className="adm-between">
+            <b>{date(row.started)}</b>
+            <StatusBadge>{row.reason && labels[row.reason]}</StatusBadge>
+          </span>
+          <span className="adm-meta">
+            {row.ended ? '结束于 ' + date(row.ended) : '实际结束时间未知'} ·
+            峰值 {row.peak} 人
+          </span>
+          <span className="adm-meta">
+            {row.sources.length
+              ? row.sources.map(source => labels[source]).join('、')
+              : row.selections
+                ? '来源未记录'
+                : '未记录选片'}
+            {row.total > 0 && ' · 分享完成 ' + row.completed + '/' + row.total}
+            {row.loadFailures > 0 &&
+              ' · 首帧恢复 ' +
+                row.loadRecovered +
+                '/' +
+                row.loadFailures +
+                ' 次'}
+            {row.sourceFailures > 0 &&
+              ' · 片源请求失败 ' + row.sourceFailures + ' 次'}
+          </span>
+          <span className="adm-meta">{row.sessionId}</span>
+          {!!row.problems.length && (
+            <span className="text-attention text-sm">
+              {row.problems.map(p => labels[p]).join(' · ')}
+            </span>
+          )}
+        </button>
+      ))}
+      {!page.rows.length &&
+        (search &&
+        !page.selected &&
+        page.operations.some(o => o.sessionId === search) ? (
+          <button className="adm-row" onClick={() => select(search)}>
+            仅有关房操作 · {search}
+          </button>
+        ) : (
+          <p className="adm-empty">未找到已结束的场次</p>
+        ))}
+      {(offset > 0 || page.more) && (
+        <div className="adm-section adm-between">
+          <Button
+            disabled={!offset}
+            onClick={() => turn(-historyPageSize.rooms)}
+          >
+            上一页
+          </Button>
+          <Button
+            disabled={!page.more}
+            onClick={() => turn(historyPageSize.rooms)}
+          >
+            下一页
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}

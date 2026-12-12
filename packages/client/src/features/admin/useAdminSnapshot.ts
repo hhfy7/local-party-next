@@ -28,6 +28,9 @@ export function useAdminSnapshot(path: string) {
 
   useEffect(() => {
     if (login) return
+    // Finished sessions are immutable. Retain only this selection until the
+    // user changes page, refreshes explicitly or loses access.
+    let detail: HistoryPage | undefined
     let timer: number | undefined
     let controller: AbortController | undefined
     const stop = () => {
@@ -40,12 +43,33 @@ export function useAdminSnapshot(path: string) {
       controller = new AbortController()
       const { signal } = controller
       try {
-        const data = await request<Dashboard | HistoryPage>(
-          path,
+        let data = await request<Dashboard | HistoryPage>(
+          detail ? path + '&summaryOnly=1' : path,
           undefined,
           signal,
         )
         if (signal.aborted) return
+        if ('rows' in data) {
+          if (
+            detail &&
+            data.selected &&
+            data.selected.sessionId === detail.selected?.sessionId
+          ) {
+            data = {
+              ...detail,
+              rows: data.rows,
+              more: data.more,
+              selected: data.selected,
+              operations: data.operations,
+            }
+          }
+          detail =
+            data.selected &&
+            data.playback &&
+            data.operations.every(op => op.result !== 'pending')
+              ? data
+              : undefined
+        }
         setSnapshot({ path, data, at: Date.now() })
         setResuming(false)
         setError('')

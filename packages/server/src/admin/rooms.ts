@@ -66,6 +66,7 @@ async function confirmClose(
   if (!room) {
     const page = await journal.history({
       selected: sessionId,
+      summaryOnly: true,
       from: 0,
       to: 0,
       offset: 0,

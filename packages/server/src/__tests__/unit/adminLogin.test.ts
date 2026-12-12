@@ -135,3 +135,36 @@ it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地
     expect((await live()).status).toBe(401)
   })
 })
+
+it('历史接口只接受安全的分页范围和已知查询模式', async () => {
+  vi.useRealTimers()
+  await withServer(hash, async base => {
+    const login = await fetch(base + '/api/admin/login', {
+      method: 'POST',
+      headers: {
+        Origin: base,
+        'Content-Type': 'application/json',
+        'X-Local-Party': 'admin',
+      },
+      body: JSON.stringify({ password }),
+    })
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]
+    const query = (filter: string) =>
+      fetch(base + '/api/admin/history?' + filter, { headers: { cookie } })
+    for (const filter of [
+      'offset=-1',
+      'taskOffset=2.5',
+      'eventOffset=-4',
+      'eventOffset=9007199254740992',
+      'summaryOnly=true',
+      'from=5&to=2',
+      'selected=invalid',
+      'problem=bogus',
+    ]) {
+      expect((await query(filter)).status, filter).toBe(400)
+    }
+    expect(
+      await (await query('eventOffset=200&taskOffset=50&summaryOnly=1')).json(),
+    ).toMatchObject({ rows: [], selected: null, tasks: [], events: [] })
+  })
+})
