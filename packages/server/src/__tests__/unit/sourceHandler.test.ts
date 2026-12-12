@@ -8,8 +8,8 @@ import type {
   VideoCandidate,
 } from '@local-party/shared'
 import { parseVideoLink } from '@local-party/shared/videoLinks'
-import { PlatformWindow } from '../../admin/sourceQuality'
-import { screening } from '../../admin/screening'
+import { PlatformWindow } from '../../sessions/sourceQuality'
+import { screening } from '../../sessions/screening'
 import { identifyVideo } from '../../sources/registry'
 import { registerSourceHandlers } from '../../socket/handlers/sourceHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'

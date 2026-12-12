@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
-import { database } from '../../admin/database'
-import { journal, openJournal, closeJournal } from '../../admin/journal'
-import { closeRoom, dashboard, shutdownRooms } from '../../admin/rooms'
-import { receiveDiagnostic } from '../../admin/diagnostic'
-import { screening } from '../../admin/screening'
+import { database } from '../../storage/database'
+import { type Journal, openJournal } from '../../storage/journal'
+import { closeRoom, dashboard } from '../../admin/rooms'
+import { shutdownRooms } from '../../state/roomLifecycle'
+import { receiveDiagnostic } from '../../socket/diagnostic'
+import { screening } from '../../sessions/screening'
 import { roomStore } from '../../state/roomStore'
 import { generateRecordId } from '../../utils/idGenerator'
 import { resetMedia, recordPlayback } from '../../state/media'
@@ -26,6 +27,7 @@ import type {
   CloseRecord,
 } from '@local-party/shared'
 
+let journal: Journal | undefined
 const dirs: string[] = []
 const filters = { from: 0, to: Number.MAX_SAFE_INTEGER, offset: 0 }
 function tempFile() {
@@ -39,7 +41,8 @@ afterEach(async () => {
     roomStore.deleteRoom(id)
   roomStore.setDraining(false)
   activeTransfers.clear()
-  await closeJournal()
+  await journal?.close()
+  journal = undefined
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true })
 })
@@ -49,6 +52,7 @@ function setup() {
   )
   const room = roomStore.createRoom(
     buildMockRoom({
+      ...(journal && { writer: journal }),
       instanceId: generateRecordId(),
       id: 'ABCDE',
       users,
@@ -267,7 +271,7 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
 })
 
 it('双人并发发送和第三人排队时只关房一次，无递补，旧操作不影响同号新场', async () => {
-  await openJournal(':memory:')
+  journal = await openJournal(':memory:')
   const { session, room, io, emit, request, users, socketsLeave } = setup()
   await session.create()
   for (const [index, u] of users.slice(1).entries()) {
@@ -285,8 +289,8 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
   }
   const req = request()
   const results = await Promise.all([
-    closeRoom(io, req),
-    closeRoom(io, { ...req, operation: 'b'.repeat(32) }),
+    closeRoom(io, journal, req),
+    closeRoom(io, journal, { ...req, operation: 'b'.repeat(32) }),
   ])
   expect(results[0]).toEqual(results[1])
   expect(results[0]).toMatchObject({ tasks: 3, people: 4, result: 'closed' })
@@ -306,9 +310,9 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
   expect(roomStore.findRoomByUserSocketId(users[0].id)).toBeUndefined()
   const next = setup()
   await next.session.create()
-  expect(await closeRoom(io, req)).toEqual(results[0])
+  expect(await closeRoom(io, journal, req)).toEqual(results[0])
   expect(roomStore.getRoom(room.id)).toBe(next.room)
-  const page = await journal!.history({ ...filters, selected: session.id })
+  const page = await journal.history({ ...filters, selected: session.id })
   expect(page.operations).toHaveLength(1)
   expect(page.tasks.map(t => t.status)).toEqual([
     'cancelled',
@@ -319,22 +323,24 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
 })
 
 it('意图落盘后即使人数未变，换人也需重新确认，同一人重新分享亦然', async () => {
-  await openJournal(':memory:')
+  journal = await openJournal(':memory:')
   const { session, room, io, request, users } = setup()
   await session.create()
-  const old = journal!.intent.bind(journal)
-  vi.spyOn(journal!, 'intent').mockImplementationOnce(async r => {
+  const old = journal.intent.bind(journal)
+  vi.spyOn(journal, 'intent').mockImplementationOnce(async r => {
     const result = await old(r)
     roomStore.removeMember(room, users[3].id)
     roomStore.addMember(room, buildMockUser())
     return result
   })
-  expect(await closeRoom(io, request())).toMatchObject({ result: 'changed' })
+  expect(await closeRoom(io, journal, request())).toMatchObject({
+    result: 'changed',
+  })
   session.transfers.invite('first', users[0], users[1], 99)
   const original = { ...request(), operation: 'b'.repeat(32) }
   session.transfers.finish('first', { status: 'cancelled' })
   session.transfers.invite('retry', users[0], users[1], 99)
-  expect(await closeRoom(io, original)).toBeNull()
+  expect(await closeRoom(io, journal, original)).toBeNull()
   expect(roomStore.getRoom(room.id)).toBe(room)
 })
 
@@ -353,13 +359,14 @@ function failNextWrite() {
   })
 }
 it('SQLite 正在提交时撤销建房，迟到的写入不能切换原场或占用新房', async () => {
-  await openJournal(':memory:')
+  journal = await openJournal(':memory:')
   const { session, room, users, io } = setup()
   await session.create()
   const socket = confirmedSocket(users[0].id)
   registerAuthHandlers(
     io,
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+    room.writer,
   )
   const create = socket.on.mock.calls.find(
     args => args[0] === 'create_room',
@@ -384,13 +391,14 @@ it('SQLite 正在提交时撤销建房，迟到的写入不能切换原场或占
 })
 
 it('建房提交失败不离开原场，故障期间观影继续，恢复后标记缺口', async () => {
-  await openJournal(':memory:')
+  journal = await openJournal(':memory:')
   const { session, room, users, io } = setup()
   await session.create()
   const socket = confirmedSocket(users[0].id)
   registerAuthHandlers(
     io,
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+    room.writer,
   )
   const create = socket.on.mock.calls.find(
     args => args[0] === 'create_room',
@@ -416,17 +424,17 @@ it('建房提交失败不离开原场，故障期间观影继续，恢复后标�
   )
   expect(socket.join).not.toHaveBeenCalled()
   expect(roomStore.findRoomByUserSocketId(socket.id)).toBe(room)
-  await journal!.retry()
+  await journal.retry()
   failNextWrite()
   session.event('playError', users[1].clientId, 'started')
-  await journal!.history(filters)
-  expect(dashboard().writable).toBe(false)
+  await journal.history(filters)
+  expect(dashboard(journal).writable).toBe(false)
   expect(roomStore.activeRoomCount()).toBe(1)
-  await journal!.retry()
-  expect(dashboard().writable).toBe(true)
+  await journal.retry()
+  expect(dashboard(journal).writable).toBe(true)
   await shutdownRooms(io)
   expect(
-    await journal!.history({
+    await journal.history({
       ...filters,
       selected: session.id,
       problem: 'playError',
@@ -438,28 +446,28 @@ it('建房提交失败不离开原场，故障期间观影继续，恢复后标�
 })
 
 it('关房意图失败时不关房，结果提交失败只补写原结果', async () => {
-  await openJournal(':memory:')
+  journal = await openJournal(':memory:')
   const { session, io, request, room, socketsLeave } = setup()
   await session.create()
-  const intent = journal!.intent.bind(journal)
-  vi.spyOn(journal!, 'intent').mockImplementationOnce(r => {
+  const intent = journal.intent.bind(journal)
+  vi.spyOn(journal, 'intent').mockImplementationOnce(r => {
     failNextWrite()
     return intent(r)
   })
   const req = request()
-  await expect(closeRoom(io, req)).rejects.toThrow('disk full')
+  await expect(closeRoom(io, journal, req)).rejects.toThrow('disk full')
   expect(roomStore.getRoom(room.id)).toBe(room)
-  await journal!.retry()
-  vi.spyOn(journal!, 'intent').mockImplementationOnce(async r => {
+  await journal.retry()
+  vi.spyOn(journal, 'intent').mockImplementationOnce(async r => {
     const value = await intent(r)
     failNextWrite()
     return value
   })
-  expect(await closeRoom(io, req)).toMatchObject({ result: 'pending' })
+  expect(await closeRoom(io, journal, req)).toMatchObject({ result: 'pending' })
   expect(roomStore.getRoom(room.id)).toBeUndefined()
-  expect(await closeRoom(io, req)).toMatchObject({ result: 'pending' })
-  await journal!.retry()
-  expect(await closeRoom(io, req)).toMatchObject({ result: 'closed' })
+  expect(await closeRoom(io, journal, req)).toMatchObject({ result: 'pending' })
+  await journal.retry()
+  expect(await closeRoom(io, journal, req)).toMatchObject({ result: 'closed' })
   expect(socketsLeave).toHaveBeenCalledOnce()
 })
 
@@ -470,6 +478,7 @@ it('同号新房不接受带原场次的普通邀请、免密邀请及重连', (
   registerAuthHandlers(
     io,
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+    room.writer,
   )
   const join = socket.on.mock.calls.find(args => args[0] === 'join_room')![1]
   const input = {
@@ -503,7 +512,7 @@ it('同号新房不接受带原场次的普通邀请、免密邀请及重连', (
 })
 
 it('空房保留五分钟，保留期不延长最后一次有人在场的时间', async () => {
-  await openJournal(':memory:')
+  journal = await openJournal(':memory:')
   const { session, room } = setup()
   await session.create()
   for (const user of [...room.users]) {
@@ -513,10 +522,10 @@ it('空房保留五分钟，保留期不延长最后一次有人在场的时间'
   const lastActive = Date.now()
   roomStore.scheduleCleanup(room.id)
   vi.advanceTimersByTime(299999)
-  expect(dashboard().rooms[0].stage).toBe('empty')
+  expect(dashboard(journal).rooms[0].stage).toBe('empty')
   vi.advanceTimersByTime(1)
-  expect(dashboard().rooms).toHaveLength(0)
-  const page = await journal!.history({ ...filters, selected: session.id })
+  expect(dashboard(journal).rooms).toHaveLength(0)
+  const page = await journal.history({ ...filters, selected: session.id })
   expect(page.selected).toMatchObject({
     reason: 'empty',
     lastActive,
@@ -614,4 +623,50 @@ it('只读房主快照按倍速推算并在等待、过期及断线时冻结，�
   play('paused')
   vi.advanceTimersByTime(3000)
   expect(session.live(false).playback?.position).toBe(10)
+})
+
+it('停服等待正在落库的建房完成，取消尚未公布的房间并写入确定的结束时间', async () => {
+  journal = await openJournal(':memory:')
+  const { io } = setup()
+  const socket = confirmedSocket()
+  const commit = journal.create.bind(journal)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  vi.spyOn(journal, 'create').mockImplementationOnce(async change => {
+    await commit(change)
+    await gate
+  })
+  registerAuthHandlers(
+    io,
+    socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+    journal,
+  )
+  const create = socket.on.mock.calls.find(
+    ([name]) => name === 'create_room',
+  )![1]
+  const ack = vi.fn()
+  create(
+    {
+      roomName: 'pending',
+      username: 'u',
+      clientId: 'guest',
+      requestId: 'create-1',
+    },
+    ack,
+  )
+  const shutdown = shutdownRooms(io)
+  await journal.history(filters)
+  expect(ack).not.toHaveBeenCalled()
+  release()
+  await shutdown
+  expect(ack).toHaveBeenCalledWith(
+    expect.objectContaining({ code: 'cancelled' }),
+  )
+  expect(socket.join).not.toHaveBeenCalled()
+  const history = await journal.history(filters)
+  expect(history.rows).toMatchObject([
+    { reason: 'empty', ended: expect.any(Number) },
+  ])
 })

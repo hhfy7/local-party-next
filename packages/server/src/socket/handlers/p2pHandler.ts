@@ -1,4 +1,4 @@
-import { screening } from '../../admin/screening'
+import { screening } from '../../sessions/screening'
 import {
   failureKinds,
   transferSteps,

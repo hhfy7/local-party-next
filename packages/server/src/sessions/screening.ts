@@ -16,9 +16,8 @@ import type {
   User,
 } from '@local-party/shared'
 import type { RoomState } from '../state/RoomState'
-import type { Change } from './messages'
+import type { Change } from './records'
 import { livePlayback, platform } from './sourceQuality'
-import { journal } from './journal'
 
 interface Feedback {
   issueSince?: number
@@ -88,7 +87,7 @@ class Screening {
       outcome: null,
     }
     this.events.push(event)
-    return journal?.create({ session: { ...this.summary }, event })
+    return this.room.writer.create({ session: { ...this.summary }, event })
   }
   private save(event?: RoomEvent, task?: TaskRecord, operation?: CloseRecord) {
     if (event) {
@@ -107,7 +106,7 @@ class Screening {
     }
     if (this.staged) this.staged.push(change)
     else
-      void journal?.save([change]).then(ok => {
+      void this.room.writer.save([change]).then(ok => {
         if (!ok) this.summary.gap = 1
       })
   }
@@ -529,6 +528,6 @@ class Screening {
       undefined,
       operation,
     )
-    return this.staged ? journal?.save(this.staged) : undefined
+    return this.staged ? this.room.writer.save(this.staged) : undefined
   }
 }

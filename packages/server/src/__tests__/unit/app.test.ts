@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads'
 import { once } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createPartyServer } from '../../app'
@@ -63,14 +64,24 @@ it('维护排空时保留已有房间，健康检查和恢复接口反映实际�
       expect(response.status).toBe(200)
       return response.json()
     }
-    const health = { ready: true, draining: false, activeRooms: 0 }
+    const health = {
+      ready: true,
+      draining: false,
+      activeRooms: 0,
+      storageWritable: true,
+      storageWorkerAlive: true,
+      canCreateRoom: true,
+      pendingWrites: 0,
+      dropped: 0,
+    }
     expect(await request('/health')).toEqual(health)
     const room = createRoom()
     expect(await request('/maintenance/drain', 'POST')).toEqual({
       activeRooms: 1,
     })
     expect(await request('/health')).toEqual({
-      ready: true,
+      ...health,
+      canCreateRoom: false,
       draining: true,
       activeRooms: 1,
     })
@@ -80,6 +91,40 @@ it('维护排空时保留已有房间，健康检查和恢复接口反映实际�
     })
     expect(await request('/health')).toEqual(health)
   } finally {
+    await close()
+  }
+})
+
+it('记录线程退出只告警一次，保留存活状态并明确禁止新建，不能误报恢复', async () => {
+  vi.useRealTimers()
+  const post = vi.spyOn(Worker.prototype, 'postMessage')
+  const { httpServer, close, journal } = await createPartyServer(
+    undefined,
+    ':memory:',
+    '',
+  )
+  try {
+    httpServer.listen(0, '127.0.0.1')
+    await once(httpServer, 'listening')
+    const address = httpServer.address()
+    if (!address || typeof address === 'string') throw Error('未开始监听')
+    const worker = post.mock.contexts[0] as Worker
+    await worker.terminate()
+    await journal.retry()
+    const health = await fetch('http://127.0.0.1:' + address.port + '/health')
+    expect(await health.json()).toMatchObject({
+      ready: true,
+      draining: false,
+      storageWorkerAlive: false,
+      storageWritable: false,
+      canCreateRoom: false,
+    })
+    expect(
+      vi.mocked(console.error).mock.calls.map(([line]) => JSON.parse(line)),
+    ).toMatchObject([{ event: 'storage.worker_exited', pendingWrites: 0 }])
+    expect(console.info).not.toHaveBeenCalled()
+  } finally {
+    post.mockRestore()
     await close()
   }
 })

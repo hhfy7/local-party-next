@@ -8,16 +8,16 @@ import type {
 } from '@local-party/shared'
 import { hostTransferTimers, roomStore } from '../state/roomStore'
 import type { RoomState } from '../state/RoomState'
-import { invalidateTransfers, activeTransfers } from '../state/transferState'
-import { journal } from './journal'
-import { platform } from './sourceQuality'
-import { screening } from './screening'
+import { endRoom } from '../state/roomLifecycle'
+import type { Journal } from '../storage/journal'
+import { platform } from '../sessions/sourceQuality'
+import { screening } from '../sessions/screening'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 const all = () => Object.values(roomStore.getAllRooms())
 const current = (room: RoomState) =>
   screening(room).live(hostTransferTimers.has(room.id))
-export function dashboard(): Dashboard {
+export function dashboard(journal: Journal): Dashboard {
   const at = Date.now()
   return {
     platform: platform.read(at),
@@ -28,46 +28,23 @@ export function dashboard(): Dashboard {
           Number(b.attention) - Number(a.attention) || b.started - a.started,
       ),
     at,
-    writable: !!journal?.writable,
+    writable: journal.writable,
   }
 }
-export function tick() {
-  const now = Date.now()
-  for (const room of all()) screening(room).tick(now)
-}
-
-function end(io: RoomServer, room: RoomState, record?: CloseRecord) {
-  const session = screening(room)
-  session.beginClose()
-  roomStore.cancelCleanup(room.id)
-  roomStore.cancelHostProtection(room.id)
-  if (record) {
-    invalidateTransfers(io, room.id, 'admin_close')
-    io.to(room.id).emit('room_closed', session.id, record.tasks > 0)
-  } else {
-    // Shutdown interrupts unfinished transfers, it is not a user cancellation.
-    for (const [id, t] of activeTransfers)
-      if (t.roomId === room.id) {
-        clearTimeout(t.invitationTimer)
-        activeTransfers.delete(id)
-      }
-  }
-  io.in(room.id).socketsLeave(room.id)
-  roomStore.deleteRoom(room.id)
-  return session.end(record ? 'admin' : 'interrupted', record)
-}
-
-export async function shutdownRooms(io: RoomServer) {
-  roomStore.setDraining(true)
-  await Promise.all(all().map(room => end(io, room)))
-}
-
 const pending = new Map<string, Promise<CloseRecord | null>>()
-export async function closeRoom(io: RoomServer, request: CloseRequest) {
+export function settleClosures() {
+  return Promise.allSettled(pending.values())
+}
+
+export async function closeRoom(
+  io: RoomServer,
+  journal: Journal,
+  request: CloseRequest,
+) {
   const { sessionId } = request
   const running = pending.get(sessionId)
   if (running) return running
-  const result = confirmClose(io, request)
+  const result = confirmClose(io, journal, request)
   pending.set(sessionId, result)
   try {
     return await result
@@ -76,8 +53,11 @@ export async function closeRoom(io: RoomServer, request: CloseRequest) {
   }
 }
 
-async function confirmClose(io: RoomServer, request: CloseRequest) {
-  if (!journal) throw Error('记录服务不可用')
+async function confirmClose(
+  io: RoomServer,
+  journal: Journal,
+  request: CloseRequest,
+) {
   const { sessionId, operation, reason, impact } = request
   const previous = await journal.lookup(operation)
   if (previous) return previous.sessionId === sessionId ? previous : null
@@ -121,6 +101,6 @@ async function confirmClose(io: RoomServer, request: CloseRequest) {
     return changed
   }
   const closed: CloseRecord = { ...intent, result: 'closed' }
-  const saved = await end(io, room, closed)
+  const saved = await endRoom(io, room, closed)
   return saved ? closed : intent
 }

@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isMainThread } from 'node:worker_threads'
-import { runWorker } from './admin/worker'
+import { runWorker } from './storage/worker'
 import { createPartyServer } from './application'
 import { log } from './logger'
 import { roomStore } from './state/roomStore'
 export { createPartyServer }
-export { Journal } from './admin/journal'
+export { Journal } from './storage/journal'
 
 async function main() {
   // Source runs in the workspace. The standalone bundle uses its launch directory.
@@ -14,7 +14,9 @@ async function main() {
     ? resolve(__dirname, '../../../.env')
     : '.env'
   if (existsSync(envFile)) process.loadEnvFile(envFile)
-  const { httpServer, close } = await createPartyServer(process.env.CLIENT_DIST)
+  const { httpServer, close, journal } = await createPartyServer(
+    process.env.CLIENT_DIST,
+  )
   const port = Number(process.env.PORT || 4000)
   httpServer.once('error', (error: NodeJS.ErrnoException) => {
     log('server.listen_failed', { code: error.code })
@@ -40,7 +42,7 @@ async function main() {
     roomStore.setDraining(true)
     log('server.stopping', { activeRooms: roomStore.activeRoomCount() })
     setTimeout(() => {
-      log('server.stop_timeout')
+      log('server.stop_timeout', journal.health)
       process.exit(1)
     }, 5000).unref()
     void close().then(

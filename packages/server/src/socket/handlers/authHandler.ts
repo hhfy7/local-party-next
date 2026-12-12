@@ -10,7 +10,7 @@ import {
 } from '@local-party/shared'
 import type { RoomMember, RoomState } from '../../state/RoomState'
 import {
-  newRoom,
+  prepareRoom,
   authorizeJoin,
   allocateSeat,
   roomSnapshot,
@@ -27,9 +27,8 @@ import {
 } from '../../state/roomMembership'
 import { generateToken } from '../../utils/token'
 
-import { screening } from '../../admin/screening'
+import { screening } from '../../sessions/screening'
 
-const reserved = new Set<string>()
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type Acknowledge = (reply: RoomReply) => void
@@ -56,7 +55,11 @@ function validEntry(data: {
   )
 }
 
-export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
+export const registerAuthHandlers = (
+  io: RoomServer,
+  socket: RoomSocket,
+  writer: RoomState['writer'],
+) => {
   // A queued browser request cannot take an existing member's place. Confirm
   // intent on the original connection before checking the current room state.
   let challenge: { requestId: string } | undefined
@@ -200,21 +203,18 @@ export const registerAuthHandlers = (io: RoomServer, socket: RoomSocket) => {
           code: 'maintenance',
           error: '放映室正在维护，请稍后创建',
         })
-      const { room, host } = newRoom({ ...data, username }, socket.id, reserved)
-      const session = screening(room)
-      reserved.add(room.id)
+      let prepared: ReturnType<typeof prepareRoom>
       try {
-        const pending = session.create()
-        if (pending) await pending
+        prepared = prepareRoom({ ...data, username }, socket.id, writer)
+        if (prepared.pending) await prepared.pending
       } catch {
         return reply({
           success: false,
           code: 'storage_unavailable',
           error: '场次记录暂时无法保存，请稍后再建房',
         })
-      } finally {
-        reserved.delete(room.id)
       }
+      const { room, host, session } = prepared
       if (!current() || socket.disconnected || roomStore.isDraining()) {
         void session.end('empty')
         return reply({ success: false, code: 'cancelled', error: '建房已取消' })

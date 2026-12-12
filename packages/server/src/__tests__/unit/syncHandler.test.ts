@@ -4,7 +4,7 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
 } from '@local-party/shared'
-import { screening } from '../../admin/screening'
+import { screening } from '../../sessions/screening'
 import { registerChatHandlers } from '../../socket/handlers/chatHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'

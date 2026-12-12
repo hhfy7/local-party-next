@@ -1,6 +1,6 @@
 import type { Diagnostic } from '@local-party/shared'
 import { roomStore } from '../state/roomStore'
-import { screening } from './screening'
+import { screening } from '../sessions/screening'
 
 // A reconnect owns a new sequence. Keep the rate limit independent from playback and signaling.
 export function receiveDiagnostic(socketId: string) {

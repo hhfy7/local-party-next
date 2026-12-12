@@ -1,4 +1,4 @@
-import { screening } from '../../admin/screening'
+import { screening } from '../../sessions/screening'
 import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {

@@ -7,8 +7,8 @@ import type {
   ServerToClientEvents,
   StreamAddress,
 } from '@local-party/shared'
-import { classifySourceError } from '../../admin/sourceQuality'
-import { screening } from '../../admin/screening'
+import { classifySourceError } from '../../sessions/sourceQuality'
+import { screening } from '../../sessions/screening'
 import {
   parseVideoLink,
   type VideoSiteId,

@@ -21,6 +21,7 @@ import {
   buildMockUser,
   createMockSocket,
   createMockServer,
+  memoryWriter,
 } from '../utils/testUtils'
 
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
@@ -42,6 +43,7 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
   registerRoomHandlers(
     server as unknown as Parameters<typeof registerRoomHandlers>[0],
     socket as unknown as Parameters<typeof registerRoomHandlers>[1],
+    memoryWriter(),
   )
   function handler<K extends keyof Events>(event: K): Events[K] {
     const call = socket.on.mock.calls.find(([name]) => name === event)

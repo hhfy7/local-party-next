@@ -12,9 +12,10 @@ import { registerRoomHandlers } from './socket/roomHandler'
 import { log } from './logger'
 import { roomStore } from './state/roomStore'
 
-import { openJournal, closeJournal, databasePath } from './admin/journal'
+import { openJournal, databasePath } from './storage/journal'
 import { adminRouter } from './admin/router'
-import { tick, shutdownRooms } from './admin/rooms'
+import { tick, shutdownRooms } from './state/roomLifecycle'
+import { settleClosures } from './admin/rooms'
 
 function serveClient(app: express.Express, dir: string) {
   app.get('/', (_req, res) => res.redirect(301, '/local-party/'))
@@ -47,7 +48,7 @@ export async function createPartyServer(
   const clientBuild = clientDir
     ? readFileSync(resolve(clientDir, 'build-time.txt'), 'utf8')
     : null
-  await openJournal(file)
+  const journal = await openJournal(file)
   roomStore.setDraining(false)
   const app = express()
   app.disable('x-powered-by')
@@ -69,6 +70,8 @@ export async function createPartyServer(
   app.get('/health', (_req, res) =>
     res.json({
       ready: true,
+      ...journal.health,
+      canCreateRoom: !roomStore.isDraining() && journal.writable,
       draining: roomStore.isDraining(),
       activeRooms: roomStore.activeRoomCount(),
     }),
@@ -94,10 +97,10 @@ export async function createPartyServer(
   })
   io.on('connection', socket => {
     if (clientBuild !== null) socket.emit('client_build', clientBuild)
-    registerRoomHandlers(io, socket)
+    registerRoomHandlers(io, socket, journal)
   })
 
-  app.use('/api/admin', adminRouter(io, hash))
+  app.use('/api/admin', adminRouter(io, journal, hash))
   // Express's default error output may include the full invitation URL.
   const handleError: express.ErrorRequestHandler = (
     error,
@@ -120,7 +123,8 @@ export async function createPartyServer(
     clearInterval(timer)
     await shutdownRooms(io)
     await io.close()
-    await closeJournal()
+    await settleClosures()
+    await journal.close()
   }
-  return { httpServer, close }
+  return { httpServer, close, journal }
 }
