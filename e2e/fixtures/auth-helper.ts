@@ -108,3 +108,10 @@ export class AuthHelper extends RoomHelper {
     }
   }
 }
+
+export async function loginAdmin(page: Page) {
+  await page.goto('/admin')
+  await page.getByLabel('管理口令').fill('cinema-test-only')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByText('活跃房间')).toBeVisible()
+}

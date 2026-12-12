@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '../useAppStore'
-import { emptyMedia, MAX_MESSAGES } from '@local-party/shared'
+import {
+  emptyMedia,
+  MAX_MESSAGES,
+  type OnlineVideo,
+  type RoomMedia,
+} from '@local-party/shared'
 import { getNickname, getRoomSession } from '@/utils/storage'
 
 const { listeners, socket } = vi.hoisted(() => {
@@ -23,17 +28,17 @@ const user = {
   clientId: 'client',
   roomId: 'room',
 }
-function joinRoom() {
+function joinRoom(media: RoomMedia = emptyMedia(), sessionId = 'sid') {
   listeners.get('room_joined')?.({
     roomId: 'room',
-    sessionId: 'sid',
+    sessionId,
     alias: 'A',
     roomName: '夜场放映',
     hostId: user.id,
     users: [user],
     history: [],
     resumeToken: 'private-token',
-    media: emptyMedia(),
+    media,
   })
 }
 describe('房间 Socket 状态', () => {
@@ -70,7 +75,10 @@ describe('房间 Socket 状态', () => {
     joinRoom()
     listeners.get('media_updated')?.({
       ...emptyMedia(2),
-      file: { fileName: 'movie', fileSize: 7, fileHash: 'a' },
+      source: {
+        kind: 'file',
+        file: { fileName: 'movie', fileSize: 7, fileHash: 'a' },
+      },
     })
     const snapshot = {
       revision: 2,
@@ -91,6 +99,44 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().media.playback).toEqual(snapshot)
     listeners.get('media_updated')?.(emptyMedia(3))
     expect(useAppStore.getState().media.playback).toBeNull()
+  })
+  it('字幕和重连快照只保留本次播放的地址，其他元数据仍能更新', () => {
+    const source: OnlineVideo = {
+      kind: 'online',
+      provider: { id: 'test', name: '视频' },
+      title: '短片',
+      videoId: 'movie',
+      part: { id: 'one', label: '第一集', durationSeconds: 60 },
+      stream: { version: 1, url: 'first' },
+    }
+    const media = { ...emptyMedia(1), source }
+    joinRoom(media)
+    const newer = {
+      ...source,
+      title: '更新后的标题',
+      stream: { version: 2, url: 'second' },
+    }
+    const subtitle = { name: 'a.vtt', content: 'WEBVTT' }
+    const update = { ...media, source: newer, subtitle }
+    listeners.get('media_updated')?.(update)
+    expect(useAppStore.getState().media).toMatchObject({
+      source: { title: newer.title, stream: source.stream },
+      subtitle,
+    })
+    joinRoom(update)
+    expect(useAppStore.getState().media.source).toEqual({
+      ...newer,
+      stream: source.stream,
+    })
+    listeners.get('media_updated')?.({ ...update, revision: 2 })
+    expect(useAppStore.getState().media.source).toEqual(newer)
+    const another = { ...source, part: { ...source.part, id: 'two' } }
+    joinRoom({ ...emptyMedia(2), source: another })
+    expect(useAppStore.getState().media.source).toEqual(another)
+    // A reused room code can have the same episode and revision in a new screening.
+    const next = { ...another, stream: newer.stream }
+    joinRoom({ ...emptyMedia(2), source: next }, 'new-session')
+    expect(useAppStore.getState().media.source).toEqual(next)
   })
   it('消息仅保存最近 100 条，身份字段不依赖连接', () => {
     joinRoom()

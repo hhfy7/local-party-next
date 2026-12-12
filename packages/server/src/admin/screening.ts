@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import {
   failureKinds,
+  isReady,
   playbackIssues,
   transferSteps,
 } from '@local-party/shared'
@@ -49,10 +50,6 @@ export function screening(room: RoomState) {
   return s
 }
 const makeId = () => randomBytes(10).toString('hex')
-const isMatched = (room: RoomState, user: User) =>
-  !!room.media.file &&
-  user.fileHash === room.media.file.fileHash &&
-  user.fileSize === room.media.file.fileSize
 
 class Screening {
   readonly summary: SessionSummary
@@ -153,11 +150,29 @@ class Screening {
   media(user: User, changed: boolean) {
     if (changed) {
       this.resetPlayback()
-      if (this.room.media.file) this.event('media', user.clientId)
+      if (this.room.media.source) this.event('media', user.clientId)
     } else {
       this.clear(user)
-      if (isMatched(this.room, user)) this.event('matched', user.clientId)
+      if (isReady(user, this.room.media)) this.event('matched', user.clientId)
     }
+  }
+  onlineReady(user: User) {
+    const ready = isReady(user, this.room.media)
+    const prev = this.feedback.get(user.id)
+    if (prev?.stale) this.event('missing', user.clientId, 'recovered')
+    if (prev?.issue)
+      this.event(
+        prev.issue,
+        user.clientId,
+        ready && prev.issue === 'playError' ? 'recovered' : 'unknown',
+      )
+    if (!ready) this.event('playError', user.clientId, 'started')
+    else if (user.id !== this.room.hostId) this.event('matched', user.clientId)
+    this.feedback.set(user.id, {
+      at: Date.now(),
+      playing: ready && !!prev?.playing,
+      issue: ready ? undefined : 'playError',
+    })
   }
   playback() {
     const state = this.room.media.playback?.state
@@ -192,7 +207,8 @@ class Screening {
     )
       return
     const host = user.id === this.room.hostId
-    const matched = isMatched(this.room, user)
+    const matched = isReady(user, this.room.media)
+    if (this.room.media.source?.kind === 'online' && !matched) return
     if (
       d.issue &&
       d.issue !== 'playError' &&
@@ -358,6 +374,12 @@ class Screening {
     const room = this.room
     if (room.users.length && now - this.lastSaved >= 60000) this.save()
     for (const user of room.users) {
+      // A failed online source suspends heartbeats until the next decoded frame.
+      if (
+        user.onlinePlayback?.revision === room.media.revision &&
+        user.onlinePlayback.status === 'failed'
+      )
+        continue
       const f = this.feedback.get(user.id) ?? { playing: false }
       if (
         user.id === room.hostId &&
@@ -372,7 +394,7 @@ class Screening {
       const expected =
         user.id === room.hostId
           ? (this.playingSince ?? this.waitingAt)
-          : isMatched(room, user) && user.followState !== 'local'
+          : isReady(user, room.media) && user.followState !== 'local'
             ? this.playingSince
             : undefined
       if (
@@ -412,7 +434,7 @@ class Screening {
         host,
         mode: host
           ? ('host' as const)
-          : isMatched(room, user)
+          : isReady(user, room.media)
             ? (user.followState ?? 'following')
             : ('unmatched' as const),
         playing: f?.playing ?? false,

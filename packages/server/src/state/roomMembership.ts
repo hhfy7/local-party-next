@@ -1,4 +1,5 @@
 import { screening } from '../admin/screening'
+import { isReady } from '@local-party/shared'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -53,18 +54,13 @@ export function leaveRoom(
       roomStore.scheduleCleanup(room.id)
       return
     }
-    const file = current.media.file
-    const matching = current.users.find(
-      user =>
-        file &&
-        user.fileHash === file.fileHash &&
-        user.fileSize === file.fileSize,
-    )
+    const matching = current.users.find(user => isReady(user, current.media))
     const host = matching ?? current.users[0]
     current.hostId = host.id
     current.hostMemberId = host.clientId
     if (matching && current.media.playback) {
       const revision = current.media.revision + 1
+      if (current.stream) delete current.stream.pending
       current.media = {
         ...current.media,
         revision,

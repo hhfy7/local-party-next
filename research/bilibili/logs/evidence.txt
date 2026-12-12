@@ -1,0 +1,14 @@
+2026-12-12 UTC / work f39926f / Chromium 156.0.8078.79 Linux / Node v24.22.3
+BV1B7411m7LV P1 aid=98647868 cid=168325345
+room.log 列顺序见 room-test.cjs。0 为房主，1 为成员，true 表示完整 URL 与 Node 返回值相同。使用测试文件身份占位，实际视频加载地址由测试脚本替换。两进程同一云环境，经环境网络代理。未向媒体请求手工加头。
+首轮房间测试 qn=80&type=&otype=json&platform=html5&high_quality=1
+upos-sz-mirrorcosov.bilivideo.com / 168325345-1-208.mp4 / deadline 02:05:36 UTC
+同一签名在约 00:08 UTC 重新加载时，两端 bytes=0- 均返回 403。
+另一条 upos-hz-mirrorakam.akamaized.net 的 -208 地址也未就绪，该次未取得明确 HTTP 状态。
+独立音频复测 qn=80&platform=html5&high_quality=1&fnval=1
+两端同一新签名，各收到 206 bytes 0-125096321/125096322
+房主 5.042212s, 1920x1080, muted=false, volume=1, decodedAudioBytes=210745
+成员 5.003792s, 1920x1080, muted=false, volume=1, decodedAudioBytes=210745
+Chromium 关闭默认静音，分别用 ALSA file 输出至限速 FIFO，按 s16le 检查两路非静音样本。音频测试与正常时钟的同步测试分开。
+0 upos-hz-mirrorakam.akamaized.net { errorText: 'net::ERR_BLOCKED_BY_ORB' }
+1 upos-hz-mirrorakam.akamaized.net { errorText: 'net::ERR_BLOCKED_BY_ORB' }

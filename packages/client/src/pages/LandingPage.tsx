@@ -1,4 +1,5 @@
 import { DiagnosticNotice } from '@/features/room/DiagnosticNotice'
+import { videoSiteNames } from '@local-party/shared/videoLinks'
 import {
   ROOM_CAPACITY,
   MAX_USERNAME_LEN,
@@ -118,7 +119,7 @@ export function LandingPage() {
                 <em>cinema.</em>
               </h1>
               <p className="home-description">
-                选一部本地影片，和朋友同步观看。
+                和朋友同步观看本地影片或{videoSiteNames}视频。
               </p>
               <div className="home-actions">
                 <Button variant="primary" onClick={() => switchView('create')}>

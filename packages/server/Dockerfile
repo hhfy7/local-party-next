@@ -23,7 +23,7 @@ ENV NODE_ENV=production
 COPY --chown=node:node --from=runtime-dependencies /app/node_modules ./node_modules
 COPY --chown=node:node --from=runtime-dependencies /app/packages/server/node_modules ./packages/server/node_modules
 COPY --chown=node:node --from=builder /app/packages/shared/package.json ./packages/shared/package.json
-COPY --chown=node:node --from=builder /app/packages/shared/src/types.ts ./packages/shared/src/types.ts
+COPY --chown=node:node --from=builder /app/packages/shared/src ./packages/shared/src
 COPY --chown=node:node --from=builder /app/packages/server/package.json ./packages/server/package.json
 COPY --chown=node:node --from=builder /app/packages/server/dist ./packages/server/dist
 RUN mkdir -p /app/data && chown node:node /app/data

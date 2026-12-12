@@ -159,7 +159,7 @@ it('只认同场同版本递增的本人反馈，房主等待只算一次，缺�
   const file = { fileName: 'private', fileSize: 100, fileHash: 'h' }
   Object.assign(host, file)
   Object.assign(guest, file)
-  resetMedia(room, file)
+  resetMedia(room, { kind: 'file', file })
   const revision = room.media.revision
   const input = receiveDiagnostic(guest.id)
   const report = {

@@ -1,4 +1,9 @@
-import type { ChatMessage, RoomMedia, User } from '@local-party/shared'
+import type {
+  ChatMessage,
+  RoomMedia,
+  StreamAddress,
+  User,
+} from '@local-party/shared'
 
 export interface RoomState {
   id: string
@@ -11,6 +16,11 @@ export interface RoomState {
   chatReceipts?: Map<string, number>
   memberOrder?: Map<string, number>
   media: RoomMedia
+  stream?: {
+    resolve: () => Promise<string>
+    pending?: Promise<StreamAddress>
+    attempts: number[]
+  }
   playbackAt?: number
   bannedUsers: {
     ip: string
