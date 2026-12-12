@@ -21,6 +21,7 @@ import {
 } from '../../state/transferState'
 import { snapshotMedia } from '../../state/media'
 import { appendMessage } from '../../state/chat'
+import { log, logRef, logRejections, memberNumber } from '../../logger'
 
 export const registerP2PHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
@@ -44,9 +45,10 @@ export const registerP2PHandlers = (
     return { room, transfer, peerId }
   }
 
-  socket.on('send_transfer_offer', (file, revision, targets, reply) => {
-    if (typeof reply !== 'function') return
+  socket.on('send_transfer_offer', (file, revision, targets, ack) => {
+    if (typeof ack !== 'function') return
     const room = roomStore.findRoomByUserSocketId(socket.id)
+    const reply = logRejections('send_transfer_offer', room, ack)
     const host = room?.users.find(user => user.id === socket.id)
     if (!room || !host || socket.id !== room.hostId)
       return reply({
@@ -140,14 +142,15 @@ export const registerP2PHandlers = (
     }
     const position = snapshotMedia(room).playback?.timestamp ?? 0
     for (const { id, receiver } of batch) {
-      inviteTransfer(io, {
+      const transfer = {
         roomId: room.id,
         revision,
         id,
         senderId: socket.id,
         receiverId: receiver.id,
-        phase: 'invited',
-      })
+        phase: 'invited' as const,
+      }
+      inviteTransfer(io, transfer)
       appendMessage(io, room, {
         type: 'share',
         transferId: id,
@@ -171,6 +174,12 @@ export const registerP2PHandlers = (
         },
         revision,
       )
+      log('transfer.offered', {
+        room: logRef(room),
+        transfer: logRef(transfer),
+        revision,
+        receiver: memberNumber(room, receiver.clientId),
+      })
     }
     reply({ success: true })
   })
@@ -185,7 +194,12 @@ export const registerP2PHandlers = (
       return
     const receiver = session.room.users.find(user => user.id === socket.id)
     if (!receiver || isMatched(receiver, session.room.media))
-      return finishTransfer(io, session.transfer, { status: 'cancelled' })
+      return finishTransfer(
+        io,
+        session.transfer,
+        { status: 'cancelled' },
+        receiver ? 'receiver_matched' : 'receiver_left',
+      )
     enqueueTransfer(io, session.transfer)
     io.to(session.peerId).emit('transfer_queued', id)
     socket.emit('transfer_queued', id)
@@ -227,6 +241,7 @@ export const registerP2PHandlers = (
       (transfer.phase !== 'invited' || socket.id !== transfer.receiverId)
     )
       return
+    const reporter = socket.id === transfer.senderId ? 'sender' : 'receiver'
     if (result.status === 'failed') {
       const build = (id: string) => {
         const hash = io.sockets.sockets.get(id)?.handshake.auth?.build
@@ -234,19 +249,24 @@ export const registerP2PHandlers = (
           ? hash.slice(0, 12)
           : '未知'
       }
-      finishTransfer(io, transfer, {
-        status: 'failed',
-        reason: result.reason.slice(0, 500),
-        details: [
-          typeof result.details === 'string'
-            ? result.details.slice(0, 300)
-            : '',
-          `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      })
-    } else finishTransfer(io, transfer, { status: result.status })
+      finishTransfer(
+        io,
+        transfer,
+        {
+          status: 'failed',
+          reason: result.reason.slice(0, 500),
+          details: [
+            typeof result.details === 'string'
+              ? result.details.slice(0, 300)
+              : '',
+            `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+        reporter,
+      )
+    } else finishTransfer(io, transfer, { status: result.status }, reporter)
   }
   socket.on('end_transfer', finish)
 }

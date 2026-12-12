@@ -90,6 +90,50 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 
 若拉取基础镜像失败，检查 Docker 服务的代理。若日志停在 `npm install` 或 `pnpm install`，检查构建参数和本机代理。可用 `LOCAL_PARTY_BUILD_PROXY= TAG=direct-check docker compose build --no-cache local-party` 临时对比直连。更换包源会改变下载地址，代理只改变访问路径。临时指定包源可用 `docker compose build --build-arg npm_config_registry=<可信包源地址>`，不要在地址中写入凭据。
 
+## 服务端日志
+
+在项目根目录查看最近 100 条并持续跟踪，按 Ctrl+C 结束查看。
+
+```sh
+docker compose logs --no-log-prefix --tail 100 -f local-party
+```
+
+应用每行输出一条 JSON，包含 UTC 时间 `time`、级别 `level`、事件名 `event` 和中文说明 `message`。先按发生时间找到告警，再用其中的 `room` 查看前后经过。下例第二条命令中的编号需换成日志里的值。
+
+```sh
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -E '"level":"(warn|error)"'
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"room":"a4f3086d12bc"'
+```
+
+| 排查问题                   | 先看哪些字段                                                                                                                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 服务是否更新、是否还在维护 | `server.listening` 的 `port` 和 `commit`（构建时提供完整哈希才有）。`server.maintenance` 的 `action` 为 `drain` 或 `resume`，`activeRooms` 含恢复期房间。                                                           |
+| 加入失败或房主变更         | `request.rejected` 的 `action` 和 `code` 区分密码错误、邀请过期、房满等。房间不存在时没有 `room`。房主断线后看 `room.left` 的 `reason`、`recoveryMs`，再找 `room.resumed` 或 `room.host_changed`。                  |
+| 在线选片和换址失败         | `source.failed` 给出平台 `source`、阶段 `action`、耗时 `durationMs` 和错误码。缺密钥时 `reason=missing_api_key`，平台 HTTP 错误附 `status`。设备播放失败看 `media.playback_failed`，换址成功看 `source.refreshed`。 |
+| 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房或换片）。`transfer.started` 只说明已分配槽位。浏览器之间的连接和写入细节在聊天分享卡里。            |
+
+`room` 和 `transfer` 是随机生成的日志编号，无法用来进房。`member` 是房内首次加入序号，同一身份恢复后保持不变。`revision` 区分房间的不同影片版本。应用日志不写入房号、昵称、IP、凭据、聊天和字幕内容、文件信息、视频链接或 WebRTC 信令。另有反向代理时，单独检查其访问日志是否保留邀请路径及查询参数。
+
+### 配置级别和轮转
+
+默认无需配置。可参考 [.env.example](../.env.example) 在项目根目录的 `.env` 中设置，或向启动 Compose 的进程注入同名环境变量。**进程环境优先**。变更在下次创建容器时生效。重建会结束内存中的房间，需要保护观影会话时，按上文设置 `ALLOW_ACTIVE_ROOMS=0` 后手动发布。
+
+| 变量            | 默认值 | 作用                                                                                  |
+| --------------- | ------ | ------------------------------------------------------------------------------------- |
+| `LOG_LEVEL`     | `info` | 按 `debug`、`info`、`warn`、`error` 的顺序输出所选级别及以上。无效级别回退到 `info`。 |
+| `LOG_MAX_SIZE`  | `10m`  | 单份日志达到该大小后轮转。使用正整数加 `k`、`m` 或 `g`，例如 `20m`。                  |
+| `LOG_MAX_FILES` | `3`    | 保留的文件总数，填正整数。默认保留当前文件和最近两份压缩归档。                        |
+
+例如，本机首次启动时可直接指定每份 20 MiB、保留 5 份，无需创建 `.env`。
+
+```sh
+TAG=local LOG_LEVEL=info LOG_MAX_SIZE=20m LOG_MAX_FILES=5 docker compose up -d --build --wait
+```
+
+Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local` 驱动。轮转后可继续用 `docker compose logs` 读取归档。超过份数后删除最旧的一份，删除容器也会删除它的全部日志。需跨发布留存时，提前用 `docker compose logs --no-log-prefix local-party > "$HOME/local-party-$(date +%Y%m%d-%H%M%S).ndjson" 2>&1` 导出。
+
+直接运行 Node 时只使用 `LOG_LEVEL`。本地开发可以写入 `packages/server/.env`，也可以运行 `LOG_LEVEL=debug pnpm dev`。`debug` 增加播放操作、跟随状态变更和分享排队，所有级别都跳过心跳、测速和常规健康检查。`debug` 和 `info` 走标准输出，`warn` 和 `error` 走标准错误，留存由运行环境负责。
+
 ## HTTPS 与网络
 
 远程访问应使用可信 HTTPS，将 `/local-party/` 与 `/socket.io/` 一起转发到主机 3000 端口，并支持 WebSocket 升级。主机不再发布 4000。健康详情和维护接口仅接收容器内回环请求。

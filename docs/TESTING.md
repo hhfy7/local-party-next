@@ -112,6 +112,11 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 使用测试样本另行验证了密码房邀请加入，第三方脚本加载前地址栏已清除邀请令牌。开发云环境缺少有效平台密钥，且访问官方播放器脚本时代理返回 HTTP 403。真实 YouTube 播放、广告、地区和设备兼容性仍待验收。
 
+## 服务端日志
+
+- [日志回归](../packages/server/src/__tests__/unit/logger.test.ts)通过 Socket 处理器覆盖恢复与移交、拒绝原因、影片、跟随和分享状态，检查敏感字段、心跳和测速不会输出。[片源回归](../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查上游状态码、超时、合并换址及错误原文隔离。
+- 轮转由 Docker 完成。用独立测试容器按[部署配置](DEPLOYMENT_GUIDE.md#配置级别和轮转)在根目录 `.env` 指定 `LOG_MAX_SIZE=20m` 和 `LOG_MAX_FILES=5`，再从启动 Compose 的进程注入 `LOG_MAX_SIZE=4k LOG_MAX_FILES=3`。用 `docker inspect --format '{{json .HostConfig.LogConfig}}' local-party` 核对实际值和压缩选项。反复建房和退房，日志总量超过单份大小时检查早期事件仍可查询，继续写入超过三份后检查旧事件被淘汰且最新事件仍可读取。测试期间不要在生产容器上修改阈值。
+
 ## 生产与组合负载
 
 - `pnpm smoke:production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
