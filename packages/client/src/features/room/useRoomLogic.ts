@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
-import { getNickname, clearLastRoom } from '@/utils/storage'
+import { getNickname, roomPath } from '@/utils/storage'
 import { requestRoom, cancelRoomRequest } from '@/features/room/roomRequests'
 import toast from 'react-hot-toast'
 import type { Failure } from '@local-party/shared'
@@ -9,6 +9,11 @@ import type { Failure } from '@local-party/shared'
 export function useRoomLogic(roomId: string) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const expected = params.get('session') ?? undefined
+  const sessionId = useAppStore(s =>
+    s.roomId === roomId ? s.sessionId : undefined,
+  )
+  const closed = useAppStore(s => s.closed)
   const inviteToken = params.get('token') || undefined
   const [rejectedInvite, setRejectedInvite] = useState<string>()
   const inviteStatus: 'none' | 'pending' | 'invalid' = !inviteToken
@@ -25,7 +30,7 @@ export function useRoomLogic(roomId: string) {
   const [joinError, setJoinError] = useState('')
   const [joining, setJoining] = useState(false)
   const [isAutoJoining, setIsAutoJoining] = useState(
-    () => !!getNickname() && !useAppStore.getState().currentUser,
+    () => !!expected && !!getNickname() && !useAppStore.getState().currentUser,
   )
   const attempted = useRef<string | undefined>(undefined)
   const request = useRef(0)
@@ -38,7 +43,7 @@ export function useRoomLogic(roomId: string) {
     const kicked = (reason: string) => {
       request.current++
       toast.error(reason, { duration: 5000 })
-      clearLastRoom()
+
       navigate('/')
     }
     socket.on('kicked', kicked)
@@ -60,6 +65,7 @@ export function useRoomLogic(roomId: string) {
         input: {
           username,
           roomId,
+          sessionId: expected ?? sessionId,
           password,
           token:
             password === undefined && inviteStatus === 'pending'
@@ -70,31 +76,64 @@ export function useRoomLogic(roomId: string) {
       if (generation !== request.current) return
       setIsAutoJoining(false)
       setJoining(false)
-      if (reply.success) return
+      if (reply.success) {
+        navigate(
+          roomPath({ roomId, sessionId: useAppStore.getState().sessionId }),
+          { replace: true },
+        )
+        return
+      }
+      if (reply.code === 'session_ended') {
+        leaveRoom()
+        toast(reply.error)
+        navigate('/', { replace: true })
+        return
+      }
       if (auto) leaveRoom()
       if (reply.code === 'invalid_invite') setRejectedInvite(inviteToken)
       else if (reply.code === 'room_missing') setRoomError(reply)
       else setJoinError(reply.error || '无法加入房间')
     },
-    [roomId, inviteToken, inviteStatus, leaveRoom],
+    [
+      roomId,
+      inviteToken,
+      inviteStatus,
+      leaveRoom,
+      expected,
+      sessionId,
+      navigate,
+    ],
   )
 
   useEffect(() => {
-    if (
-      !socket ||
-      !connected ||
-      !socket.id ||
-      attempted.current === socket.id ||
-      (currentUser?.id === socket.id && currentUser.roomId === roomId)
-    )
+    if (closed) {
+      toast(closed, { duration: 6000, id: 'room-closed' })
+      navigate('/', { replace: true })
       return
+    }
+    if (!socket?.id || !connected || attempted.current === socket.id) return
+    // Clearing membership on a deliberate exit must not trigger another join.
+    if (currentUser?.id === socket.id && currentUser.roomId === roomId) {
+      attempted.current = socket.id
+      return
+    }
     const username = currentUser?.username || getNickname()
-    if (!username) return
+    if (!username || (!expected && !sessionId)) return
     attempted.current = socket.id
     queueMicrotask(() => {
       void join(username, undefined, true)
     })
-  }, [socket, connected, currentUser, roomId, join])
+  }, [
+    socket,
+    connected,
+    currentUser,
+    roomId,
+    join,
+    closed,
+    navigate,
+    expected,
+    sessionId,
+  ])
 
   const handleJoin = (name: string, password?: string) => {
     if (joining) return
@@ -111,7 +150,13 @@ export function useRoomLogic(roomId: string) {
       input: { username, roomName: `${username}的房间` },
     })
     setJoining(false)
-    if (reply.success) navigate(`/room/${reply.roomId}`)
+    if (reply.success)
+      navigate(
+        roomPath({
+          roomId: reply.roomId,
+          sessionId: useAppStore.getState().sessionId,
+        }),
+      )
     else toast.error(reply.error || '无法创建房间')
   }
   return {

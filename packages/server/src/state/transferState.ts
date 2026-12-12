@@ -1,3 +1,4 @@
+import { screening } from '../admin/screening'
 import {
   MAX_PARALLEL_TRANSFERS,
   type ClientToServerEvents,
@@ -37,6 +38,8 @@ function publishState(
 }
 
 export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
+  const room = roomStore.getRoom(transfer.roomId)
+  if (room) screening(room).step(transfer.id, 'queued')
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
   publishState(io, transfer, { status: 'accepted' })
@@ -56,6 +59,8 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     if (session.phase !== 'queued') continue
     slots--
     session.phase = 'active'
+    const room = roomStore.getRoom(roomId)
+    if (room) screening(room).step(session.id, 'connecting')
     io.to(session.receiverId).emit('transfer_accepted', session.id)
     io.to(session.senderId).emit('transfer_accepted', session.id)
   }
@@ -66,7 +71,10 @@ export function finishTransfer(
   transfer: Transfer,
   result: TransferResult,
   promote = true,
+  source?: string,
 ) {
+  const room = roomStore.getRoom(transfer.roomId)
+  if (room) screening(room).finish(transfer.id, result, source)
   activeTransfers.delete(transfer.id)
   publishState(io, transfer, result)
   io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)
@@ -87,8 +95,13 @@ export function endTransferOnLeave(
       finishTransfer(
         io,
         transfer,
-        { status: 'failed', reason: '对方已离开房间，请重新分享' },
+        {
+          status: 'failed',
+          reason: '对方已离开房间，请重新分享',
+          failure: 'disconnected',
+        },
         false,
+        socketId,
       )
   }
   promoteTransfers(io, roomId)

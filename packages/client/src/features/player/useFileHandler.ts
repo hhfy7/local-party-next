@@ -45,7 +45,7 @@ function retire(resource: {
   if (!resource.saves) void resource.release?.()
 }
 
-export function useFileHandler(roomId?: string) {
+export function useFileHandler(sessionId?: string) {
   const [source, setSource] = useState<Source | null>(null)
   const [verifiedBytes, setVerifiedBytes] = useState(0)
   const [cachedFileHandle, setCachedFileHandle] =
@@ -80,14 +80,14 @@ export function useFileHandler(roomId?: string) {
 
   useEffect(() => {
     let active = true
-    if (roomId)
-      void getVideoHandle(roomId).then(handle => {
+    if (sessionId)
+      void getVideoHandle(sessionId).then(handle => {
         if (active && !resource.current) setCachedFileHandle(handle)
       })
     return () => {
       active = false
     }
-  }, [roomId])
+  }, [sessionId])
 
   const load = useCallback(
     async (
@@ -154,14 +154,14 @@ export function useFileHandler(roomId?: string) {
       const result = load(file, received, identity, release)
       if (mounted.current && file.size) {
         setCachedFileHandle(null)
-        if (roomId)
-          void clearVideoHandle(roomId).catch(() =>
+        if (sessionId)
+          void clearVideoHandle(sessionId).catch(() =>
             toast.error('无法更新上次的文件记录'),
           )
       }
       await result
     },
-    [roomId, load],
+    [sessionId, load],
   )
 
   const pickFile = useCallback(async () => {
@@ -182,8 +182,8 @@ export function useFileHandler(roomId?: string) {
       const result = load(file, false)
       if (file.size) {
         setCachedFileHandle(handle)
-        if (roomId)
-          await saveVideoHandle(roomId, handle).catch(() =>
+        if (sessionId)
+          await saveVideoHandle(sessionId, handle).catch(() =>
             toast.error('文件已打开，但无法记住本次选择'),
           )
       }
@@ -192,7 +192,7 @@ export function useFileHandler(roomId?: string) {
       if (!(error instanceof Error && error.name === 'AbortError'))
         toast.error('无法打开所选文件')
     }
-  }, [roomId, load])
+  }, [sessionId, load])
 
   const restoreCachedVideo = useCallback(async () => {
     if (!cachedFileHandle) return
@@ -210,10 +210,10 @@ export function useFileHandler(roomId?: string) {
       if (error instanceof Error && error.name === 'AbortError') return
       if (selection !== intent.current || !mounted.current) return
       toast.error('无法访问上次的文件，可能已被移动或删除。')
-      if (roomId) void clearVideoHandle(roomId).catch(() => {})
+      if (sessionId) void clearVideoHandle(sessionId).catch(() => {})
       setCachedFileHandle(null)
     }
-  }, [cachedFileHandle, load, roomId])
+  }, [cachedFileHandle, load, sessionId])
 
   const handleInputSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0]

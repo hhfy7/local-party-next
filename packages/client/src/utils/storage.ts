@@ -48,17 +48,28 @@ export const getNickname = (): string | null => {
 
 const LAST_ROOM_KEY = 'last_visited_room'
 
-export const saveLastRoom = (roomId: string) => {
-  localStorage.setItem(LAST_ROOM_KEY, roomId)
+interface Visit {
+  roomId: string
+  sessionId: string
 }
-
-export const getLastRoom = (): string | null => {
-  return localStorage.getItem(LAST_ROOM_KEY)
+export const saveLastRoom = (visit: Visit) =>
+  localStorage.setItem(LAST_ROOM_KEY, JSON.stringify(visit))
+export function getLastRoom(): Visit | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_ROOM_KEY) ?? 'null')
+    return typeof v?.roomId === 'string' && typeof v?.sessionId === 'string'
+      ? v
+      : null
+  } catch {
+    return null
+  }
 }
-
-export const clearLastRoom = () => {
-  localStorage.removeItem(LAST_ROOM_KEY)
+export function clearLastRoom(sessionId?: string) {
+  if (!sessionId || getLastRoom()?.sessionId === sessionId)
+    localStorage.removeItem(LAST_ROOM_KEY)
 }
+export const roomPath = ({ roomId, sessionId }: Visit) =>
+  `/room/${roomId}?session=${sessionId}`
 
 // --- LocalStorage (Client ID) ---
 const CLIENT_ID_KEY = 'lp_client_id'
@@ -72,24 +83,48 @@ export const getClientId = (): string => {
   return clientId
 }
 
-export function getRoomSession(roomId: string): string | undefined {
-  return localStorage.getItem('lp_session_' + roomId) ?? undefined
+function readSession(
+  roomId: string,
+): { sessionId: string; token: string } | null {
+  try {
+    const value = JSON.parse(
+      localStorage.getItem('lp_session_' + roomId) ?? 'null',
+    )
+    return typeof value?.sessionId === 'string' &&
+      typeof value?.token === 'string'
+      ? value
+      : null
+  } catch {
+    return null
+  }
 }
-
-export function clearRoomSession(roomId: string) {
-  localStorage.removeItem('lp_session_' + roomId)
+export function getRoomSession(roomId: string, sessionId?: string) {
+  const saved = readSession(roomId)
+  return !sessionId || saved?.sessionId === sessionId ? saved?.token : undefined
 }
-
-export function saveRoomSession(roomId: string, token: string) {
-  localStorage.setItem('lp_session_' + roomId, token)
+export function clearRoomSession(roomId: string, sessionId: string) {
+  if (readSession(roomId)?.sessionId === sessionId)
+    localStorage.removeItem('lp_session_' + roomId)
+  clearLastRoom(sessionId)
+  void clearVideoHandle(sessionId).catch(() => {})
+}
+export function saveRoomSession(
+  roomId: string,
+  sessionId: string,
+  token: string,
+) {
+  localStorage.setItem(
+    'lp_session_' + roomId,
+    JSON.stringify({ sessionId, token }),
+  )
 }
 
 // --- IndexedDB (Video Handle) ---
 
-const getVideoKey = (roomId: string) => `lp_video_${roomId}`
+const getVideoKey = (sessionId: string) => `lp_video_${sessionId}`
 
 export const saveVideoHandle = async (
-  roomId: string,
+  sessionId: string,
   handle: FileSystemFileHandle,
 ) => {
   const data: StoredVideoHandle = {
@@ -97,18 +132,18 @@ export const saveVideoHandle = async (
     name: handle.name,
     expiresAt: Date.now() + VIDEO_EXPIRE_HOURS * 60 * 60 * 1000,
   }
-  await set(getVideoKey(roomId), data)
+  await set(getVideoKey(sessionId), data)
 }
 
 export const getVideoHandle = async (
-  roomId: string,
+  sessionId: string,
 ): Promise<FileSystemFileHandle | null> => {
   try {
-    const data = await get<StoredVideoHandle>(getVideoKey(roomId))
+    const data = await get<StoredVideoHandle>(getVideoKey(sessionId))
     if (!data) return null
 
     if (Date.now() > data.expiresAt) {
-      await del(getVideoKey(roomId))
+      await del(getVideoKey(sessionId))
       return null
     }
     return data.handle
@@ -118,6 +153,6 @@ export const getVideoHandle = async (
   }
 }
 
-export const clearVideoHandle = async (roomId: string) => {
-  await del(getVideoKey(roomId))
+export const clearVideoHandle = async (sessionId: string) => {
+  await del(getVideoKey(sessionId))
 }

@@ -1,3 +1,5 @@
+import { report } from '@/features/room/diagnostics'
+vi.mock('@/features/room/diagnostics', () => ({ report: vi.fn() }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   TransferSession,
@@ -75,6 +77,41 @@ const candidate = {
 }
 
 describe('TransferSession', () => {
+  it('排队不报停滞，传输 15 秒未写入才上报，写入恢复和关闭后停止', async () => {
+    vi.useFakeTimers()
+    const { session } = setup('receive')
+    await session.accept()
+    session.queue()
+    vi.advanceTimersByTime(20000)
+    expect(report).not.toHaveBeenCalledWith(
+      expect.objectContaining({ stalled: true }),
+      1,
+    )
+    session.startReceiving()
+    const peer = Peer.last
+    peer.ondatachannel?.({ channel: peer.channel })
+    vi.advanceTimersByTime(14999)
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ step: 'transferring', stalled: false }),
+      1,
+    )
+    vi.advanceTimersByTime(1)
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ stalled: true }),
+      1,
+    )
+    peer.channel.onmessage?.({ data: Uint8Array.of(49).buffer })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ stalled: false, bytes: 1 }),
+      1,
+    )
+    session.settle({ status: 'cancelled' })
+    vi.mocked(report).mockClear()
+    vi.advanceTimersByTime(30000)
+    expect(report).not.toHaveBeenCalled()
+  })
+  beforeEach(() => vi.mocked(report).mockClear())
   beforeEach(() => vi.stubGlobal('RTCPeerConnection', Peer))
   afterEach(() => {
     vi.useRealTimers()
@@ -159,6 +196,8 @@ describe('TransferSession', () => {
     vi.advanceTimersByTime(1)
     expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
       status: 'failed',
+      failure: 'timeout',
+      step: 'transferring',
       reason: '传输长时间没有进展，请重新分享',
       details: expect.stringContaining('发送端 · 传输 · 已确认 2 /'),
     })

@@ -1,0 +1,252 @@
+import { sizedVideo } from '../fixtures/sized-video'
+import { fileURLToPath } from 'node:url'
+import { test, expect, type Page } from '@playwright/test'
+import { RoomHelper } from '../fixtures/room-helper'
+
+async function login(page: Page) {
+  await page.goto('/admin')
+  await page.getByLabel('管理口令').fill('cinema-test-only')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByText('活跃房间')).toBeVisible()
+}
+
+test('管理接口独立鉴权，退出即失效，管理页无观影连接', async ({ page }) => {
+  const sockets: string[] = []
+  page.on('websocket', s => sockets.push(s.url()))
+  expect((await page.request.get('/api/admin/live')).status()).toBe(401)
+  expect((await page.request.get('/api/admin/history')).status()).toBe(401)
+  const post = () =>
+    page.evaluate(
+      async () =>
+        (
+          await fetch('/api/admin/close', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Local-Party': 'admin',
+            },
+            body: '{}',
+          })
+        ).status,
+    )
+  await page.goto('/admin')
+  expect(await post()).toBe(401)
+  await page.getByLabel('管理口令').fill('wrong')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByRole('alert')).toContainText('口令有误')
+  await login(page)
+  const cookie = (await page.context().cookies()).find(
+    c => c.name === 'lp_admin',
+  )
+  expect(cookie).toMatchObject({
+    httpOnly: true,
+    sameSite: 'Strict',
+    path: '/api/admin',
+  })
+  expect(
+    (await page.request.post('/api/admin/close', { data: {} })).status(),
+  ).toBe(403)
+  expect(await post()).toBe(400)
+  expect(sockets.filter(s => s.includes('socket.io'))).toHaveLength(0)
+  await page.getByRole('button', { name: '退出' }).click()
+  await expect(page.getByLabel('管理口令')).toBeVisible()
+  expect(
+    (
+      await page.request.get('/api/admin/live', {
+        headers: { Cookie: 'lp_admin=' + cookie?.value },
+      })
+    ).status(),
+  ).toBe(401)
+})
+
+test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢复，历史只含代号', async ({
+  page,
+  browser,
+}) => {
+  const host = await browser.newPage(),
+    guest = await browser.newPage()
+  try {
+    const { roomId, url } = await new RoomHelper(host).createRoom('专场房主')
+    const sessionId = new URL(url).searchParams.get('session')!
+    await new RoomHelper(guest).joinRoom(url, '专场访客', true)
+    await login(page)
+    await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
+    const detail = page.getByRole('article')
+    await expect(detail).toContainText('专场访客')
+    await page.reload()
+    await expect(detail).toContainText(sessionId)
+    await page.screenshot({ path: test.info().outputPath('desktop.png') })
+    await page.route('**/api/admin/live', route => route.abort())
+    await page.getByRole('button', { name: '刷新' }).click()
+    await expect(page.getByText('强制关房', { exact: true })).toBeDisabled()
+    await page.unroute('**/api/admin/live')
+    await page.getByRole('button', { name: '刷新' }).click()
+    await page.getByText('强制关房', { exact: true }).click()
+    await page.getByRole('button', { name: '取消' }).click()
+    await page.route('**/api/admin/close', async route => {
+      await route.fetch()
+      await route.abort()
+    })
+    await page.getByText('强制关房', { exact: true }).click()
+    await expect(page.getByRole('dialog')).toContainText('2 人在线')
+    await page.getByLabel('关房原因').selectOption('support')
+    await page.getByRole('button', { name: '确认关闭' }).click()
+    await expect(detail).toContainText('关房操作')
+    for (const peer of [host, guest]) {
+      await expect(peer).toHaveURL('/')
+      await expect(peer.getByText('本场放映已由管理员结束。')).toBeVisible()
+      await expect(peer.getByText(/回到房间/)).toHaveCount(0)
+      expect(
+        await peer.evaluate(
+          key => localStorage.getItem('lp_session_' + key),
+          roomId,
+        ),
+      ).toBeNull()
+    }
+    await host.goto(url)
+    await expect(host).toHaveURL('/')
+    const history = await (
+      await page.request.get('/api/admin/history?sessionId=' + sessionId)
+    ).text()
+    expect(history).not.toContain('专场')
+    expect(history).not.toContain(roomId)
+    expect(JSON.parse(history)).toMatchObject({
+      selected: { sessionId, peak: 2, reason: 'admin' },
+      operations: [{ result: 'closed', people: 2, reason: 'support' }],
+    })
+    await page.setViewportSize({ width: 375, height: 730 })
+    await page.getByText('← 返回列表').click()
+    await page.getByLabel('场次编号', { exact: true }).fill(sessionId)
+    await page.getByRole('button', { name: '查询' }).click()
+    await page
+      .getByRole('complementary')
+      .getByText(/峰值 2 人/)
+      .click()
+    await expect(detail).toContainText('关房操作')
+    await page.screenshot({ path: test.info().outputPath('mobile.png') })
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(375)
+    await page.getByText('← 返回列表').click()
+    await expect(page.getByLabel('场次编号', { exact: true })).toHaveValue(
+      sessionId,
+    )
+  } finally {
+    await host.close()
+    await guest.close()
+  }
+})
+
+test('四人先入房观影，后台随后能按昵称定位单个缓冲成员并区分恢复', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(60000)
+  const movie = fileURLToPath(
+    new URL('../test-assets/small-video.mp4', import.meta.url),
+  )
+  const peers = await Promise.all(
+    [1, 2, 3, 4].map(async () => new RoomHelper(await browser.newPage())),
+  )
+  try {
+    const [host, guest] = peers
+    const { url, roomId } = await host.createRoom('房主用户')
+    for (const [i, member] of peers.slice(1).entries())
+      await member.joinRoom(url, '观众' + (i + 1))
+    await host.injectVideoFile(movie)
+    await guest.injectVideoFile(movie)
+    await host.page.locator('video').evaluate((v: HTMLVideoElement) => v.play())
+    const video = guest.page.locator('video')
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(0.3)
+    // Hold only this member's decoder in the waiting state while the host keeps playing.
+    await video.evaluate((v: HTMLVideoElement) => {
+      Object.defineProperty(v, 'readyState', { value: 2, configurable: true })
+      v.dispatchEvent(new Event('waiting'))
+    })
+    await login(page)
+    await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
+    const details = page.getByRole('article')
+    await expect(details).toContainText('首次共同开播')
+    await expect(details).toContainText('观众1 · 本机缓冲', { timeout: 12000 })
+    await video.evaluate((v: HTMLVideoElement) => {
+      Reflect.deleteProperty(v, 'readyState')
+      v.dispatchEvent(new Event('playing'))
+    })
+    await expect(details).toContainText('本机缓冲 · 已恢复', { timeout: 12000 })
+    await host.page
+      .locator('video')
+      .evaluate((v: HTMLVideoElement) => v.pause())
+    await expect(video).toHaveJSProperty('paused', true)
+    await page.getByRole('button', { name: '刷新' }).click()
+    await expect(details.getByText('跟随暂停')).toBeVisible()
+  } finally {
+    await Promise.all(peers.map(p => p.page.close()))
+  }
+})
+
+test('P2P 两人接收一人排队时关房，四端退出且排队成员未被递补', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90000)
+  const { path, cleanup } = await sizedVideo(132)
+  const peers = await Promise.all(
+    [1, 2, 3, 4].map(async () => new RoomHelper(await browser.newPage())),
+  )
+  const [host, ...guests] = peers
+  try {
+    const { roomId, url } = await host.createRoom('房主用户')
+    await host.injectVideoFile(path)
+    for (const [i, guest] of guests.entries())
+      await guest.joinRoom(url, '接收者' + (i + 1))
+    await login(page)
+    await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
+    for (const batch of [[1, 2], [3]]) {
+      await host.shareVideo()
+      const picker = host.page.getByRole('dialog', { name: '分享影片' })
+      for (const n of batch) await picker.getByLabel('邀请 接收者' + n).check()
+      await picker
+        .getByRole('button', { name: '邀请 ' + batch.length + ' 位成员' })
+        .click()
+    }
+    await Promise.all(guests.map(g => g.acceptTransfer()))
+    await expect(
+      host.page.getByText('等待发送槽位', { exact: true }),
+    ).toBeVisible()
+    await expect(host.page.getByText('正在发送', { exact: true })).toHaveCount(
+      2,
+    )
+    await page.getByRole('button', { name: '刷新' }).click()
+    await expect(page.getByRole('article')).toContainText('排队')
+    await page.getByRole('button', { name: '强制关房' }).click()
+    await expect(page.getByRole('dialog')).toContainText('3 笔分享将停止')
+    await page.getByLabel('关房原因').selectOption('maintenance')
+    await page.getByRole('button', { name: '确认关闭' }).click()
+    await expect(page.getByRole('article')).toContainText('关房操作')
+    await Promise.all(
+      peers.map(async ({ page: peer }) => {
+        await expect(peer).toHaveURL('/')
+        await expect(peer.getByText(/正在进行的文件分享已停止/)).toBeVisible()
+        await expect(peer.getByText(/回到房间/)).toHaveCount(0)
+      }),
+    )
+    const sessionId = new URL(url).searchParams.get('session')
+    const history = await (
+      await page.request.get('/api/admin/history?sessionId=' + sessionId)
+    ).json()
+    expect(history.operations).toMatchObject([
+      { tasks: 3, people: 4, result: 'closed' },
+    ])
+    expect(history.tasks).toHaveLength(3)
+    for (const task of history.tasks) expect(task.status).toBe('cancelled')
+    expect(
+      history.tasks.filter((task: { step: string }) => task.step === 'queued'),
+    ).toHaveLength(1)
+  } finally {
+    await Promise.all(peers.map(peer => peer.page.close()))
+    await cleanup()
+  }
+})

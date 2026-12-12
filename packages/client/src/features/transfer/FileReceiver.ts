@@ -135,16 +135,26 @@ async function writableSink(
   }
 }
 
+export class ReceiveError extends Error {
+  constructor(
+    message: string,
+    readonly category: 'storage' | 'quota' | 'integrity',
+  ) {
+    super(message)
+  }
+}
 function storageError(error: unknown) {
   const name = error instanceof Error ? error.name : 'UnknownError'
   if (name === 'SecurityError' || name === 'NotSupportedError')
-    return new Error(
+    return new ReceiveError(
       `此页面不支持大文件暂存（${name}），请在可信 HTTPS 中打开房间，或在本机选择同一影片`,
+      'storage',
     )
-  return new Error(
+  return new ReceiveError(
     name === 'QuotaExceededError'
       ? `接收设备的临时存储空间不足（QuotaExceededError），${window.showSaveFilePicker ? '请释放空间，或重新分享时选择保存位置' : '请释放空间后重试，或通过系统传送文件后在房间选片'}`
       : `无法写入浏览器临时存储（${name}），请检查可用空间或在本机打开同一影片`,
+    name === 'QuotaExceededError' ? 'quota' : 'storage',
   )
 }
 
@@ -219,7 +229,8 @@ export class FileReceiver {
     if (this.processed !== this.info.size) return
     onVerifying?.()
     const sha256 = this.hash.digest()
-    if (sha256 !== this.info.sha256) throw new Error('视频校验失败，请重新分享')
+    if (sha256 !== this.info.sha256)
+      throw new ReceiveError('视频校验失败，请重新分享', 'integrity')
     const file = await this.sink.finish().catch(error => {
       throw storageError(error)
     })

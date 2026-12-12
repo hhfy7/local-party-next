@@ -72,7 +72,9 @@ test.describe('Authentication & Security', () => {
       await guest.getByPlaceholder('例如: Rose').fill('房号访客')
       await guest.getByPlaceholder('输入5位代码').fill(roomId.toLowerCase())
       await guest.getByRole('button', { name: '加入房间', exact: true }).click()
-      await expect(guest).toHaveURL(new RegExp('/room/' + roomId + '$'))
+      await expect(guest).toHaveURL(
+        new RegExp('/room/' + roomId + '[?]session='),
+      )
       await expect(
         page.getByText('房号访客', { exact: true }).first(),
       ).toBeVisible()
@@ -91,7 +93,7 @@ test.describe('Authentication & Security', () => {
     )
     const guest = await browser.newPage()
     try {
-      await guest.goto(url + '?token=invalid')
+      await guest.goto(url + '&token=invalid')
       const name = guest.getByPlaceholder('例如: Jack')
       await name.fill('邀请访客')
       const join = guest.getByRole('button', { name: '进入聚会' })

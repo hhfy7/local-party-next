@@ -1,3 +1,4 @@
+import { DiagnosticNotice } from '@/features/room/DiagnosticNotice'
 import {
   ROOM_CAPACITY,
   MAX_USERNAME_LEN,
@@ -6,7 +7,12 @@ import {
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
-import { getLastRoom, clearLastRoom, getNickname } from '@/utils/storage'
+import {
+  roomPath,
+  getLastRoom,
+  clearLastRoom,
+  getNickname,
+} from '@/utils/storage'
 import { requestRoom, cancelRoomRequest } from '@/features/room/roomRequests'
 import { BackIcon, RejoinIcon, EyeOffIcon, EyeIcon } from '@/components/icons'
 
@@ -41,7 +47,12 @@ export function LandingPage() {
     cancelRoomRequest()
     leaveRoom()
     connect()
-    return cancelRoomRequest
+    const sync = () => setLastRoom(getLastRoom())
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener('storage', sync)
+      cancelRoomRequest()
+    }
   }, [leaveRoom, connect])
 
   const switchView = (next: View) => {
@@ -77,7 +88,13 @@ export function LandingPage() {
           },
         }))
     setPending(false)
-    if (reply.success) navigate(`/room/${reply.roomId}`)
+    if (reply.success)
+      navigate(
+        roomPath({
+          roomId: reply.roomId,
+          sessionId: useAppStore.getState().sessionId,
+        }),
+      )
     else setError(reply.error || '无法进入房间')
   }
 
@@ -123,15 +140,16 @@ export function LandingPage() {
                 <div className="home-resume">
                   <button
                     type="button"
-                    onClick={() => navigate(`/room/${lastRoom}`)}
+                    onClick={() => navigate(roomPath(lastRoom))}
                     className="text-accent flex flex-1 items-center gap-3 text-left font-semibold"
                   >
-                    <RejoinIcon className="h-5 w-5" /> 回到房间 {lastRoom}
+                    <RejoinIcon className="h-5 w-5" /> 回到房间{' '}
+                    {lastRoom.roomId}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      clearLastRoom()
+                      clearLastRoom(lastRoom.sessionId)
                       setLastRoom(null)
                     }}
                     aria-label="忘记此房间"
@@ -241,6 +259,7 @@ export function LandingPage() {
                     </button>
                   </div>
                 </div>
+                <DiagnosticNotice />
                 {error && (
                   <p role="alert" className="text-danger text-sm">
                     {error}

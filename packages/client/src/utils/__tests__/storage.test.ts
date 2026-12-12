@@ -6,6 +6,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   saveNickname,
+  saveRoomSession,
+  getRoomSession,
+  clearRoomSession,
   getNickname,
   saveLastRoom,
   getLastRoom,
@@ -103,16 +106,19 @@ describe('storage - Last Room', () => {
   // ============================================
   describe('saveLastRoom', () => {
     it('应保存房间 ID', () => {
-      saveLastRoom('room-123')
+      saveLastRoom({ roomId: 'room-123', sessionId: 'demo' })
 
-      expect(localStorage.getItem(LAST_ROOM_KEY)).toBe('room-123')
+      expect(JSON.parse(localStorage.getItem(LAST_ROOM_KEY)!)).toEqual({
+        roomId: 'room-123',
+        sessionId: 'demo',
+      })
     })
 
     it('应覆盖之前保存的房间 ID', () => {
-      saveLastRoom('room-1')
-      saveLastRoom('room-2')
+      saveLastRoom({ roomId: 'room-1', sessionId: 'demo' })
+      saveLastRoom({ roomId: 'room-2', sessionId: 'demo' })
 
-      expect(getLastRoom()).toBe('room-2')
+      expect(getLastRoom()?.roomId).toBe('room-2')
     })
   })
 
@@ -121,9 +127,9 @@ describe('storage - Last Room', () => {
   // ============================================
   describe('getLastRoom', () => {
     it('应返回存储的房间 ID', () => {
-      saveLastRoom('test-room')
+      saveLastRoom({ roomId: 'test-room', sessionId: 'demo' })
 
-      expect(getLastRoom()).toBe('test-room')
+      expect(getLastRoom()?.roomId).toBe('test-room')
     })
 
     it('无数据时返回 null', () => {
@@ -136,7 +142,7 @@ describe('storage - Last Room', () => {
   // ============================================
   describe('clearLastRoom', () => {
     it('应清除存储的房间 ID', () => {
-      saveLastRoom('room-to-clear')
+      saveLastRoom({ roomId: 'room-to-clear', sessionId: 'demo' })
 
       clearLastRoom()
 
@@ -210,4 +216,16 @@ describe('storage - Video Handle (IndexedDB)', () => {
       expect(typeof clearVideoHandle).toBe('function')
     })
   })
+})
+
+it('旧标签页的迟到清理不会删除同号新场的凭据和回房入口', () => {
+  const next = { roomId: 'ABCDE', sessionId: 'next' }
+  saveRoomSession(next.roomId, next.sessionId, 'token')
+  saveLastRoom(next)
+  clearRoomSession(next.roomId, 'old')
+  expect(getRoomSession(next.roomId, 'old')).toBeUndefined()
+  expect(getRoomSession(next.roomId, 'next')).toBe('token')
+  expect(getLastRoom()).toEqual(next)
+  clearRoomSession(next.roomId, 'next')
+  expect(getLastRoom()).toBeNull()
 })

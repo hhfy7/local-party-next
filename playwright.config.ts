@@ -1,3 +1,4 @@
+import { scryptSync } from 'node:crypto'
 import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
@@ -13,7 +14,18 @@ export default defineConfig({
         'pnpm --filter @local-party/server exec node --import tsx src/app.ts',
       url: 'http://127.0.0.1:4310/',
       reuseExistingServer: false,
-      env: { PORT: '4310' },
+      env: {
+        PORT: '4310',
+        LP_DATABASE: ':memory:',
+        LP_TEST_LOOPBACK: '1',
+        LP_ADMIN_HASH:
+          '0123456789abcdef0123456789abcdef:' +
+          scryptSync(
+            'cinema-test-only',
+            Buffer.from('0123456789abcdef0123456789abcdef', 'hex'),
+            64,
+          ).toString('hex'),
+      },
       gracefulShutdown: { signal: 'SIGTERM', timeout: 2000 },
     },
     {

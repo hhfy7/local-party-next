@@ -1,3 +1,4 @@
+import { screening } from '../../admin/screening'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -67,6 +68,10 @@ export function registerSyncHandlers(
     const room = currentRoom()
     const user = room?.users.find(member => member.id === socket.id)
     if (!room || !user) return
+    const changed =
+      user.fileHash !== data.file?.fileHash ||
+      user.fileSize !== data.file?.fileSize
+    const revision = room.media.revision
     if (data.file)
       Object.assign(user, data.file, { videoDuration: data.duration })
     else {
@@ -89,6 +94,8 @@ export function registerSyncHandlers(
         io.to(room.id).emit('media_updated', snapshotMedia(room))
       }
     }
+    if (changed || revision !== room.media.revision)
+      screening(room).media(user, revision !== room.media.revision)
     io.to(room.id).emit('user_updated', user)
   })
 
@@ -119,6 +126,7 @@ export function registerSyncHandlers(
     if (!room || room.hostId !== socket.id || !validCommand(command)) return
     const playback = recordPlayback(room, command)
     if (!playback) return
+    screening(room).playback()
     io.to(room.id).emit('playback_updated', playback)
     if (!['play', 'pause', 'seek'].includes(command.kind)) return
     const user = room.users.find(member => member.id === socket.id)

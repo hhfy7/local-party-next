@@ -12,7 +12,12 @@ import type {
   RoomMedia,
   User,
 } from '@local-party/shared'
-import { saveNickname, saveRoomSession, saveLastRoom } from '@/utils/storage'
+import {
+  clearRoomSession,
+  saveNickname,
+  saveRoomSession,
+  saveLastRoom,
+} from '@/utils/storage'
 
 interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
@@ -20,6 +25,9 @@ interface AppState {
   connectionError: boolean
   currentUser: User | null
   roomId: string | null
+  sessionId: string
+  alias: string
+  closed: string | null
   roomName: string
   hostId: string | null
   users: User[]
@@ -33,6 +41,9 @@ interface AppState {
 const emptyRoom = {
   currentUser: null,
   roomId: null,
+  sessionId: '',
+  alias: '',
+  closed: null,
   roomName: '',
   hostId: null,
   users: [],
@@ -63,19 +74,37 @@ export const useAppStore = create<AppState>((set, get) => ({
     socket.on('disconnect', () =>
       set({ connected: false, connectionError: true }),
     )
-    socket.on('kicked', () => set(emptyRoom))
+    socket.on('kicked', (_reason, cause) => {
+      const { roomId, sessionId } = get()
+      if (roomId && cause === 'removed') clearRoomSession(roomId, sessionId)
+      set(emptyRoom)
+    })
 
+    socket.on('room_closed', (sessionId, stopped) => {
+      const room = get()
+      if (room.sessionId !== sessionId || !room.roomId) return
+      clearRoomSession(room.roomId, sessionId)
+      set({
+        ...emptyRoom,
+        closed:
+          '本场放映已由管理员结束。' +
+          (stopped ? '正在进行的文件分享已停止。' : ''),
+      })
+    })
     socket.on('room_joined', data => {
       const currentUser = data.users.find(u => u.id === socket.id) ?? null
       try {
-        saveRoomSession(data.roomId, data.resumeToken)
-        saveLastRoom(data.roomId)
+        saveRoomSession(data.roomId, data.sessionId, data.resumeToken)
+        saveLastRoom({ roomId: data.roomId, sessionId: data.sessionId })
         if (currentUser) saveNickname(currentUser.username)
       } catch (error) {
         console.warn('无法保存房间恢复信息', error)
       }
       set({
         roomId: data.roomId,
+        sessionId: data.sessionId,
+        alias: data.alias,
+        closed: null,
         roomName: data.roomName,
         hostId: data.hostId,
         users: data.users,
