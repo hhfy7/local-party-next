@@ -1,3 +1,4 @@
+import type { SessionWriter } from '../sessions/records'
 import type { IdentifiedVideo } from '../sources/types'
 import type {
   ChatMessage,
@@ -25,6 +26,7 @@ export interface RoomCredential {
 }
 
 export interface RoomState {
+  readonly writer: SessionWriter
   id: string
   instanceId: string
   name: string

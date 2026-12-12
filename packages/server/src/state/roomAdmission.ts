@@ -1,4 +1,4 @@
-import { screening } from '../admin/screening'
+import { screening } from '../sessions/screening'
 import {
   ROOM_CAPACITY,
   emptyMedia,
@@ -18,13 +18,20 @@ type Join = Parameters<ClientToServerEvents['join_room']>[0]
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
 const BAN_MS = 5 * 60_000
 
-export function newRoom(
+// Reserve a number only while its durable creation is in flight. During
+// shutdown, the admission handler must get to close a cancelled creation.
+const creating = new Map<string, Promise<void>>()
+export function settleCreations() {
+  return Promise.allSettled(creating.values())
+}
+
+export function prepareRoom(
   input: Create,
   socketId: string,
-  reserved: ReadonlySet<string>,
+  writer: RoomState['writer'],
 ) {
   let id = generateRoomId()
-  while (roomStore.getRoom(id) || reserved.has(id)) id = generateRoomId()
+  while (roomStore.getRoom(id) || creating.has(id)) id = generateRoomId()
   const host: User = {
     id: socketId,
     roomId: id,
@@ -32,6 +39,7 @@ export function newRoom(
     clientId: input.clientId,
   }
   const room: RoomState = {
+    writer,
     id,
     instanceId: generateRecordId(),
     name: input.roomName.trim().substring(0, 30) || host.username + '的房间',
@@ -45,7 +53,14 @@ export function newRoom(
     resumeTokens: new Map(),
     bannedClients: new Set(),
   }
-  return { room, host }
+  const session = screening(room)
+  const pending = session.create()
+  if (pending) {
+    creating.set(id, pending)
+    const release = () => creating.delete(id)
+    void pending.then(release, release)
+  }
+  return { room, host, session, pending }
 }
 
 export function authorizeJoin(

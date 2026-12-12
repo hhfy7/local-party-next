@@ -1,3 +1,4 @@
+import type { Change } from '../../sessions/records'
 import { vi, Mock } from 'vitest'
 import { Request, Response, NextFunction } from 'express'
 import { emptyMedia, type User } from '@local-party/shared'
@@ -112,9 +113,24 @@ export function createMockServer(): MockServer {
   }
 }
 
+export function memoryWriter() {
+  const changes: Change[] = []
+  return {
+    changes,
+    create(change: Change) {
+      changes.push(change)
+    },
+    async save(batch: Change[]) {
+      changes.push(...batch)
+      return true
+    },
+  }
+}
+
 // Test data builders
 export function buildMockRoom(overrides?: Partial<RoomState>): RoomState {
   return {
+    writer: memoryWriter(),
     id: 'room-123',
     instanceId: 'mock-instance',
     name: 'Test Room',

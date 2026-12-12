@@ -1,3 +1,4 @@
+import { openJournal } from '../../storage/journal'
 import { randomBytes, scryptSync } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
@@ -56,10 +57,11 @@ async function withServer(
   config: string,
   run: (base: string) => Promise<void>,
 ) {
+  const journal = await openJournal(':memory:')
   const app = express()
   app.use(
     '/api/admin',
-    adminRouter({} as Parameters<typeof adminRouter>[0], config),
+    adminRouter({} as Parameters<typeof adminRouter>[0], journal, config),
   )
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -68,6 +70,7 @@ async function withServer(
   } finally {
     server.close()
     await once(server, 'close')
+    await journal.close()
   }
 }
 

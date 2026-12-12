@@ -1,13 +1,16 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, chmodSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Change, Filters, Request } from './messages'
+import type { Filters, Request } from './messages'
+import type { Change } from '../sessions/records'
 import { problems } from '@local-party/shared'
 import type { CloseRecord, HistoryRow, Problem } from '@local-party/shared'
 
 const day = 86400000
 const columns = 'sessionId,started,lastActive,ended,reason,peak,together,gap'
 const terminal = "('completed','rejected','cancelled','failed','interrupted')"
+
+export class UnsupportedSchema extends Error {}
 
 export function database(file: string) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -58,7 +61,8 @@ export function database(file: string) {
           );
           CREATE INDEX actions ON operations(sessionId);
         `)
-      } else if (version !== 1 && version !== 2) throw Error('数据库版本不匹配')
+      } else if (version !== 1 && version !== 2)
+        throw new UnsupportedSchema('数据库版本不匹配')
       // Extend the event log in place. Existing rows keep NULL (not observed).
       if (version !== 2)
         db.exec(`

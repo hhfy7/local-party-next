@@ -3,13 +3,14 @@ import { clientAddress, createLogin } from './login'
 import express from 'express'
 import { closeReasons, problems, type Problem } from '@local-party/shared'
 import { closeRoom, dashboard } from './rooms'
-import { journal } from './journal'
+import type { Journal } from '../storage/journal'
 
 const lifetime = 8 * 3600000
 const isId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{20}$/.test(v)
 
 export function adminRouter(
   io: Parameters<typeof closeRoom>[0],
+  journal: Journal,
   hash = process.env.LP_ADMIN_HASH,
 ) {
   const router = express.Router()
@@ -82,7 +83,7 @@ export function adminRouter(
     res.clearCookie(cookie, { path: '/api/admin' })
     return res.json({ ok: true })
   })
-  router.get('/live', (_req, res) => res.json(dashboard()))
+  router.get('/live', (_req, res) => res.json(dashboard(journal)))
   router.get('/history', async (req, res) => {
     const { sessionId, problem, selected } = req.query
     const from = Number(req.query.from ?? 0),
@@ -97,7 +98,6 @@ export function adminRouter(
       from >= to
     )
       return res.sendStatus(400)
-    if (!journal) return res.sendStatus(503)
     return res.json(
       await journal.history({
         sessionId: sessionId as string | undefined,
@@ -111,7 +111,6 @@ export function adminRouter(
   })
   router.get('/operations/:operation', async (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.operation)) return res.sendStatus(400)
-    if (!journal) return res.sendStatus(503)
     const result = await journal.lookup(req.params.operation)
     if (!result) return res.sendStatus(404)
     return res.json(result)
@@ -127,7 +126,12 @@ export function adminRouter(
       impact.length > 512
     )
       return res.sendStatus(400)
-    const result = await closeRoom(io, { sessionId, operation, reason, impact })
+    const result = await closeRoom(io, journal, {
+      sessionId,
+      operation,
+      reason,
+      impact,
+    })
     if (!result || result.result === 'changed') return res.sendStatus(409)
     return res.json(result)
   })

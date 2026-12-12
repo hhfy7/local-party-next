@@ -1,17 +1,5 @@
-import type {
-  CloseRecord,
-  RoomEvent,
-  SessionSummary,
-  TaskRecord,
-  Problem,
-} from '@local-party/shared'
-
-export interface Change {
-  session: SessionSummary
-  event?: RoomEvent
-  task?: TaskRecord
-  operation?: CloseRecord
-}
+import type { CloseRecord, Problem } from '@local-party/shared'
+import type { Change } from '../sessions/records'
 
 export interface Filters {
   sessionId?: string

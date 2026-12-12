@@ -215,6 +215,20 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"room
 
 管理配置错误会记录 `admin.disabled`，错误码区分哈希和受信代理，日志不含配置值。管理员关房中止分享时，`transfer.ended` 的 `trigger` 为 `admin_close`。
 
+### 判断场次存储是否可用
+
+在容器内执行 `node -e "fetch('http://127.0.0.1:4000/health').then(r => r.json()).then(console.log)"`。HTTP 200 和 `ready` 表示进程仍提供服务。建房还要看 `canCreateRoom`，它要求不在排空且 `storageWritable` 为真。已有房间在写入故障期间仍可观影。不要让存活检查因为暂时不可写而自动重启并打断观影。
+
+| 事件 | 如何判断和处理 |
+| --- | --- |
+| `server.start_failed` | 数据库错误码包括 `schema`（结构版本）、`locked`（独占冲突）、`permission`、`open`、`readonly`、`full`、`io` 和 `corrupt`。先检查版本、卷、权限和剩余空间，保留原库。 |
+| `storage.unavailable` | 首次失败记录 `action` 和错误分类。查看 `pendingWrites` 了解等待确认或补写的记录批数，每 3 秒自动尝试恢复。 |
+| `storage.backlog_dropped` | 本次故障首次丢弃批次时报警。查看 `dropped` 了解本次累计丢弃量，受影响场次历史可能不完整。 |
+| `storage.recovered` | 已完成探测与补写。`durationMs` 为故障毫秒数，`replayed`、`dropped` 为整个故障窗口的补交和丢弃批数。 |
+| `storage.worker_exited` | `storageWorkerAlive=false` 时线程不会自行重建。先排空观影，检查卷并重启，核对历史中断标记。运行中直接重开库会把仍在观影的场次标为中断。 |
+| `storage.unsaved`、`server.stop_timeout` | 退出时尚有积压或超过五秒关闭期限。检查 `pendingWrites` 和 `dropped`，不要把中断场次的最后活动时间当成实际结束时间。 |
+
+
 ### 配置级别和轮转
 
 默认无需配置。可参考 [.env.example](../.env.example) 在项目根目录的 `.env` 中设置，或向启动 Compose 的进程注入同名环境变量。**进程环境优先**。变更在下次创建容器时生效。重建会结束内存中的房间，需要保护观影会话时，按上文设置 `ALLOW_ACTIVE_ROOMS=0` 后手动发布。

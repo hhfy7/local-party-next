@@ -1,4 +1,5 @@
-import { receiveDiagnostic } from '../admin/diagnostic'
+import type { SessionWriter } from '../sessions/records'
+import { receiveDiagnostic } from '../socket/diagnostic'
 import { registerChatHandlers } from './handlers/chatHandler'
 import { registerSourceHandlers } from './handlers/sourceHandler'
 import { Server, Socket } from 'socket.io'
@@ -13,8 +14,9 @@ import { registerP2PHandlers } from './handlers/p2pHandler'
 export const registerRoomHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
+  writer: SessionWriter,
 ) => {
-  registerAuthHandlers(io, socket)
+  registerAuthHandlers(io, socket, writer)
   registerChatHandlers(io, socket)
   registerSyncHandlers(io, socket)
   socket.on('diagnostic', receiveDiagnostic(socket.id))

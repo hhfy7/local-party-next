@@ -10,6 +10,11 @@ const events = {
     'error',
     '服务初始化失败，请检查前端构建产物、SQLite 目录权限、版本和独占锁',
   ],
+  'storage.unavailable': ['warn', '场次存储不可写，暂停建房与关房'],
+  'storage.recovered': ['info', '场次存储已恢复，积压记录已补交'],
+  'storage.backlog_dropped': ['warn', '补写队列已满，开始丢弃记录'],
+  'storage.worker_exited': ['error', '记录线程意外退出，需排空房间后重启服务'],
+  'storage.unsaved': ['error', '停服时仍有未保存的记录'],
   'admin.disabled': ['error', '管理配置无效，管理接口已禁用'],
   'server.listening': ['info', '服务已启动'],
   'server.maintenance': ['info', '维护状态已更新'],
@@ -68,6 +73,11 @@ const contextKeys = [
   'commit',
   'client',
   'activeRooms',
+  'storageWritable',
+  'storageWorkerAlive',
+  'pendingWrites',
+  'dropped',
+  'replayed',
 ] as const
 const logKeys = ['time', 'level', 'event', 'message', ...contextKeys]
 type Context = Partial<

@@ -1,4 +1,4 @@
-import { screening } from '../admin/screening'
+import { screening } from '../sessions/screening'
 import type { RoomState } from './RoomState'
 import { publicUser } from './publicUser'
 import { canPlay, isMatched } from '@local-party/shared'

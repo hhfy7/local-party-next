@@ -1,4 +1,4 @@
-import { screening } from '../admin/screening'
+import { screening } from '../sessions/screening'
 import { discardCandidate, type RoomState } from './RoomState'
 import { ROOM_CAPACITY, type User } from '@local-party/shared'
 import { log, logRef } from '../logger'

@@ -4,7 +4,11 @@ import { log } from '../../logger'
 import { registerRoomHandlers } from '../../socket/roomHandler'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
-import { createMockServer, createMockSocket } from '../utils/testUtils'
+import {
+  createMockServer,
+  createMockSocket,
+  memoryWriter,
+} from '../utils/testUtils'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -30,6 +34,7 @@ function setup() {
     registerRoomHandlers(
       io as unknown as Parameters<typeof registerRoomHandlers>[0],
       socket as unknown as Parameters<typeof registerRoomHandlers>[1],
+      memoryWriter(),
     )
     const send = (
       event: keyof ClientToServerEvents | 'disconnect',
