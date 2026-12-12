@@ -3,6 +3,7 @@ import {
   mergeChatMessage,
   isActiveShare,
   emptyMedia,
+  onlineSessionKey,
 } from '@local-party/shared'
 import { io, type Socket } from 'socket.io-client'
 import type {
@@ -34,11 +35,14 @@ interface AppState {
 // must not switch a healthy player to a different signed URL.
 function preserveStream(media: RoomMedia, previous: AppState) {
   if (
-    media.revision === previous.media.revision &&
+    media.source?.kind === 'online' &&
     previous.media.source?.kind === 'online' &&
-    media.source?.kind === 'online'
+    onlineSessionKey(media) === onlineSessionKey(previous.media)
   )
-    return { ...media, source: previous.media.source }
+    return {
+      ...media,
+      source: { ...media.source, stream: previous.media.source.stream },
+    }
   return media
 }
 

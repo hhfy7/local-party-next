@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { readSubtitle, subtitleFormat } from '@/features/subtitle/subtitle'
-import { matchesRoomVideo } from '@/features/player/videoIdentity'
-import type { MediaSource } from '@local-party/shared'
+import {
+  matchesRoomVideo,
+  type PlaybackIdentity,
+} from '@/features/player/videoIdentity'
 import toast from 'react-hot-toast'
 
-export function useSubtitle(identity: MediaSource | null) {
+export function useSubtitle(identity: PlaybackIdentity | null) {
   const matches = useAppStore(s => matchesRoomVideo(identity, s.media))
   const subtitle = useAppStore(s => s.media.subtitle)
   const request = useRef(0)

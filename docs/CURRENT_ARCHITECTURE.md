@@ -28,11 +28,17 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 - 播放控制走原生媒体事件。成员根据单调时钟和连接往返时间估算目标，微小漂移保持原速度，小漂移轻微调速，大漂移跳转；离散 seek 立即发送。点按时间轴直接定位；拖动只预览时间，松手时双方立即定位同一目标，保留播放或暂停状态。成员解码目标帧期间心跳不重复定位。房主跳转后连续一个同步周期仍缺少数据，房间才进入缓冲等待。画面单击播放或暂停，中央双击或 F 切换全屏，两侧双击和控制栏按钮前后跳 10 秒，方向键每步预览 5 秒，长按和拖动都在松开时提交一次；Esc 或失焦取消预览。远程播放与暂停事件分别按队列计数识别；异步播放请求在新暂停或会话切换后失效，浏览器的暂时中止不误报为播放权限不足。成员主动暂停、拖动或调速进入本地观看，任何房主命令不覆盖此状态；主动追赶使用最新快照。基础倍速、等待、结束、掉线恢复及成员跟随状态独立表达。
 - 支持 WebVTT、SRT 和 ASS。上传方读取 UTF-8 或带 BOM 的 UTF-16。ASS 导入对白、时间、硬换行及基本对齐，忽略字体、绘图、定位动画及卡拉 OK 特效。SRT 和 ASS 在上传方转换为浏览器原生 WebVTT。显示字幕时，控制栏为原生字幕预留独立空间，控制栏隐藏后恢复完整画面。字幕作为媒体快照的一部分同步，包括晚加入和重连。只在匹配影片上创建字幕 track，换片及卸载释放旧 URL。
 
+## 播放器和会话身份
+
+- [PlaybackController](../packages/client/src/features/player/playback/PlaybackController.ts) 负责订阅和卸载、测量延迟、发送心跳、判断缓冲并分派原生媒体事件。[HostPlayback](../packages/client/src/features/player/playback/HostPlayback.ts) 区分首次进入、房主重连和成员接任。接任期间等待新 revision，恢复定位和播放完成后只发一次状态。[FollowerPlayback](../packages/client/src/features/player/playback/FollowerPlayback.ts) 处理命令去重、漂移修正与本地脱离，区分同步命令触发的浏览器事件和成员操作。两个角色模块均不访问 Socket 或全局状态。
+- [在线会话标识](../packages/shared/src/types.ts) 由房间内的 revision、平台 ID、视频 ID 和分集 ID 共同确定。播放器挂载、字幕、资源清理和异步换址使用同一标识。相同会话收到新的快照对象时，更新标题和字幕，保留本机可用地址。即使重放相同分集，新 revision 也会让上一次播放的事件和换址结果失效。
+
 ## 在线选片和地址恢复
 
+- 新增可直连的点播平台时，在[共享链接规则](../packages/shared/src/videoLinks.ts)中声明平台 ID、名称、精确域名和要保留的查询参数。在服务端实现 [VideoResolver](../packages/server/src/sources/types.ts)，返回视频信息、分集及每集的取址函数，并加入[解析器表](../packages/server/src/sources/registry.ts)。TypeScript 检查每个平台都有解析器。每个解析器自行验证路径、接口响应和 CDN 地址，分集取址函数同时用于首播与刷新。
 - 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。识别草稿只在当前组件保存。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 为每条连接暂存当前候选，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
 - [哔哩哔哩解析器](../packages/server/src/sources/bilibili.ts) 只从哔哩哔哩视频详情页链接提取编号和分 P，由固定的 `view` 接口获得片名、分集、aid 和 CID。确认时才请求 `playurl`，只接受单段 MP4（含 `mp4720` 等带分辨率的格式标记）和受信 CDN 的 HTTPS 地址。房间持有本集解析函数，刷新无需反复获取分集。无账号凭据、视频代理、转码或定时续签。
-- 在线片以平台、BV 号和分 P 标识。浏览器成功解码首帧后按 revision 报告就绪，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令、字幕和成员追赶复用本地片的协议，在线片不进入 WebRTC 分享。
+- 浏览器成功解码首帧后按 revision 报告就绪，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令、字幕和成员追赶复用本地片的协议，在线片不进入 WebRTC 分享。
 - [StreamRecovery](../packages/client/src/features/player/playback/StreamRecovery.ts) 单独管理临时地址版本。服务端合并同一房间、同一 revision 和同一失败版本的刷新，已有更新版本时直接返回。只有失败端替换 `src`，其他端保留可用地址。换址期间屏蔽浏览器产生的暂停、跳转和倍速事件。元数据就绪后，跟随成员应用最新快照，已脱离成员恢复个人状态，房主从等待位置恢复原播放意图。新地址连续出错时停止自动请求并提供重试。签名 URL 不进入聊天记录、本地存储或诊断日志。
 
 ## 文件传输与资源生命周期

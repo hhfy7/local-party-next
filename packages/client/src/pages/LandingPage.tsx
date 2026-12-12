@@ -1,3 +1,4 @@
+import { videoSiteNames } from '@local-party/shared/videoLinks'
 import {
   ROOM_CAPACITY,
   MAX_USERNAME_LEN,
@@ -101,7 +102,7 @@ export function LandingPage() {
                 <em>cinema.</em>
               </h1>
               <p className="home-description">
-                和朋友同步观看本地影片或哔哩哔哩视频。
+                和朋友同步观看本地影片或{videoSiteNames}视频。
               </p>
               <div className="home-actions">
                 <Button variant="primary" onClick={() => switchView('create')}>

@@ -6,7 +6,7 @@ import { VideoEmptyState } from '@/features/player/VideoEmptyState'
 
 interface VideoStageProps {
   videoUrl: string | null
-  onlineRevision?: number
+  onlineKey: string | null
   streamStatus: StreamStatus
   retryStream: () => void
   requiredVideo?: string
@@ -27,7 +27,7 @@ interface VideoStageProps {
 
 export const VideoStage = memo(function VideoStage({
   videoUrl,
-  onlineRevision,
+  onlineKey,
   streamStatus,
   retryStream,
   requiredVideo,
@@ -231,15 +231,13 @@ export const VideoStage = memo(function VideoStage({
               </div>
             )}
             <VideoPlayer
-              key={onlineRevision ?? videoUrl}
+              key={onlineKey ?? videoUrl}
               streamStatus={streamStatus}
               retryStream={retryStream}
               ref={ref}
               src={videoUrl}
               subtitle={subtitle}
-              onError={
-                onlineRevision === undefined ? handleVideoError : undefined
-              }
+              onError={onlineKey === null ? handleVideoError : undefined}
               followState={followState}
             />
           </div>

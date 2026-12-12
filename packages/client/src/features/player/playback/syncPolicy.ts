@@ -1,5 +1,11 @@
 import type { PlaybackSnapshot } from '@local-party/shared'
 
+export interface PlaybackPosition {
+  timestamp: number
+  rate: number
+  playing: boolean
+}
+
 export function targetTime(
   snapshot: PlaybackSnapshot,
   receivedAt: number,
