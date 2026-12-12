@@ -1,7 +1,15 @@
 import { useAppStore } from '@/stores/useAppStore'
-import { emptyMedia } from '@local-party/shared'
-import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { emptyMedia, type FileIdentity } from '@local-party/shared'
+import { createElement } from 'react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import * as storage from '@/utils/storage'
 import { useFileHandler } from '../useFileHandler'
@@ -27,12 +35,26 @@ function receivedVideo(file: File, release = async () => {}) {
   }
 }
 
-describe('恢复上次视频', () => {
-  async function withCache() {
-    const handle = {
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((accept, fail) => {
+    resolve = accept
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('选片与恢复上次视频', () => {
+  function fileHandle(file: File) {
+    return {
       kind: 'file',
-      name: 'cached.mp4',
-      getFile: vi.fn<FileSystemFileHandle['getFile']>(),
+      name: file.name,
+      getFile: vi.fn<FileSystemFileHandle['getFile']>().mockResolvedValue(file),
       queryPermission: vi
         .fn<FileSystemFileHandle['queryPermission']>()
         .mockResolvedValue('granted'),
@@ -40,33 +62,43 @@ describe('恢复上次视频', () => {
       createWritable: vi.fn(),
       isSameEntry: vi.fn(),
     } satisfies FileSystemFileHandle
+  }
+
+  async function withCache() {
+    const handle = fileHandle(new File(['old'], 'cached.mp4'))
     vi.spyOn(storage, 'getVideoHandle').mockResolvedValue(handle)
     const clear = vi.spyOn(storage, 'clearVideoHandle').mockResolvedValue()
+    const save = vi.spyOn(storage, 'saveVideoHandle').mockResolvedValue()
     const hook = renderHook(() => useFileHandler('session'))
     await waitFor(() =>
       expect(hook.result.current.cachedFileHandle).toBe(handle),
     )
-    return { ...hook, handle, clear }
+    return { ...hook, handle, clear, save }
   }
 
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.clearAllMocks()
-    vi.unstubAllGlobals()
-  })
+  function pickInOrder(...handles: FileSystemFileHandle[]) {
+    const picker = vi.fn()
+    for (const handle of handles) picker.mockResolvedValueOnce([handle])
+    vi.stubGlobal('showOpenFilePicker', picker)
+  }
 
-  it('旧文件读取迟到时保留刚收到的影片，直至卸载才释放一次', async () => {
+  beforeEach(() => {
     vi.stubGlobal('URL', {
       createObjectURL: (file: File) => 'blob:' + file.name,
       revokeObjectURL: vi.fn(),
     })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('旧文件读取迟到时保留刚收到的影片，直至卸载才释放一次', async () => {
     const { result, handle, unmount } = await withCache()
-    let finish!: (file: File) => void
-    handle.getFile.mockReturnValue(
-      new Promise(resolve => {
-        finish = resolve
-      }),
-    )
+    const old = deferred<File>()
+    handle.getFile.mockReturnValue(old.promise)
     let restoring!: Promise<void>
     await act(async () => {
       restoring = result.current.restoreCachedVideo()
@@ -76,7 +108,7 @@ describe('恢复上次视频', () => {
     const release = vi.fn(async () => {})
     const video = receivedVideo(new File(['new'], 'received.mp4'), release)
     await act(() => result.current.receiveFile(video))
-    finish(new File(['old'], handle.name))
+    old.resolve(new File(['old'], handle.name))
     await act(() => restoring)
 
     expect(result.current.fileObject).toBe(video.file)
@@ -100,6 +132,229 @@ describe('恢复上次视频', () => {
     expect(result.current.cachedFileHandle).toBeNull()
     expect(toast.error).toHaveBeenCalledOnce()
   })
+
+  it('取消授权保留继续播放入口，再次允许后才读取并验证缓存文件', async () => {
+    const { result, handle, clear } = await withCache()
+    handle.queryPermission.mockResolvedValue('prompt')
+    handle.requestPermission
+      .mockRejectedValueOnce(new DOMException('', 'AbortError'))
+      .mockResolvedValueOnce('granted')
+    await act(() => result.current.restoreCachedVideo())
+    expect(handle.getFile).not.toHaveBeenCalled()
+    expect(result.current.cachedFileHandle).toBe(handle)
+    expect(clear).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+
+    await act(() => result.current.restoreCachedVideo())
+    expect(handle.getFile).toHaveBeenCalledOnce()
+    expect(result.current.fileIdentity?.fileName).toBe(handle.name)
+  })
+
+  it('新文件已保存后，旧缓存的授权拒绝不能移除新句柄或误报失败', async () => {
+    const { result, handle, clear, save } = await withCache()
+    const permission = deferred<PermissionState>()
+    handle.queryPermission.mockResolvedValue('prompt')
+    handle.requestPermission.mockReturnValue(permission.promise)
+    let restoring!: Promise<void>
+    await act(async () => {
+      restoring = result.current.restoreCachedVideo()
+    })
+    expect(handle.requestPermission).toHaveBeenCalledOnce()
+    const next = fileHandle(new File(['new'], 'new.mp4'))
+    pickInOrder(next)
+    await act(() => result.current.pickFile())
+    permission.resolve('denied')
+    await act(() => restoring)
+    expect(save).toHaveBeenCalledExactlyOnceWith('session', next)
+    expect(result.current.cachedFileHandle).toBe(next)
+    expect(result.current.fileIdentity?.fileName).toBe(next.name)
+    expect(clear).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each(['成功', '失败'])(
+    '两次选片乱序完成，前一部读取%s时只保留最后一次选择且不误报',
+    async status => {
+      const { result, save } = await withCache()
+      const slow = deferred<File>()
+      const old = new File(['a'], 'old.mp4')
+      const first = fileHandle(old)
+      first.getFile.mockReturnValue(slow.promise)
+      const next = fileHandle(new File(['b'], 'new.mp4'))
+      pickInOrder(first, next)
+      let pending!: Promise<void>
+      await act(async () => {
+        pending = result.current.pickFile()
+      })
+      expect(first.getFile).toHaveBeenCalledOnce()
+      await act(() => result.current.pickFile())
+      if (status === '成功') slow.resolve(old)
+      else slow.reject(new Error('旧文件已移动'))
+      await act(() => pending)
+      expect(result.current.fileIdentity?.fileName).toBe(next.name)
+      expect(result.current.cachedFileHandle).toBe(next)
+      expect(save).toHaveBeenCalledExactlyOnceWith('session', next)
+      expect(readVideoIdentity).toHaveBeenCalledOnce()
+      expect(toast.error).not.toHaveBeenCalled()
+    },
+  )
+
+  it('新影片已成功保存后，旧缓存写入失败不能误报本次选择未保存', async () => {
+    const { result, save } = await withCache()
+    const oldSave = deferred<void>()
+    save.mockReturnValueOnce(oldSave.promise)
+    const first = fileHandle(new File(['a'], 'old.mp4'))
+    const next = fileHandle(new File(['b'], 'new.mp4'))
+    pickInOrder(first, next)
+    let pending!: Promise<void>
+    await act(async () => {
+      pending = result.current.pickFile()
+    })
+    expect(save).toHaveBeenCalledExactlyOnceWith('session', first)
+    await act(() => result.current.pickFile())
+    expect(save).toHaveBeenLastCalledWith('session', next)
+    oldSave.reject(new Error('旧缓存写入失败'))
+    await act(() => pending)
+    expect(result.current.cachedFileHandle).toBe(next)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('新影片已保存后，接收上一部影片时发起的缓存删除失败不会误报', async () => {
+    const { result, clear, save } = await withCache()
+    const removing = deferred<void>()
+    clear.mockReturnValueOnce(removing.promise)
+    const received = receivedVideo(new File(['a'], 'received.mp4'))
+    await act(() => result.current.receiveFile(received))
+    expect(clear).toHaveBeenCalledExactlyOnceWith('session')
+
+    const next = fileHandle(new File(['b'], 'new.mp4'))
+    pickInOrder(next)
+    await act(() => result.current.pickFile())
+    expect(save).toHaveBeenCalledExactlyOnceWith('session', next)
+    await act(async () => {
+      removing.reject(new Error('旧缓存删除失败'))
+    })
+    expect(result.current.cachedFileHandle).toBe(next)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('缓存写入失败时仍成功打开影片，提示无法记住本次选择', async () => {
+    const { result, save } = await withCache()
+    const next = fileHandle(new File(['new'], 'new.mp4'))
+    save.mockRejectedValueOnce(new DOMException('', 'QuotaExceededError'))
+    pickInOrder(next)
+    await act(() => result.current.pickFile())
+    expect(result.current.fileIdentity?.fileName).toBe(next.name)
+    expect(result.current.verificationFailed).toBe(false)
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      '文件已打开，但无法记住本次选择',
+    )
+  })
+
+  it('空文件或丢失的文件不能替换当前影片及缓存', async () => {
+    const { result, handle, save } = await withCache()
+    await act(() => result.current.restoreCachedVideo())
+    const original = result.current.fileObject
+    const empty = fileHandle(new File([], 'empty.mp4'))
+    pickInOrder(empty, empty)
+    await act(() => result.current.pickFile())
+    expect(toast.error).toHaveBeenCalledWith('请选择非空视频文件')
+    empty.getFile.mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+    await act(() => result.current.pickFile())
+    expect(toast.error).toHaveBeenCalledWith('无法打开所选文件')
+    expect(result.current.fileObject).toBe(original)
+    expect(result.current.cachedFileHandle).toBe(handle)
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('普通文件输入取消后保留缓存，再次选择时即便清除旧记录失败也能播放', async () => {
+    const { result, handle, clear } = await withCache()
+    const { container } = render(
+      createElement('input', {
+        id: 'hidden-file-input',
+        type: 'file',
+        onChange: result.current.handleInputSelect,
+      }),
+    )
+    const input = container.querySelector('input')!
+    const clicked = vi.spyOn(input, 'click')
+    await act(() => result.current.pickFile())
+    expect(clicked).toHaveBeenCalledOnce()
+    fireEvent.change(input, { target: { files: [] } })
+    expect(result.current.cachedFileHandle).toBe(handle)
+    expect(clear).not.toHaveBeenCalled()
+    clear.mockRejectedValueOnce(new Error('存储不可用'))
+    const video = new File(['next'], 'next.mp4')
+    await act(() => result.current.pickFile())
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [video] } })
+    })
+    expect(result.current.fileObject).toBe(video)
+    expect(result.current.cachedFileHandle).toBeNull()
+    expect(clear).toHaveBeenCalledExactlyOnceWith('session')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      '无法更新上次的文件记录',
+    )
+  })
+
+  it('取消验证后旧进度和错误不污染下一部影片', async () => {
+    const { result } = renderHook(() => useFileHandler())
+    const check = deferred<FileIdentity>()
+    vi.mocked(readVideoIdentity).mockReturnValueOnce(check.promise)
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.setVideoFile(new File(['abc'], 'first.mp4'))
+    })
+    const [, signal, progress] = vi.mocked(readVideoIdentity).mock.calls[0]
+    act(() => progress!(1))
+    expect(result.current.verifiedBytes).toBe(1)
+    act(() => result.current.cancelVerification())
+    expect(signal.aborted).toBe(true)
+    const next = new File(['def'], 'next.mp4')
+    await act(() => result.current.setVideoFile(next))
+    await act(async () => {
+      progress!(2)
+      check.reject(new Error('已取消'))
+      await pending
+    })
+    expect(result.current.verifiedBytes).toBe(0)
+    expect(result.current.fileObject).toBe(next)
+    expect(result.current.verificationFailed).toBe(false)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('当前文件验证失败后不能提供分享身份，重新选择同片可恢复', async () => {
+    const { result } = renderHook(() => useFileHandler())
+    const file = new File(['data'], 'video.mp4')
+    vi.mocked(readVideoIdentity).mockRejectedValueOnce(new Error('不可读取'))
+    await act(() => result.current.setVideoFile(file))
+    expect(result.current.verificationFailed).toBe(true)
+    expect(result.current.fileIdentity).toBeNull()
+    expect(result.current.isReading).toBe(false)
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      '无法验证视频，请重新选择',
+    )
+    await act(() => result.current.setVideoFile(file))
+    expect(result.current.verificationFailed).toBe(false)
+    expect(result.current.fileIdentity?.fileName).toBe(file.name)
+  })
+
+  it('离开页面后才交付的影片立即释放，不触碰缓存或提供下载', async () => {
+    const { result, clear, unmount } = await withCache()
+    const { receiveFile, saveFile } = result.current
+    const release = vi.fn(async () => {})
+    const file = new File(['late'], 'late.mp4')
+    const picker = vi.fn()
+    vi.stubGlobal('showSaveFilePicker', picker)
+    unmount()
+    await receiveFile(receivedVideo(file, release))
+    await saveFile(file)
+    expect(release).toHaveBeenCalledOnce()
+    expect(clear).not.toHaveBeenCalled()
+    expect(picker).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
 })
 
 it('取消更换会保留收到的视频，实际换片后导出状态才改变，并释放旧地址', async () => {
@@ -118,6 +373,7 @@ it('取消更换会保留收到的视频，实际换片后导出状态才改变�
     await act(async () => result.current.pickFile())
     expect(result.current.fileObject).toBe(received)
     expect(result.current.isP2PVideo).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
     await act(() => result.current.setVideoFile(local))
     expect(result.current.fileObject).toBe(local)
     expect(result.current.isP2PVideo).toBe(false)
@@ -130,13 +386,8 @@ it('取消更换会保留收到的视频，实际换片后导出状态才改变�
 })
 
 it('哈希未完成时立即显示预览，换片取消旧验证结果', async () => {
-  let resolve!: (identity: import('@local-party/shared').FileIdentity) => void
-  const promise = new Promise<import('@local-party/shared').FileIdentity>(
-    res => {
-      resolve = res
-    },
-  )
-  vi.mocked(readVideoIdentity).mockImplementationOnce(() => promise)
+  const digest = deferred<FileIdentity>()
+  vi.mocked(readVideoIdentity).mockReturnValueOnce(digest.promise)
   vi.stubGlobal('URL', {
     createObjectURL: (file: File) => 'blob:' + file.name,
     revokeObjectURL: vi.fn(),
@@ -153,7 +404,11 @@ it('哈希未完成时立即显示预览，换片取消旧验证结果', async (
     expect(result.current.fileIdentity).toBeNull()
     expect(result.current.isReading).toBe(true)
     await act(() => result.current.setVideoFile(next))
-    resolve({ fileName: first.name, fileSize: first.size, fileHash: 'old' })
+    digest.resolve({
+      fileName: first.name,
+      fileSize: first.size,
+      fileHash: 'old',
+    })
     await act(() => loading)
     expect(result.current.videoUrl).toBe('blob:next.mp4')
     expect(result.current.fileIdentity?.fileName).toBe(next.name)
@@ -164,10 +419,7 @@ it('哈希未完成时立即显示预览，换片取消旧验证结果', async (
 })
 
 it('更换影片不提前释放正在导出的临时文件', async () => {
-  let finish!: () => void
-  const writing = new Promise<void>(resolve => {
-    finish = resolve
-  })
+  const writing = deferred<void>()
   const release = vi.fn(async () => {})
   vi.stubGlobal('URL', {
     createObjectURL: (file: File) => 'blob:' + file.name,
@@ -177,7 +429,7 @@ it('更换影片不提前释放正在导出的临时文件', async () => {
     'showSaveFilePicker',
     vi.fn(async () => ({
       createWritable: async () => ({
-        write: () => writing,
+        write: () => writing.promise,
         close: async () => {},
       }),
     })),
@@ -192,7 +444,7 @@ it('更换影片不提前释放正在导出的临时文件', async () => {
     })
     await act(() => result.current.setVideoFile(new File(['new'], 'new.mp4')))
     expect(release).not.toHaveBeenCalled()
-    finish()
+    writing.resolve()
     await act(() => saving)
     expect(release).toHaveBeenCalledOnce()
     unmount()
