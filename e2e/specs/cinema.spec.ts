@@ -6,6 +6,16 @@ const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
+async function theme(page: import('@playwright/test').Page, mode: string) {
+  await page.getByRole('button', { name: '外观' }).click()
+  await page
+    .getByRole('button', {
+      name: mode === 'dark' ? '夜场' : mode === 'light' ? '日场' : '自动',
+      exact: true,
+    })
+    .click()
+  await page.keyboard.press('Escape')
+}
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test(`主题和沉浸切换不重建视频或丢失输入（${reducedMotion}）`, async ({
     page,
@@ -13,7 +23,6 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion })
     const helper = new RoomHelper(page)
     await helper.createRoom('放映员')
-    const theme = page.getByRole('combobox', { name: '放映室主题' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await helper.injectVideoFile(videoPath)
     const video = page.locator('video')
@@ -30,7 +39,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     const draft = page.getByRole('textbox', { name: '聊天消息' })
     await draft.fill('不会丢失的草稿')
     for (let i = 0; i < 3; i++) {
-      await theme.selectOption(i % 2 ? 'dark' : 'light')
+      await theme(page, i % 2 ? 'dark' : 'light')
       await page.getByRole('button', { name: '收起房间侧栏' }).click()
       await expect(
         page.getByRole('button', { name: '展开房间侧栏' }),
@@ -41,7 +50,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect(video).toHaveAttribute('data-mount', 'original')
     await expect(video).toHaveJSProperty('playbackRate', 1.75)
     await expect(draft).toHaveValue('不会丢失的草稿')
-    await theme.selectOption('system')
+    await theme(page, 'system')
     await page.emulateMedia({ colorScheme: 'light' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await page.emulateMedia({ colorScheme: 'dark' })
@@ -66,9 +75,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
 test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page }) => {
   await page.goto('/')
-  const theme = page.getByRole('combobox', { name: '放映室主题' })
   for (const mode of ['light', 'dark']) {
-    await theme.selectOption(mode)
+    await theme(page, mode)
     const scores = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement)
       const luminance = (color: string) => {
@@ -152,6 +160,7 @@ test('首页切换候场画面，选择随本标签进入放映室，选片后�
   page,
 }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: '外观' }).click()
   const dune = page.getByRole('button', { name: '选择沙丘候场画面' })
   await dune.focus()
   await dune.press('Enter')
@@ -167,10 +176,50 @@ test('首页切换候场画面，选择随本标签进入放映室，选片后�
   ).toHaveCount(1)
   await expect(
     page.getByRole('button', { name: '分享当前视频给成员' }),
-  ).toHaveCount(1)
-  await expect(
-    page.locator('.cinema-main').getByRole('button', { name: /换片|分享/ }),
   ).toHaveCount(0)
+  await expect(
+    page.locator('.cinema-main').getByRole('button', { name: '更换视频' }),
+  ).toHaveCount(1)
+})
+
+test('竖屏平板在画面下并排显示成员和聊天，横屏恢复侧栏并保留播放与草稿', async ({
+  page,
+}) => {
+  const helper = new RoomHelper(page)
+  await helper.createRoom('房主')
+  await helper.injectVideoFile(videoPath)
+  const video = page.locator('video')
+  const draft = page.getByRole('textbox', { name: '聊天消息' })
+  const panel = page.getByRole('complementary', { name: '房间面板' })
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 5
+  })
+  await draft.fill('等等我')
+  for (const [width, height] of [
+    [768, 1024],
+    [1024, 1366],
+    [1366, 1024],
+    [667, 375],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect(draft).toBeInViewport({ ratio: 1 })
+    await expect(video).toHaveJSProperty('currentTime', 5)
+    await expect(draft).toHaveValue('等等我')
+    const screen = (await video.boundingBox())!
+    const side = (await panel.boundingBox())!
+    if (width < height) {
+      expect(side.y).toBeGreaterThanOrEqual(screen.y + screen.height)
+      const member = (await page
+        .getByRole('article', { name: '房主' })
+        .boundingBox())!
+      expect(member.x + member.width).toBeLessThan(
+        (await draft.boundingBox())!.x,
+      )
+    } else {
+      expect(side.x).toBeGreaterThanOrEqual(screen.x + screen.width)
+      expect(screen.height).toBeGreaterThan(height / 2)
+    }
+  }
 })
 
 test('编辑昵称时改变布局，草稿与保存操作仍可用', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { screening } from '../../admin/screening'
 import {
   failureKinds,
+  isReady,
   transferSteps,
   MAX_TRANSFER_BYTES,
   roomFile,
@@ -131,7 +132,7 @@ export const registerP2PHandlers = (
           code: 'busy',
           error: '该成员已有文件分享',
         })
-      if (receiver.fileHash === file.sha256 && receiver.fileSize === file.size)
+      if (isReady(receiver, room.media))
         return reply({
           success: false,
           code: 'invalid_media',

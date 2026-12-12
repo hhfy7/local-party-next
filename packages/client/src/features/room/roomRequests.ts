@@ -40,35 +40,33 @@ export async function requestRoom(
   pending = ticket
   try {
     const clientId = getClientId()
-    const reply =
-      request.kind === 'create'
-        ? await socket
-            .timeout(TIMEOUT_MS)
-            .emitWithAck('create_room', { ...request.input, clientId })
-        : await socket.timeout(TIMEOUT_MS).emitWithAck('join_room', {
-            ...request.input,
-            roomId: request.input.roomId.trim().toUpperCase(),
-            clientId,
-            resumeToken: getRoomSession(
-              request.input.roomId.trim().toUpperCase(),
-              request.input.sessionId,
-            ),
-          })
-    if (
-      !reply.success &&
-      (reply.code === 'session_ended' || reply.code === 'room_missing') &&
-      request.kind === 'join' &&
-      request.input.sessionId
-    )
-      clearRoomSession(
-        request.input.roomId.toUpperCase(),
-        request.input.sessionId,
+    let reply: RoomReply
+    if (request.kind === 'create') {
+      reply = await socket
+        .timeout(TIMEOUT_MS)
+        .emitWithAck('create_room', { ...request.input, clientId })
+    } else {
+      const roomId = request.input.roomId.trim().toUpperCase()
+      const { sessionId } = request.input
+      reply = await socket.timeout(TIMEOUT_MS).emitWithAck('join_room', {
+        ...request.input,
+        roomId,
+        clientId,
+        resumeToken: getRoomSession(roomId, sessionId),
+      })
+      if (
+        !reply.success &&
+        sessionId &&
+        (reply.code === 'session_ended' || reply.code === 'room_missing')
       )
+        clearRoomSession(roomId, sessionId)
+    }
     if (!ticket.cancelled) return reply
     const state = useAppStore.getState()
     if (
       reply.success &&
       state.roomId === reply.roomId &&
+      state.sessionId === reply.sessionId &&
       state.socket === socket
     )
       state.leaveRoom()

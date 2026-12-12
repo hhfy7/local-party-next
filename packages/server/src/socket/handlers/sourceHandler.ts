@@ -103,6 +103,7 @@ export function registerSourceHandlers(
         success: true,
         candidate: {
           candidateId: candidate.id,
+          coverUrl: video.coverUrl,
           provider: video.provider,
           title: video.title,
           partLabel: video.partLabel,

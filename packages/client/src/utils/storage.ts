@@ -1,3 +1,4 @@
+import type { RoomRef } from '@local-party/shared'
 import { del, get, set } from 'idb-keyval'
 import { createRandomId } from './randomId'
 
@@ -48,13 +49,9 @@ export const getNickname = (): string | null => {
 
 const LAST_ROOM_KEY = 'last_visited_room'
 
-interface Visit {
-  roomId: string
-  sessionId: string
-}
-export const saveLastRoom = (visit: Visit) =>
+export const saveLastRoom = (visit: RoomRef) =>
   localStorage.setItem(LAST_ROOM_KEY, JSON.stringify(visit))
-export function getLastRoom(): Visit | null {
+export function getLastRoom(): RoomRef | null {
   try {
     const v = JSON.parse(localStorage.getItem(LAST_ROOM_KEY) ?? 'null')
     return typeof v?.roomId === 'string' && typeof v?.sessionId === 'string'
@@ -68,8 +65,6 @@ export function clearLastRoom(sessionId?: string) {
   if (!sessionId || getLastRoom()?.sessionId === sessionId)
     localStorage.removeItem(LAST_ROOM_KEY)
 }
-export const roomPath = ({ roomId, sessionId }: Visit) =>
-  `/room/${roomId}?session=${sessionId}`
 
 // --- LocalStorage (Client ID) ---
 const CLIENT_ID_KEY = 'lp_client_id'
@@ -100,7 +95,9 @@ function readSession(
 }
 export function getRoomSession(roomId: string, sessionId?: string) {
   const saved = readSession(roomId)
-  return !sessionId || saved?.sessionId === sessionId ? saved?.token : undefined
+  return sessionId === undefined || saved?.sessionId === sessionId
+    ? saved?.token
+    : undefined
 }
 export function clearRoomSession(roomId: string, sessionId: string) {
   if (readSession(roomId)?.sessionId === sessionId)

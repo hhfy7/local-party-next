@@ -100,6 +100,7 @@ export interface VideoPart {
 }
 
 export interface VideoCandidate {
+  coverUrl?: string
   candidateId: string
   provider: { id: string; name: string }
   title: string
@@ -135,11 +136,17 @@ export function sameFile(
   return !!a && !!b && a.fileHash === b.fileHash && a.fileSize === b.fileSize
 }
 
+export function mediaReadiness(user: User, media: RoomMedia) {
+  if (!media.source) return 'idle'
+  if (media.source.kind === 'file')
+    return sameFile(user, media.source.file) ? 'ready' : 'unmatched'
+  return user.onlinePlayback?.revision === media.revision
+    ? user.onlinePlayback.status
+    : 'loading'
+}
+
 export function isReady(user: User, media: RoomMedia) {
-  return media.source?.kind === 'online'
-    ? user.onlinePlayback?.revision === media.revision &&
-        user.onlinePlayback.status === 'ready'
-    : sameFile(user, roomFile(media))
+  return mediaReadiness(user, media) === 'ready'
 }
 
 export interface PlaybackCommand {
@@ -257,7 +264,11 @@ export type ErrorCode =
 export type Failure = { success: false; code: ErrorCode; error: string }
 export type Reply<T extends object = Record<never, never>> =
   ({ success: true } & T) | Failure
-export type RoomReply = Reply<{ roomId: string }>
+export interface RoomRef {
+  roomId: string
+  sessionId: string
+}
+export type RoomReply = Reply<RoomRef>
 
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {

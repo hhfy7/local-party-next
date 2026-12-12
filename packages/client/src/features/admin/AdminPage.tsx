@@ -6,12 +6,8 @@ import {
   type HistoryPage,
   type LiveRoom,
 } from '@local-party/shared'
-import {
-  Brand,
-  Button,
-  ThemeControl,
-  StatusBadge,
-} from '@/components/ui/CinemaUI'
+import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
+import { Appearance } from '@/features/room/Appearance'
 import still from '@/assets/stills/afterglow.webp'
 import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
@@ -418,7 +414,7 @@ export default function AdminPage() {
       <header className="adm-between">
         <Brand />
         <div className="flex items-center gap-2">
-          <ThemeControl />
+          <Appearance showScenes={false} />
           {snapshot && (
             <Button
               variant="quiet"

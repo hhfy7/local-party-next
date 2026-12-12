@@ -25,7 +25,7 @@ import {
 import { useVideoSync } from '@/features/player/useVideoSync'
 import { useP2PManager } from '@/features/transfer/useP2PManager'
 import { useSubtitle } from '@/features/subtitle/useSubtitle'
-import { JoinModal } from '@/features/room/JoinModal'
+import { RoomEntry } from '@/features/room/RoomEntry'
 import {
   ErrorScreen,
   LoadingScreen,
@@ -33,11 +33,13 @@ import {
 } from '@/components/ui/StatusScreens'
 import { SharePicker } from '@/features/transfer/SharePicker'
 import { ShareContext } from '@/features/transfer/shareContext'
+import { StageFrame } from '@/features/player/StageFrame'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
-import { ControlIcon } from '@/components/icons/ControlIcon'
-import type { PanelTab } from '@/features/room/MobileTabs'
-import { RoomPanel } from '@/features/room/RoomPanel'
+import { SourcePicker } from '@/features/player/SourcePicker'
+import { useSourcePicker } from '@/features/player/useSourcePicker'
+import { VideoActions } from '@/features/player/VideoActions'
+import { RoomPanel, type PanelTab } from '@/features/room/RoomPanel'
 import type { ReceivedVideo } from '@/features/transfer/FileReceiver'
 
 export function RoomPage() {
@@ -57,7 +59,6 @@ export function RoomPage() {
 function RoomGate({ roomId }: { roomId: string }) {
   const navigate = useNavigate()
   const joined = useAppStore(s => s.currentUser?.roomId === roomId)
-  const connected = useAppStore(s => s.connected)
   const {
     roomError,
     isAutoJoining,
@@ -91,14 +92,14 @@ function RoomGate({ roomId }: { roomId: string }) {
     )
   if (!joined)
     return (
-      <JoinModal
-        roomId={roomId}
-        onJoin={handleJoin}
-        inviteStatus={inviteStatus}
-        error={joinError}
-        pending={joining}
-        connected={connected}
-        onBack={() => navigate('/')}
+      <RoomEntry
+        invitation={{
+          roomId,
+          onJoin: handleJoin,
+          inviteStatus,
+          error: joinError,
+          pending: joining,
+        }}
       />
     )
   return <ActiveRoom />
@@ -106,9 +107,12 @@ function RoomGate({ roomId }: { roomId: string }) {
 
 const ActiveRoom = memo(function ActiveRoom() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [tab, setTab] = useState<PanelTab>(() =>
-    window.matchMedia('(min-width: 768px)').matches ? 'chat' : 'room',
-  )
+  const [tab, setTab] = useState<PanelTab>('chat')
+  const {
+    active: picker,
+    open: openPicker,
+    close: closePicker,
+  } = useSourcePicker()
   const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
   const socket = useAppStore(s => s.socket)
   const openChat = useCallback(() => {
@@ -117,7 +121,7 @@ const ActiveRoom = memo(function ActiveRoom() {
   }, [])
   useEffect(() => {
     const incoming = () => {
-      if (window.matchMedia('(min-width: 768px)').matches) openChat()
+      openChat()
     }
     socket?.on('receive_transfer_offer', incoming)
     return () => {
@@ -242,7 +246,7 @@ const ActiveRoom = memo(function ActiveRoom() {
     const escape = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
-        !document.querySelector('dialog[open]') &&
+        !document.querySelector('dialog[open],:popover-open,.source-picker') &&
         !document.fullscreenElement
       )
         setSidebarOpen(true)
@@ -266,11 +270,10 @@ const ActiveRoom = memo(function ActiveRoom() {
     const peers = users.filter(u => u.id !== useAppStore.getState().hostId)
     if (!peers.length) return toast.error('房间里还没有其他成员')
     openChat()
-    if (peers.length === 1) p2p.actions.shareFile(fileObject, [peers[0].id])
-    else setSharing(true)
-  }, [p2p, fileObject, canShare, users, openChat])
+    setSharing(true)
+  }, [fileObject, canShare, users, openChat])
   const requestPick = () => {
-    if (p2p.actions.hasActive()) setConfirmation('pick')
+    if (p2p.actions.hasActive() || (isHost && videoUrl)) setConfirmation('pick')
     else void pickFile()
   }
   const requestLeave = () => {
@@ -290,13 +293,22 @@ const ActiveRoom = memo(function ActiveRoom() {
         VIDEO_EXTENSIONS.some(ext => name.endsWith(ext))
       ) {
         if (online && !isHost) return toast.error('只有房主可以更换在线影片')
-        if (p2p.actions.hasActive()) {
+        closePicker()
+        if (p2p.actions.hasActive() || (isHost && videoUrl)) {
           setDroppedFile(file)
           setConfirmation('drop')
         } else void setVideoFile(file)
       } else toast.error('不支持的文件格式')
     },
-    [handleUploadSubtitle, setVideoFile, p2p.actions, online, isHost],
+    [
+      handleUploadSubtitle,
+      setVideoFile,
+      p2p.actions,
+      online,
+      isHost,
+      videoUrl,
+      closePicker,
+    ],
   )
 
   const requiredVideo =
@@ -313,68 +325,64 @@ const ActiveRoom = memo(function ActiveRoom() {
         ref={layoutRef}
         className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
       >
-        <RoomHeader onLeave={requestLeave} />
-        <div
-          data-mobile-panel={tab}
-          className={`room-body relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row ${sidebarOpen ? 'sidebar-open' : ''}`}
-        >
-          <section className="cinema-main flex min-w-0 flex-col md:flex-1">
-            <div className="stage-heading" data-online={!!online}>
-              <div className="stage-filename">
-                <ControlIcon name="film" />
-                <h1 className="truncate" title={online?.title}>
-                  {online?.title || fileObject?.name || '候场'}
-                </h1>
-                {online ? (
-                  <small
-                    className="max-w-[45%] truncate"
-                    title={online.part.label}
-                  >
-                    {online.provider.name} · {online.part.label}
-                  </small>
-                ) : (
-                  fileObject && <small>{formatFileSize(fileObject.size)}</small>
-                )}
-              </div>
-              <button
-                type="button"
-                className="tool-icon"
-                aria-label={sidebarOpen ? '收起房间侧栏' : '展开房间侧栏'}
-                title={sidebarOpen ? '沉浸模式' : '退出沉浸模式'}
-                aria-expanded={sidebarOpen}
-                onClick={toggleSidebar}
-              >
-                <ControlIcon name="sidebar" />
-              </button>
-            </div>
-            <VideoStage
-              ref={videoRef}
-              videoUrl={videoUrl}
-              onlineKey={identity?.kind === 'online' ? identity.key : null}
-              streamStatus={streamStatus}
-              retryStream={retryStream}
-              requiredVideo={requiredVideo}
-              isReading={isReading}
-              verificationFraction={
-                fileObject?.size ? verifiedBytes / fileObject.size : 0
-              }
-              verificationText={
-                fileObject
-                  ? formatFileSize(verifiedBytes) +
-                    ' / ' +
-                    formatFileSize(fileObject.size)
-                  : ''
-              }
-              onCancelVerification={cancelVerification}
-              verificationFailed={verificationFailed}
-              followState={followState}
-              triggerResync={triggerResync}
-              cachedFileHandle={cachedFileHandle}
-              onRestore={restoreCachedVideo}
-              onPick={requestPick}
-              subtitle={subtitle}
-              onFileDrop={handleFileDrop}
-            />
+        <RoomHeader
+          onLeave={requestLeave}
+          sidebarOpen={sidebarOpen}
+          onToggle={toggleSidebar}
+        />
+        <div className={`room-body ${sidebarOpen ? 'sidebar-open' : ''}`}>
+          <section className="cinema-main">
+            <StageFrame onFileDrop={handleFileDrop}>
+              <VideoStage
+                ref={videoRef}
+                videoUrl={videoUrl}
+                onlineKey={identity?.kind === 'online' ? identity.key : null}
+                streamStatus={streamStatus}
+                retryStream={retryStream}
+                requiredVideo={requiredVideo}
+                isReading={isReading}
+                verificationFraction={
+                  fileObject?.size ? verifiedBytes / fileObject.size : 0
+                }
+                verificationText={
+                  fileObject
+                    ? formatFileSize(verifiedBytes) +
+                      ' / ' +
+                      formatFileSize(fileObject.size)
+                    : ''
+                }
+                onCancelVerification={cancelVerification}
+                verificationFailed={verificationFailed}
+                followState={followState}
+                triggerResync={triggerResync}
+                cachedFileHandle={cachedFileHandle}
+                onRestore={restoreCachedVideo}
+                onPick={requestPick}
+                subtitle={subtitle}
+                onLink={() => openPicker('')}
+              />
+              {picker && (
+                <SourcePicker
+                  initialLink={picker.link}
+                  revision={picker.revision}
+                  onPick={requestPick}
+                  onClose={closePicker}
+                />
+              )}
+            </StageFrame>
+            {videoUrl && !requiredVideo && (
+              <VideoActions
+                file={fileObject}
+                canShare={canShare}
+                received={isP2PVideo}
+                subtitleName={subtitle?.name ?? null}
+                onSubtitle={handleUploadSubtitle}
+                onRemoveSubtitle={removeSubtitle}
+                onChange={isHost ? () => openPicker() : requestPick}
+                onShare={share}
+                onSave={saveFile}
+              />
+            )}
           </section>
           {confirmation && (
             <Dialog
@@ -385,7 +393,18 @@ const ActiveRoom = memo(function ActiveRoom() {
               }}
             >
               <p className="mb-4">
-                当前文件分享尚未结束，此操作将取消正在进行的传输。
+                {confirmation === 'leave' ? (
+                  '当前文件分享尚未结束，此操作将取消正在进行的传输。'
+                ) : (
+                  <>
+                    {droppedFile && (
+                      <strong className="block break-all">
+                        {droppedFile.name}
+                      </strong>
+                    )}
+                    换片后将重置房间进度和字幕，结束当前分享。本地文件需单独分享给成员。
+                  </>
+                )}
               </p>
               <div className="flex gap-2">
                 <button
@@ -415,7 +434,7 @@ const ActiveRoom = memo(function ActiveRoom() {
               </div>
             </Dialog>
           )}
-          {sharing && hostFile && (
+          {sharing && hostFile && isHost && canShare && (
             <SharePicker
               users={users.filter(
                 user => user.id !== useAppStore.getState().hostId,
@@ -428,21 +447,7 @@ const ActiveRoom = memo(function ActiveRoom() {
               onCancel={() => setSharing(false)}
             />
           )}
-          <RoomPanel
-            tab={tab}
-            onTabChange={setTab}
-            open={sidebarOpen}
-            file={fileObject}
-            hasVideo={!!videoUrl}
-            canShare={canShare}
-            received={isP2PVideo}
-            subtitleName={subtitle?.name ?? null}
-            onSubtitle={handleUploadSubtitle}
-            onRemoveSubtitle={removeSubtitle}
-            onPick={requestPick}
-            onShare={share}
-            onSave={saveFile}
-          />
+          <RoomPanel tab={tab} onTabChange={setTab} open={sidebarOpen} />
         </div>
         <input
           id="hidden-file-input"

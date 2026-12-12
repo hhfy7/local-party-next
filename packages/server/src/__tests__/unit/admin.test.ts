@@ -419,7 +419,11 @@ it('同号新房不接受带原场次的普通邀请、免密邀请及重连', (
   }
   expect(socket.join).not.toHaveBeenCalled()
   join({ ...input, sessionId: next.session.id }, reply)
-  expect(reply).toHaveBeenLastCalledWith({ success: true, roomId: room.id })
+  expect(reply).toHaveBeenLastCalledWith({
+    success: true,
+    roomId: room.id,
+    sessionId: next.session.id,
+  })
   expect(socket.join).toHaveBeenCalledOnce()
 })
 

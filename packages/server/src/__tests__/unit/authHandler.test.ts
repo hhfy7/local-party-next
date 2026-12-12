@@ -71,6 +71,7 @@ describe('认证处理器', () => {
 
       expect(callbackResult?.success).toBe(true)
       expect(callbackResult?.roomId).toBeDefined()
+      expect(callbackResult?.sessionId).toMatch(/^[a-f0-9]{20}$/)
       expect(callbackResult?.roomId).toMatch(/^[A-Z0-9]{5}$/)
 
       // 验证房间已创建到存储中
@@ -91,6 +92,7 @@ describe('认证处理器', () => {
         'room_joined',
         expect.objectContaining({
           roomId: callbackResult?.roomId,
+          sessionId: callbackResult?.sessionId,
           roomName,
           hostId: mockSocket.id,
           users: expect.any(Array),
@@ -516,7 +518,11 @@ describe('认证处理器', () => {
       )
       expect(room.users).toHaveLength(0)
       join({ ...member, password: '1234' }, ack)
-      expect(ack).toHaveBeenLastCalledWith({ success: true, roomId: room.id })
+      expect(ack).toHaveBeenLastCalledWith({
+        success: true,
+        roomId: room.id,
+        sessionId: screening(room).id,
+      })
     })
 
     it('应该拒绝在黑名单中的 clientId', () => {

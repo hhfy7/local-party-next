@@ -103,13 +103,12 @@ try {
       for (const page of [host, guest])
         page.on('pageerror', e => errors.push(e.message))
       await host.goto(server.base)
-      await host.getByText('创建房间', { exact: true }).click()
       await host.getByPlaceholder('例如: Jack').fill('性能房主')
-      await host.getByRole('button', { name: '立即创建' }).click()
+      await host.getByRole('button', { name: '创建并进入' }).click()
       await host.waitForURL('**/room/*')
       await guest.goto(host.url())
       await guest.getByPlaceholder('例如: Jack').fill('性能成员')
-      await guest.getByRole('button', { name: '进入聚会' }).click()
+      await guest.getByRole('button', { name: '进入房间' }).click()
       await expect(host.getByRole('article')).toHaveCount(2)
       const hc = await hostContext.newCDPSession(host),
         gc = await guestContext.newCDPSession(guest)
@@ -174,6 +173,7 @@ try {
         v => v.getVideoPlaybackQuality().totalVideoFrames,
       )
       await host.getByRole('button', { name: '分享当前视频给成员' }).click()
+      await host.getByRole('button', { name: '邀请 1 位成员' }).click()
       const invite = guest
         .getByRole('log')
         .getByRole('region', { name: '文件传输' })
@@ -226,9 +226,11 @@ try {
         })
         chat.push(Math.round(performance.now() - start))
         if (i === 2 || i === 6) {
+          await host.getByRole('button', { name: '外观' }).click()
           await host
-            .getByRole('combobox', { name: '放映室主题' })
-            .selectOption(i === 2 ? 'dark' : 'light')
+            .getByRole('button', { name: i === 2 ? '夜场' : '日场' })
+            .click()
+          await host.keyboard.press('Escape')
           await host.getByRole('button', { name: '收起房间侧栏' }).click()
           await host.keyboard.press('Escape')
         }
@@ -284,7 +286,6 @@ try {
       const frames = probe.frames
         .slice(1)
         .map((now, i) => now - probe.frames[i])
-      await guest.getByRole('button', { name: '设置', exact: true }).click()
       await guest.locator('#hidden-file-input').setInputFiles(path)
       await expect.poll(storage, { timeout: 30_000 }).toEqual([])
       const result = {

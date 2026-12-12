@@ -99,9 +99,8 @@ try {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(server.base)
-    await page.getByText('创建房间', { exact: true }).click()
     await page.getByPlaceholder('例如: Jack').fill('性能评审')
-    await page.getByRole('button', { name: '立即创建' }).click()
+    await page.getByRole('button', { name: '创建并进入' }).click()
     await page.waitForURL('**/room/*')
     const input = page.getByPlaceholder('聊点什么...')
     for (let i = 0; i < 100; i++) {
@@ -164,8 +163,8 @@ try {
       )
       await page.waitForFunction(
         () =>
-          !document.querySelector('button[aria-label="分享当前视频给成员"]')
-            ?.disabled,
+          document.querySelector('button[aria-label="上传字幕 (CC)"]')
+            ?.disabled === false,
         null,
         { timeout: 60_000 },
       )

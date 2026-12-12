@@ -7,12 +7,38 @@ const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
+test('拖入本地视频直接打开，再次拖入须确认，取消会保留原片', async ({
+  page,
+}) => {
+  await new RoomHelper(page).createRoom('房主用户')
+  const stage = page.locator('.video-stage')
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  const picker = page.getByRole('region', { name: '选片' })
+  await picker.drop({ files: videoPath })
+  await expect(picker).toHaveCount(0)
+  const video = page.locator('video')
+  await expect(video).toHaveAttribute('src', /^blob:/)
+  await expect(page.locator('[data-frame-ready="true"]')).toBeVisible()
+  const src = await video.getAttribute('src')
+  await stage.drop({
+    files: {
+      name: '另一部.mp4',
+      mimeType: 'video/mp4',
+      buffer: await readFile(videoPath),
+    },
+  })
+  const confirm = page.getByRole('dialog', { name: '更换影片？' })
+  await expect(confirm).toContainText('另一部.mp4')
+  await confirm.getByRole('button', { name: '返回' }).click()
+  await expect(video).toHaveAttribute('src', src!)
+})
+
 test('房间名称、昵称修改和刷新在两端一致', async ({ page, browser }) => {
   await page.goto('/')
-  await page.getByText('创建房间', { exact: true }).click()
+  await page.getByRole('button', { name: /房间名和密码/ }).click()
   await page.getByLabel('你的昵称').fill('原房主')
   await page.getByLabel('房间名称').fill('夜场放映')
-  await page.getByRole('button', { name: '立即创建' }).click()
+  await page.getByRole('button', { name: '创建并进入' }).click()
   await expect(page.getByRole('heading', { name: '夜场放映' })).toBeVisible()
 
   const guest = await browser.newPage()
@@ -69,14 +95,14 @@ test('短屏成员可加入，手机可改昵称且聊天草稿保留', async ({
       mobile.getByRole('button', { name: '正在连接…' }),
     ).toBeDisabled()
     connection.resolve()
-    await mobile.getByRole('button', { name: '进入聚会' }).click()
+    await mobile.getByRole('button', { name: '进入房间' }).click()
     await mobile.setViewportSize({ width: 390, height: 844 })
     const chat = mobile
       .getByPlaceholder('聊点什么...')
       .filter({ visible: true })
     await mobile.getByRole('button', { name: '聊天', exact: true }).tap()
     await chat.fill('尚未发送的草稿')
-    await mobile.getByRole('button', { name: '设置', exact: true }).click()
+    await mobile.getByRole('button', { name: '成员', exact: true }).click()
     const edit = mobile.getByRole('button', { name: '修改昵称' })
     await expect(edit).toHaveCSS('opacity', '1')
     await edit.click()
@@ -109,7 +135,6 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
     await member.joinRoom(url, '成员', true)
     await helper.injectVideoFile(videoPath)
     await member.injectVideoFile(videoPath)
-    await host.getByRole('button', { name: '设置', exact: true }).click()
     const [chooser] = await Promise.all([
       host.waitForEvent('filechooser'),
       host.getByRole('button', { name: '上传字幕 (CC)' }).click(),

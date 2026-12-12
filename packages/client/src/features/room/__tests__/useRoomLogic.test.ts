@@ -27,7 +27,9 @@ it('连接变更时使用房间恢复凭据重入，每个新连接尝试一次'
     on: vi.fn(),
     off: vi.fn(),
     emit: vi.fn(),
-    emitWithAck: vi.fn().mockResolvedValue({ success: true, roomId }),
+    emitWithAck: vi
+      .fn()
+      .mockResolvedValue({ success: true, roomId, sessionId: 'sid' }),
     timeout: vi.fn().mockReturnThis(),
   }
   localStorage.setItem('lp_client_id', oldUser.clientId)

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
-import { getNickname, roomPath } from '@/utils/storage'
+import { getNickname } from '@/utils/storage'
+import { invitationParams, roomPath } from './roomLink'
 import { requestRoom, cancelRoomRequest } from '@/features/room/roomRequests'
 import toast from 'react-hot-toast'
 import type { Failure } from '@local-party/shared'
@@ -9,12 +10,11 @@ import type { Failure } from '@local-party/shared'
 export function useRoomLogic(roomId: string) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const expected = params.get('session') ?? undefined
+  const { sessionId: expected, token: inviteToken } = invitationParams(params)
   const sessionId = useAppStore(s =>
     s.roomId === roomId ? s.sessionId : undefined,
   )
   const closed = useAppStore(s => s.closed)
-  const inviteToken = params.get('token') || undefined
   const [rejectedInvite, setRejectedInvite] = useState<string>()
   const inviteStatus: 'none' | 'pending' | 'invalid' = !inviteToken
     ? 'none'
@@ -77,10 +77,7 @@ export function useRoomLogic(roomId: string) {
       setIsAutoJoining(false)
       setJoining(false)
       if (reply.success) {
-        navigate(
-          roomPath({ roomId, sessionId: useAppStore.getState().sessionId }),
-          { replace: true },
-        )
+        navigate(roomPath(reply), { replace: true })
         return
       }
       if (reply.code === 'session_ended') {
@@ -150,13 +147,7 @@ export function useRoomLogic(roomId: string) {
       input: { username, roomName: `${username}的房间` },
     })
     setJoining(false)
-    if (reply.success)
-      navigate(
-        roomPath({
-          roomId: reply.roomId,
-          sessionId: useAppStore.getState().sessionId,
-        }),
-      )
+    if (reply.success) navigate(roomPath(reply))
     else toast.error(reply.error || '无法创建房间')
   }
   return {

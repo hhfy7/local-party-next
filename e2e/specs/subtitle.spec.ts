@@ -108,9 +108,9 @@ test('首页晚加入取得既有字幕，房主换片自动清除旧字幕', as
     await expect(host.locator('video track')).toHaveAttribute('src', /^blob:/)
     await member.goto('/')
     await member.getByText('加入房间', { exact: true }).click()
-    await member.getByPlaceholder('例如: Rose').fill('成员')
-    await member.getByPlaceholder('输入5位代码').fill(roomId)
-    await member.getByRole('button', { name: '加入房间', exact: true }).click()
+    await member.getByPlaceholder('例如: Jack').fill('成员')
+    await member.getByPlaceholder('5 位房间号或邀请链接').fill(roomId)
+    await member.getByRole('button', { name: '进入房间', exact: true }).click()
     await expect(
       member.getByRole('textbox', { name: '聊天消息' }),
     ).toBeVisible()
