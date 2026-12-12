@@ -9,7 +9,6 @@ import { clearLastRoom, getLastRoom, getNickname } from '@/utils/storage'
 import { Appearance } from './Appearance'
 import { useScene } from './screeningScenes'
 import { parseRoomLink } from './roomLink'
-import { requestRoom } from './roomRequests'
 
 interface Invitation {
   roomId: string
@@ -21,6 +20,7 @@ interface Invitation {
 
 export function RoomEntry({ invitation }: { invitation?: Invitation }) {
   const navigate = useNavigate()
+  const requestRoom = useAppStore(s => s.requestRoom)
   const connected = useAppStore(s => s.connected)
   const scene = useScene(s => s.scene)
   const [creating, setCreating] = useState(!invitation)

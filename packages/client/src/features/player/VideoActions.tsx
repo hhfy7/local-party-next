@@ -1,4 +1,4 @@
-import { activeShareFor, isReady } from '@local-party/shared'
+import { activeShareFor, isMatched } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
@@ -38,7 +38,7 @@ export function VideoActions({
       s.users.some(
         peer =>
           peer.id !== s.hostId &&
-          !isReady(peer, s.media) &&
+          !isMatched(peer, s.media) &&
           !activeShareFor(s.messages, peer.clientId),
       ),
   )
@@ -47,9 +47,9 @@ export function VideoActions({
   return (
     <section aria-label="视频操作" className="media-tools">
       <div className="stage-filename">
-        <h1 className="truncate" title={title}>
+        <h2 className="truncate" title={title}>
           {title}
-        </h1>
+        </h2>
         <p className="text-muted truncate text-xs">
           {online
             ? online.provider.name + ' · ' + online.part.label
@@ -83,19 +83,14 @@ export function VideoActions({
         <Button
           className="share-tool"
           variant="primary"
-          aria-label="分享当前视频给成员"
+          aria-label="分享影片给成员"
           onClick={onShare}
         >
           分享影片
         </Button>
       )}
       {(host || !online) && (
-        <button
-          className="media-tool replace-tool"
-          title="更换视频"
-          aria-label="更换视频"
-          onClick={onChange}
-        >
+        <button className="media-tool replace-tool" onClick={onChange}>
           <ControlIcon name="replace" />
           换片
         </button>

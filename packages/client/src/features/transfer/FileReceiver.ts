@@ -4,6 +4,8 @@ import type { FileIdentity, TransferFileInfo } from '@local-party/shared'
 
 export const MEMORY_TRANSFER_LIMIT = 128 * 1024 ** 2
 export const RECEIVE_WINDOW = 4 * 1024 ** 2
+const ACK_BYTES = 1 * 1024 ** 2
+const ACK_INTERVAL = 150
 
 export interface ReceivedVideo {
   file: File
@@ -13,7 +15,7 @@ export interface ReceivedVideo {
 
 export interface Sink {
   append: (bytes: ArrayBuffer) => Promise<number>
-  finish: () => Promise<File>
+  finish: (onCommit: () => void) => Promise<File>
   dispose: () => Promise<void>
 }
 
@@ -120,10 +122,11 @@ async function writableSink(
       await writer.write(bytes)
       return bytes.byteLength
     },
-    async finish() {
+    async finish(onCommit) {
       // Native writable streams stage changes until close. The caller checks the digest first.
       await writer.close()
       closed = true
+      if (!cleanup) onCommit()
       return new File([await handle.getFile()], info.name, { type: info.type })
     },
     async dispose() {
@@ -135,8 +138,14 @@ async function writableSink(
   }
 }
 
+function storageErrorName(error: unknown) {
+  return error instanceof DOMException || error instanceof Error
+    ? error.name
+    : 'UnknownError'
+}
+
 function storageError(error: unknown) {
-  const name = error instanceof Error ? error.name : 'UnknownError'
+  const name = storageErrorName(error)
   if (name === 'SecurityError' || name === 'NotSupportedError')
     return new Error(
       `此页面不支持大文件暂存（${name}），请在可信 HTTPS 中打开房间，或在本机选择同一影片`,
@@ -152,7 +161,7 @@ async function temporarySink(info: TransferFileInfo, id: string) {
   try {
     return await diskSink(info, id)
   } catch (error) {
-    if (error instanceof Error && error.name === 'QuotaExceededError')
+    if (storageErrorName(error) === 'QuotaExceededError')
       throw storageError(error)
     // Some browsers have IndexedDB but no OPFS writable streams or Web Locks.
     try {
@@ -167,6 +176,15 @@ export class FileReceiver {
   private processed = 0
   private received = 0
   private handedOff = false
+  private cleanup?: Promise<void>
+  private queued = 0
+  private writing = Promise.resolve()
+  private progressTimer?: ReturnType<typeof setTimeout>
+  private lastAckAt = 0
+  private acknowledged = 0
+  firstChunk?: number
+  committing = false
+  committed = false
 
   private constructor(
     private info: TransferFileInfo,
@@ -197,6 +215,69 @@ export class FileReceiver {
     return this.received
   }
 
+  get allQueued() {
+    return this.queued === this.info.size
+  }
+
+  get whenIdle() {
+    return this.writing
+  }
+
+  // Queue and window apply to the bytes accepted from the ordered channel.
+  // Acknowledgements only cover bytes the storage backend has actually written.
+  enqueue(
+    chunk: unknown,
+    onVerifying: () => void,
+    onWritten: (video?: ReceivedVideo) => void,
+    onFailure: (reason: string) => void,
+  ) {
+    if (!(chunk instanceof ArrayBuffer || chunk instanceof Blob))
+      return onFailure('收到非二进制分片，请重新分享')
+    const length = chunk instanceof Blob ? chunk.size : chunk.byteLength
+    this.firstChunk ??= length
+    if (!length) return onFailure('收到空分片，请重新分享')
+    if (this.queued - this.received + length > RECEIVE_WINDOW)
+      return onFailure('未写入的分片超过接收窗口，请重新分享')
+    if (this.queued + length > this.info.size)
+      return onFailure('收到的字节超过声明的文件大小，请重新分享')
+    this.queued += length
+    this.writing = this.writing.then(async () => {
+      try {
+        if (this.signal?.aborted) return
+        const data = chunk instanceof Blob ? await chunk.arrayBuffer() : chunk
+        this.signal?.throwIfAborted()
+        const video = await this.append(data, onVerifying)
+        if (!this.signal?.aborted) onWritten(video)
+        else if (video) await video.release()
+      } catch (error) {
+        if (!this.signal?.aborted)
+          onFailure(error instanceof Error ? error.message : '接收文件失败')
+      }
+    })
+  }
+
+  acknowledge(send: (bytes: number) => void) {
+    if (this.received <= this.acknowledged) return
+    const flush = () => {
+      this.progressTimer = undefined
+      if (this.signal?.aborted || this.received <= this.acknowledged) return
+      this.acknowledged = this.received
+      this.lastAckAt = performance.now()
+      send(this.acknowledged)
+    }
+    const elapsed = performance.now() - this.lastAckAt
+    if (
+      !this.acknowledged ||
+      this.received - this.acknowledged >= ACK_BYTES ||
+      elapsed >= ACK_INTERVAL
+    ) {
+      clearTimeout(this.progressTimer)
+      flush()
+    } else if (!this.progressTimer) {
+      this.progressTimer = setTimeout(flush, ACK_INTERVAL - elapsed)
+    }
+  }
+
   async append(
     chunk: ArrayBuffer,
     onVerifying?: () => void,
@@ -217,23 +298,36 @@ export class FileReceiver {
     this.hash.update(new Uint8Array(chunk))
     this.processed += chunk.byteLength
     if (this.processed !== this.info.size) return
+    clearTimeout(this.progressTimer)
     onVerifying?.()
     const sha256 = this.hash.digest()
     if (sha256 !== this.info.sha256) throw new Error('视频校验失败，请重新分享')
-    const file = await this.sink.finish().catch(error => {
+    this.committing = true
+    let file: File
+    try {
+      file = await this.sink.finish(() => {
+        this.committed = true
+      })
+    } catch (error) {
       throw storageError(error)
-    })
+    } finally {
+      this.committing = false
+    }
     if (file.size !== this.info.size)
       throw new Error('临时文件写入不完整，请检查接收设备空间后重新分享')
     this.handedOff = true
     return {
       file,
       identity: { fileName: file.name, fileSize: file.size, fileHash: sha256 },
-      release: () => this.sink.dispose(),
+      release: this.release,
     }
   }
 
+  private release = () => (this.cleanup ??= this.sink.dispose())
+
   async dispose() {
-    if (!this.handedOff) await this.sink.dispose()
+    clearTimeout(this.progressTimer)
+    await this.writing
+    if (!this.handedOff) await this.release()
   }
 }

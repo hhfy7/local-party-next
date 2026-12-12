@@ -1,4 +1,11 @@
-import { test, expect, type BrowserContext } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import {
+  test,
+  expect,
+  type BrowserContext,
+  type WebSocketRoute,
+} from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 import { fileURLToPath } from 'node:url'
 
@@ -38,7 +45,7 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     await expect(extra.page.getByRole('alert')).toContainText('上限7人')
     const matched = members[2]
     await matched.injectVideoFile(file)
-    await expect(host.page.getByText('2/7 就绪')).toBeVisible()
+    await expect(host.page.getByText('2/7 可播放')).toBeVisible()
     const subtitle = {
       name: 'sample.vtt',
       mimeType: 'text/vtt',
@@ -178,5 +185,152 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，主动本地观看�
       .toBeGreaterThan(12)
   } finally {
     await Promise.all([host.page.close(), guest.page.close()])
+  }
+})
+
+test('P1-01 / P1-02 四方核对误选文件不进入广播、快照，接任重连也不发布', async ({
+  browser,
+}) => {
+  test.setTimeout(60_000)
+  const contexts: BrowserContext[] = []
+  const packets = new Map<string, string[]>()
+  const connections: WebSocketRoute[] = []
+  async function open(name: string) {
+    const context = await browser.newContext()
+    contexts.push(context)
+    const page = await context.newPage()
+    const messages: string[] = []
+    packets.set(name, messages)
+    // Socket.IO may return the first snapshot on the polling transport.
+    page.on('response', async response => {
+      if (
+        response.url().includes('transport=polling') &&
+        response.request().method() === 'GET' &&
+        response.ok()
+      )
+        messages.push(await response.text())
+    })
+    await page.routeWebSocket(/\/socket\.io\//, client => {
+      const upstream = client.connectToServer()
+      if (name === '乙') connections.push(client, upstream)
+      upstream.onMessage(data => {
+        messages.push(String(data))
+        client.send(data)
+      })
+    })
+    return new RoomHelper(page)
+  }
+  try {
+    const a = await open('甲')
+    const { url } = await a.createRoom('甲')
+    await a.injectVideoFile(file)
+    const b = await open('乙')
+    const c = await open('丙')
+    await b.joinRoom(url, '乙', true)
+    await c.joinRoom(url, '丙', true)
+    await expect(
+      c.page.getByText('small-video.mp4', { exact: false }).first(),
+    ).toBeVisible()
+    const buffer = Buffer.concat([
+      await readFile(file),
+      Buffer.from([0, 0, 0, 9, 102, 114, 101, 101, 1]),
+    ])
+    const name = 'private-selection.mp4'
+    await b.page
+      .locator('#hidden-file-input')
+      .setInputFiles({ name, mimeType: 'video/mp4', buffer })
+    await expect(
+      b.page.getByRole('heading', { name: '与房主匹配影片' }),
+    ).toBeVisible()
+    await expect(b.page.locator('video')).toHaveJSProperty('paused', true)
+    const d = await open('丁')
+    await d.joinRoom(url, '丁', true)
+    await expect(d.page.getByRole('article')).toHaveCount(4)
+    await d.page.getByRole('button', { name: '离开房间' }).click()
+    await expect(a.page.getByRole('article')).toHaveCount(3)
+    const digest = createHash('sha256').update(buffer).digest('hex')
+    for (const [key, peer] of [
+      ['甲', a],
+      ['丙', c],
+      ['丁', d],
+    ] as const) {
+      const data = packets.get(key)?.join('\n') ?? ''
+      expect(data).toContain('small-video.mp4')
+      expect.soft(data.includes(name), key + ' 收到私有文件名').toBe(false)
+      expect.soft(data.includes(digest), key + ' 收到私有摘要').toBe(false)
+      expect
+        .soft(
+          data.includes('"fileSize":' + buffer.length),
+          key + ' 收到私有大小',
+        )
+        .toBe(false)
+      await expect.soft(peer.page.getByTitle(new RegExp(name))).toHaveCount(0)
+    }
+    await a.page.getByRole('button', { name: '离开房间' }).click()
+    await expect(c.page.getByRole('article', { name: '乙' })).toContainText(
+      '房主',
+    )
+    await expect(
+      c.page.getByRole('heading', { name: '等待房主选片' }),
+    ).toBeVisible()
+    await Promise.all(connections.slice(0, 2).map(socket => socket.close()))
+    await expect.poll(() => connections.length).toBeGreaterThanOrEqual(4)
+    await expect(c.page.getByRole('article', { name: '乙' })).toContainText(
+      '房主',
+    )
+    await b.page.getByRole('textbox', { name: '聊天消息' }).fill('重入完成')
+    await b.page.getByRole('button', { name: '发送消息' }).click()
+    await expect(c.page.getByText('重入完成')).toBeVisible()
+    await expect(
+      c.page.getByRole('heading', { name: '等待房主选片' }),
+    ).toBeVisible()
+    expect(packets.get('丙')?.join('\n').includes(name)).toBe(false)
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
+test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可播放成员', async ({
+  browser,
+}) => {
+  const peers = await Promise.all(
+    ['甲', '乙', '丙'].map(async () => new RoomHelper(await browser.newPage())),
+  )
+  const [host, first, next] = peers
+  try {
+    const { url } = await host.createRoom('甲')
+    await host.injectVideoFile(file)
+    for (const [peer, name] of [
+      [first, '乙'],
+      [next, '丙'],
+    ] as const) {
+      await peer.joinRoom(url, name, true)
+      await peer.injectVideoFile(file)
+    }
+    await expect(host.page.getByText('3/3 可播放')).toBeVisible()
+    await host.page.locator('video').evaluate((v: HTMLVideoElement) => v.play())
+    const firstVideo = first.page.locator('video')
+    await expect(firstVideo).toHaveJSProperty('paused', false)
+    await firstVideo.evaluate((v: HTMLVideoElement) => v.pause())
+    const card = host.page.getByRole('article', { name: '乙' })
+    await expect(card).toContainText('本地观看')
+    await expect(host.page.getByText('3/3 可播放')).toBeVisible()
+    await firstVideo.evaluate(v => {
+      Object.defineProperty(v, 'error', { value: { code: 3 } })
+      v.dispatchEvent(new Event('error'))
+    })
+    await expect(card).toContainText('加载异常')
+    await expect(host.page.getByText('2/3 可播放')).toBeVisible()
+    await expect(
+      host.page.getByRole('button', { name: /分享影片/ }),
+    ).toHaveCount(0)
+    await expect(next.page.locator('video')).toHaveJSProperty('paused', false)
+    await host.page.getByRole('button', { name: '离开房间' }).click()
+    await expect(next.page.getByRole('article', { name: '丙' })).toContainText(
+      '房主',
+    )
+    await expect(next.page.locator('video')).toHaveJSProperty('paused', true)
+  } finally {
+    await Promise.all(peers.map(peer => peer.page.close()))
   }
 })

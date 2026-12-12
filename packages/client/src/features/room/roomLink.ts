@@ -1,3 +1,9 @@
+// Fragments stay in the browser, outside request paths and Referer headers.
+export function invitationToken(hash: string) {
+  if (!hash.startsWith('#token=')) return
+  return new URLSearchParams(hash.slice(1)).get('token') || undefined
+}
+
 export function parseRoomLink(value: string) {
   const input = value.trim()
   if (/^[a-z0-9]{5}$/i.test(input)) return { roomId: input.toUpperCase() }
@@ -11,7 +17,7 @@ export function parseRoomLink(value: string) {
     if (url.origin === location.origin && !url.username && !url.password && id)
       return {
         roomId: id.toUpperCase(),
-        token: url.searchParams.get('token') || undefined,
+        token: invitationToken(url.hash),
       }
   } catch {
     // Incomplete links are expected while typing.

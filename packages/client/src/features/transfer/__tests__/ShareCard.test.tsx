@@ -1,10 +1,17 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createStore } from 'zustand'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { useAppStore } from '@/stores/useAppStore'
+import { emptyMedia } from '@local-party/shared'
+import { SharePicker } from '../SharePicker'
 import type { ShareMessage } from '@local-party/shared'
 import { ShareCard } from '../ShareCard'
 import { ShareContext } from '../shareContext'
 import type { TransferView } from '../TransferSession'
+
+vi.mock('@/components/ui/Dialog', () => ({
+  Dialog: ({ children }: { children: React.ReactNode }) => children,
+}))
 
 const message: ShareMessage = {
   id: 'card',
@@ -33,7 +40,7 @@ const view: TransferView = {
     sha256: 'a'.repeat(64),
   },
 }
-function setup(views: TransferView[]) {
+function setup(views: TransferView[], size = message.size) {
   const actions = {
     shareFile: vi.fn(),
     acceptTransfer: vi.fn(),
@@ -50,12 +57,13 @@ function setup(views: TransferView[]) {
   }
   const card = (state: ShareMessage['state']) => (
     <ShareContext.Provider value={context}>
-      <ShareCard message={{ ...message, state }} time="12:00:00" />
+      <ShareCard message={{ ...message, state, size }} time="12:00:00" />
     </ShareContext.Provider>
   )
   const { rerender } = render(card(message.state))
   return {
     actions,
+    retry: context.retry,
     update: (state: ShareMessage['state']) => rerender(card(state)),
   }
 }
@@ -82,4 +90,135 @@ it('旁观成员可以查看分享，但只有双方拥有传输操作和字节�
   expect(screen.queryByRole('progressbar')).toBeNull()
   update({ status: 'rejected' })
   expect(screen.getByRole('status')).toHaveTextContent('分享已被拒绝')
+})
+
+it('P1-07 重连收到房间失败卡，仍提示本机已保存且可自行打开', () => {
+  const { update } = setup([
+    {
+      ...view,
+      phase: 'saved',
+      reason: '本机已保存，房间未确认接收。可自行打开已保存的文件。',
+    },
+  ])
+  update({ status: 'failed', reason: '对方已离开，请重新分享' })
+  expect(screen.getByRole('status')).toHaveTextContent('本机已保存')
+  expect(screen.getByRole('region')).toHaveTextContent('可自行打开')
+  expect(screen.getByRole('region')).not.toHaveTextContent('重新分享')
+  expect(screen.queryByRole('button')).toBeNull()
+})
+it('P2-04 分享卡可访问名包含接收者与时间', () => {
+  setup([view])
+  expect(
+    screen.getByRole('region', { name: /文件传输.*苏.*12:00:00/ }),
+  ).toBeVisible()
+})
+
+afterEach(() => {
+  act(() => useAppStore.setState(useAppStore.getInitialState(), true))
+  vi.unstubAllGlobals()
+})
+
+it('P1-03 大文件保留接受、拒绝及选择保存位置，低空间提示不阻断操作', async () => {
+  vi.stubGlobal('navigator', {
+    storage: { estimate: async () => ({ quota: 1024, usage: 0 }) },
+  })
+  vi.stubGlobal('showSaveFilePicker', vi.fn())
+  const { actions, update } = setup(
+    [{ ...view, phase: 'invited', reason: '上次选择被拒绝' }],
+    129 * 1024 ** 2,
+  )
+  update({ status: 'offered' })
+  expect(await screen.findByText(/浏览器估计可用 1 KB/)).toBeVisible()
+  expect(screen.getByRole('alert')).toHaveTextContent('上次选择被拒绝')
+  for (const name of ['接受', '选择保存位置并接收', '拒绝'])
+    fireEvent.click(screen.getByRole('button', { name }))
+  expect(actions.acceptTransfer.mock.calls).toEqual([
+    ['session'],
+    ['session', true],
+  ])
+  expect(actions.rejectTransfer).toHaveBeenCalledExactlyOnceWith('session')
+})
+
+const identity = {
+  fileName: 'movie.mp4',
+  fileSize: 100,
+  fileHash: 'a'.repeat(64),
+}
+const host = {
+  roomId: 'room',
+  username: '房主',
+  clientId: 'owner',
+  id: 'socket',
+}
+const guest = { ...host, id: 'guest-socket', clientId: 'guest', username: '苏' }
+const media = {
+  ...emptyMedia(1),
+  source: { kind: 'file' as const, file: identity },
+}
+
+it('A4 复制诊断时只使用房间记录，重试定位当前连接，成员匹配后停止重试', async () => {
+  const writeText = vi.fn(async () => {})
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  useAppStore.setState({
+    hostId: host.id,
+    currentUser: host,
+    connected: true,
+    users: [host, guest],
+    media,
+  })
+  const { update, retry } = setup([])
+  update({ status: 'failed', reason: '连接失败', details: '已确认 0 B' })
+  fireEvent.click(screen.getByText('传输详情'))
+  fireEvent.click(screen.getByText('复制详情'))
+  expect(await screen.findByText('已复制')).toBeVisible()
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('连接失败\n已确认 0 B')
+  fireEvent.click(screen.getByText('重新分享当前视频'))
+  expect(retry).toHaveBeenCalledExactlyOnceWith(guest.id)
+  act(() =>
+    useAppStore.setState({
+      users: [host, { ...guest, matchedRevision: 1, playbackStatus: 'failed' }],
+    }),
+  )
+  expect(screen.queryByText('重新分享当前视频')).toBeNull()
+})
+
+it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发独立计算', () => {
+  useAppStore.setState({ messages: [message], media })
+  const users = [
+    guest,
+    {
+      ...guest,
+      id: 'other',
+      clientId: 'other',
+      username: '白',
+      matchedRevision: 1,
+      playbackStatus: 'failed' as const,
+    },
+    ...['甲', '乙', '丙'].map(id => ({
+      ...guest,
+      id,
+      clientId: id,
+      username: id,
+    })),
+  ]
+  const onShare = vi.fn()
+  const { unmount } = render(
+    <SharePicker
+      users={users}
+      file={identity}
+      onShare={onShare}
+      onCancel={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('已有邀请')).toBeVisible()
+  expect(screen.getByText('已匹配')).toBeVisible()
+  expect(screen.getByRole('button', { name: '邀请 0 位成员' })).toBeDisabled()
+  for (const id of ['甲', '乙'])
+    fireEvent.click(screen.getByRole('checkbox', { name: '邀请 ' + id }))
+  expect(screen.getByRole('checkbox', { name: '邀请 丙' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: '邀请 乙' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '邀请 丙' }))
+  fireEvent.click(screen.getByRole('button', { name: '邀请 2 位成员' }))
+  expect(onShare).toHaveBeenCalledExactlyOnceWith(['甲', '丙'])
+  unmount()
 })

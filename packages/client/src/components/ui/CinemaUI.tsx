@@ -2,7 +2,11 @@ import { type ComponentProps, type ReactNode } from 'react'
 
 export function Brand() {
   return (
-    <div className="cinema-brand" aria-label="Local Party · Private Cinema">
+    <div
+      className="cinema-brand"
+      role="img"
+      aria-label="Local Party · Private Cinema"
+    >
       <span className="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 32 32" fill="none">
           <path d="M3 8h11l-4 16H0L3 8Z" fill="#D78450" />

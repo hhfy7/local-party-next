@@ -172,13 +172,13 @@ test('首页切换候场画面，选择随本标签进入放映室，选片后�
   await helper.injectVideoFile(videoPath)
   await expect(page.locator('.lobby-still')).toHaveCount(0)
   await expect(
-    page.getByRole('button', { name: '更换视频', exact: true }),
+    page.getByRole('button', { name: '换片', exact: true }),
   ).toHaveCount(1)
   await expect(
-    page.getByRole('button', { name: '分享当前视频给成员' }),
+    page.getByRole('button', { name: '分享影片给成员' }),
   ).toHaveCount(0)
   await expect(
-    page.locator('.cinema-main').getByRole('button', { name: '更换视频' }),
+    page.locator('.cinema-main').getByRole('button', { name: '换片' }),
   ).toHaveCount(1)
 })
 
@@ -230,6 +230,6 @@ test('编辑昵称时改变布局，草稿与保存操作仍可用', async ({ pa
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(field).toHaveValue('新昵称')
   await page.getByRole('button', { name: '保存昵称' }).click()
-  await page.getByRole('button', { name: '成员', exact: true }).click()
+  await page.getByRole('button', { name: /^成员 · \d+$/ }).click()
   await expect(page.getByRole('article', { name: '新昵称' })).toBeVisible()
 })

@@ -13,7 +13,7 @@ export default defineConfig(
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2020,
-      globals: globals.browser,
+      globals: {},
     },
     plugins: {
       'react-hooks': reactHooks,
@@ -27,6 +27,27 @@ export default defineConfig(
       ],
       '@typescript-eslint/no-unused-vars': 'warn',
     },
+  },
+  {
+    files: ['packages/client/src/**/*.{ts,tsx}', 'e2e/**/*.ts'],
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    files: [
+      'packages/server/**/*.ts',
+      'packages/client/*.config.ts',
+      'playwright.config.ts',
+    ],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['**/*.mjs', 'packages/client/scripts/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['e2e/{smoke,benchmarks}/**/*.mjs'],
+    languageOptions: { globals: globals.browser },
   },
   // 测试文件专用配置
   {

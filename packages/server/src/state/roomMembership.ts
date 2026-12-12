@@ -1,4 +1,6 @@
-import { isReady } from '@local-party/shared'
+import type { RoomState } from './RoomState'
+import { publicUser } from './publicUser'
+import { canPlay, isMatched } from '@local-party/shared'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -52,37 +54,53 @@ export function leaveRoom(
       roomStore.scheduleCleanup(room.id)
       return
     }
-    const matching = current.users.find(user => isReady(user, current.media))
-    const host = matching ?? current.users[0]
-    current.hostId = host.id
-    current.hostMemberId = host.clientId
-    if (matching && current.media.playback) {
-      const revision = current.media.revision + 1
-      if (current.stream) delete current.stream.pending
-      current.media = {
-        ...current.media,
-        revision,
-        playback: {
-          ...current.media.playback,
-          revision,
-          sequence: 0,
-          state: 'paused',
-          kind: 'restore',
-          sampledAt: Date.now(),
-        },
-      }
-    } else resetMedia(current, null)
-    io.to(current.id).emit('host_updated', host.id)
-    io.to(current.id).emit('media_updated', snapshotMedia(current))
-    appendMessage(io, current, {
-      type: 'system',
-      kind: 'host',
-      content: `房主已移交给 ${host.username}`,
-    })
+    promoteHost(io, current)
   }
   const timer = setTimeout(promote, permanent ? 0 : HOST_RECOVERY_MS)
   hostTransferTimers.set(room.id, {
     timer,
     expectedHostClientId: member.clientId,
+  })
+}
+
+export function promoteHost(io: RoomServer, current: RoomState) {
+  const confirmed = current.users.filter(member => !member.awaitingReceipt)
+  if (!confirmed.length) {
+    // Only provisional seats remain. Receipt commits resume the transfer,
+    // while expiring the last provisional seat schedules normal cleanup.
+    current.hostId = ''
+    return
+  }
+  const matching = confirmed.find(user => canPlay(user, current.media))
+  const host = matching ?? confirmed[0]
+  current.hostId = host.id
+  current.hostMemberId = host.clientId
+  if (matching && current.media.playback) {
+    const revision = current.media.revision + 1
+    for (const user of current.users) {
+      if (isMatched(user, current.media)) user.matchedRevision = revision
+    }
+    if (current.stream) delete current.stream.pending
+    current.media = {
+      ...current.media,
+      revision,
+      playback: {
+        ...current.media.playback,
+        revision,
+        sequence: 0,
+        state: 'paused',
+        kind: 'restore',
+        sampledAt: Date.now(),
+      },
+    }
+  } else resetMedia(current, null)
+  io.to(current.id).emit('host_updated', host.id)
+  io.to(current.id).emit('media_updated', snapshotMedia(current))
+  for (const user of current.users)
+    io.to(current.id).emit('user_updated', publicUser(user))
+  appendMessage(io, current, {
+    type: 'system',
+    kind: 'host',
+    content: `房主已移交给 ${host.username}`,
   })
 }

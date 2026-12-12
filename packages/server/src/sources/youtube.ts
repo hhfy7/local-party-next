@@ -27,6 +27,7 @@ function previewUrl(id: string, value?: string) {
     url.pathname.startsWith('/vi/' + id + '/')
   )
     return url.href
+  return undefined
 }
 
 // YouTube returns ISO 8601 durations, including day components for long VODs.

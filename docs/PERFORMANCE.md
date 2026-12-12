@@ -1,6 +1,6 @@
 # 性能与动效
 
-性能的首要目标是交互没有无关工作，不是把所有动画时间缩短。
+优先减少交互中不必要的渲染、读取和布局计算。
 
 ## 约束
 
@@ -30,7 +30,59 @@ pnpm perf:room
 
 大文件使用合法 MP4 free box 扩体积，用于 I/O 与身份计算基准，不代表 4K 解码速度。数字与设备、浏览器、CPU 节流和缓存有关；单次结果用于定位，稳定 P95 应重复测量 5–10 次并记录环境。结构性不变量由 E2E 自动断言。
 
-## 当前实测
+## 2026-12-12 工程复测方法
+
+在同一机器、同一浏览器、相同 CPU 与网络设置下串行执行。用未改动版本和当前版本各自的生产包，保存全部数据。若需复测早期版本，先单独保存当时的构建产物，在该目录使用本次的探针及 fixtures。仅在测试网络实际需要时设置 `P2P_ALL_INTERFACES=1`，见[测试说明](TESTING.md)。下面以 macOS 为例。
+
+```bash
+mkdir -p /private/tmp/codex
+export WORK="$(mktemp -d /private/tmp/codex/local-party-perf.XXXXXXXX)"
+export TMPDIR="$WORK/"
+pnpm build
+PERF_REPEATS=5 PERF_OUTPUT="$WORK/room.json" pnpm perf:room
+PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/reduce.json" pnpm perf:room
+SYNC_OUTPUT="$WORK/sync.json" pnpm perf:sync
+SYNC_MODE=none SYNC_CASE=hostUp SYNC_RATE=2 SYNC_OUTPUT="$WORK/none.json" pnpm perf:sync
+SYNC_MODE=rtt SYNC_CASE=hostUp SYNC_RATE=2 SYNC_OUTPUT="$WORK/rtt.json" pnpm perf:sync
+PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/opening.json" pnpm perf:opening
+PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/combined.json" pnpm perf:combined
+PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/matrix.json" pnpm perf:combined
+```
+
+- [同步](../e2e/benchmarks/sync.mjs)从双端第 2 秒暂停开始，按 WebSocket 消息方向注入正常、房主上行 150 ms、成员下行 150 ms、各方向 75 ms、抖动后恢复五种条件。1× 和 2× 各跑，房主上行 2× 默认十场。成员开播即开始记录，每约 400 ms 一次，共 16 点，预先固定第 5–16 点为稳态。每个时间点的 timeline 记录发令后的经过时间、房主进度和成员进度，单位均为毫秒。任一媒体时钟在采样期间推进不足期望值的一半时保留原数据并报错。另记开播时差、额外定位次数和跳到 5 秒后连续两次偏差不超过 250 ms 所需时间。2 秒内未观察到收敛记 null。none 去掉房主采样，rtt 替换为最近往返时间的一半，measured 保留真实上报。不能从往返时间精确反推单程。
+- [开场](../e2e/benchmarks/opening.mjs)分别测试两端各开同片、真实 DataChannel 传片和受控哔哩哔哩点播，均使用同一工程 MP4。每条路径测试首次进入和成员刷新。entryMs 从访客导航计至聊天框出现，continuousMs 从聊天框出现计至愿意跟随的两端连续播放五秒。播放、缓冲、暂停和定位事件决定连续区间。同步记录两端媒体时钟的实际推进，5 秒内任一端少于 4.75 秒会报错。另记失败、手动开播、发起传输次数、退出和房间是否重建。可设 `PERF_OPENING_ROUTE=local`、`transfer` 或 `online` 单独复测。失败样本记录两端可播状态、传输阶段、媒体事件与 readyState。
+- [组合](../e2e/benchmarks/combined-load.mjs)常规四组包含 1080p/132 MiB、4K/516 MiB 和两个 4K 受限组。独立矩阵的 normal、cpu、network、dual 均为 1080p/132 MiB。可用逗号组合，1 表示全部。dual 为两位接收者同时接收，吞吐为合计。完成断言等待 420 秒，产品无进展判定仍为 60 秒。存储只统计完整交付后 OPFS 的文件字节，JS heap 仅是采样值。
+- [Worker](../packages/client/src/features/player/videoIdentity.worker.ts)对照在独立源码副本更改 chunkSize 时保持通知字节间隔不变，再单独调通知间隔。直传确认对照只改 [FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 的 ACK_BYTES，重新构建，窗口、发送队列及计时上限不变。实验配置不进入产品开关。
+
+重做同机旧版对照时，先在单独目录安装当时的锁文件、构建原应用，再复用本次探针。下面的命令只向新建的临时目录写入旧版文件，不切换工作区分支。Linux 可将临时目录建在相应的系统临时路径下。
+
+```bash
+mkdir "$WORK/before"
+git archive 9df7caf | tar -x -C "$WORK/before"
+cp e2e/benchmarks/{sync,room-performance,opening,combined-load}.mjs "$WORK/before/e2e/benchmarks/"
+cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
+(
+  cd "$WORK/before"
+  pnpm install --frozen-lockfile
+  GIT_COMMIT_HASH=9df7cafaef7e00b7c426ae473d63df64561776ce GIT_HAS_CHANGES=false pnpm build
+  SYNC_OUTPUT="$WORK/before-sync.json" node e2e/benchmarks/sync.mjs
+  PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-room.json" pnpm perf:room
+  PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-reduce.json" pnpm perf:room
+  PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/before-opening.json" node e2e/benchmarks/opening.mjs
+  PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/before-combined.json" pnpm perf:combined
+  PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/before-matrix.json" pnpm perf:combined
+)
+```
+
+单变量比较在本次实现的临时副本中做，每次只改表中所列常量，运行 `pnpm --filter @local-party/client build` 后执行相应实验并单独保存结果。
+
+| 实验 | 常量 | 命令 |
+| --- | --- | --- |
+| 分块 | Worker 的 `chunkSize` 从 4 MiB 改到 8 MiB，同时将进度取模值设为 `chunkSize * 4`，保持每 32 MiB 通知 | `PERF_REPEATS=5 PERF_OUTPUT="$WORK/worker8.json" pnpm perf:room` |
+| 进度 | 从原版 4 MiB 分块开始，只将进度取模值设为 `chunkSize * 16` | `PERF_REPEATS=5 PERF_OUTPUT="$WORK/progress64.json" pnpm perf:room` |
+| 写入确认 | 恢复原版 Worker，接收器的 `ACK_BYTES` 分别用 `Infinity`、`1024 ** 2`、`2 * 1024 ** 2`，每轮令 `N` 对应 0、1、2 | `PERF_TRANSFER_MATRIX=normal,dual,cpu,normal,dual,cpu,normal,dual,cpu PERF_COMBINED_OUTPUT="$WORK/ack$N.json" pnpm perf:combined` |
+
+## 早期实测
 
 生产探针升级前后均采样 5 次。基线源码为 `6c456b8`，升级版为五阶段品质升级的性能实现。环境：Linux，AMD EPYC 9V74（环境可见 5 个逻辑 CPU、18 GiB RAM），Node 24.22.3，Chromium 156.0.8078.79，1440×900，CPU 模拟 4 倍降速。表为每种条件的五次中位数，保留原始一轮历史性能约束，不把峰值误当作稳定帧率。
 

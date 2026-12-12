@@ -188,6 +188,8 @@ export function SourcePicker({
         partId: part.id,
         revision,
       })
+      // The media broadcast can retire this panel before its acknowledgement.
+      if (!panel.current) return
       if (result.success) onClose()
       else {
         if (result.code === 'invalid_media') setCandidate(undefined)

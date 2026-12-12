@@ -1,106 +1,60 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
-import { useAppStore } from '@/stores/useAppStore'
-import { getNickname, clearLastRoom } from '@/utils/storage'
-import { requestRoom, cancelRoomRequest } from '@/features/room/roomRequests'
-import toast from 'react-hot-toast'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import type { Failure } from '@local-party/shared'
+import toast from 'react-hot-toast'
+import { useAppStore } from '@/stores/useAppStore'
+import { getNickname } from '@/utils/storage'
+import { invitationToken } from './roomLink'
 
 export function useRoomLogic(roomId: string) {
   const navigate = useNavigate()
-  const [params] = useSearchParams()
-  const inviteToken = params.get('token') || undefined
+  const inviteToken = invitationToken(useLocation().hash)
+  const connect = useAppStore(s => s.connect)
+  const visitRoom = useAppStore(s => s.visitRoom)
+  const requestRoom = useAppStore(s => s.requestRoom)
+  const kicked = useAppStore(s => s.kicked)
+  const isAutoJoining = useAppStore(s => s.autoJoining)
+  const autoError = useAppStore(s => s.autoError)
+  const [failure, setFailure] = useState<Failure | null>(null)
   const [rejectedInvite, setRejectedInvite] = useState<string>()
+  const [joining, setJoining] = useState(false)
+  const error = failure ?? autoError
   const inviteStatus: 'none' | 'pending' | 'invalid' = !inviteToken
     ? 'none'
-    : inviteToken === rejectedInvite
+    : inviteToken === rejectedInvite || autoError?.code === 'invalid_invite'
       ? 'invalid'
       : 'pending'
-  const socket = useAppStore(s => s.socket)
-  const connect = useAppStore(s => s.connect)
-  const connected = useAppStore(s => s.connected)
-  const currentUser = useAppStore(s => s.currentUser)
-  const leaveRoom = useAppStore(s => s.leaveRoom)
-  const [roomError, setRoomError] = useState<Failure | null>(null)
-  const [joinError, setJoinError] = useState('')
-  const [joining, setJoining] = useState(false)
-  const [isAutoJoining, setIsAutoJoining] = useState(
-    () => !!getNickname() && !useAppStore.getState().currentUser,
-  )
-  const attempted = useRef<string | undefined>(undefined)
-  const request = useRef(0)
 
   useEffect(() => {
     connect()
-  }, [connect])
+    return visitRoom(roomId, inviteToken)
+  }, [connect, visitRoom, roomId, inviteToken])
   useEffect(() => {
-    if (!socket) return
-    const kicked = (reason: string) => {
-      request.current++
-      toast.error(reason, { duration: 5000 })
-      clearLastRoom()
-      navigate('/')
-    }
-    socket.on('kicked', kicked)
-    const invalidate = () => {
-      request.current++
-    }
-    return () => {
-      socket.off('kicked', kicked)
-      invalidate()
-      cancelRoomRequest()
-    }
-  }, [socket, navigate])
+    if (!kicked) return
+    toast.error(kicked, { duration: 5000 })
+    navigate('/')
+  }, [kicked, navigate])
 
-  const join = useCallback(
-    async (username: string, password?: string, auto = false) => {
-      const generation = ++request.current
-      const reply = await requestRoom({
-        kind: 'join',
-        input: {
-          username,
-          roomId,
-          password,
-          token:
-            password === undefined && inviteStatus === 'pending'
-              ? inviteToken
-              : undefined,
-        },
-      })
-      if (generation !== request.current) return
-      setIsAutoJoining(false)
-      setJoining(false)
-      if (reply.success) return
-      if (auto) leaveRoom()
-      if (reply.code === 'invalid_invite') setRejectedInvite(inviteToken)
-      else if (reply.code === 'room_missing') setRoomError(reply)
-      else setJoinError(reply.error || '无法加入房间')
-    },
-    [roomId, inviteToken, inviteStatus, leaveRoom],
-  )
-
-  useEffect(() => {
-    if (
-      !socket ||
-      !connected ||
-      !socket.id ||
-      attempted.current === socket.id ||
-      (currentUser?.id === socket.id && currentUser.roomId === roomId)
-    )
-      return
-    const username = currentUser?.username || getNickname()
-    if (!username) return
-    attempted.current = socket.id
-    queueMicrotask(() => {
-      void join(username, undefined, true)
-    })
-  }, [socket, connected, currentUser, roomId, join])
-
-  const handleJoin = (name: string, password?: string) => {
+  const handleJoin = async (username: string, password?: string) => {
     if (joining) return
-    setJoinError('')
     setJoining(true)
-    void join(name, password)
+    const reply = await requestRoom({
+      kind: 'join',
+      input: {
+        roomId,
+        username,
+        password,
+        token:
+          password === undefined && inviteStatus === 'pending'
+            ? inviteToken
+            : undefined,
+      },
+    })
+    setJoining(false)
+    if (!reply.success && reply.code !== 'cancelled') {
+      setFailure(reply)
+      if (reply.code === 'invalid_invite') setRejectedInvite(inviteToken)
+    }
   }
   const handleCreate = async () => {
     if (joining) return
@@ -108,19 +62,19 @@ export function useRoomLogic(roomId: string) {
     const username = getNickname() || '新用户'
     const reply = await requestRoom({
       kind: 'create',
-      input: { username, roomName: `${username}的房间` },
+      input: { username, roomName: username + '的房间' },
     })
     setJoining(false)
-    if (reply.success) navigate(`/room/${reply.roomId}`)
-    else toast.error(reply.error || '无法创建房间')
+    if (reply.success) navigate('/room/' + reply.roomId)
+    else if (reply.code !== 'cancelled') toast.error(reply.error)
   }
   return {
     isAutoJoining,
-    roomError,
+    roomMissing: error?.code === 'room_missing',
     handleJoin,
     handleCreate,
     inviteStatus,
-    joinError,
+    joinError: error?.error ?? '',
     joining,
   }
 }

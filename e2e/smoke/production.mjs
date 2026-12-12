@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { verifyDelayedOffer } from './delayed-offer.mjs'
 import { chromium, expect } from '@playwright/test'
 import { startProductionServer } from '../fixtures/production-server.mjs'
 
@@ -88,6 +89,7 @@ try {
     await expect(host.locator('iframe')).toHaveCount(0)
     await expect(member.getByRole('alert')).toHaveCount(0)
     assert.deepEqual(youtubeRequests, [])
+    await verifyDelayedOffer(browser, base)
   }
   const build = await host.evaluate(() => window.getAppVersion())
   if (process.env.SMOKE_COMMIT) {

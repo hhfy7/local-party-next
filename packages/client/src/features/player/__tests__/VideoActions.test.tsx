@@ -1,0 +1,124 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { emptyMedia } from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
+import { StageFrame } from '../StageFrame'
+import { VideoActions } from '../VideoActions'
+
+afterEach(() => {
+  cleanup()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+})
+const host = { id: 'host', username: '房主', roomId: 'ABCDE', clientId: '1' }
+const guest = { id: 'member', username: '成员', roomId: 'ABCDE', clientId: '2' }
+const file = new File(['video'], '影片.mp4')
+function setup() {
+  useAppStore.setState({
+    currentUser: host,
+    hostId: host.id,
+    users: [host, guest],
+    connected: true,
+    media: {
+      ...emptyMedia(1),
+      source: {
+        kind: 'file',
+        file: {
+          fileName: file.name,
+          fileHash: 'a'.repeat(64),
+          fileSize: file.size,
+        },
+      },
+    },
+  })
+  const props = {
+    file,
+    canShare: true,
+    received: false,
+    onSave: vi.fn(),
+    onShare: vi.fn(),
+    onChange: vi.fn(),
+    subtitleName: null,
+    onSubtitle: vi.fn(),
+    onRemoveSubtitle: vi.fn(),
+  }
+  const view = render(<VideoActions {...props} />)
+  return { props, ...view }
+}
+it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分享或加字幕', () => {
+  const { props, rerender } = setup()
+  const share = () => screen.queryByRole('button', { name: /分享影片/ })
+  rerender(<VideoActions {...props} canShare={false} />)
+  expect(share()).toBeNull()
+  expect(screen.getByRole('button', { name: /上传字幕/ })).toBeDisabled()
+  rerender(<VideoActions {...props} subtitleName="原字幕" />)
+  fireEvent.click(screen.getByRole('button', { name: /分享影片/ }))
+  expect(props.onShare).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: '移除字幕' }))
+  expect(props.onRemoveSubtitle).toHaveBeenCalledOnce()
+  act(() =>
+    useAppStore.setState({
+      users: [
+        host,
+        {
+          ...guest,
+          matchedRevision: 1,
+          followState: 'local',
+          playbackStatus: 'failed',
+        },
+      ],
+    }),
+  )
+  expect(share()).toBeNull()
+  act(() =>
+    useAppStore.setState({ users: [host, { ...guest, matchedRevision: 0 }] }),
+  )
+  expect(share()).toBeEnabled()
+})
+it('接收者只可保存和操作本机文件，切到在线片不能改片或上传字幕', () => {
+  const { props, rerender } = setup()
+  act(() => useAppStore.setState({ currentUser: guest }))
+  rerender(<VideoActions {...props} received />)
+  fireEvent.click(screen.getByRole('button', { name: '保存视频' }))
+  expect(props.onSave).toHaveBeenCalledExactlyOnceWith(file)
+  fireEvent.click(screen.getByRole('button', { name: /换片/ }))
+  expect(props.onChange).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: /分享影片/ })).toBeNull()
+  act(() =>
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(2),
+        source: {
+          kind: 'online',
+          provider: { id: 'youtube', name: 'YouTube' },
+          title: '点播',
+          player: 'youtube',
+          videoId: 'M7lc1UVf-VE',
+          part: { id: 'main', label: '影片', durationSeconds: 100 },
+        },
+      },
+    }),
+  )
+  rerender(<VideoActions {...props} file={null} canShare={false} />)
+  expect(screen.getByRole('heading', { name: '点播' })).toBeVisible()
+  expect(screen.queryByRole('button')).toBeNull()
+})
+it('拖入链接不截获原生行为，视频文件仅在松手时打开一次', () => {
+  const drop = vi.fn()
+  render(
+    <StageFrame onFileDrop={drop}>
+      <input aria-label="链接" />
+    </StageFrame>,
+  )
+  const field = screen.getByLabelText('链接')
+  const url = { dataTransfer: { types: ['text/plain'], files: [] } }
+  expect(fireEvent.dragOver(field, url)).toBe(true)
+  expect(fireEvent.drop(field, url)).toBe(true)
+  expect(drop).not.toHaveBeenCalled()
+  const video = { dataTransfer: { types: ['Files'], files: [file] } }
+  expect(fireEvent.dragOver(field, video)).toBe(false)
+  expect(screen.getByText('松开以打开文件')).toBeVisible()
+  fireEvent.dragLeave(field)
+  expect(screen.queryByText('松开以打开文件')).toBeNull()
+  fireEvent.drop(field, video)
+  expect(drop).toHaveBeenCalledExactlyOnceWith(file)
+})

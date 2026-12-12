@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
-    "lint": "node scripts/check-doc-links.mjs && pnpm -r run lint && eslint e2e playwright.config.ts && tsc -p e2e/tsconfig.json",
+    "lint": "node --test scripts/check-contracts.test.mjs && node scripts/check-doc-links.mjs && pnpm -r run lint && eslint e2e playwright.config.ts scripts packages/server/build.mjs packages/client/scripts && bash -n e2e/smoke/deploy-guards.sh && bash -n e2e/smoke/container.sh && bash -n deploy.sh && tsc -p e2e/tsconfig.json",
     "format": "prettier --write .",
     "clean": "rm -rf node_modules packages/*/node_modules packages/*/dist",
     "test": "playwright test",
@@ -18,6 +18,8 @@
     "test:install": "playwright install --with-deps chromium",
     "test:no-p2p": "playwright test --grep-invert P2P",
     "test:unit": "pnpm -r run test:unit:run",
+    "perf:sync": "node e2e/benchmarks/sync.mjs",
+    "perf:opening": "node e2e/benchmarks/opening.mjs",
     "perf:room": "node e2e/benchmarks/room-performance.mjs",
     "smoke:production": "node e2e/smoke/production.mjs",
     "smoke:container": "bash e2e/smoke/container.sh",

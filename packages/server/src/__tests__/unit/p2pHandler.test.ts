@@ -219,3 +219,72 @@ it('同时接受三个分享时，仅两笔占用发送槽，释放后按队列�
   expect(activeTransfers.get('three')?.phase).toBe('active')
   expect(sent).toHaveBeenCalledWith('three', 'transfer_accepted', 'three')
 })
+
+it('P1-03 页面一直没加载时，服务端在 120 秒撤销邀请，迟到接受不能排队', () => {
+  vi.useFakeTimers()
+  try {
+    const r = room()
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: 'slow', receiverId: 'guest' }],
+      vi.fn(),
+    )
+    vi.advanceTimersByTime(119_999)
+    expect(activeTransfers.get('slow')?.phase).toBe('invited')
+    vi.advanceTimersByTime(1)
+    r.guest('accept_transfer', 'slow')
+    expect(activeTransfers.size).toBe(0)
+    expect(r.room.messages[0]).toMatchObject({
+      state: { status: 'failed', reason: '分享邀请已超时' },
+    })
+    r.host(
+      'send_transfer_offer',
+      file,
+      1,
+      [{ id: 'retry', receiverId: 'guest' }],
+      vi.fn(),
+    )
+    r.guest('accept_transfer', 'retry')
+    vi.advanceTimersByTime(120_000)
+    expect(activeTransfers.get('retry')?.phase).toBe('active')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('A3 只分享已发布目标，准备存储时已自行匹配的接收者不再占槽', () => {
+  const r = room()
+  r.host(
+    'send_transfer_offer',
+    { ...file, name: 'private.mp4' },
+    1,
+    [{ id: 'race', receiverId: 'guest' }],
+    vi.fn(),
+  )
+  expect(r.room.messages).toMatchObject([{ content: file.name }])
+  expect(r.sent).toHaveBeenCalledWith(
+    'guest',
+    'receive_transfer_offer',
+    'race',
+    file,
+    1,
+  )
+  r.room.users[1].matchedRevision = 1
+  r.room.users[1].playbackStatus = 'failed'
+  r.guest('accept_transfer', 'race')
+  expect(activeTransfers.size).toBe(0)
+  expect(r.room.messages[0]).toMatchObject({ state: { status: 'cancelled' } })
+  const reply = vi.fn()
+  r.host(
+    'send_transfer_offer',
+    file,
+    1,
+    [{ id: 'race2', receiverId: 'guest' }],
+    reply,
+  )
+  expect(reply).toHaveBeenCalledWith(
+    expect.objectContaining({ success: false, code: 'invalid_media' }),
+  )
+})

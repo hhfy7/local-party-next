@@ -1,3 +1,4 @@
+import { rtcBrowserArgs } from './e2e/fixtures/rtc-browser'
 import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
@@ -30,9 +31,10 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4311',
     trace: 'retain-on-failure',
     actionTimeout: 10000,
-    ...(process.env.PLAYWRIGHT_CHROMIUM
-      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM } }
-      : {}),
+    launchOptions: {
+      args: rtcBrowserArgs,
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM,
+    },
   },
   projects: [
     {

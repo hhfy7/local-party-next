@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useLocation } from 'react-router'
 import { onlineSessionKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { Button } from '@/components/ui/CinemaUI'
@@ -14,21 +13,13 @@ interface Props {
 
 export default function YouTubePlayer(props: Props) {
   const [attempt, setAttempt] = useState(0)
-  const location = useLocation()
-  // Remove the invitation credential before loading a third-party script.
-  const params = new URLSearchParams(location.search)
-  if (params.has('token')) {
-    params.delete('token')
-    return <Navigate replace to={{ ...location, search: params.toString() }} />
-  }
   return (
     <Embed key={attempt} {...props} retry={() => setAttempt(attempt + 1)} />
   )
 }
 
 function reportFailure(key: string) {
-  const { media, socket, connected, currentUser, hostId } =
-    useAppStore.getState()
+  const { media, socket, connected, currentUser } = useAppStore.getState()
   if (
     !connected ||
     !socket?.connected ||
@@ -36,16 +27,8 @@ function reportFailure(key: string) {
     onlineSessionKey(media) !== key
   )
     return
-  const { revision, playback } = media
-  socket.emit('online_ready', { revision, duration: null })
-  if (hostId === socket.id && playback?.state === 'playing')
-    socket.emit('playback_command', {
-      revision,
-      kind: 'waiting',
-      state: 'waiting',
-      rate: playback.rate,
-      timestamp: playback.timestamp,
-    })
+  // The server freezes a failed host at its current projected position.
+  socket.emit('online_ready', { revision: media.revision, duration: null })
 }
 
 function Embed({
