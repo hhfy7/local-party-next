@@ -13,12 +13,20 @@
 
 本机试用运行 `TAG=local docker compose up -d --build --wait`。只需要后端时，在仓库根目录运行 `pnpm --filter @local-party/server build`，将 `app.cjs` 复制到装有 Node.js 24 的机器即可。运行 `node app.cjs` 默认监听 4000，可用 `PORT` 修改。设置 `CLIENT_DIST` 指向前端构建目录即可同时提供页面。密钥由进程环境或工作目录的 `.env` 提供。
 
+## 手动部署
+
+在服务器的项目根目录运行 `./deploy.sh`。脚本会快进到本次从 `origin/master` 拉取的提交，以该提交的完整哈希构建并发布。只想构建时运行 `./deploy.sh build`。两种用法都要求当前分支为 `master` 且工作区干净。服务器上有未推送的提交时会拒绝发布。
+
+手动部署不查询 GitHub Actions 的检查结果，可能发布仍在验证的版本。需要限定版本时运行 `DEPLOY_COMMIT=<完整哈希> ./deploy.sh`。显式传入空值或格式错误的哈希会报错，拉取后版本不符会跳过构建和切换。
+
+在开发机上运行 `bash e2e/smoke/deploy-guards.sh`，用本地 Git 克隆和 Docker 命令替身检查手动快进、指定版本、工作区保护及活动房间保护。
+
 ## 从推送到上线
 
 1. [GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 执行代码检查、单测、浏览器测试、生产构建和冒烟、真实 P2P，再用完整提交哈希标记镜像并执行[单容器冒烟](../e2e/smoke/container.sh)。PR 只验证。
-2. `master` 通过后，Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。提交与通过检查的哈希不一致就跳过。
+2. `master` 通过后，Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定通过验证的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。提交与通过检查的哈希不一致就跳过。
 3. **服务器在本地重新构建镜像**。CI 和服务器分别构建同一提交，镜像不在两者之间传输，构建时间和镜像 ID 可以不同。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
-4. 构建成功后，脚本让当前服务进入排空，暂停建房。存在活动房间（含房主恢复期）或无法确认空闲时，取消切换并请求恢复接入。只有在通知观众并确认维护窗口后，才可显式设置 `ALLOW_ACTIVE_ROOMS=1` 跳过空闲检查。服务重启会结束内存中的房间。
+4. 手动发布、Actions 发布和回滚默认都允许在有人观影时替换容器。替换会断开当前连接，内存中的房间和聊天记录随之清空。需要保护会话时运行 `ALLOW_ACTIVE_ROOMS=0 ./deploy.sh`，脚本会暂停建房并检查当前服务，有活动房间或无法确认空闲时取消切换并请求恢复接入。
 5. [Compose](../docker-compose.yml) 用本机镜像替换单个容器，同时检查 `/health` 和 `/local-party/`。失败时尝试恢复上一个单容器标签，保留有标签的历史镜像。切换期间连接会短暂中断。
 
 ## 首次从双容器切换
@@ -33,7 +41,9 @@
 
 | 操作               | 命令                                                                                   |
 | ------------------ | -------------------------------------------------------------------------------------- |
-| 手动发布已验证提交 | `DEPLOY_COMMIT=<完整哈希> ./deploy.sh`                                                 |
+| 拉取并发布 master  | `./deploy.sh`                                                                          |
+| 仅拉取并构建       | `./deploy.sh build`                                                                    |
+| 发布指定提交       | `DEPLOY_COMMIT=<完整哈希> ./deploy.sh`                                                 |
 | 只构建已验证版本   | `DEPLOY_COMMIT=<完整哈希> ./deploy.sh build`                                           |
 | 切换到本机已有镜像 | `./deploy.sh rollback <TAG>`                                                           |
 | 查看状态和日志     | `docker compose ps`、`docker compose logs`                                             |
