@@ -116,6 +116,27 @@ describe('房间领域状态', () => {
     room.playbackAt = performance.now() - 10_000
     expect(snapshotMedia(room).playback?.timestamp).toBe(15)
   })
+  it('房主跳转超过片长时，播放进度和成员暂停画面都停在片尾', () => {
+    const host = buildMockUser({ id: 'host' })
+    const room = buildMockRoom({ hostId: host.id, users: [host] })
+    resetMedia(room, { kind: 'file', file })
+    const { revision } = room.media
+    updateDevice(room, host, {
+      revision,
+      matched: true,
+      status: 'ready',
+      duration: 10,
+    })
+    expect(
+      recordPlayback(room, {
+        revision,
+        kind: 'seek',
+        state: 'playing',
+        timestamp: 40,
+        rate: 1,
+      }),
+    ).toMatchObject({ timestamp: 10, lastSeek: { timestamp: 10 } })
+  })
   it('消息统一限制 100 条且 ID 唯一', () => {
     const room = buildMockRoom()
     const emit = vi.fn(),
@@ -198,7 +219,10 @@ it('P1-10 只补偿播放中的有效采样，忽略迟到心跳和上行私有�
     for (const state of ['paused', 'waiting', 'ended'] as const)
       expect(recordPlayback(room, { ...command, state })?.timestamp).toBe(3)
     expect(recordPlayback(room, heartbeat)).toBeNull()
-    for (const capturedAt of [1, 11000, NaN])
+    expect(
+      recordPlayback(room, { ...command, capturedAt: 9_000 })?.timestamp,
+    ).toBe(5)
+    for (const capturedAt of [8_999, 10_000, 10_001, NaN])
       expect(recordPlayback(room, { ...command, capturedAt })?.timestamp).toBe(
         3,
       )
@@ -279,11 +303,19 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
       })
     recordPlayback(room, {
       revision,
+      kind: 'seek',
+      state: 'playing',
+      timestamp: 6,
+      rate: 1,
+    })
+    recordPlayback(room, {
+      revision,
       kind: 'pause',
       state: 'paused',
       timestamp: 8,
       rate: 1,
     })
+    expect(room.media.playback?.lastSeek).toEqual({ sequence: 1, timestamp: 6 })
     leaveRoom(
       createMockServer() as unknown as Parameters<typeof leaveRoom>[0],
       createMockSocket({ id: 'a' }) as unknown as Parameters<
@@ -295,11 +327,14 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
     expect(room.hostId).toBe(healthy ? 'c' : 'b')
     expect(room.media.revision).toBe(revision + 1)
     if (healthy) {
+      expect(room.media.source).toEqual({ kind: 'file', file })
       expect(room.media.subtitle?.name).toBe('old.vtt')
       expect(room.media.playback).toMatchObject({
+        revision: revision + 1,
         timestamp: 8,
         state: 'paused',
         sequence: 0,
+        lastSeek: null,
       })
       expect(canPlay(room.users[1], room.media)).toBe(true)
     } else expect(room.media.source).toBeNull()
