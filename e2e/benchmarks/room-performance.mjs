@@ -13,6 +13,7 @@ const browser = await chromium.launch({
     ? { executablePath: process.env.PERF_CHROMIUM }
     : {}),
 })
+const reducedMotion = process.env.PERF_REDUCED_MOTION === '1'
 const cpuRate = Number(process.env.PERF_CPU_RATE ?? 4)
 const repeat = Math.max(1, Number(process.env.PERF_REPEATS ?? 1))
 
@@ -33,10 +34,23 @@ try {
     await handle.close()
     files.push(path)
   }
+  const environment = {
+    node: process.version,
+    browser: browser.version(),
+    os: platform(),
+    cpu: cpus()[0]?.model,
+    logicalCpus: cpus().length,
+    ramGiB: Math.round(totalmem() / 1024 ** 3),
+    viewport: '1440x900',
+    cpuRate,
+    repeat,
+    reducedMotion,
+  }
   const runs = []
   for (let iteration = 0; iteration < repeat; iteration++) {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
+      reducedMotion: reducedMotion ? 'reduce' : 'no-preference',
     })
     await context.addInitScript(() => {
       const data = { formats: 0, files: [], tasks: [], frames: [] }
@@ -231,21 +245,12 @@ try {
     )
       process.exitCode = 1
     await context.close()
+    if (process.env.PERF_OUTPUT)
+      await writeFile(
+        process.env.PERF_OUTPUT,
+        JSON.stringify({ environment, runs }, null, 2),
+      )
   }
-  const environment = {
-    node: process.version,
-    browser: browser.version(),
-    os: platform(),
-    cpu: cpus()[0]?.model,
-    logicalCpus: cpus().length,
-    ramGiB: Math.round(totalmem() / 1024 ** 3),
-    viewport: '1440x900',
-    cpuRate,
-    repeat,
-  }
-  const report = { environment, runs }
-  if (process.env.PERF_OUTPUT)
-    await writeFile(process.env.PERF_OUTPUT, JSON.stringify(report, null, 2))
   console.log('environment', JSON.stringify(environment))
 } finally {
   await browser.close()

@@ -101,7 +101,7 @@ test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢�
       await expect(peer.getByText(/回到房间/)).toHaveCount(0)
       expect(
         await peer.evaluate(
-          key => localStorage.getItem('lp_session_' + key),
+          key => localStorage.getItem('lp_room_session_' + key),
           roomId,
         ),
       ).toBeNull()

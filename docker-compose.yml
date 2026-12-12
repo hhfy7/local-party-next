@@ -1,66 +1,32 @@
 services:
-  local-party-backend:
+  local-party:
     build:
       context: .
-      dockerfile: packages/server/Dockerfile
-    image: local-party-backend:${TAG:-latest}
-    container_name: lp-backend
-    restart: always
-    environment:
-      - PORT=4000
-      - LP_DATABASE=/app/data/local-party.sqlite
-      - LP_ADMIN_HASH=${LP_ADMIN_HASH:-}
-    volumes:
-      - party-data:/app/data
-    ports:
-      - '127.0.0.1:4000:4000'
-    healthcheck:
-      test:
-        [
-          'CMD',
-          'node',
-          '-e',
-          "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: '0.50'
-          memory: 512M
-        reservations:
-          cpus: '0.10'
-          memory: 128M
-
-  local-party-frontend:
-    build:
-      context: .
-      dockerfile: packages/client/Dockerfile
+      # The deployment proxy listens on the host's loopback interface.
+      network: ${LOCAL_PARTY_BUILD_PROXY:+host}
       args:
         GIT_COMMIT_HASH: ${GIT_COMMIT_HASH:-unknown}
-        GIT_HAS_CHANGES: ${GIT_HAS_CHANGES:-false}
-    image: local-party-frontend:${TAG:-latest}
-    container_name: lp-frontend
+        GIT_HAS_CHANGES: ${GIT_HAS_CHANGES:-true}
+        HTTP_PROXY: ${LOCAL_PARTY_BUILD_PROXY:-}
+        HTTPS_PROXY: ${LOCAL_PARTY_BUILD_PROXY:-}
+    image: local-party-next:${TAG:-latest}
+    container_name: local-party
     restart: always
+    environment:
+      LP_ADMIN_HASH: ${LP_ADMIN_HASH:-}
+      LP_ADMIN_TRUSTED_PROXY: ${LP_ADMIN_TRUSTED_PROXY:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    volumes:
+      - ${LP_DATA_DIR:-party-data}:/app/data
     ports:
-      - '3000:80'
-    healthcheck:
-      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/local-party/']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    depends_on:
-      local-party-backend:
-        condition: service_healthy
+      - '${LP_BIND_ADDRESS:-0.0.0.0}:3000:4000'
     deploy:
       resources:
         limits:
-          cpus: '0.25'
-          memory: 128M
+          cpus: '1.00'
+          memory: 512M
         reservations:
-          memory: 32M
+          memory: 128M
 
 volumes:
   party-data:

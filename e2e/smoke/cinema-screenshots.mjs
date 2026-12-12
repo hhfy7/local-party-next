@@ -1,5 +1,5 @@
 // Capture real production UI with independent local members and a repository test video.
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
 import { root, startProductionServer } from '../fixtures/production-server.mjs'
@@ -26,9 +26,28 @@ try {
       .click()
     await host.keyboard.press('Escape')
   }
+  const audit = {}
   const capture = async (name, page = host) => {
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(directory, name + '.png') })
+    if (process.env.AXE_PATH) {
+      if (!(await page.evaluate(() => !!window.axe)))
+        await page.addScriptTag({ path: process.env.AXE_PATH })
+      audit[name] = await page.evaluate(async () => {
+        const { violations, incomplete } = await window.axe.run()
+        return {
+          version: window.axe.version,
+          violations: violations.map(({ id, impact, nodes }) => ({
+            id,
+            impact,
+            targets: nodes.map(node => node.target),
+          })),
+          incomplete: incomplete.map(rule => rule.id),
+        }
+      })
+      const snapshot = await page.locator('body').ariaSnapshot()
+      await writeFile(join(directory, name + '.txt'), snapshot)
+    }
   }
   await host.goto(server.base)
   await theme('dark')
@@ -55,6 +74,9 @@ try {
   await expect(host.getByRole('article')).toHaveCount(4)
   await theme('dark')
   await capture('night-lobby')
+  await host.setViewportSize({ width: 390, height: 844 })
+  await capture('mobile-lobby')
+  await host.setViewportSize({ width: 1440, height: 900 })
   await theme('light')
   await capture('light-lobby')
   const path =
@@ -63,7 +85,7 @@ try {
     await page.locator('#hidden-file-input').setInputFiles(path)
     await expect(page.locator('[data-frame-ready="true"]')).toBeVisible()
   }
-  await expect(host.getByText('3/4 就绪')).toBeVisible()
+  await expect(host.getByText('3/4 可播放')).toBeVisible()
   const video = host.locator('video')
   await video.evaluate(async v => {
     v.muted = true
@@ -87,12 +109,19 @@ try {
   await host.getByRole('button', { name: '收起房间侧栏' }).click()
   await capture('night-immersive')
   await host.keyboard.press('Escape')
-  await host.getByRole('button', { name: '分享当前视频给成员' }).click()
+  await host.getByRole('button', { name: '分享影片给成员' }).click()
   await expect(host.getByRole('dialog', { name: '分享影片' })).toBeVisible()
   await capture('night-share')
+  await host.setViewportSize({ width: 390, height: 844 })
+  await expect(host.getByRole('checkbox', { name: '邀请 宁' })).toBeInViewport()
+  await capture('mobile-share')
   await host.keyboard.press('Escape')
+  await expect(
+    host.getByRole('button', { name: '分享影片给成员' }),
+  ).toBeFocused()
+  await host.setViewportSize({ width: 1440, height: 900 })
   await theme('light')
-  await host.getByRole('button', { name: '分享当前视频给成员' }).click()
+  await host.getByRole('button', { name: '分享影片给成员' }).click()
   await capture('light-share')
   const recipient = members[2]
   await recipient.setViewportSize({ width: 390, height: 844 })
@@ -108,7 +137,7 @@ try {
   ).toBeInViewport()
   await capture('mobile-share-card', recipient)
   await host.setViewportSize({ width: 390, height: 844 })
-  await host.getByRole('button', { name: '成员', exact: true }).click()
+  await host.getByRole('button', { name: /^成员 · \d+$/ }).click()
   await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeHidden()
   await theme('dark')
   await capture('night-mobile')
@@ -122,6 +151,14 @@ try {
     ratio: 1,
   })
   await capture('short-screen')
+  if (process.env.AXE_PATH) {
+    await writeFile(
+      join(directory, 'audit.json'),
+      JSON.stringify(audit, null, 2),
+    )
+    if (Object.values(audit).some(entry => entry.violations.length))
+      process.exitCode = 1
+  }
   console.log('Actual production screenshots:', directory)
 } finally {
   await browser.close()

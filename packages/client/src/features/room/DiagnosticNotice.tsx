@@ -12,7 +12,7 @@ export function DiagnosticNotice() {
 }
 
 export function SessionInfo() {
-  const sessionId = useAppStore(s => s.sessionId)
+  const sessionId = useAppStore(s => s.instanceId)
   const alias = useAppStore(s => s.alias)
   const [copied, setCopied] = useState(false)
   const value = `${sessionId} · ${alias}`

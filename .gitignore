@@ -26,4 +26,5 @@ dist/
 !/.env.example
 !/packages/server/.env.example
 *.sqlite*
+*.db*
 /backups/

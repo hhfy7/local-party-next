@@ -1,4 +1,5 @@
 import { scryptSync } from 'node:crypto'
+import { rtcBrowserArgs } from './e2e/fixtures/rtc-browser'
 import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
@@ -11,7 +12,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'pnpm --filter @local-party/server exec node --import ../../e2e/fixtures/bilibili.mjs --import tsx src/app.ts',
+        'pnpm --filter @local-party/server exec node --import ../../e2e/fixtures/bilibili.mjs --import ../../e2e/fixtures/youtube.mjs --import tsx src/app.ts',
       url: 'http://127.0.0.1:4310/',
       reuseExistingServer: false,
       env: {
@@ -42,9 +43,10 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4311',
     trace: 'retain-on-failure',
     actionTimeout: 10000,
-    ...(process.env.PLAYWRIGHT_CHROMIUM
-      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM } }
-      : {}),
+    launchOptions: {
+      args: rtcBrowserArgs,
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM,
+    },
   },
   projects: [
     {

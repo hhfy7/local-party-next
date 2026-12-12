@@ -1,17 +1,16 @@
 import type { PlaybackSnapshot, RoomMedia } from '@local-party/shared'
-import { correction, type PlaybackPosition } from './syncPolicy'
+import { correction, FollowPolicy } from './syncPolicy'
 
 // Only the follower needs to distinguish native events caused by the room
 // from local controls. Several remote commands can precede their DOM events.
 export class FollowerPlayback {
   private revision = -1
-  private sequence = -1
-  private pendingSeek: number | null = null
+  private policy = new FollowPolicy('native')
+  private pendingSeek: { time: number; at: number } | null = null
   private pendingPauses = 0
   private pendingPlays = 0
   private appliedRate = 1
   private playRequest = 0
-  private mode: 'following' | 'local' | 'blocked' = 'following'
 
   constructor(
     private video: HTMLVideoElement,
@@ -20,7 +19,11 @@ export class FollowerPlayback {
   ) {}
 
   get state() {
-    return this.mode
+    return this.policy.state
+  }
+
+  status(waiting: boolean) {
+    return this.policy.status(waiting)
   }
 
   // A source replacement discards queued media events. Reconnecting to the
@@ -33,69 +36,106 @@ export class FollowerPlayback {
 
   invalidate() {
     this.playRequest++
-    this.sequence = -1
+    this.policy.resetCursor()
   }
 
-  sync(media: RoomMedia, matches: boolean, target: number) {
+  sync(media: RoomMedia, matches: boolean, target: number | null) {
     const changed = this.revision !== media.revision
     this.revision = media.revision
-    if (changed) this.sequence = -1
     if (!matches) {
       this.setRate(1)
       if (media.source || (changed && media.revision > 0)) this.pause()
-      this.mode = 'following'
+      this.policy.catchUp()
       return
     }
     const snapshot = media.playback
-    if (!snapshot || snapshot.sequence <= this.sequence) return
-    const initial = this.sequence < 0
-    this.sequence = snapshot.sequence
-    if (this.mode !== 'following') return
-    if (
-      !initial &&
-      (snapshot.kind === 'heartbeat' || snapshot.kind === 'rate') &&
-      snapshot.state === 'playing' &&
-      !this.video.paused
-    ) {
+    if (!snapshot) return
+    const decision = this.policy.next(snapshot)
+    if (!decision) return
+    if (decision === 'hold') {
+      this.setRate(snapshot.rate)
+      if (target === null) this.policy.resetCursor()
+      else this.alignPosition(target)
+      return
+    }
+    if (target === null) return this.prepare(snapshot)
+    if (decision === 'correct' && !this.video.paused) {
       // Let the decoder land on the requested frame before correcting drift.
       if (this.video.seeking) return this.setRate(snapshot.rate)
-      const change = correction(this.video.currentTime, target, snapshot.rate)
-      if (change.type === 'rate') return this.setRate(change.rate)
-      this.onCorrection()
-      this.setRate(snapshot.rate)
-      this.seek(change.time)
+      this.correct(
+        target,
+        snapshot.rate,
+        this.appliedRate === snapshot.rate ? 'steady' : 'adjusting',
+      )
     } else this.apply(snapshot, target)
   }
 
-  catchUp(snapshot: PlaybackSnapshot, target: number) {
-    this.mode = 'following'
+  catchUp(snapshot: PlaybackSnapshot, target: number | null) {
+    this.policy.catchUp()
+    if (target === null) return this.prepare(snapshot)
     this.apply(snapshot, target)
   }
 
-  resumeLocal({ timestamp, rate, playing }: PlaybackPosition) {
+  // Some mobile browsers defer even metadata until play(). Start loading
+  // without consuming the position we'll need once seeking is possible.
+  private prepare(snapshot: PlaybackSnapshot) {
+    this.policy.resetCursor()
+    if (snapshot.state === 'playing') this.play()
+    else this.pause()
+  }
+
+  private alignPosition(target: number) {
+    const time = Math.min(this.video.duration, this.policy.pausedAt ?? target)
+    if (Math.abs(this.video.currentTime - time) > 0.15) this.seek(time)
+  }
+
+  private correct(
+    target: number,
+    rate: number,
+    phase: 'startup' | 'adjusting' | 'steady',
+  ) {
+    const change = correction(this.video.currentTime, target, rate, phase)
+    if (change.type === 'rate') return this.setRate(change.rate)
     this.setRate(rate)
-    this.seek(timestamp)
-    if (playing) void this.video.play().catch(this.notify)
+    if (phase !== 'startup') this.onCorrection()
+    this.seek(change.time)
   }
 
   private apply(snapshot: PlaybackSnapshot, target: number) {
-    this.setRate(snapshot.rate)
-    if (Math.abs(this.video.currentTime - target) > 0.15) this.seek(target)
+    if (
+      snapshot.kind === 'play' &&
+      snapshot.state === 'playing' &&
+      this.video.paused
+    )
+      this.correct(target, snapshot.rate, 'startup')
+    else {
+      this.setRate(snapshot.rate)
+      this.alignPosition(target)
+    }
     if (snapshot.state !== 'playing') return this.pause()
+    this.play()
+  }
+
+  private play(mutedRetry = false) {
     if (!this.video.paused) return
     const request = ++this.playRequest
     this.pendingPlays++
     void this.video.play().catch((error: unknown) => {
       if (
-        request === this.playRequest &&
-        this.mode === 'following' &&
-        !this.video.error &&
-        error instanceof DOMException &&
-        error.name === 'NotAllowedError'
-      ) {
-        this.mode = 'blocked'
-        this.notify()
+        request !== this.playRequest ||
+        this.state !== 'following' ||
+        this.video.error
+      )
+        return
+      if (mutedRetry) this.video.muted = false
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError'))
+        return
+      if (!mutedRetry && !this.video.muted) {
+        this.video.muted = true
+        return this.play(true)
       }
+      this.policy.block()
+      this.notify()
     })
     // A policy rejection never queues a native play event.
     if (this.video.paused) this.pendingPlays--
@@ -110,7 +150,7 @@ export class FollowerPlayback {
   }
 
   private seek(time: number) {
-    this.pendingSeek = time
+    this.pendingSeek = { time, at: performance.now() }
     this.video.currentTime = time
   }
 
@@ -119,30 +159,42 @@ export class FollowerPlayback {
     this.video.playbackRate = rate
   }
 
-  onPlay() {
-    if (this.pendingPlays > 0) this.pendingPlays--
-    else this.mode = 'local'
+  consumeRemotePlay() {
+    if (!this.pendingPlays) return false
+    this.pendingPlays--
+    return true
   }
 
   onPause() {
     if (this.pendingPauses > 0) this.pendingPauses--
-    else if (!this.video.ended) this.mode = 'local'
+    else if (
+      !this.video.ended &&
+      this.video.paused &&
+      this.state === 'following'
+    )
+      this.policy.pause(this.video.currentTime)
   }
 
   onRateChange() {
     if (Math.abs(this.video.playbackRate - this.appliedRate) > 0.0001)
-      this.mode = 'local'
+      this.video.playbackRate = this.appliedRate
   }
 
-  onSeeking() {
-    if (
-      this.pendingSeek === null ||
-      Math.abs(this.video.currentTime - this.pendingSeek) > 0.05
-    )
-      this.mode = 'local'
+  onSeeking(target: number) {
+    const pending = this.pendingSeek
+    if (!pending) return this.alignPosition(target)
+    // The media clock can be ahead when the queued event reaches the main
+    // thread. Only accept movement possible since this controller's seek.
+    const elapsed = this.video.paused
+      ? 0
+      : (performance.now() - pending.at) / 1000
+    const movement = this.video.currentTime - pending.time
+    if (movement < -0.05 || movement > elapsed * this.video.playbackRate + 0.05)
+      this.alignPosition(target)
   }
 
   onSeeked() {
-    this.pendingSeek = null
+    // An earlier seeked event can still be queued when the next seek starts.
+    if (!this.video.seeking) this.pendingSeek = null
   }
 }

@@ -1,8 +1,8 @@
-import { SessionInfo } from './DiagnosticNotice'
-import { activeShareFor, isReady } from '@local-party/shared'
+import { activeShareFor, canPlay } from '@local-party/shared'
 import { useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
+import { SessionInfo } from './DiagnosticNotice'
 import { UserList } from './UserList'
 import { NameEditor } from './NameEditor'
 import { ClearChatButton } from './ClearChatDialog'
@@ -22,7 +22,7 @@ export function RoomPanel({
   const user = useAppStore(s => s.currentUser)
   const count = useAppStore(s => s.users.length)
   const ready = useAppStore(
-    s => s.media.source && s.users.filter(u => isReady(u, s.media)).length,
+    s => s.media.source && s.users.filter(u => canPlay(u, s.media)).length,
   )
   const latest = useAppStore(s =>
     s.messages.reduce<string | undefined>(
@@ -60,7 +60,6 @@ export function RoomPanel({
             聊天{notice && <small> · {notice}</small>}
           </button>
           <button
-            aria-label="成员"
             aria-pressed={tab === 'users'}
             onClick={() => switchTab('users')}
           >
@@ -68,11 +67,11 @@ export function RoomPanel({
           </button>
           {ready !== null && (
             <span className="text-ready text-xs">
-              {ready} / {count} 就绪
+              {ready} / {count} 可播放
             </span>
           )}
         </div>
-        <h3 className="text-sm font-semibold">聊天</h3>
+        <h2 className="text-sm font-semibold">聊天</h2>
         <ClearChatButton />
       </div>
       <div className="panel-users">

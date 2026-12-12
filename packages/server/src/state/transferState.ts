@@ -1,6 +1,7 @@
 import { screening } from '../admin/screening'
 import {
   MAX_PARALLEL_TRANSFERS,
+  TRANSFER_OFFER_TIMEOUT,
   type ClientToServerEvents,
   type ServerToClientEvents,
   type TransferResult,
@@ -19,6 +20,7 @@ interface Transfer {
   receiverId: string
   phase: 'invited' | 'queued' | 'active'
   queueOrder?: number
+  invitationTimer?: ReturnType<typeof setTimeout>
 }
 export const activeTransfers = new Map<string, Transfer>()
 let queueSequence = 0
@@ -37,9 +39,18 @@ function publishState(
   io.to(transfer.roomId).emit('receive_message', message)
 }
 
+export function inviteTransfer(io: RoomServer, transfer: Transfer) {
+  activeTransfers.set(transfer.id, transfer)
+  transfer.invitationTimer = setTimeout(() => {
+    finishTransfer(io, transfer, { status: 'failed', reason: '分享邀请已超时' })
+  }, TRANSFER_OFFER_TIMEOUT)
+}
+
 export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
   const room = roomStore.getRoom(transfer.roomId)
   if (room) screening(room).transfers.step(transfer.id, 'queued')
+  clearTimeout(transfer.invitationTimer)
+  delete transfer.invitationTimer
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
   publishState(io, transfer, { status: 'accepted' })
@@ -73,6 +84,8 @@ export function finishTransfer(
   promote = true,
   source?: string,
 ) {
+  if (activeTransfers.get(transfer.id) !== transfer) return
+  clearTimeout(transfer.invitationTimer)
   const room = roomStore.getRoom(transfer.roomId)
   if (room) screening(room).transfers.finish(transfer.id, result, source)
   activeTransfers.delete(transfer.id)

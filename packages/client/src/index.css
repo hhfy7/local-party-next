@@ -795,7 +795,7 @@ button:not(:disabled) {
   padding-left: 18px;
   gap: 10px;
 }
-.room-name h2 {
+.room-name h1 {
   font-size: 16px;
   font-weight: 600;
 }
@@ -1025,7 +1025,7 @@ button:not(:disabled) {
   flex: 1;
   min-width: 0;
 }
-.stage-filename h1 {
+.stage-filename h2 {
   font-weight: 600;
   font-size: 15px;
 }
@@ -1207,7 +1207,7 @@ button:not(:disabled) {
     border: none;
     display: block;
   }
-  .room-name h2 {
+  .room-name h1 {
     font-size: 14px;
   }
   .room-name p {
@@ -1317,7 +1317,7 @@ button:not(:disabled) {
   .replace-tool svg {
     display: none;
   }
-  .stage-filename h1 {
+  .stage-filename h2 {
     font-size: 14px;
   }
   .cinema-room-panel {
@@ -1353,7 +1353,7 @@ button:not(:disabled) {
     grid-row: auto;
     border: none;
   }
-  .panel-head h3,
+  .panel-head h2,
   [data-tab='users'] .chat-panel,
   [data-tab='users'] .clear-chat,
   [data-tab='chat'] .panel-users {
@@ -1471,5 +1471,46 @@ button:not(:disabled) {
   }
   .chat-panel [role='log'] {
     padding-block: 3px;
+  }
+}
+
+/* Reserve the official player's minimum 200 × 200 area. Keep the source
+   picker outside the iframe so the existing controls remain accessible. */
+.stage-frame:has(.youtube-stage) {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.youtube-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 252px;
+  background: black;
+  color: white;
+}
+.youtube-viewport {
+  flex: 1;
+  min-width: 200px;
+  min-height: 200px;
+}
+.youtube-viewport > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+}
+.stage-frame:has(.youtube-stage) .source-picker {
+  position: relative;
+  inset: auto;
+  flex: none;
+  order: -1;
+  margin: 0 auto;
+  width: min(100%, 500px);
+  max-height: none;
+  box-shadow: none;
+}
+@container room (min-height: 561px) {
+  .stage-frame:has(.youtube-stage):not(:has(.source-picker)) {
+    min-height: 252px;
   }
 }

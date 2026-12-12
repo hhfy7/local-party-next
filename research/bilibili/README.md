@@ -1,5 +1,7 @@
 # 星靛同屏与 B 站 MP4 刷新复测
 
+> 这是接入前的原始归档。后续见[按主题整理的复测报告](../multi-video-sources/bilibili/README.md)、[决策依据](../../docs/history/2026-12-12-video-sources.md)和[接入后的真实验收](../../docs/TESTING.md#哔哩哔哩点播)。
+
 2026-12-12 UTC，work f39926f，BV1B7411m7LV 第 1 P，aid 98647868，CID 168325345。调研材料和应用分开存放。这里只测试自有 HTML video 直连，未接入产品。
 
 ## 从粘贴到出画

@@ -1,5 +1,5 @@
 import { screening } from '../admin/screening'
-import type { RoomState } from './RoomState'
+import { discardCandidate, type RoomState } from './RoomState'
 import { ROOM_CAPACITY, type User } from '@local-party/shared'
 
 const rooms = new Map<string, RoomState>()
@@ -60,6 +60,7 @@ export const roomStore = {
     const index = room.users.findIndex(user => user.id === socketId)
     if (index < 0) return undefined
     const [member] = room.users.splice(index, 1)
+    discardCandidate(member)
     if (membership.get(socketId) === room.id) membership.delete(socketId)
     return member
   },
@@ -71,6 +72,7 @@ export const roomStore = {
     if (room && !screening(room).closing) void screening(room).end('empty')
     if (room)
       for (const user of room.users) {
+        discardCandidate(user)
         if (membership.get(user.id) === roomId) membership.delete(user.id)
       }
     return rooms.delete(roomId)

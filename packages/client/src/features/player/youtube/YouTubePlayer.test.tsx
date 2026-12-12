@@ -1,0 +1,191 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { onlineSessionKey } from '@local-party/shared'
+import { Frame, id, youtubeRoom } from '@/__tests__/utils/youtube'
+import { useAppStore } from '@/stores/useAppStore'
+import YouTubePlayer from './YouTubePlayer'
+import { loadPlayer } from './api'
+
+type Options = ConstructorParameters<Awaited<ReturnType<typeof loadPlayer>>>[1]
+const frames: Embed[] = []
+class Embed extends Frame {
+  constructor(
+    _element: HTMLElement,
+    readonly options: Options,
+  ) {
+    super()
+    frames.push(this)
+  }
+  ready() {
+    this.options.events.onReady({ target: this })
+  }
+}
+
+function mount(host = false, playing = false) {
+  const { socket, media, update } = youtubeRoom(host, {
+    state: playing ? 'playing' : 'paused',
+    timestamp: 5,
+  })
+  const sessionKey = onlineSessionKey(media)
+  if (!sessionKey) throw Error('缺少影片')
+  const consent = { current: false }
+  const view = render(
+    <YouTubePlayer sessionKey={sessionKey} videoId={id} consent={consent} />,
+  )
+  return { socket, update, consent, ...view }
+}
+const disconnect = vi.fn()
+beforeEach(() => {
+  vi.useFakeTimers()
+  window.YT = { Player: Embed }
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        private notify: (entries: { intersectionRatio: number }[]) => void,
+      ) {}
+      observe() {
+        this.notify([{ intersectionRatio: 0.9 }])
+      }
+      disconnect = disconnect
+    },
+  )
+})
+afterEach(() => {
+  cleanup()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  delete window.YT
+  frames.length = 0
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe 并可重新连接', async () => {
+  delete window.YT
+  const { socket } = mount(true, true)
+  const script = document.head.querySelector(
+    'script[src="https://www.youtube.com/iframe_api"]',
+  )
+  expect(script).toHaveProperty(
+    'referrerPolicy',
+    'strict-origin-when-cross-origin',
+  )
+  expect(loadPlayer()).toBe(loadPlayer())
+  await act(async () => {
+    script?.dispatchEvent(new Event('error'))
+  })
+  expect(script).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('无法加载 YouTube')
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: null,
+  })
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'playback_command',
+    expect.anything(),
+  )
+  window.YT = { Player: Embed }
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  })
+  expect(frames[0].options.playerVars).toMatchObject({
+    controls: 1,
+    autoplay: 0,
+  })
+  act(() => {
+    vi.advanceTimersByTime(20000)
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent('播放器连接超时')
+  expect(frames[0].destroy).toHaveBeenCalledOnce()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  })
+  act(() => frames[1].ready())
+  expect(screen.getByRole('status')).toHaveTextContent('房主控制')
+  expect(frames[1].cueVideoById).toHaveBeenCalledWith(id, 5)
+  expect(frames[0].destroy).toHaveBeenCalledOnce()
+})
+
+it('成员授权后追赶，平台阻拦显示操作入口，本地暂停后可再次追赶', async () => {
+  const { socket, update, consent } = mount(false, true)
+  await act(async () => {
+    await Promise.resolve()
+  })
+  const player = frames[0]
+  act(() => player.ready())
+  expect(player.playVideo).not.toHaveBeenCalled()
+  player.playVideo.mockImplementationOnce(() => {})
+  fireEvent.click(screen.getByRole('button', { name: '播放并追赶' }))
+  expect(consent.current).toBe(true)
+  act(() => player.options.events.onAutoplayBlocked())
+  expect(screen.getByRole('status')).toHaveTextContent('需要手动播放')
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '点击播放并追赶' }))
+  })
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: 100,
+  })
+  expect(player.state).toBe(1)
+  player.state = 2
+  await act(async () => {
+    player.options.events.onStateChange()
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('临时暂停')
+  expect(player.time).toBe(5)
+  await act(async () => {
+    update({ kind: 'seek', timestamp: 27 })
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('临时暂停')
+  expect(player.time).toBe(27)
+  expect(player.state).toBe(2)
+  await act(async () => {
+    update({ kind: 'heartbeat', timestamp: 33 })
+    player.state = 1
+    player.options.events.onStateChange()
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('正在跟随房主')
+  expect(player.time).toBe(33)
+  act(() => update({ kind: 'rate', rate: 1.25 }))
+  expect(screen.getByRole('status')).toHaveTextContent('此设备不支持房主的倍速')
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'playback_command',
+    expect.anything(),
+  )
+})
+
+it('成员端失败只撤销本端就绪，重试后旧播放器事件不起作用', async () => {
+  const { socket, unmount } = mount()
+  await act(async () => {
+    await Promise.resolve()
+  })
+  const player = frames[0]
+  act(() => player.ready())
+  fireEvent.click(screen.getByRole('button', { name: '开启跟随' }))
+  act(() => player.options.events.onError({ data: 101 }))
+  expect(screen.getByRole('alert')).toHaveTextContent('不允许在站外播放')
+  expect(screen.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://www.youtube.com/watch?v=' + id,
+  )
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: null,
+  })
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'playback_command',
+    expect.anything(),
+  )
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  })
+  act(() => frames[1].ready())
+  socket.emit.mockClear()
+  act(() => player.options.events.onError({ data: 153 }))
+  expect(screen.getByRole('status')).toHaveTextContent('正在跟随房主')
+  expect(socket.emit).not.toHaveBeenCalled()
+  unmount()
+  expect(disconnect).toHaveBeenCalled()
+  expect(frames[1].destroy).toHaveBeenCalledOnce()
+})

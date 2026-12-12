@@ -6,9 +6,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   saveNickname,
-  saveRoomSession,
-  getRoomSession,
-  clearRoomSession,
   getNickname,
   saveLastRoom,
   getLastRoom,
@@ -106,19 +103,16 @@ describe('storage - Last Room', () => {
   // ============================================
   describe('saveLastRoom', () => {
     it('应保存房间 ID', () => {
-      saveLastRoom({ roomId: 'room-123', sessionId: 'demo' })
+      saveLastRoom('room-123')
 
-      expect(JSON.parse(localStorage.getItem(LAST_ROOM_KEY)!)).toEqual({
-        roomId: 'room-123',
-        sessionId: 'demo',
-      })
+      expect(localStorage.getItem(LAST_ROOM_KEY)).toBe('room-123')
     })
 
     it('应覆盖之前保存的房间 ID', () => {
-      saveLastRoom({ roomId: 'room-1', sessionId: 'demo' })
-      saveLastRoom({ roomId: 'room-2', sessionId: 'demo' })
+      saveLastRoom('room-1')
+      saveLastRoom('room-2')
 
-      expect(getLastRoom()?.roomId).toBe('room-2')
+      expect(getLastRoom()).toBe('room-2')
     })
   })
 
@@ -127,9 +121,9 @@ describe('storage - Last Room', () => {
   // ============================================
   describe('getLastRoom', () => {
     it('应返回存储的房间 ID', () => {
-      saveLastRoom({ roomId: 'test-room', sessionId: 'demo' })
+      saveLastRoom('test-room')
 
-      expect(getLastRoom()?.roomId).toBe('test-room')
+      expect(getLastRoom()).toBe('test-room')
     })
 
     it('无数据时返回 null', () => {
@@ -142,7 +136,7 @@ describe('storage - Last Room', () => {
   // ============================================
   describe('clearLastRoom', () => {
     it('应清除存储的房间 ID', () => {
-      saveLastRoom({ roomId: 'room-to-clear', sessionId: 'demo' })
+      saveLastRoom('room-to-clear')
 
       clearLastRoom()
 
@@ -187,45 +181,86 @@ describe('storage - Client ID', () => {
   })
 })
 
-describe('storage - Video Handle (IndexedDB)', () => {
-  // ============================================
-  // saveVideoHandle 测试
-  // ============================================
-  describe('saveVideoHandle', () => {
-    it('函数应在浏览器环境中定义', () => {
-      // 此测试验证函数是否正确导出
-      // IndexedDB 相关测试在集成测试中验证
-      expect(typeof saveVideoHandle).toBe('function')
-    })
-  })
+const records = vi.hoisted(() => new Map<string, unknown>())
+vi.mock('idb-keyval', () => ({
+  set: async (key: string, data: unknown) => {
+    records.set(key, data)
+  },
+  get: async (key: string) => records.get(key),
+  del: async (key: string) => {
+    records.delete(key)
+  },
+}))
 
-  // ============================================
-  // getVideoHandle 测试
-  // ============================================
-  describe('getVideoHandle', () => {
-    it('函数应在浏览器环境中定义', () => {
-      expect(typeof getVideoHandle).toBe('function')
-    })
+describe('文件句柄只属于当前场次', () => {
+  beforeEach(() => {
+    records.clear()
+    vi.useFakeTimers()
   })
-
-  // ============================================
-  // clearVideoHandle 测试
-  // ============================================
-  describe('clearVideoHandle', () => {
-    it('函数应在浏览器环境中定义', () => {
-      expect(typeof clearVideoHandle).toBe('function')
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  it('同号新房不读取旧句柄，旧房晚清理只影响自己的记录', async () => {
+    const old = { name: 'old.mp4' } as FileSystemFileHandle
+    const current = { name: 'new.mp4' } as FileSystemFileHandle
+    records.set('lp_video_ROOM1', {
+      handle: old,
+      expiresAt: Date.now() + 60_000,
     })
+    await saveVideoHandle('old', old)
+    expect(await getVideoHandle('new')).toBeNull()
+    await saveVideoHandle('new', current)
+    await clearVideoHandle('old')
+    expect(await getVideoHandle('new')).toBe(current)
+    expect(records.has('lp_video_ROOM1')).toBe(true)
+  })
+  it('满 24 小时过期，不再提供恢复入口', async () => {
+    const file = { name: 'old.mp4' } as FileSystemFileHandle
+    await saveVideoHandle('instance', file)
+    vi.advanceTimersByTime(86_400_000 - 1)
+    expect(await getVideoHandle('instance')).toBe(file)
+    vi.advanceTimersByTime(1)
+    expect(await getVideoHandle('instance')).toBeNull()
+    expect(records.size).toBe(0)
   })
 })
 
-it('旧标签页的迟到清理不会删除同号新场的凭据和回房入口', () => {
-  const next = { roomId: 'ABCDE', sessionId: 'next' }
-  saveRoomSession(next.roomId, next.sessionId, 'token')
-  saveLastRoom(next)
-  clearRoomSession(next.roomId, 'old')
-  expect(getRoomSession(next.roomId, 'old')).toBeUndefined()
-  expect(getRoomSession(next.roomId, 'next')).toBe('token')
-  expect(getLastRoom()).toEqual(next)
-  clearRoomSession(next.roomId, 'next')
-  expect(getLastRoom()).toBeNull()
+describe('P2-05 本标签的恢复信息', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+  it.each(['getItem', 'setItem', 'removeItem'] as const)(
+    '拒绝 %s 时仍能在当前文档继续',
+    async operation => {
+      vi.resetModules()
+      const storage = await import('../storage')
+      localStorage.setItem('last_visited_room', 'older')
+      vi.spyOn(Storage.prototype, operation).mockImplementation(() => {
+        throw new DOMException('blocked', 'SecurityError')
+      })
+      storage.clearLastRoom()
+      const id = storage.getClientId()
+      expect(storage.getClientId()).toBe(id)
+      storage.saveNickname('本地')
+      expect(storage.getNickname()).toBe('本地')
+      const session = { instanceId: 'new', resumeToken: 'secret' }
+      expect(storage.saveRoomSession('ROOM1', session)).toBe(false)
+      expect(storage.getRoomSession('ROOM1')).toEqual(session)
+      expect(storage.getLastRoom()).toBeNull()
+    },
+  )
+  it('同号新房不继承无归属的旧值，旧房晚清理不删除新凭据', async () => {
+    vi.resetModules()
+    const storage = await import('../storage')
+    localStorage.setItem('lp_session_ROOM1', 'orphan-token')
+    expect(storage.getRoomSession('ROOM1')).toBeUndefined()
+    const old = { instanceId: 'old', resumeToken: 'previous' }
+    const current = { instanceId: 'new', resumeToken: 'current' }
+    storage.saveRoomSession('ROOM1', old)
+    storage.saveRoomSession('ROOM1', current)
+    storage.clearRoomSession('ROOM1', old)
+    expect(storage.getRoomSession('ROOM1')).toEqual(current)
+    expect(localStorage.getItem('lp_session_ROOM1')).toBe('orphan-token')
+  })
 })

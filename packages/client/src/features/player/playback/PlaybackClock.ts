@@ -1,0 +1,97 @@
+import type { Socket } from 'socket.io-client'
+import type {
+  ClientToServerEvents,
+  PlaybackCommand,
+  PlaybackSnapshot,
+  ServerToClientEvents,
+} from '@local-party/shared'
+import { targetTime } from './syncPolicy'
+
+type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
+const SAMPLE_TTL_MS = 20000
+
+// Bind the server's wall clock to a local monotonic clock. The midpoint is
+// an estimate: an asymmetric path can bias it by up to half the round trip.
+// Prefer the least-queued recent probe, without retaining a stale offset.
+export class PlaybackClock {
+  private sample?: { offset: number; rtt: number; at: number }
+  private timer?: ReturnType<typeof setInterval>
+  private generation = 0
+
+  private recentSample(now: number) {
+    return this.sample && now - this.sample.at < SAMPLE_TTL_MS
+      ? this.sample
+      : undefined
+  }
+
+  start(socket: RoomSocket) {
+    this.stop()
+    const { generation } = this
+    const connection = socket.id
+    const measure = async () => {
+      if (!socket.connected || socket.id !== connection) return
+      const start = performance.now()
+      try {
+        const server = await socket.timeout(2000).emitWithAck('measure_latency')
+        const at = performance.now()
+        if (
+          generation !== this.generation ||
+          socket.id !== connection ||
+          !socket.connected ||
+          !Number.isFinite(server)
+        )
+          return
+        const rtt = at - start
+        const recent = this.recentSample(at)
+        if (!recent || recent.rtt >= rtt)
+          this.sample = { offset: server - (start + at) / 2, rtt, at }
+      } catch {
+        // Without a current estimate, project from arrival only.
+        if (generation === this.generation) this.sample = undefined
+      }
+    }
+    void measure()
+    this.timer = setInterval(measure, 10000)
+  }
+
+  stop() {
+    clearInterval(this.timer)
+    this.generation++
+    this.sample = undefined
+  }
+
+  command(
+    snapshot: PlaybackSnapshot,
+    kind: PlaybackCommand['kind'],
+    state: PlaybackCommand['state'],
+    timestamp: number,
+    rate: number,
+  ): PlaybackCommand {
+    const now = performance.now()
+    const sample = this.recentSample(now)
+    return {
+      revision: snapshot.revision,
+      kind,
+      state,
+      timestamp,
+      rate,
+      ...(kind === 'heartbeat' ? { afterSequence: snapshot.sequence } : {}),
+      ...(state === 'playing' && sample
+        ? { capturedAt: now + sample.offset }
+        : {}),
+    }
+  }
+
+  target(snapshot: PlaybackSnapshot, receivedAt: number, duration: number) {
+    const now = performance.now()
+    const sample = this.recentSample(now)
+    const delay = sample ? receivedAt + sample.offset - snapshot.sampledAt : 0
+    return targetTime(
+      snapshot,
+      receivedAt,
+      now,
+      delay > 0 && delay <= 1000 ? delay : 0,
+      duration,
+    )
+  }
+}

@@ -1,5 +1,11 @@
 export type FollowState =
-  'following' | 'local' | 'blocked' | 'waiting' | 'offline' | 'unmatched'
+  | 'following'
+  | 'paused'
+  | 'blocked'
+  | 'waiting'
+  | 'offline'
+  | 'unmatched'
+  | 'unsupportedRate'
 
 export interface User {
   id: string
@@ -7,11 +13,8 @@ export interface User {
   clientId: string // 浏览器唯一ID
   roomId: string
   followState?: FollowState
-  videoDuration?: number // 视频时长 (秒)
-  fileName?: string // 文件名
-  fileSize?: number
-  fileHash?: string
-  onlinePlayback?: { revision: number; status: 'ready' | 'failed' }
+  matchedRevision?: number
+  playbackStatus?: 'loading' | 'ready' | 'failed'
 }
 
 export const MAX_MESSAGES = 100
@@ -77,8 +80,19 @@ export function activeShareFor(history: ChatMessage[], clientId?: string) {
 // Keep an invitation actionable even when the room fills or clears its history.
 export function mergeChatMessage(history: ChatMessage[], message: ChatMessage) {
   const index = history.findIndex(item => item.id === message.id)
-  if (index !== -1)
+  if (index !== -1) {
+    const previous = history[index]
+    if (
+      previous?.type === 'share' &&
+      (message.type !== 'share' ||
+        previous.transferId !== message.transferId ||
+        !isActiveShare(previous) ||
+        message.state.status === 'offered' ||
+        message.state.status === previous.state.status)
+    )
+      return history
     return history.map((item, i) => (i === index ? message : item))
+  }
   const next = [...history, message]
   if (next.length > MAX_MESSAGES) {
     const oldest = next.findIndex(item => !isActiveShare(item))
@@ -114,14 +128,13 @@ export interface StreamAddress {
   url: string
 }
 
-export interface OnlineVideo {
+export type OnlineVideo = {
   kind: 'online'
   provider: VideoCandidate['provider']
   videoId: string
   title: string
   part: VideoPart
-  stream: StreamAddress
-}
+} & ({ player: 'native'; stream: StreamAddress } | { player: 'youtube' })
 
 export type MediaSource = { kind: 'file'; file: FileIdentity } | OnlineVideo
 
@@ -136,20 +149,21 @@ export function sameFile(
   return !!a && !!b && a.fileHash === b.fileHash && a.fileSize === b.fileSize
 }
 
-export function mediaReadiness(user: User, media: RoomMedia) {
-  if (!media.source) return 'idle'
-  if (media.source.kind === 'file')
-    return sameFile(user, media.source.file) ? 'ready' : 'unmatched'
-  return user.onlinePlayback?.revision === media.revision
-    ? user.onlinePlayback.status
-    : 'loading'
+export function isMatched(user: User, media: RoomMedia) {
+  return !!media.source && user.matchedRevision === media.revision
 }
 
-export function isReady(user: User, media: RoomMedia) {
-  return mediaReadiness(user, media) === 'ready'
+export function canPlay(user: User, media: RoomMedia) {
+  return isMatched(user, media) && user.playbackStatus === 'ready'
 }
 
-export interface PlaybackCommand {
+export type FileMatch = { revision: number } & (
+  | { matched: false }
+  | { matched: true; status: 'loading' | 'failed' }
+  | { matched: true; status: 'ready'; duration: number }
+)
+
+interface PlaybackState {
   revision: number
   kind:
     | 'play'
@@ -165,10 +179,19 @@ export interface PlaybackCommand {
   state: 'playing' | 'paused' | 'waiting' | 'ended'
 }
 
-export interface PlaybackSnapshot extends PlaybackCommand {
+export interface PlaybackCommand extends PlaybackState {
+  capturedAt?: number
+  afterSequence?: number
+}
+
+export interface PlaybackSnapshot extends PlaybackState {
   sequence: number
+  /** The requested frame stays fixed while the playing clock advances. */
+  lastSeek: { sequence: number; timestamp: number } | null
   sampledAt: number
 }
+
+export const MAX_SUBTITLE_BYTES = 500_000
 
 export interface Subtitle {
   name: string
@@ -202,18 +225,8 @@ export function emptyMedia(revision = 0): RoomMedia {
 
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
-  room_closed: (sessionId: string, stopped: boolean) => void
-  room_joined: (
-    data: RoomRef & {
-      alias: string
-      roomName: string
-      hostId: string
-      history: ChatMessage[]
-      users: User[]
-      resumeToken: string
-      media: RoomMedia
-    },
-  ) => void
+  room_closed: (instanceId: string, stopped: boolean) => void
+  confirm_room: (requestId: string, reply: (current: boolean) => void) => void
   user_joined: (user: User) => void
   user_left: (userId: string) => void
   user_updated: (user: User) => void
@@ -222,7 +235,7 @@ export interface ServerToClientEvents {
   playback_updated: (playback: PlaybackSnapshot) => void
   receive_message: (msg: ChatMessage) => void
   chat_cleared: () => void
-  kicked: (reason: string, cause: 'removed' | 'replaced') => void
+  kicked: (reason: string, cause: 'removed' | 'replaced' | 'timeout') => void
 
   // 房主邀请成员接收文件，成员同意后交换 WebRTC 信令
   receive_transfer_offer: (
@@ -264,24 +277,38 @@ export type ErrorCode =
 export type Failure = { success: false; code: ErrorCode; error: string }
 export type Reply<T extends object = Record<never, never>> =
   ({ success: true } & T) | Failure
-export interface RoomRef {
-  roomId: string
-  sessionId: string
+export const ROOM_REQUEST_TIMEOUT = 8000
+export interface RoomSession {
+  instanceId: string
+  resumeToken: string
 }
-export type RoomReply = Reply<RoomRef>
+export type RoomReply = Reply<
+  RoomSession & {
+    requestId: string
+    roomId: string
+    roomName: string
+    alias: string
+    hostId: string
+    history: ChatMessage[]
+    users: User[]
+    media: RoomMedia
+  }
+>
 
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {
   diagnostic: (data: Diagnostic) => void
   join_room: (
     data: {
+      requestId: string
       roomId: string
       username: string
       clientId: string
       password?: string
       token?: string
-      resumeToken?: string
-      sessionId?: string
+      instanceId?: string
+      session?: RoomSession
+      previousRequestId?: string
     },
     callback: (res: RoomReply) => void,
   ) => void
@@ -291,6 +318,7 @@ export interface ClientToServerEvents {
   ) => void
   create_room: (
     data: {
+      requestId: string
       roomName: string
       username: string
       clientId: string
@@ -298,17 +326,19 @@ export interface ClientToServerEvents {
     },
     callback: (res: RoomReply) => void,
   ) => void
-  leave_room: () => void
+  room_received: (requestId: string, persisted: boolean) => void
+  leave_room: (requestId: string) => void
   update_nickname: (nickname: string, callback: (res: Reply) => void) => void
   send_message: (
     data: { id: string; content: string },
     reply: (result: { success: boolean }) => void,
   ) => void
-  update_media: (
-    data:
-      | { file: FileIdentity; duration: number }
-      | { file: null; revision: number },
-  ) => void
+  publish_file: (data: {
+    requestId: string
+    revision: number
+    file: FileIdentity | null
+  }) => void
+  report_file_match: (data: FileMatch) => void
   identify_video: (
     input: string,
     reply: (result: Reply<{ candidate: VideoCandidate }>) => void,
@@ -322,13 +352,13 @@ export interface ClientToServerEvents {
     data: { revision: number; version: number },
     reply: (result: Reply<{ stream: StreamAddress }>) => void,
   ) => void
-  update_follow_state: (status: FollowState) => void
+  update_follow_state: (data: { revision: number; status: FollowState }) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (
     data: { revision: number; subtitle: Subtitle | null },
     callback: (reply: Reply) => void,
   ) => void
-  measure_latency: (callback: () => void) => void
+  measure_latency: (callback: (serverTime: number) => void) => void
   kick_user: (
     data: { targetUserId: string },
     callback: (res: Reply) => void,
@@ -362,6 +392,7 @@ export interface TransferIceCandidate {
   usernameFragment: string | null
 }
 
+export const TRANSFER_OFFER_TIMEOUT = 120_000
 export const MAX_TRANSFER_BYTES = 8 * 1024 ** 3
 
 export interface TransferFileInfo {
@@ -488,7 +519,7 @@ export interface TaskRecord {
   failure: FailureKind | null
 }
 // Only coarse classifications cross the admin boundary. No media identities.
-export type SourceKind = 'file' | 'bilibili'
+export type SourceKind = 'file' | 'bilibili' | 'youtube'
 export const sourcePhases = ['identify', 'resolve', 'refresh'] as const
 export type SourcePhase = (typeof sourcePhases)[number]
 export type SourceResult =

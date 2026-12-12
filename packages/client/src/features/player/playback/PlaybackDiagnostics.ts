@@ -5,9 +5,28 @@ import type {
 } from '@local-party/shared'
 import { report } from '@/features/room/diagnostics'
 
-export class PlaybackDiagnostics {
+export class PlayerFeedback {
   private last = ''
   private sent = 0
+
+  observe(
+    expected: boolean,
+    playing: boolean,
+    issue: PlaybackIssue | null,
+    revision?: number,
+  ) {
+    const now = performance.now()
+    const value = String(playing) + issue
+    if (this.last === value && (!expected || now - this.sent < 30000)) return
+    if (!this.last && !expected && !issue) return
+    this.last = value
+    this.sent = now
+    report({ kind: 'player', playing, issue }, revision)
+  }
+}
+
+export class PlaybackDiagnostics {
+  private feedback = new PlayerFeedback()
   private corrections: number[] = []
   private waitingSince?: number
   private wasPlaying = false
@@ -45,7 +64,7 @@ export class PlaybackDiagnostics {
   ) {
     if (key !== this.key) {
       this.key = key
-      this.last = ''
+      this.feedback = new PlayerFeedback()
       this.waitingSince = undefined
       this.lastSeek = -1
       this.resetCorrections()
@@ -54,7 +73,7 @@ export class PlaybackDiagnostics {
     const now = performance.now()
     const expected =
       snapshot?.state === 'playing' &&
-      !['local', 'unmatched', 'offline'].includes(mode)
+      !['paused', 'unmatched', 'offline'].includes(mode)
     if (
       !expected ||
       (snapshot?.kind === 'seek' && snapshot.sequence !== this.lastSeek)
@@ -91,11 +110,6 @@ export class PlaybackDiagnostics {
           : this.corrections.length >= 3 && mode === 'following'
             ? 'drift'
             : null
-    const value = String(playing) + issue
-    if (this.last === value && (!expected || now - this.sent < 30000)) return
-    if (!this.last && !expected && !issue) return
-    this.last = value
-    this.sent = now
-    report({ kind: 'player', playing, issue }, snapshot?.revision)
+    this.feedback.observe(expected, playing, issue, snapshot?.revision)
   }
 }

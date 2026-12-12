@@ -25,11 +25,12 @@ export class Journal {
 
   constructor(filename: string) {
     const source = __filename.endsWith('.ts')
-    const path = join(__dirname, source ? 'worker.ts' : 'worker.js')
+    // The production bundle dispatches its own worker entry point.
+    const path = join(__dirname, 'worker.ts')
     this.worker = new Worker(
       source
-        ? `require(${JSON.stringify(require.resolve('tsx/cjs'))});require(${JSON.stringify(path)})`
-        : path,
+        ? `require(${JSON.stringify(require.resolve('tsx/cjs'))});require(${JSON.stringify(path)}).runWorker()`
+        : __filename,
       { eval: source, workerData: filename },
     )
     this.worker.on('message', ({ id, value, error }) => {
@@ -146,10 +147,13 @@ export class Journal {
 }
 
 export let journal: Journal | undefined
-export async function openJournal(
-  file = process.env.LP_DATABASE ||
-    join(homedir(), '.local', 'share', 'local-party', 'local-party.sqlite'),
-) {
+export function databasePath() {
+  return (
+    process.env.LP_DATABASE ||
+    join(homedir(), '.local', 'share', 'local-party', 'local-party.sqlite')
+  )
+}
+export async function openJournal(file: string) {
   if (journal) throw Error('记录服务已启动')
   const next = new Journal(file)
   await next.start()

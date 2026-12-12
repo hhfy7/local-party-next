@@ -47,7 +47,10 @@ function end(io: RoomServer, room: RoomState, record?: CloseRecord) {
   } else {
     // Shutdown interrupts unfinished transfers, it is not a user cancellation.
     for (const [id, t] of activeTransfers)
-      if (t.roomId === room.id) activeTransfers.delete(id)
+      if (t.roomId === room.id) {
+        clearTimeout(t.invitationTimer)
+        activeTransfers.delete(id)
+      }
   }
   io.in(room.id).socketsLeave(room.id)
   roomStore.deleteRoom(room.id)

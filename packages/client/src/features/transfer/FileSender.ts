@@ -101,6 +101,7 @@ export class FileSender {
   }
 
   stop() {
+    if (this.stopped) return
     this.stopped = true
     this.channel.onbufferedamountlow = null
     this.reader.onload = null

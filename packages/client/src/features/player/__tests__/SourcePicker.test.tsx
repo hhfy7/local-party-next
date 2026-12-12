@@ -1,27 +1,58 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { emptyMedia } from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
+import { useSourcePicker } from '../useSourcePicker'
 import { SourcePicker } from '../SourcePicker'
 
-const { emitWithAck } = vi.hoisted(() => ({ emitWithAck: vi.fn() }))
-vi.mock('@/stores/useAppStore', () => {
-  const state = {
+const emitWithAck = vi.fn()
+const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(350)
+  })
+const candidate = {
+  success: true,
+  candidate: {
+    candidateId: 'review',
+    provider: { id: 'bilibili', name: '哔哩哔哩' },
+    partLabel: '分集',
+    title: '预览影片',
+    coverUrl: 'https://i0.hdslb.com/preview.jpg',
+    selectedPartId: 'p1',
+    parts: [
+      { id: 'p1', durationSeconds: 10, label: '第一集' },
+      { id: 'p2', durationSeconds: 20, label: '第二集' },
+    ],
+  },
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+  useAppStore.setState({
     connected: true,
-    currentUser: { id: 'host' },
-    media: { source: null },
-    socket: { connected: true, id: 'host', timeout: () => ({ emitWithAck }) },
-  }
-  return {
-    useAppStore: (select: (store: typeof state) => unknown) => select(state),
-  }
+    hostId: 'host',
+    currentUser: {
+      id: 'host',
+      clientId: '1',
+      username: '房主',
+      roomId: 'ABCDE',
+    },
+    media: emptyMedia(1),
+    socket: {
+      connected: true,
+      id: 'host',
+      timeout: () => ({ emitWithAck }),
+    } as unknown as ReturnType<typeof useAppStore.getState>['socket'],
+  })
 })
 afterEach(() => {
   cleanup()
+  useAppStore.setState(useAppStore.getInitialState(), true)
   vi.useRealTimers()
   emitWithAck.mockReset()
 })
 
-it('输入仅发出最后一条识别请求，迟到的错误不会覆盖新预览', async () => {
-  vi.useFakeTimers()
+it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆盖哔哩哔哩预览', async () => {
   let finishFirst!: (value: unknown) => void
   const first = new Promise(resolve => {
     finishFirst = resolve
@@ -44,13 +75,8 @@ it('输入仅发出最后一条识别请求，迟到的错误不会覆盖新预�
     />,
   )
   const field = screen.getByLabelText('视频链接')
-  const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
   const edit = (value: string) => fireEvent.change(field, { target: { value } })
-  const settle = () =>
-    act(async () => {
-      await vi.advanceTimersByTimeAsync(350)
-    })
-  edit(link)
+  edit('https://youtu.be/M7lc1UVf-VE')
   await settle()
   edit(link + '?p=3')
   edit(link + '?p=2')
@@ -58,7 +84,123 @@ it('输入仅发出最后一条识别请求，迟到的错误不会覆盖新预�
   expect(emitWithAck).toHaveBeenCalledTimes(2)
   expect(emitWithAck).toHaveBeenLastCalledWith('identify_video', link + '?p=2')
   expect(screen.getByText('新影片')).toBeVisible()
-  await act(async () => finishFirst({ success: false, error: '选片已失效' }))
+  await act(async () =>
+    finishFirst({ success: false, error: '暂不支持 YouTube 播放' }),
+  )
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.getByText('新影片')).toBeVisible()
+})
+
+function HostPicker() {
+  const { active, open, close } = useSourcePicker()
+  return (
+    <>
+      <input aria-label="聊天消息" />
+      <button onClick={() => open()}>换片</button>
+      {active && (
+        <SourcePicker
+          initialLink={active.link}
+          revision={active.revision}
+          onPick={vi.fn()}
+          onClose={close}
+        />
+      )}
+    </>
+  )
+}
+
+it('A5 聊天粘贴和非链接不选片，旧确认不能关闭新版本选片面板', async () => {
+  let complete!: () => void
+  emitWithAck.mockResolvedValueOnce(candidate).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        complete = () => resolve({ success: true })
+      }),
+  )
+  render(<HostPicker />)
+  const paste = (el: HTMLElement, text: string) =>
+    fireEvent.paste(el, { clipboardData: { getData: () => text } })
+  paste(screen.getByLabelText('聊天消息'), link)
+  paste(document.body, '普通消息')
+  expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
+  paste(document.body, link)
+  await settle()
+  expect(screen.getByText('预览影片')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '第二集' }))
+  fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+  expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+    candidateId: 'review',
+    revision: 1,
+    partId: 'p2',
+  })
+  expect(screen.getByRole('button', { name: '取消选片' })).toBeDisabled()
+  act(() => useAppStore.setState({ media: emptyMedia(2) }))
+  fireEvent.click(screen.getByRole('button', { name: '换片' }))
+  await act(async () => complete())
+  expect(screen.getByText('选择新影片')).toBeVisible()
+  act(() => useAppStore.setState({ hostId: 'someone-else' }))
+  paste(document.body, link)
+  expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
+})
+
+it('识别失败重试，过期候选不能继续提交，手动重识别确认当前版本', async () => {
+  const close = vi.fn()
+  emitWithAck
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValueOnce(candidate)
+    .mockResolvedValueOnce({
+      success: false,
+      code: 'invalid_media',
+      error: '候选已失效',
+    })
+    .mockResolvedValueOnce(candidate)
+    .mockResolvedValueOnce({ success: true })
+  render(
+    <SourcePicker
+      revision={1}
+      initialLink={link}
+      onPick={vi.fn()}
+      onClose={close}
+    />,
+  )
+  await settle()
+  expect(screen.getByRole('alert')).toHaveTextContent('识别超时')
+  fireEvent.click(screen.getByText('重新识别'))
+  await settle()
+  const cover = screen.getByRole('presentation')
+  fireEvent.error(cover)
+  expect(cover).not.toBeInTheDocument()
+  await act(async () => {
+    fireEvent.click(screen.getByText('放入房间'))
+  })
+  expect(screen.queryByText('放入房间')).toBeNull()
+  expect(screen.getByRole('alert')).toHaveTextContent('候选已失效')
+  expect(close).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('重新识别'))
+  await settle()
+  await act(async () => {
+    fireEvent.click(screen.getByText('放入房间'))
+  })
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it('候选与本地文件入口分开，编辑链接不再提交旧候选，Escape 关闭后返回原按钮', async () => {
+  emitWithAck.mockResolvedValueOnce(candidate)
+  render(<HostPicker />)
+  const open = screen.getByRole('button', { name: '换片' })
+  open.focus()
+  fireEvent.click(open)
+  fireEvent.click(screen.getByRole('button', { name: '粘贴视频链接' }))
+  const input = screen.getByLabelText('视频链接')
+  expect(input).toHaveFocus()
+  fireEvent.change(input, { target: { value: link } })
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: '更换链接' }))
+  expect(screen.queryByText('放入房间')).toBeNull()
+  expect(screen.getByLabelText('视频链接')).toHaveValue(link)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(open).toHaveFocus()
+  fireEvent.click(open)
+  fireEvent.click(screen.getByText('打开本地视频'))
+  expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
 })

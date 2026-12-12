@@ -14,10 +14,11 @@ const snapshot: PlaybackSnapshot = {
   timestamp: 0,
   revision: 1,
   sequence: 1,
+  lastSeek: null,
   rate: 1,
   sampledAt: 0,
 }
-it('初次加载、等待房主、本地观看和跳转不报缓冲，持续本机等待后才上报', () => {
+it('初次加载、等待房主、临时暂停和跳转不报缓冲，持续本机等待后才上报', () => {
   vi.useFakeTimers()
   const video = { paused: false, seeking: false, readyState: 2 }
   const d = new PlaybackDiagnostics(video as HTMLVideoElement)
@@ -26,7 +27,7 @@ it('初次加载、等待房主、本地观看和跳转不报缓冲，持续本�
   vi.advanceTimersByTime(4000)
   wait()
   d.playing()
-  d.observe('room', 'local', snapshot, true)
+  d.observe('room', 'paused', snapshot, true)
   d.observe('room', 'waiting', { ...snapshot, state: 'waiting' }, true)
   video.seeking = true
   wait()

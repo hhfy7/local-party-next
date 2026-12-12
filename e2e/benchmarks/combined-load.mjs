@@ -1,3 +1,4 @@
+import { rtcBrowserArgs } from '../fixtures/rtc-browser.ts'
 // CPU/HTTP-network + real DataChannel + full resolution decode, using generated local test clips.
 // Run after pnpm build; FFmpeg with libx264 and the project Playwright Chromium are required.
 import { spawnSync } from 'node:child_process'
@@ -9,15 +10,40 @@ import { startProductionServer } from '../fixtures/production-server.mjs'
 
 const work = await mkdtemp(join(tmpdir(), 'local-party-combined-'))
 const server = await startProductionServer()
-const browser = await chromium.launch({ channel: 'chromium', headless: true })
-const cases = [
-  { width: 1920, height: 1080, mib: 132, cpu: 1, latency: 0 },
-  { width: 3840, height: 2160, mib: 516, cpu: 1, latency: 0 },
-  { width: 3840, height: 2160, mib: 132, cpu: 4, latency: 80 },
-  ...(process.env.PERF_STRESS_ALL === '1'
-    ? [{ width: 3840, height: 2160, mib: 516, cpu: 4, latency: 80 }]
-    : []),
-]
+const browser = await chromium.launch({
+  args: rtcBrowserArgs,
+  channel: 'chromium',
+  headless: true,
+})
+const matrix = {
+  normal: { cpu: 1, latency: 0 },
+  cpu: { cpu: 4, latency: 0 },
+  network: { cpu: 1, latency: 80 },
+  dual: { cpu: 1, latency: 0, receivers: 2 },
+}
+const scenarios = process.env.PERF_TRANSFER_MATRIX
+const cases = scenarios
+  ? (scenarios === '1' ? Object.keys(matrix) : scenarios.split(',')).map(
+      scenario => {
+        if (!(scenario in matrix))
+          throw Error('Unknown transfer scenario ' + scenario)
+        return {
+          width: 1920,
+          height: 1080,
+          mib: 132,
+          scenario,
+          ...matrix[scenario],
+        }
+      },
+    )
+  : [
+      { width: 1920, height: 1080, mib: 132, cpu: 1, latency: 0 },
+      { width: 3840, height: 2160, mib: 516, cpu: 1, latency: 0 },
+      { width: 3840, height: 2160, mib: 132, cpu: 4, latency: 80 },
+      ...(process.env.PERF_STRESS_ALL === '1'
+        ? [{ width: 3840, height: 2160, mib: 516, cpu: 4, latency: 80 }]
+        : []),
+    ]
 const results = []
 function percentile(samples, p) {
   const sorted = [...samples].sort((a, b) => a - b)
@@ -75,44 +101,33 @@ try {
     const hostContext = await browser.newContext({
       viewport: { width: 1440, height: 900 },
     })
-    const guestContext = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-    })
+    const guestContexts = await Promise.all(
+      Array.from({ length: config.receivers ?? 1 }, () =>
+        browser.newContext({ viewport: { width: 390, height: 844 } }),
+      ),
+    )
     try {
       const host = await hostContext.newPage(),
-        guest = await guestContext.newPage()
-      const traffic = {
-        events: 0,
-        bytes: 0,
-        diagnostics: 0,
-        diagnosticBytes: 0,
-      }
-      for (const page of [host, guest])
-        page.on('websocket', ws => {
-          ws.on('framesent', ({ payload }) => {
-            if (typeof payload !== 'string' || !payload.startsWith('42')) return
-            traffic.events++
-            traffic.bytes += Buffer.byteLength(payload)
-            if (payload.includes('"diagnostic"')) {
-              traffic.diagnostics++
-              traffic.diagnosticBytes += Buffer.byteLength(payload)
-            }
-          })
-        })
+        guests = await Promise.all(
+          guestContexts.map(context => context.newPage()),
+        )
       const errors = []
-      for (const page of [host, guest])
+      for (const page of [host, ...guests])
         page.on('pageerror', e => errors.push(e.message))
       await host.goto(server.base)
       await host.getByPlaceholder('例如: Jack').fill('性能房主')
       await host.getByRole('button', { name: '创建并进入' }).click()
       await host.waitForURL('**/room/*')
-      await guest.goto(host.url())
-      await guest.getByPlaceholder('例如: Jack').fill('性能成员')
-      await guest.getByRole('button', { name: '进入房间' }).click()
-      await expect(host.getByRole('article')).toHaveCount(2)
-      const hc = await hostContext.newCDPSession(host),
-        gc = await guestContext.newCDPSession(guest)
-      for (const cdp of [hc, gc]) {
+      for (const [i, page] of guests.entries()) {
+        await page.goto(host.url())
+        await page.getByPlaceholder('例如: Jack').fill('性能成员' + (i + 1))
+        await page.getByRole('button', { name: '进入房间' }).click()
+      }
+      await expect(host.getByRole('article')).toHaveCount(1 + guests.length)
+      const sessions = await Promise.all(
+        [host, ...guests].map(page => page.context().newCDPSession(page)),
+      )
+      for (const cdp of sessions) {
         await cdp.send('Performance.enable')
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: config.cpu })
         if (config.latency) {
@@ -134,7 +149,7 @@ try {
       })
       const firstFrameMs = Math.round(performance.now() - selected)
       await expect(
-        host.getByRole('button', { name: '分享当前视频给成员' }),
+        host.getByRole('button', { name: /分享(?:影片|当前视频)给成员/ }),
       ).toBeEnabled({ timeout: 60_000 })
       const verifiedMs = Math.round(performance.now() - selected)
       const dimensions = await hv.evaluate(v => ({
@@ -172,36 +187,52 @@ try {
       const decodeStart = await hv.evaluate(
         v => v.getVideoPlaybackQuality().totalVideoFrames,
       )
-      await host.getByRole('button', { name: '分享当前视频给成员' }).click()
-      await host.getByRole('button', { name: '邀请 1 位成员' }).click()
-      const invite = guest
-        .getByRole('log')
-        .getByRole('region', { name: '文件传输' })
+      await host
+        .getByRole('button', { name: /分享(?:影片|当前视频)给成员/ })
+        .click()
+      if (guests.length > 1)
+        for (const i of guests.keys())
+          await host.getByLabel('邀请 性能成员' + (i + 1)).check()
+      await host
+        .getByRole('button', { name: '邀请 ' + guests.length + ' 位成员' })
+        .click()
+      const invite = (page, i) => {
+        const cards = page
+          .getByRole('log')
+          .getByRole('region', { name: '文件传输' })
+        return guests.length === 1
+          ? cards
+          : cards.filter({ hasText: '性能成员' + (i + 1) })
+      }
       const transferStart = performance.now()
       console.log('verified', verifiedMs, 'ms; awaiting transfer')
-      await guest.getByRole('button', { name: /查看影片邀请/ }).click()
-      await invite.getByRole('button', { name: '接受', exact: true }).click()
+      await Promise.all(
+        guests.map((page, i) =>
+          invite(page, i)
+            .getByRole('button', { name: '接受', exact: true })
+            .click(),
+        ),
+      )
       const heaps = []
       let progressLoggedAt = performance.now()
       let sampling = true
       const sample = (async () => {
         while (sampling) {
           try {
-            const [a, b] = await Promise.all([
-              hc.send('Performance.getMetrics'),
-              gc.send('Performance.getMetrics'),
-            ])
+            const metrics = await Promise.all(
+              sessions.map(cdp => cdp.send('Performance.getMetrics')),
+            )
             if (performance.now() - progressLoggedAt > 30000) {
               console.log(
                 'progress',
-                await guest
-                  .getByRole('region', { name: '文件传输' })
-                  .innerText(),
+                await Promise.all(
+                  guests.map((page, i) => invite(page, i).innerText()),
+                ),
               )
               progressLoggedAt = performance.now()
             }
             heaps.push(
-              [a, b].map(r =>
+              metrics.map(r =>
                 Math.round(
                   (r.metrics.find(x => x.name === 'JSHeapUsedSize')?.value ??
                     0) /
@@ -209,7 +240,8 @@ try {
                 ),
               ),
             )
-          } catch {
+          } catch (error) {
+            if (sampling) errors.push('Sampling failed: ' + error.message)
             break
           }
           await new Promise(resolve => setTimeout(resolve, 1000))
@@ -221,9 +253,13 @@ try {
           start = performance.now()
         await host.getByRole('textbox', { name: '聊天消息' }).fill(message)
         await host.getByRole('button', { name: '发送消息' }).click()
-        await expect(guest.getByText(message, { exact: true })).toBeVisible({
-          timeout: 15_000,
-        })
+        await Promise.all(
+          guests.map(page =>
+            expect(page.getByText(message, { exact: true })).toBeVisible({
+              timeout: 15_000,
+            }),
+          ),
+        )
         chat.push(Math.round(performance.now() - start))
         if (i === 2 || i === 6) {
           await host.getByRole('button', { name: '外观' }).click()
@@ -235,14 +271,19 @@ try {
           await host.keyboard.press('Escape')
         }
       }
-      await expect(
-        guest.getByRole('region', { name: '文件传输' }).getByRole('status'),
-      ).toHaveText('视频传输完成', { timeout: 420_000 })
+      await Promise.all(
+        guests.map((page, i) =>
+          expect(invite(page, i).getByRole('status')).toHaveText(
+            '视频传输完成',
+            { timeout: 420_000 },
+          ),
+        ),
+      )
       const transferMs = Math.round(performance.now() - transferStart)
       sampling = false
       await sample
-      const storage = () =>
-        guest.evaluate(async () => {
+      const storage = page =>
+        page.evaluate(async () => {
           const root = await navigator.storage.getDirectory()
           try {
             const dir = await root.getDirectoryHandle('local-party-transfers')
@@ -251,28 +292,28 @@ try {
               if (handle.kind === 'file')
                 sizes.push((await handle.getFile()).size)
             return sizes
-          } catch {
-            return []
+          } catch (error) {
+            if (error.name === 'NotFoundError') return []
+            throw error
           }
         })
-      const stored = await storage()
-      if (stored.length !== 1 || stored[0] !== size)
-        throw Error('OPFS byte count mismatch')
-      const gv = guest.locator('video')
-      await expect(gv).toHaveJSProperty('videoWidth', config.width, {
-        timeout: 30_000,
-      })
-      await expect(gv).toHaveJSProperty('paused', false, { timeout: 30_000 })
-      const drift = []
-      for (let i = 0; i < 8; i++) {
-        await host.waitForTimeout(250)
-        const [a, b] = await Promise.all(
-          [hv, gv].map(v => v.evaluate(el => el.currentTime)),
+      const guestVideos = guests.map(page => page.locator('video'))
+      for (const [index, page] of guests.entries()) {
+        const stored = await storage(page)
+        if (stored.length !== 1 || stored[0] !== size)
+          throw Error('OPFS byte count mismatch')
+        await expect(guestVideos[index]).toHaveJSProperty(
+          'videoWidth',
+          config.width,
+          { timeout: 30_000 },
         )
-        drift.push(Math.round(Math.abs(a - b) * 1000))
+        await expect(guestVideos[index]).toHaveJSProperty('paused', false, {
+          timeout: 30_000,
+        })
       }
-      const [hostDecode, guestDecode] = await Promise.all(
-        [hv, gv].map(v =>
+      await host.waitForTimeout(2000)
+      const [hostDecode, guestDecode, otherDecode] = await Promise.all(
+        [hv, ...guestVideos].map(v =>
           v.evaluate(v => {
             const q = v.getVideoPlaybackQuality()
             return { total: q.totalVideoFrames, dropped: q.droppedVideoFrames }
@@ -286,18 +327,22 @@ try {
       const frames = probe.frames
         .slice(1)
         .map((now, i) => now - probe.frames[i])
-      await guest.locator('#hidden-file-input').setInputFiles(path)
-      await expect.poll(storage, { timeout: 30_000 }).toEqual([])
+      for (const page of guests) {
+        await page.locator('#hidden-file-input').setInputFiles(path)
+        await expect.poll(() => storage(page), { timeout: 30_000 }).toEqual([])
+      }
       const result = {
         ...config,
-        traffic,
-        driftP95Ms: percentile(drift, 0.95),
         encodedBytes: original,
         bytes: size,
         firstFrameMs,
         verifiedMs,
         transferMs,
-        mibPerSecond: Math.round((config.mib / (transferMs / 1000)) * 10) / 10,
+        mibPerSecond:
+          Math.round(
+            ((guests.length * config.mib) / (transferMs / 1000)) * 10,
+          ) / 10,
+        chat,
         chatAckP95Ms: percentile(chat, 0.95),
         frameP95Ms: Math.round(percentile(frames, 0.95)),
         frameP99Ms: Math.round(percentile(frames, 0.99)),
@@ -306,9 +351,11 @@ try {
         peakSampledJSHeapMiB: {
           host: Math.max(0, ...heaps.map(h => h[0])),
           guest: Math.max(0, ...heaps.map(h => h[1])),
+          ...(otherDecode && { guest2: Math.max(0, ...heaps.map(h => h[2])) }),
         },
         hostDecode,
         guestDecode,
+        otherDecode,
         decodeStart,
         opfsReleased: true,
         pageErrors: errors,
@@ -316,24 +363,30 @@ try {
       if (errors.length) throw Error(errors.join('; '))
       results.push(result)
       console.log(JSON.stringify(result, null, 2))
+    } catch (error) {
+      results.push({ ...config, failure: error.message })
+      console.error(error)
+      process.exitCode = 1
     } finally {
-      await Promise.all([hostContext.close(), guestContext.close()])
+      await Promise.all(
+        [hostContext, ...guestContexts].map(context => context.close()),
+      )
     }
+    const report = {
+      environment: {
+        node: process.version,
+        browser: browser.version(),
+        cpu: cpus()[0]?.model,
+        note: 'CDP CPU and network simulation. No independent UDP traffic shaper. Throughput is measured end to end.',
+      },
+      results,
+    }
+    if (process.env.PERF_COMBINED_OUTPUT)
+      await writeFile(
+        process.env.PERF_COMBINED_OUTPUT,
+        JSON.stringify(report, null, 2),
+      )
   }
-  const report = {
-    environment: {
-      node: process.version,
-      browser: browser.version(),
-      cpu: cpus()[0]?.model,
-      note: 'CPU throttle and HTTP/WebSocket network simulation via CDP; local WebRTC UDP path is not shaped by CDP.',
-    },
-    results,
-  }
-  if (process.env.PERF_COMBINED_OUTPUT)
-    await writeFile(
-      process.env.PERF_COMBINED_OUTPUT,
-      JSON.stringify(report, null, 2),
-    )
 } finally {
   await browser.close()
   await server.close()

@@ -1,21 +1,23 @@
 import {
   emptyMedia,
   type MediaSource,
+  type FileMatch,
   type PlaybackCommand,
   type RoomMedia,
 } from '@local-party/shared'
-import type { RoomState } from './RoomState'
+import { discardCandidate, type RoomState, type RoomMember } from './RoomState'
 
 export function resetMedia(room: RoomState, source: MediaSource | null) {
   const revision = room.media.revision + 1
-  if (source?.kind === 'online' || room.media.source?.kind === 'online') {
-    for (const user of room.users) {
-      delete user.fileName
-      delete user.fileHash
-      delete user.fileSize
-      delete user.videoDuration
-      delete user.onlinePlayback
-      delete user.followState
+  for (const user of room.users) {
+    discardCandidate(user)
+    delete user.matchedRevision
+    delete user.videoDuration
+    delete user.playbackStatus
+    delete user.followState
+    if (source?.kind === 'online') {
+      user.matchedRevision = revision
+      user.playbackStatus = 'loading'
     }
   }
   room.media = emptyMedia(revision)
@@ -25,6 +27,7 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
     room.media.playback = {
       revision,
       sequence: 0,
+      lastSeek: null,
       kind: 'restore',
       timestamp: 0,
       rate: 1,
@@ -34,21 +37,62 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
   room.playbackAt = performance.now()
 }
 
+// A decoder error does not change the file match or the member's intent.
+// Only a failed host stops the shared clock.
+export function updateDevice(
+  room: RoomState,
+  user: RoomMember,
+  report: FileMatch,
+) {
+  if (report.matched) {
+    user.matchedRevision = report.revision
+    user.playbackStatus = report.status
+  } else {
+    delete user.matchedRevision
+    delete user.playbackStatus
+  }
+  if (report.matched && report.status === 'ready')
+    user.videoDuration = report.duration
+  else delete user.videoDuration
+  if (room.hostId !== user.id || user.playbackStatus !== 'failed') return null
+  const current = snapshotMedia(room).playback
+  if (current?.state !== 'playing') return null
+  return recordPlayback(room, { ...current, state: 'waiting', kind: 'waiting' })
+}
+
 export function recordPlayback(room: RoomState, command: PlaybackCommand) {
-  if (!room.media.source || command.revision !== room.media.revision)
-    return null
-  const duration = room.users.find(
-    user => user.id === room.hostId,
-  )?.videoDuration
-  const timestamp =
-    typeof duration === 'number'
-      ? Math.min(command.timestamp, duration)
-      : command.timestamp
+  const previous = room.media.playback
+  if (!previous || command.revision !== room.media.revision) return null
+  const { revision, kind, state, capturedAt, rate } = command
+  const { sequence } = previous
+  if (kind === 'heartbeat' && command.afterSequence !== sequence) return null
+  const host = room.users.find(user => user.id === room.hostId)
+  if (host?.playbackStatus === 'failed' && state === 'playing') return null
+  const duration = host?.videoDuration ?? Infinity
+  const sampledAt = Date.now()
+  const elapsed =
+    state === 'playing' &&
+    Number.isFinite(capturedAt) &&
+    capturedAt !== undefined
+      ? sampledAt - capturedAt
+      : 0
+  // Reject stale clock estimates. The media position itself is authoritative.
+  const advance = elapsed > 0 && elapsed <= 1000 ? (rate * elapsed) / 1000 : 0
   const playback = {
-    ...command,
-    timestamp,
-    sampledAt: Date.now(),
-    sequence: (room.media.playback?.sequence ?? 0) + 1,
+    revision,
+    kind,
+    state,
+    rate,
+    timestamp: Math.min(command.timestamp + advance, duration),
+    sampledAt,
+    sequence: sequence + 1,
+    lastSeek:
+      kind === 'seek'
+        ? {
+            sequence: sequence + 1,
+            timestamp: Math.min(command.timestamp, duration),
+          }
+        : previous.lastSeek,
   }
   room.media = { ...room.media, playback }
   room.playbackAt = performance.now()

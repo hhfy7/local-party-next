@@ -102,7 +102,7 @@ test.describe('Authentication & Security', () => {
       await expect(guest.getByText(/入房后自动上报/)).toBeVisible()
       const field = guest.getByLabel('房间号或邀请链接')
       const enter = guest.getByRole('button', { name: '进入房间' })
-      for (const link of [old.href, old.href + '&token=expired']) {
+      for (const link of [old.href, old.href + '#token=expired']) {
         await field.fill(link)
         await enter.click()
         await expect(guest.getByRole('alert')).toContainText('本场放映已结束')
@@ -112,7 +112,7 @@ test.describe('Authentication & Security', () => {
       await enter.click()
       await expect(guest).toHaveURL(url)
       const verifySession = async () => {
-        await guest.getByRole('button', { name: '成员', exact: true }).click()
+        await guest.getByRole('button', { name: /^成员/ }).click()
         await guest.getByText('场次与诊断说明').click()
         await expect(guest.getByLabel('场次编号与代号')).toHaveValue(
           sessionId + ' · B',
@@ -144,10 +144,10 @@ test.describe('Authentication & Security', () => {
       await expect(guest.getByLabel('你的昵称')).toHaveValue('来宾')
       const field = guest.getByLabel('房间号或邀请链接')
       const enter = guest.getByRole('button', { name: '进入房间' })
-      await field.fill('https://example.com/room/ABCDE?token=invalid')
+      await field.fill('https://example.com/room/ABCDE#token=invalid')
       await enter.click()
       await expect(guest.getByRole('alert')).toContainText('本站的邀请链接')
-      await field.fill(url + '&token=invalid')
+      await field.fill(url + '#token=invalid')
       await expect(guest.getByText('使用免密邀请')).toBeVisible()
       await enter.click()
       await expect(guest.getByRole('alert')).toContainText('免密邀请已失效')
@@ -170,7 +170,7 @@ test.describe('Authentication & Security', () => {
     )
     const guest = await browser.newPage()
     try {
-      await guest.goto(url + '&token=invalid')
+      await guest.goto(url + '#token=invalid')
       const name = guest.getByPlaceholder('例如: Jack')
       await name.fill('邀请访客')
       const join = guest.getByRole('button', { name: '进入房间' })
@@ -237,14 +237,12 @@ test.describe('Authentication & Security', () => {
     // 1. 房主创建房间 (密码 8888)
     await host.createProtectedRoom('Host', '8888')
 
-    // 2. 注入 clipboard mock 并获取 Token 链接
     await host.page.evaluate(() => {
-      // @ts-expect-error adding custom property to window
-      window._clipboardData = ''
+      let copied = ''
       navigator.clipboard.writeText = async text => {
-        // @ts-expect-error adding custom property to window
-        window._clipboardData = text
+        copied = text
       }
+      navigator.clipboard.readText = async () => copied
     })
 
     // 点击复制链接
@@ -253,12 +251,20 @@ test.describe('Authentication & Security', () => {
       host.page.getByText('已复制免密邀请链接（3 分钟有效）'),
     ).toBeVisible()
 
-    // 获取链接
-    const tokenUrl = await host.page.evaluate(
-      // @ts-expect-error accessing custom property on window
-      () => window._clipboardData as string,
+    const tokenUrl = await host.page.evaluate(() =>
+      navigator.clipboard.readText(),
     )
-    expect(tokenUrl).toContain('?token=')
+    expect(tokenUrl).toContain('#token=')
+    const credential = new URL(tokenUrl).hash.slice(1)
+    let credentialInRequest = false
+    guest.page.on('request', request => {
+      if (
+        [request.url(), request.headers().referer].some(value =>
+          value?.includes(credential),
+        )
+      )
+        credentialInRequest = true
+    })
 
     // 3. 访客使用 Token 链接加入
     const invitation = new URL(tokenUrl)
@@ -273,8 +279,9 @@ test.describe('Authentication & Security', () => {
     await guest.page.getByRole('button', { name: '进入房间' }).click()
 
     // 验证成功
-    await expect(guest.page).toHaveURL(/\/room\/\w+/)
+    await expect(guest.page).toHaveURL(tokenUrl.split('#')[0])
     await expect(guest.page.getByText('Host').first()).toBeVisible()
+    expect(credentialInRequest).toBe(false)
   })
 
   test('TC-06: 房主无感重连 (Session Persistence)', async ({ page }) => {
@@ -286,30 +293,8 @@ test.describe('Authentication & Security', () => {
     // 2. 刷新页面
     await page.reload()
 
-    // 3. 验证自动重连/免密
-    // 这里的行为取决于实现：是直接进房间？还是停在 Landing 但可以免密进？
-    // 根据 useRoomLogic，如果 roomId 匹配 lastRoom，且有 cachedName，会尝试自动加入
-    // 我们的 Session ID 机制应该让它直接通过
-
-    // 预期：不需要输密码
-    // 实际上目前的逻辑是：LandingPage -> autoJoin -> join_room(with clientId) -> Success
-
-    // 等待进入房间
     await expect(page).toHaveURL(new RegExp(`/room/${roomId}`))
-
-    // 在验证身份前，先注入一个文件，以确保 VideoStage 渲染，从而触发 Sidebar 上的某些状态？
-    // 不，上传字幕按钮是在 Sidebar 里的，只要 Sidebar 渲染了就行。
-    // Playwright 默认视口是 1280x720，应该是 md。
-
-    // 问题可能是：房间刚加载时，currentUser 可能还没同步过来？
-    // 或者需要等 socket 连接完全建立。
-    await page.waitForTimeout(1000)
-
-    // 验证依然是房主 (有上传字幕按钮)
-    // 上传字幕按钮只有在有 videoUrl 时才显示！
-    // 我们的 createProtectedRoom 没有注入视频。
-    // 所以我们需要先注入视频，或者用其他方式验证房主。
-    // 比如：看名字旁边有没有 HOST 标签。
+    await expect(page.getByRole('button', { name: '离开房间' })).toBeVisible()
     await host.injectVideoFile('e2e/test-assets/small-video.mp4')
     await host.verifyIdentity(true)
   })

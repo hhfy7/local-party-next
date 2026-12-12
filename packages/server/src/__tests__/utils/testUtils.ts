@@ -116,6 +116,7 @@ export function createMockServer(): MockServer {
 export function buildMockRoom(overrides?: Partial<RoomState>): RoomState {
   return {
     id: 'room-123',
+    instanceId: 'mock-instance',
     name: 'Test Room',
     users: [],
     messages: [],

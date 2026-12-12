@@ -7,6 +7,7 @@ import {
 } from 'react'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
+import { pendingOffer } from '@/features/transfer/transferInbox'
 import type { PanelTab } from './RoomPanel'
 
 export function useRoomLayout() {
@@ -14,24 +15,25 @@ export function useRoomLayout() {
   const [tab, setTab] = useState<PanelTab>('chat')
   const layoutRef = useRef<HTMLElement>(null)
   const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
-  const socket = useAppStore(s => s.socket)
   const openChat = useCallback(() => {
     setSidebarOpen(true)
     setTab('chat')
   }, [])
-  useEffect(() => {
-    socket?.on('receive_transfer_offer', openChat)
-    return () => {
-      socket?.off('receive_transfer_offer', openChat)
-    }
-  }, [socket, openChat])
+  useEffect(
+    () =>
+      useAppStore.subscribe((state, previous) => {
+        const incoming = pendingOffer(state)
+        if (incoming && incoming !== pendingOffer(previous)) openChat()
+      }),
+    [openChat],
+  )
   const showMessage = useCallback(
     async (id: string) => {
       if (document.fullscreenElement) {
         try {
           await document.exitFullscreen()
         } catch {
-          return toast.error('请先退出全屏查看分享')
+          return void toast.error('请先退出全屏查看分享')
         }
       }
       openChat()

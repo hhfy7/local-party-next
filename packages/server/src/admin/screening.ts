@@ -1,6 +1,5 @@
-import { generateRecordId } from '../utils/idGenerator'
 import { TransferQuality } from './transferQuality'
-import { isReady, mediaReadiness, playbackIssues } from '@local-party/shared'
+import { canPlay, playbackIssues } from '@local-party/shared'
 import type {
   CloseRecord,
   Diagnostic,
@@ -61,7 +60,7 @@ class Screening {
     this.room = room
     const now = Date.now()
     this.summary = {
-      sessionId: generateRecordId(),
+      sessionId: room.instanceId,
       started: now,
       lastActive: now,
       peak: room.users.length,
@@ -176,7 +175,7 @@ class Screening {
     this.attempt = undefined
     for (const user of this.room.users) {
       // A host reconnect does not fix a viewer's failed stream.
-      if (mediaReadiness(user, this.room.media) === 'failed') continue
+      if (user.playbackStatus === 'failed') continue
       this.clear(user)
     }
     this.waitingAt = undefined
@@ -193,15 +192,23 @@ class Screening {
       const source = this.room.media.source
       if (source)
         this.event('media', user.clientId, null, {
-          source: source.kind === 'file' ? 'file' : 'bilibili',
+          source:
+            source.kind === 'file'
+              ? 'file'
+              : source.player === 'youtube'
+                ? 'youtube'
+                : 'bilibili',
         })
     } else {
       this.clear(user)
-      if (isReady(user, this.room.media)) this.event('matched', user.clientId)
+      if (canPlay(user, this.room.media)) this.event('matched', user.clientId)
     }
   }
   onlineReady(user: User) {
-    const ready = isReady(user, this.room.media)
+    const media = this.room.media.source
+    if (media?.kind !== 'online') return
+    const source = media.player === 'youtube' ? 'youtube' : 'bilibili'
+    const ready = canPlay(user, this.room.media)
     const prev = this.feedback.get(user.id)
     if (prev?.stale) this.event('missing', user.clientId, 'recovered')
     const now = Date.now()
@@ -213,13 +220,15 @@ class Screening {
         prev.issue,
         user.clientId,
         recovered ? 'recovered' : 'unknown',
-        { source: 'bilibili', elapsed },
+        { source, elapsed },
       )
     if (!ready) {
-      platform.failed(this.id + ':' + this.alias(user.clientId), now)
-      this.event('playError', user.clientId, 'started', { source: 'bilibili' })
+      if (source === 'bilibili')
+        platform.failed(this.id + ':' + this.alias(user.clientId), now)
+      this.event('playError', user.clientId, 'started', { source })
     } else {
-      if (recovered && elapsed !== undefined) platform.recovered(elapsed, now)
+      if (source === 'bilibili' && recovered && elapsed !== undefined)
+        platform.recovered(elapsed, now)
       if (!recovered) this.event('frame', user.clientId)
     }
     this.feedback.set(user.id, {
@@ -284,7 +293,7 @@ class Screening {
     )
       return
     const host = user.id === this.room.hostId
-    const matched = isReady(user, this.room.media)
+    const matched = canPlay(user, this.room.media)
     if (this.room.media.source?.kind === 'online' && !matched) return
     if (
       d.issue &&
@@ -302,7 +311,7 @@ class Screening {
     if (
       d.issue === 'buffering' &&
       (this.room.media.playback?.state !== 'playing' ||
-        user.followState === 'local')
+        user.followState === 'paused')
     )
       return
     const old = this.feedback.get(user.id)
@@ -326,7 +335,7 @@ class Screening {
     const playing = matched && d.playing && user.followState === 'following'
     const now = Date.now()
     let resumeFrom =
-      user.followState === 'local' || user.followState === 'offline'
+      user.followState === 'paused' || user.followState === 'offline'
         ? undefined
         : old?.resumeFrom
     if (
@@ -377,7 +386,7 @@ class Screening {
       if (
         this.room.media.source?.kind !== 'online' ||
         f?.issue !== 'playError' ||
-        isReady(user, this.room.media) ||
+        canPlay(user, this.room.media) ||
         f.recovery === d.state
       )
         return
@@ -409,7 +418,7 @@ class Screening {
     if (room.users.length && now - this.lastSaved >= 60000) this.save()
     for (const user of room.users) {
       // A failed online source suspends heartbeats until the next decoded frame.
-      if (mediaReadiness(user, room.media) === 'failed') continue
+      if (user.playbackStatus === 'failed') continue
       const f = this.feedback.get(user.id) ?? { playing: false }
       if (
         user.id === room.hostId &&
@@ -425,7 +434,7 @@ class Screening {
       const expected =
         user.id === room.hostId
           ? (this.playingSince ?? this.waitingAt)
-          : isReady(user, room.media) && user.followState !== 'local'
+          : canPlay(user, room.media) && user.followState !== 'paused'
             ? this.playingSince
             : undefined
       if (
@@ -450,7 +459,7 @@ class Screening {
     const members = room.users.map(user => {
       const f = this.feedback.get(user.id)
       const host = room.hostId === user.id
-      const ready = isReady(user, room.media)
+      const ready = canPlay(user, room.media)
       return {
         alias: this.alias(user.clientId),
         name: user.username,
@@ -520,6 +529,6 @@ class Screening {
       undefined,
       operation,
     )
-    if (this.staged) return journal?.save(this.staged)
+    return this.staged ? journal?.save(this.staged) : undefined
   }
 }

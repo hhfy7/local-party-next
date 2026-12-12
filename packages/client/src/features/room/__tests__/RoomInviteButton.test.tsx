@@ -12,8 +12,8 @@ import { RoomInviteButton } from '../RoomInviteButton'
 const { emitWithAck } = vi.hoisted(() => ({ emitWithAck: vi.fn() }))
 vi.mock('@/stores/useAppStore', () => {
   const state = {
+    instanceId: 'sid',
     connected: true,
-    sessionId: 'sid',
     socket: { timeout: () => ({ emitWithAck }) },
   }
   return {
@@ -25,7 +25,7 @@ vi.mock('@/stores/useAppStore', () => {
 const copy = vi.fn()
 beforeEach(() => {
   vi.clearAllMocks()
-  window.history.replaceState(null, '', '/local-party/room/ab123?token=old')
+  window.history.replaceState(null, '', '/local-party/room/ab123#token=old')
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: copy },
@@ -44,7 +44,7 @@ it('保留部署路径，并用服务端返回的邀请凭据替换旧链接', a
   invite()
   await waitFor(() =>
     expect(copy).toHaveBeenCalledWith(
-      `${window.location.origin}/local-party/room/ab123?token=fresh&session=sid`,
+      `${window.location.origin}/local-party/room/ab123?session=sid#token=fresh`,
     ),
   )
   expect(emitWithAck).toHaveBeenCalledWith('generate_invite_token', {

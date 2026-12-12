@@ -1,0 +1,273 @@
+import { act, renderHook } from '@testing-library/react'
+import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { useAppStore } from '@/stores/useAppStore'
+import {
+  emptyMedia,
+  type ShareMessage,
+  type ServerToClientEvents,
+} from '@local-party/shared'
+import { useP2PManager } from '../useP2PManager'
+
+const { socket, listeners } = vi.hoisted(() => {
+  type Listener = (...args: never[]) => void
+  const listeners = new Map<string, Set<Listener>>()
+  const socket = {
+    id: 'guest-socket',
+    connected: true,
+    active: true,
+    emit: vi.fn(),
+    on(name: string, fn: Listener) {
+      const set = listeners.get(name) ?? new Set<Listener>()
+      set.add(fn)
+      listeners.set(name, set)
+      return socket
+    },
+    off(name: string, fn: Listener) {
+      listeners.get(name)?.delete(fn)
+      return socket
+    },
+  }
+  return { socket, listeners }
+})
+
+vi.mock('socket.io-client', () => ({ io: () => socket }))
+
+const file = {
+  name: 'movie.mp4',
+  size: 5,
+  type: 'video/mp4',
+  sha256: 'a'.repeat(64),
+}
+const user = {
+  id: socket.id,
+  username: '成员',
+  clientId: 'guest',
+  roomId: 'AAAAA',
+}
+const message: ShareMessage = {
+  id: 'card1',
+  type: 'share',
+  transferId: 't1',
+  revision: 3,
+  content: file.name,
+  sender: '房主',
+  recipient: user.username,
+  recipientClientId: user.clientId,
+  size: file.size,
+  position: 0,
+  timestamp: 0,
+  state: { status: 'offered' },
+}
+
+function event<Key extends keyof ServerToClientEvents>(
+  name: Key,
+  ...args: Parameters<ServerToClientEvents[Key]>
+) {
+  act(() => {
+    for (const fn of listeners.get(name) ?? []) fn(...(args as never[]))
+  })
+}
+
+function mount() {
+  const counter = () => 1
+  return renderHook(() => useP2PManager(vi.fn(), null, counter), {
+    reactStrictMode: true,
+  })
+}
+beforeEach(() => {
+  listeners.clear()
+  socket.emit.mockClear()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  useAppStore.getState().connect()
+  useAppStore.setState({
+    currentUser: user,
+    roomId: user.roomId,
+    connected: true,
+    hostId: 'other',
+    media: {
+      ...emptyMedia(3),
+      source: {
+        kind: 'file',
+        file: {
+          fileName: file.name,
+          fileSize: file.size,
+          fileHash: file.sha256,
+        },
+      },
+    },
+  })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+it('P1-03 先收到定向邀请，清聊后挂载，重复事件仍只产生一次操作权', async () => {
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  event('chat_cleared')
+  const hook = mount()
+  const p2p = hook.result.current
+  await vi.waitFor(() =>
+    expect(p2p.viewStore.getState().views).toMatchObject([
+      { id: 't1', phase: 'invited' },
+    ]),
+  )
+  event('receive_transfer_offer', 't1', file, 3)
+  expect(p2p.viewStore.getState().views).toHaveLength(1)
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'end_transfer',
+    't1',
+    expect.anything(),
+  )
+  p2p.actions.rejectTransfer('t1')
+  p2p.actions.rejectTransfer('t1')
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith('end_transfer', 't1', {
+    status: 'rejected',
+  })
+  event('receive_message', { ...message, state: { status: 'rejected' } })
+  event('transfer_ended', 't1', { status: 'rejected' })
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  expect(p2p.actions.hasActive()).toBe(false)
+  expect(useAppStore.getState().messages).toMatchObject([
+    { state: { status: 'rejected' } },
+  ])
+  hook.unmount()
+})
+
+it.each(['历史', '已取消', '过期版本', '他人', '非本机连接'])(
+  'P1-03 %s 不得获得接收操作',
+  async reason => {
+    event(
+      'receive_message',
+      reason === '他人' ? { ...message, recipientClientId: 'other' } : message,
+    )
+    if (reason !== '历史') event('receive_transfer_offer', 't1', file, 3)
+    if (reason === '已取消')
+      event('transfer_ended', 't1', { status: 'cancelled' })
+    if (reason === '过期版本') event('media_updated', emptyMedia(4))
+    if (reason === '非本机连接')
+      useAppStore.setState({ currentUser: { ...user, id: 'new' } })
+    const hook = mount()
+    await Promise.resolve()
+    expect(hook.result.current.actions.hasActive()).toBe(false)
+    hook.unmount()
+  },
+)
+
+it('P1-03 在实时卡片之后接受邀请，断线时只终止一次且不缓发接受', async () => {
+  const hook = mount()
+  const p2p = hook.result.current
+  event('receive_transfer_offer', 't1', file, 3)
+  event('receive_message', message)
+  await vi.waitFor(() => expect(p2p.actions.hasActive()).toBe(true))
+  const accepting = p2p.actions.acceptTransfer('t1')
+  act(() => {
+    for (const fn of listeners.get('disconnect') ?? []) fn()
+  })
+  await accepting
+  expect(p2p.actions.hasActive()).toBe(false)
+  expect(socket.emit).not.toHaveBeenCalledWith('accept_transfer', 't1')
+  hook.unmount()
+})
+
+it('P1-03 同次渲染里先换片再邀请，只取消旧版并保留刚到的新邀请', async () => {
+  const hook = mount()
+  const next = { ...message, id: 'card2', transferId: 't2', revision: 4 }
+  const media = { ...useAppStore.getState().media, revision: 4 }
+  act(() => {
+    event('media_updated', media)
+    event('receive_message', next)
+    event('receive_transfer_offer', 't2', file, 4)
+  })
+  const p2p = hook.result.current
+  await vi.waitFor(() => expect(p2p.actions.hasActive()).toBe(true))
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'end_transfer',
+    't2',
+    expect.anything(),
+  )
+  event('transfer_ended', 't2', { status: 'cancelled' })
+  expect(p2p.actions.hasActive()).toBe(false)
+  hook.unmount()
+})
+
+it('A4 房主按成员匹配状态独立分批，重复邀请和旧批次回执不影响其他会话', () => {
+  const peers = ['a', 'b', 'c', 'd'].map(id => ({
+    ...user,
+    id,
+    clientId: id,
+    matchedRevision: id === 'd' ? 3 : undefined,
+  }))
+  useAppStore.setState({ hostId: user.id, users: [user, ...peers] })
+  const source = new File(['12345'], 'renamed.mp4', { type: file.type })
+  const hook = mount()
+  const { actions, viewStore } = hook.result.current
+  for (const recipients of [[], ['a', 'b', 'c'], ['d'], ['unknown']])
+    actions.shareFile(source, recipients)
+  actions.shareFile(null, ['a'])
+  actions.shareFile(new File(['1'], 'other'), ['a'])
+  expect(socket.emit).not.toHaveBeenCalled()
+  actions.shareFile(source, ['a', 'b'])
+  actions.shareFile(source, ['b'])
+  actions.shareFile(source, ['c'])
+  expect(socket.emit).toHaveBeenCalledTimes(2)
+  const [first, second] = socket.emit.mock.calls
+  expect(first.slice(0, 3)).toEqual(['send_transfer_offer', file, 3])
+  expect(first[3]).toHaveLength(2)
+  expect(second[3]).toHaveLength(1)
+  const id = second[3][0].id
+  first[4]({ success: false, code: 'busy', error: '邀请失效' })
+  second[4]({ success: true })
+  expect(viewStore.getState().views).toMatchObject([{ id, phase: 'waiting' }])
+  event('transfer_queued', id)
+  expect(viewStore.getState().views[0].phase).toBe('queued')
+  actions.cancelTransfer(id)
+  event('transfer_ended', id, { status: 'cancelled' })
+  event('transfer_accepted', id)
+  event('transfer_queued', id)
+  expect(viewStore.getState().views).toEqual([])
+  expect(actions.hasActive()).toBe(false)
+  hook.unmount()
+})
+
+it('A4 仅接收者准备存储后接受；媒体撤销取消后，旧事件不能重复授权', async () => {
+  const hook = mount()
+  const { actions } = hook.result.current
+  actions.shareFile(new File(['12345'], 'movie.mp4'), ['guest'])
+  expect(socket.emit).not.toHaveBeenCalled()
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', { ...file, sha256: 'b'.repeat(64) }, 3)
+  expect(actions.hasActive()).toBe(false)
+  event('receive_transfer_offer', 't1', file, 3)
+  await actions.acceptTransfer('t1')
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith('accept_transfer', 't1')
+  event('transfer_queued', 't1')
+  event('media_updated', emptyMedia(4))
+  expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
+    status: 'cancelled',
+  })
+  event('receive_transfer_offer', 't1', file, 3)
+  event('transfer_ended', 't1', { status: 'completed' })
+  expect(actions.hasActive()).toBe(false)
+  hook.unmount()
+})
+
+it('P1-03 迟到的其他接收者或旧版通知不能替换尚未挂载的有效邀请', async () => {
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  event('receive_message', {
+    ...message,
+    id: 'another',
+    transferId: 't2',
+    recipientClientId: 'another',
+  })
+  event('receive_transfer_offer', 't2', file, 3)
+  event('receive_transfer_offer', 't3', file, 2)
+  const hook = mount()
+  await Promise.resolve()
+  expect(hook.result.current.viewStore.getState().views).toMatchObject([
+    { id: 't1', phase: 'invited' },
+  ])
+  hook.unmount()
+})

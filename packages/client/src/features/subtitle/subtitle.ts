@@ -1,3 +1,5 @@
+import { MAX_SUBTITLE_BYTES } from '@local-party/shared'
+import { SubtitleError } from './SubtitleError'
 import { assToVtt } from './assToVtt'
 
 export const subtitleAccept = '.srt,.vtt,.ass'
@@ -20,35 +22,63 @@ export async function readSubtitle(
       : bytes[0] === 0xfe && bytes[1] === 0xff
         ? 'utf-16be'
         : 'utf-8'
-  const text = new TextDecoder(encoding, { fatal: true })
-    .decode(bytes)
-    .replace(/\r\n?/g, '\n')
-  const content =
-    format === 'ass' ? assToVtt(text) : format === 'srt' ? srtToVtt(text) : text
-  if (new TextEncoder().encode(content).byteLength > 500_000)
-    throw new Error('字幕转换后超过 500 KB')
-  await validateSubtitle(content)
+  const text = new TextDecoder(encoding, { fatal: true }).decode(bytes)
+  const { content, count } = timedCues(
+    format === 'ass' ? assToVtt(text) : text,
+    format === 'srt',
+  )
+  if (new TextEncoder().encode(content).byteLength > MAX_SUBTITLE_BYTES)
+    throw new SubtitleError('字幕转换后超过 500 KB')
+  await validateSubtitle(content, count)
   return content
 }
 
-/**
- * 将 SRT 格式转换为 WebVTT 格式
- * 浏览器 <track> 标签只支持 WebVTT
- */
-export function srtToVtt(srtContent: string): string {
-  // 1. 替换换行符为 \n
-  let vtt = 'WEBVTT\n\n' + srtContent.replace(/\r\n/g, '\n')
+function seconds(time: string) {
+  const match = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d\.\d{3})$/.exec(time)
+  if (!match) return NaN
+  return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3])
+}
 
-  // 2. 替换时间戳格式
-  // SRT: 00:00:01,000 --> 00:00:04,000
-  // VTT: 00:00:01.000 --> 00:00:04.000
-  // 主要区别是毫秒分隔符：SRT是逗号(,), VTT是点(.)
-  vtt = vtt.replace(
-    /(\d{2}:\d{2}:\d{2}),(\d{3})\s-->\s(\d{2}:\d{2}:\d{2}),(\d{3})/g,
-    '$1.$2 --> $3.$4',
-  )
+// Native WebVTT silently skips malformed blocks. Validate each timing line
+// before creating the track, keeping original line numbers for diagnostics.
+function timedCues(source: string, srt: boolean) {
+  const lines = source.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
+  let count = 0
+  let index = 0
+  while (index < lines.length) {
+    if (/^[ \t]*$/.test(lines[index])) {
+      lines[index++] = ''
+      continue
+    }
+    const first = index
+    while (index < lines.length && !/^[ \t]*$/.test(lines[index])) index++
+    if (
+      !srt &&
+      (first === 0 || /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(lines[first]))
+    )
+      continue
+    const hasId = srt
+      ? /^\d+$/.test(lines[first].trim())
+      : !lines[first].includes('-->')
+    const line = first + Number(hasId)
+    const timing = lines[line]?.trim().match(/^(\S+)\s+-->\s+(\S+)(.*)$/)
+    const start = timing && (srt ? timing[1].replace(',', '.') : timing[1])
+    const end = timing && (srt ? timing[2].replace(',', '.') : timing[2])
+    if (!timing || !start || !end || !(seconds(end) > seconds(start)))
+      throw new SubtitleError('字幕第 ' + (line + 1) + ' 行的时间无效')
+    if (line + 1 >= index)
+      throw new SubtitleError('字幕第 ' + (line + 1) + ' 行缺少对白')
+    for (let i = line + 1; i < index; i++)
+      if (lines[i].includes('-->'))
+        throw new SubtitleError('字幕第 ' + (i + 1) + ' 行前缺少空行')
+    lines[line] = start + ' --> ' + end + timing[3]
+    count++
+  }
+  return { content: (srt ? 'WEBVTT\n\n' : '') + lines.join('\n'), count }
+}
 
-  return vtt
+export function srtToVtt(source: string) {
+  return timedCues(source, true).content
 }
 
 /**
@@ -60,7 +90,7 @@ export function createSubtitleUrl(content: string): string {
 }
 
 /** Use the same native WebVTT parser as the actual player before publishing a subtitle. */
-export function validateSubtitle(content: string): Promise<void> {
+function validateSubtitle(content: string, count: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const video = document.createElement('video')
     const track = document.createElement('track')
@@ -82,7 +112,7 @@ export function validateSubtitle(content: string): Promise<void> {
     const timer = setTimeout(() => finish(false), 3000)
     track.addEventListener(
       'load',
-      () => finish(Boolean(track.track.cues?.length)),
+      () => finish(count > 0 && track.track.cues?.length === count),
       { once: true },
     )
     track.addEventListener('error', () => finish(false), { once: true })

@@ -230,7 +230,9 @@ export function PlaybackHistory({ events }: { events: RoomEvent[] }) {
       e.kind === 'buffering' && e.outcome === 'recovered' && e.elapsed != null,
   )
   const failed = events.filter(
-    e => e.kind === 'playError' && e.source === 'bilibili',
+    e =>
+      e.kind === 'playError' &&
+      (e.source === 'bilibili' || e.source === 'youtube'),
   )
   return (
     <section className="adm-section">
