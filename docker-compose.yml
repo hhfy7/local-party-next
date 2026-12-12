@@ -2,9 +2,13 @@ services:
   local-party:
     build:
       context: .
+      # The deployment proxy listens on the host's loopback interface.
+      network: ${LOCAL_PARTY_BUILD_PROXY:+host}
       args:
         GIT_COMMIT_HASH: ${GIT_COMMIT_HASH:-unknown}
         GIT_HAS_CHANGES: ${GIT_HAS_CHANGES:-true}
+        HTTP_PROXY: ${LOCAL_PARTY_BUILD_PROXY:-}
+        HTTPS_PROXY: ${LOCAL_PARTY_BUILD_PROXY:-}
     image: local-party-next:${TAG:-latest}
     container_name: local-party
     restart: always
