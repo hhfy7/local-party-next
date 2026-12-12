@@ -17,7 +17,7 @@ RUN pnpm build
 FROM base AS runtime
 ARG GIT_COMMIT_HASH=unknown
 LABEL org.opencontainers.image.title="local-party-next" org.opencontainers.image.revision=$GIT_COMMIT_HASH
-ENV NODE_ENV=production CLIENT_DIST=/app/public
+ENV NODE_ENV=production CLIENT_DIST=/app/public GIT_COMMIT_HASH=$GIT_COMMIT_HASH
 COPY --from=builder /app/packages/server/dist/app.cjs ./
 COPY --from=builder /app/packages/client/dist/ ./public/
 USER node

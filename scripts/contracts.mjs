@@ -13,10 +13,19 @@ function calls(files) {
       ts.isPropertyAccessExpression(node.expression)
     ) {
       const method = node.expression.name.text
+      const target = node.expression.expression
       const arg = node.arguments[0]
       if (arg && ts.isStringLiteralLike(arg)) {
         if (method === 'emit' || method === 'emitWithAck') sent.add(arg.text)
-        if (method === 'on') heard.add(arg.text)
+        // Engine.IO reports transport events locally, outside the room protocol.
+        if (
+          method === 'on' &&
+          !(
+            ts.isPropertyAccessExpression(target) &&
+            target.name.text === 'engine'
+          )
+        )
+          heard.add(arg.text)
       }
     }
     ts.forEachChild(node, visit)

@@ -11,6 +11,7 @@ import type {
 } from '@local-party/shared'
 import { registerRoomHandlers } from './socket/roomHandler'
 import { roomStore } from './state/roomStore'
+import { log } from './logger'
 
 function serveClient(app: express.Express, dir?: string) {
   if (!dir) {
@@ -62,9 +63,28 @@ export function createPartyServer(clientDir?: string) {
   for (const action of ['drain', 'resume'] as const) {
     app.post('/maintenance/' + action, (_req, res) => {
       roomStore.setDraining(action === 'drain')
-      res.json({ activeRooms: roomStore.activeRoomCount() })
+      const activeRooms = roomStore.activeRoomCount()
+      log('server.maintenance', { action, activeRooms })
+      res.json({ activeRooms })
     })
   }
+
+  // Express's default error output may include the full invitation URL.
+  const handleError: express.ErrorRequestHandler = (
+    error,
+    _req,
+    res,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express requires four parameters.
+    _next,
+  ) => {
+    const status = error?.status ?? error?.statusCode
+    const code =
+      Number.isInteger(status) && status >= 400 && status < 600 ? status : 500
+    if (code >= 500) log('http.failed', { status: code })
+    if (res.headersSent) res.destroy()
+    else res.sendStatus(code)
+  }
+  app.use(handleError)
 
   const httpServer = createServer(app)
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(
@@ -73,6 +93,9 @@ export function createPartyServer(clientDir?: string) {
       serveClient: false,
     },
   )
+  io.engine.on('connection_error', error => {
+    log('socket.handshake_failed', { code: error.code })
+  })
   io.on('connection', socket => {
     if (clientBuild !== null) socket.emit('client_build', clientBuild)
     registerRoomHandlers(io, socket)
@@ -89,13 +112,29 @@ export function createPartyServer(clientDir?: string) {
 if (require.main === module) {
   const { httpServer, close } = createPartyServer(process.env.CLIENT_DIST)
   const port = process.env.PORT || 4000
-  httpServer.listen(port, () =>
-    console.log(`Server 正在运行在 http://localhost:${port}`),
-  )
+  httpServer.once('error', (error: NodeJS.ErrnoException) => {
+    log('server.listen_failed', { code: error.code })
+    process.exitCode = 1
+  })
+  httpServer.listen(port, () => {
+    const address = httpServer.address()
+    const commit = process.env.GIT_COMMIT_HASH ?? ''
+    log('server.listening', {
+      port: typeof address === 'object' ? address?.port : undefined,
+      commit: /^[a-f0-9]{40}$/.test(commit) ? commit : undefined,
+      client: !!process.env.CLIENT_DIST,
+    })
+  })
   process.once('SIGTERM', async () => {
     roomStore.setDraining(true)
-    setTimeout(() => process.exit(1), 5000).unref()
+    log('server.stopping', { activeRooms: roomStore.activeRoomCount() })
+    setTimeout(() => {
+      log('server.stop_timeout')
+      process.exit(1)
+    }, 5000).unref()
     await close()
-    process.exit(0)
+    log('server.stopped')
+    // Flush the final line before exiting, even if a provider request is pending.
+    process.stdout.write('', () => process.exit(0))
   })
 }

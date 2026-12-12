@@ -6,6 +6,7 @@ import {
   type RoomMedia,
 } from '@local-party/shared'
 import { discardCandidate, type RoomState, type RoomMember } from './RoomState'
+import { log, logRef } from '../logger'
 
 export function resetMedia(room: RoomState, source: MediaSource | null) {
   const revision = room.media.revision + 1
@@ -35,6 +36,12 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
       sampledAt: Date.now(),
     }
   room.playbackAt = performance.now()
+  log('media.changed', {
+    room: logRef(room),
+    revision,
+    source:
+      source?.kind === 'online' ? source.provider.id : (source?.kind ?? 'none'),
+  })
 }
 
 // A decoder error does not change the file match or the member's intent.

@@ -367,6 +367,12 @@ it('P1-03 页面一直没加载时，服务端在 120 秒撤销邀请，迟到�
     r.guest('accept_transfer', 'retry')
     vi.advanceTimersByTime(120_000)
     expect(activeTransfers.get('retry')?.phase).toBe('active')
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(vi.mocked(console.warn).mock.calls[0][0])).toMatchObject({
+      event: 'transfer.failed',
+      phase: 'invited',
+      trigger: 'invitation_timeout',
+    })
   } finally {
     vi.useRealTimers()
   }
