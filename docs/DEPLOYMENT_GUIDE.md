@@ -6,7 +6,16 @@ Docker Compose 启动精简 Node.js 房间服务与固定版本的 Nginx 前端�
 
 开发访问 `http://localhost:5173/admin`，容器访问 `http://localhost:3000/local-party/admin`。登录页沿用观影前端，管理操作需要独立的固定口令，房主没有管理权限。没有默认口令。未配置或格式不正确时，管理接口返回 503，场次记录照常写入。
 
-在项目根目录用 Bash 读取口令并生成随机盐的 scrypt 哈希。下列命令只在当前终端设置环境变量，可直接在同一终端启动 `pnpm dev` 或 Docker Compose。
+按启动方式选择配置模板。在项目根目录执行对应的复制命令，已有配置时直接编辑原文件。
+
+| 启动方式       | 模板                                                            | 首次配置                                                  |
+| -------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
+| 本地开发       | [packages/server/.env.example](../packages/server/.env.example) | `cp -n packages/server/.env.example packages/server/.env` |
+| Docker Compose | [.env.example](../.env.example)                                 | `cp -n .env.example .env`                                 |
+
+按模板里的命令生成随机盐的 scrypt 哈希，把完整输出填到对应文件的 `LP_ADMIN_HASH=` 后。仅保存哈希，限制配置文件的读取权限。登录时输入原口令。修改后重启开发后端或按原部署参数重新创建后端容器，这会结束当前场次并使原管理会话失效。
+
+如果只想临时启用，在项目根目录用 Bash 执行以下命令，再从同一终端启动 `pnpm dev` 或 Docker Compose。
 
 ```bash
 read -rs -p '管理口令 ' password
@@ -15,8 +24,6 @@ LP_ADMIN_HASH=$(printf '%s' "$password" | node scripts/admin-hash.mjs)
 unset password
 export LP_ADMIN_HASH
 ```
-
-需要持久配置时，将 `LP_ADMIN_HASH=<生成的哈希>` 写入受限的 `packages/server/.env`（本地开发）或项目根目录 `.env`（Compose）。可用 `printf 'LP_ADMIN_HASH=%s\n' "$LP_ADMIN_HASH"` 取得该行。只保存哈希，不使用前端环境变量。配置变更需重启后端，重启会结束当前场次并使原管理会话失效。
 
 会话保存在后端内存，Cookie 为 HttpOnly、SameSite=Strict，有效期 8 小时，HTTPS 下启用 Secure。登录按直接连接地址限制每分钟 8 次，成功后重置，经过同一代理的设备共享限额。普通 HTTP 的传输没有加密，限可信环境使用。
 

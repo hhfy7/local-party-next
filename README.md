@@ -19,7 +19,18 @@ pnpm dev
 
 ## 管理与场次记录
 
-直接打开 [本地管理页](http://localhost:5173/admin)。管理口令与房间密码分开，未[配置口令哈希](docs/DEPLOYMENT_GUIDE.md#管理入口与口令)时管理接口禁用。登录后可查看在线成员、播放和分享进度，按场次关房，或按日期、异常和场次编号查记录。管理页不占观影名额。
+管理页没有默认口令。使用 `pnpm dev` 时，在项目根目录复制[本地配置模板](packages/server/.env.example)并生成口令哈希。已有 `packages/server/.env` 时直接编辑，保留原有配置。
+
+```bash
+cp -n packages/server/.env.example packages/server/.env
+bash -c 'read -rsp "管理口令 " password && echo >&2 && printf "%s" "$password" | node scripts/admin-hash.mjs'
+```
+
+把输出的整串哈希填到 `packages/server/.env` 的 `LP_ADMIN_HASH=` 后，重启后端，用刚才输入的口令登录 [本地管理页](http://localhost:5173/admin)。如果 Vite 使用其他端口，在实际首页地址后加 `/admin`。重启会结束当前场次。
+
+本地 SQLite 默认保存在 `~/.local/share/local-party/local-party.sqlite`，可在同一文件中用 `LP_DATABASE` 指定绝对路径。管理口令留空时管理接口禁用，场次照常记录。Docker Compose 使用[根目录模板](.env.example)，详见[部署说明](docs/DEPLOYMENT_GUIDE.md#管理入口与口令)。
+
+登录后可查看在线成员、播放和分享进度，按场次关房，或按日期、异常和场次编号查记录。管理页不占观影名额。
 
 观众入房后自动上报播放与传输状态，无需打开管理页。房间面板能复制「场次编号 · 本人代号」。SQLite 保存 7 天场次明细和 30 天关房记录，历史只用场内代号。视频、文件名、聊天、昵称和房间号不写入数据库。详见[存储与故障处理](docs/CURRENT_ARCHITECTURE.md#场次记录与故障处理)。
 
