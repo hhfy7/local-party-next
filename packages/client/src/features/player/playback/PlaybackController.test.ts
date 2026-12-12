@@ -30,6 +30,7 @@ class Media extends EventTarget {
   src = ''
   readyState = 1
   networkState: number = HTMLMediaElement.NETWORK_LOADING
+  buffered = { length: 0, start: () => 0, end: () => 0 }
   load = vi.fn()
   duration = 100
   currentTime = 0
@@ -665,6 +666,160 @@ describe('在线影片换址', () => {
     success: true,
     stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
   }
+  it.each([true, false])(
+    '哔哩哔哩网络：跳转后持续缺帧，只对本端换址，房主 %s',
+    async host => {
+      const { video, socket, update, streamStatus } = setup(host, online)
+      useAppStore.setState({ instanceId: 'session' })
+      video.readyState = 4
+      video.dispatchEvent(new Event('loadeddata'))
+      if (host) await video.play()
+      else update(snapshot(1, 'play', 0, false))
+      video.readyState = 1
+      video.currentTime = 30
+      video.playbackRate = 1.5
+      video.seeking = true
+      video.dispatchEvent(new Event('seeking'))
+      for (let i = 0; i < 100; i++) video.dispatchEvent(new Event('stalled'))
+      socket.emitWithAck.mockImplementation(async event =>
+        event === 'refresh_stream' ? replacement : undefined,
+      )
+      const refreshes = () =>
+        socket.emitWithAck.mock.calls.filter(
+          ([name]) => name === 'refresh_stream',
+        )
+      await vi.advanceTimersByTimeAsync(14999)
+      expect(refreshes()).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(3100)
+      expect(refreshes()).toEqual([
+        ['refresh_stream', { revision: 1, version: 1 }],
+      ])
+      expect(video.src).toBe(replacement.stream.url)
+      expect(
+        socket.emit.mock.calls.filter(
+          ([e, d]) =>
+            e === 'diagnostic' &&
+            d.kind === 'stream' &&
+            d.state === 'refreshing',
+        ),
+      ).toEqual([
+        ['diagnostic', expect.objectContaining({ error: 'noProgress' })],
+      ])
+      if (!host) {
+        expect(socket.emit).not.toHaveBeenCalledWith(
+          'playback_command',
+          expect.anything(),
+        )
+        update(snapshot(2, 'seek', 52, false))
+      }
+      video.currentTime = 0
+      video.paused = true
+      video.seeking = false
+      video.readyState = 4
+      video.dispatchEvent(new Event('loadeddata'))
+      video.dispatchEvent(new Event('seeked'))
+      await Promise.resolve()
+      expect(streamStatus).toHaveBeenLastCalledWith(null)
+      expect(video.paused).toBe(false)
+      expect(video.currentTime).toBeCloseTo(host ? 30 : 52, 1)
+      if (host) expect(video.playbackRate).toBe(1.5)
+      expect(refreshes()).toHaveLength(1)
+    },
+  )
+
+  it('哔哩哔哩网络：慢速下载、短暂等待、正常播放、暂停和片尾不换址、不新增网络诊断', async () => {
+    const { video, socket } = setup(true, online)
+    useAppStore.setState({ instanceId: 'session' })
+    video.readyState = 3
+    video.dispatchEvent(new Event('loadeddata'))
+    await video.play()
+    for (let i = 1; i <= 20; i++) {
+      video.currentTime = i
+      vi.advanceTimersByTime(2000)
+    }
+    video.readyState = 1
+    video.dispatchEvent(new Event('waiting'))
+    for (let i = 1; i <= 5; i++) {
+      video.buffered = { length: 1, start: () => 0, end: () => 20 + i / 10 }
+      vi.advanceTimersByTime(6000)
+    }
+    video.pause()
+    vi.advanceTimersByTime(60000)
+    await video.play()
+    vi.advanceTimersByTime(5000)
+    video.ended = true
+    vi.advanceTimersByTime(60000)
+    expect(socket.emitWithAck).not.toHaveBeenCalledWith(
+      'refresh_stream',
+      expect.anything(),
+    )
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'diagnostic',
+      expect.objectContaining({ kind: 'stream' }),
+    )
+  })
+
+  it('哔哩哔哩网络：离线期间不解析，联网且重新入房后仅恢复一次', async () => {
+    const { video, socket, streamStatus } = setup(false, online)
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      socket.emitWithAck.mockImplementation(async event =>
+        event === 'refresh_stream' ? replacement : undefined,
+      )
+      socket.connected = false
+      useAppStore.setState({ connected: false })
+      video.dispatchEvent(new Event('error'))
+      expect(streamStatus).toHaveBeenLastCalledWith('offline')
+      vi.advanceTimersByTime(30000)
+      network.mockReturnValue(true)
+      vi.advanceTimersByTime(4000)
+      expect(socket.emitWithAck).not.toHaveBeenCalledWith(
+        'refresh_stream',
+        expect.anything(),
+      )
+      socket.connected = true
+      useAppStore.setState({ connected: true })
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(video.src).toBe(replacement.stream.url)
+      expect(
+        socket.emitWithAck.mock.calls.filter(([e]) => e === 'refresh_stream'),
+      ).toHaveLength(1)
+    } finally {
+      network.mockRestore()
+    }
+  })
+
+  it('哔哩哔哩网络：重复错误只上报一次，换址仅出首帧但跳转一直不动时停止自动解析', async () => {
+    const { video, socket, streamStatus } = setup(true, online)
+    useAppStore.setState({ instanceId: 'session' })
+    socket.emitWithAck.mockImplementation(async event =>
+      event === 'refresh_stream' ? replacement : undefined,
+    )
+    await video.play()
+    for (let i = 0; i < 100; i++) video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    expect(
+      socket.emit.mock.calls.filter(
+        ([e, d]) => e === 'online_ready' && d.duration === null,
+      ),
+    ).toHaveLength(1)
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
+    video.seeking = true
+    video.readyState = 1
+    video.dispatchEvent(new Event('seeking'))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(streamStatus).toHaveBeenLastCalledWith('failed')
+    expect(
+      socket.emitWithAck.mock.calls.filter(([e]) => e === 'refresh_stream'),
+    ).toHaveLength(1)
+    expect(
+      socket.emit.mock.calls.filter(
+        ([e, d]) => e === 'diagnostic' && d.state === 'retry',
+      ),
+    ).toHaveLength(1)
+  })
+
   it.each([4999, 5000])(
     '新地址出帧后 %d 毫秒再次失败，只有稳定满 5 秒才可再次自动换址',
     async ms => {

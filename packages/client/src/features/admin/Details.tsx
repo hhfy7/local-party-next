@@ -117,10 +117,16 @@ function Timeline({
               {e.departure &&
                 e.departure !== 'disconnect' &&
                 ' · ' + labels[e.departure]}
-              {e.result && e.result !== 'ok' && ' · ' + sourceReason[e.result]}
               {e.error && ' · ' + labels[e.error]}
               {e.step && e.kind !== 'failed' ? ' · ' + labels[e.step] : ''}
               {e.outcome ? ' · ' + labels[e.outcome] : ''}
+              {e.result === 'automatic'
+                ? ' · 自动'
+                : e.result === 'manual'
+                  ? ' · 手动'
+                  : e.result &&
+                    e.result !== 'ok' &&
+                    ' · ' + sourceReason[e.result]}
               {e.source && ' · ' + labels[e.source]}
               {e.elapsed != null &&
                 e.outcome !== 'unknown' &&

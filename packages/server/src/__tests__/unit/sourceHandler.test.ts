@@ -101,7 +101,7 @@ function setup() {
       revision: room.media.revision,
     }
   }
-  return { room, host, guest, owner, member, fetch, emit, identify }
+  return { room, host, guest, owner, member, fetch, emit, identify, client }
 }
 
 afterEach(() => {
@@ -483,6 +483,65 @@ describe('在线选片权限与版本', () => {
     )
     expect(room.media.source?.kind).toBe('file')
   })
+  it.each([429, 503, 'invalid JSON', 'timeout'])(
+    '哔哩哔哩网络：识别、取址、换址遇到 %s，原片不变且可重试',
+    async fault => {
+      const { owner, room, fetch, identify } = setup()
+      await owner.request('select_video', await identify())
+      const original = structuredClone(room.media)
+      const fail = () => {
+        if (fault === 'timeout')
+          fetch.mockRejectedValueOnce(new DOMException('test', 'TimeoutError'))
+        else
+          fetch.mockResolvedValueOnce(
+            typeof fault === 'number'
+              ? new Response(null, { status: fault })
+              : new Response(fault),
+          )
+      }
+      fail()
+      expect(await owner.request('identify_video', link)).toMatchObject({
+        code: 'source_unavailable',
+      })
+      const choice = await identify()
+      fail()
+      expect(await owner.request('select_video', choice)).toMatchObject({
+        code: 'source_unavailable',
+      })
+      const request = { revision: room.media.revision, version: 1 }
+      fail()
+      expect(await owner.request('refresh_stream', request)).toMatchObject({
+        code: 'source_unavailable',
+      })
+      expect(room.media).toEqual(original)
+      expect(await owner.request('refresh_stream', request)).toMatchObject({
+        stream: { version: 2 },
+      })
+      expect(fetch).toHaveBeenCalledTimes(7)
+    },
+  )
+
+  it('哔哩哔哩网络：七人并发失败及迟到重试都只向平台申请一次新地址', async () => {
+    const { owner, member, client, room, fetch, identify } = setup()
+    const peers = [owner, member]
+    for (let i = 2; i < 7; i++) {
+      const user = buildMockUser({ id: 'viewer' + i })
+      roomStore.addMember(room, user)
+      peers.push(client(user.id))
+    }
+    await owner.request('select_video', await identify())
+    fetch.mockClear()
+    const request = { revision: room.media.revision, version: 1 }
+    for (const reply of await Promise.all(
+      peers.map(peer => peer.request('refresh_stream', request)),
+    ))
+      expect(reply).toMatchObject({ stream: { version: 2 } })
+    expect(await member.request('refresh_stream', request)).toMatchObject({
+      stream: { version: 2 },
+    })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('同一故障共用一次刷新，旧地址复用最新结果，过期请求不会回写新片', async () => {
     const { owner, member, room, identify, fetch, emit } = setup()
     await owner.request('select_video', await identify())
@@ -1095,6 +1154,38 @@ it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟�
   expect(s.events.filter(e => e.kind === 'resumed')).toHaveLength(1)
 })
 
+it('哔哩哔哩网络：只记录状态变化，自动恢复与实际手动重试分别计数', async () => {
+  const { owner, member, guest, room, identify } = setup()
+  await owner.request('select_video', await identify())
+  const { revision } = room.media
+  const s = screening(room)
+  const base = { kind: 'stream', revision, sessionId: s.id, seq: 1 } as const
+  for (const manual of [false, true]) {
+    member.send('online_ready', { revision, duration: null })
+    s.report(guest, { ...base, state: 'refreshing', error: 'noProgress' })
+    s.report(guest, { ...base, state: 'decoding' })
+    if (manual) {
+      s.report(guest, { ...base, state: 'retry', error: 'frameTimeout' })
+      expect(s.live(false).members[1]).toMatchObject({
+        recovery: 'retry',
+        error: 'frameTimeout',
+      })
+      for (let i = 0; i < 100; i++)
+        s.report(guest, { ...base, state: 'refreshing' })
+      s.report(guest, { ...base, state: 'decoding' })
+    }
+    member.send('online_ready', { revision, duration: 21 })
+    expect(s.live(false).attention).toBe(false)
+  }
+  expect(s.events.filter(e => e.kind === 'manualRetry')).toHaveLength(1)
+  expect(s.events.filter(e => e.kind === 'address')[0].error).toBe('noProgress')
+  expect(
+    s.events
+      .filter(e => e.kind === 'playError' && e.outcome === 'recovered')
+      .map(e => e.result),
+  ).toEqual(['automatic', 'manual'])
+})
+
 it('近十分钟按请求计次，受影响场次与成员去重，窗口外不保留样本', () => {
   const window = new PlatformWindow()
   const start = 6000000
@@ -1116,7 +1207,11 @@ it('近十分钟按请求计次，受影响场次与成员去重，窗口外不�
     affectedMembers: 1,
     recoveries: 2,
     meanRecoveryMs: 2000,
+    repeatedMembers: 0,
   })
+  window.failed('s1:B', start + 120000)
+  expect(window.read(start + 120000).repeatedMembers).toBe(1)
+  expect(window.read(start + 600000).repeatedMembers).toBe(0)
   expect(window.read(start + 600000).requests[0].total).toBe(0)
   expect(window.read(start + 720000)).toMatchObject({
     affectedMembers: 0,

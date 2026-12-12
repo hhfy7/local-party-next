@@ -1,5 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { test, expect, type Page, type Route } from '@playwright/test'
+import {
+  test,
+  expect,
+  type Browser,
+  type Page,
+  type Route,
+} from '@playwright/test'
 import { loginAdmin } from '../fixtures/auth-helper'
 import { RoomHelper } from '../fixtures/room-helper'
 
@@ -7,7 +13,34 @@ const file = 'e2e/test-assets/small-video.mp4'
 const cdn = 'https://test.bilivideo.com/**'
 const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
 
+// Register first so specific fixtures take precedence. An unmocked platform
+// or CDN request must fail locally, even from a second browser context.
+async function offline(page: Page) {
+  await page.route(
+    url => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1',
+    async route => {
+      await route.abort()
+      expect
+        .soft(
+          new URL(route.request().url()).hostname,
+          '在线点播测试漏配了外部请求样本',
+        )
+        .toBe('127.0.0.1')
+    },
+  )
+}
+
+async function peerPage(
+  browser: Browser,
+  options?: Parameters<Browser['newPage']>[0],
+) {
+  const page = await browser.newPage(options)
+  await offline(page)
+  return page
+}
+
 test.beforeEach(async ({ page }) => {
+  await offline(page)
   await page.route('https://{i0.hdslb.com,i.ytimg.com}/**', route =>
     route.fulfill({
       path: 'packages/client/src/assets/stills/afterglow.webp',
@@ -48,7 +81,7 @@ test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次�
   await expect(picker).toHaveCount(0)
   await expect(page.locator('video')).toHaveCount(0)
   await expect(chat).toHaveValue(link)
-  const admin = await browser.newPage()
+  const admin = await peerPage(browser)
   try {
     await loginAdmin(admin)
     await admin.getByRole('complementary').getByText(new RegExp(roomId)).click()
@@ -129,7 +162,7 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
 }) => {
   const host = new RoomHelper(page)
   const { url } = await host.createRoom('房主用户')
-  const guest = await browser.newPage()
+  const guest = await peerPage(browser)
   try {
     let requests = 0
     await guest.route(cdn, route => {
@@ -201,7 +234,7 @@ test('手机首帧时长晚到、普通播放受限，房主前后跳转仍能�
   browser,
 }) => {
   const { url } = await new RoomHelper(page).createRoom('房主用户')
-  const guest = await browser.newPage({
+  const guest = await peerPage(browser, {
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
@@ -309,7 +342,7 @@ test('暂停后手机入房，自动或点击加载画面，保持静音暂停�
   await expect(page.getByText('房间已暂停')).toBeVisible()
 
   const join = async (name: string, blockFirstLoad: boolean) => {
-    const guest = await browser.newPage({
+    const guest = await peerPage(browser, {
       viewport: { width: 390, height: 844 },
       isMobile: true,
       hasTouch: true,
@@ -379,6 +412,60 @@ test('暂停后手机入房，自动或点击加载画面，保持静音暂停�
   }
 })
 
+test('哔哩哔哩网络：房主首个 CDN 请求一直无响应时只换址一次，双端实际解码播放', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(45000)
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const member = await peerPage(browser)
+  const addresses = new Set<string>()
+  const pending = Promise.withResolvers<void>()
+  try {
+    await serveVideo(member)
+    await page.route(cdn, async route => {
+      addresses.add(route.request().url())
+      if (addresses.size > 1) return serveRange(route)
+      await pending.promise
+      await route.abort()
+    })
+    await new RoomHelper(member).joinRoom(url, '成员丙')
+    await identify(page)
+    await page.getByRole('button', { name: '放入房间' }).click()
+    await expect(page.getByText('1/2 可播放')).toBeVisible()
+    expect(addresses.size).toBe(1)
+    await expect(page.getByText('2/2 可播放')).toBeVisible({ timeout: 25000 })
+    await expect(member.locator('video')).toHaveAttribute(
+      'src',
+      [...addresses][0],
+    )
+    await page.locator('.player-picture').click()
+    await expect
+      .poll(
+        async () => {
+          const times = await Promise.all(
+            [page, member].map(p =>
+              p
+                .locator('video')
+                .evaluate((v: HTMLVideoElement) =>
+                  !v.paused && v.getVideoPlaybackQuality().totalVideoFrames > 0
+                    ? v.currentTime
+                    : 0,
+                ),
+            ),
+          )
+          return times.every(t => t > 1) && Math.abs(times[0] - times[1]) < 0.5
+        },
+        { timeout: 8000 },
+      )
+      .toBe(true)
+    expect(addresses.size).toBe(2)
+  } finally {
+    pending.resolve()
+    await member.close()
+  }
+})
+
 test('只有出错端刷新一次，失败可手动重试并恢复最新房间进度', async ({
   page,
   browser,
@@ -391,7 +478,7 @@ test('只有出错端刷新一次，失败可手动重试并恢复最新房间�
   await expect(page.getByText('1/1 可播放')).toBeVisible()
   const main = page.locator('video')
   const src = await main.getAttribute('src')
-  const guest = await browser.newPage()
+  const guest = await peerPage(browser)
   try {
     const addresses = new Set<string>()
     await guest.route(cdn, route => {
@@ -458,7 +545,7 @@ test('双端首播失败只换一次地址，确认换分 P 后清除临时暂�
   browser,
 }) => {
   const { url } = await new RoomHelper(page).createRoom('房主用户')
-  const guest = await browser.newPage()
+  const guest = await peerPage(browser)
   const requests = [new Set<string>(), new Set<string>()]
   try {
     for (const [i, peer] of [page, guest].entries()) {
@@ -529,7 +616,7 @@ test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续
   browser,
 }) => {
   const { url } = await new RoomHelper(page).createRoom('房主用户')
-  const guest = await browser.newPage()
+  const guest = await peerPage(browser)
   try {
     const external: string[] = []
     for (const viewer of [page, guest]) {
@@ -586,7 +673,7 @@ test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交
 }) => {
   const host = new RoomHelper(page)
   const { url } = await host.createRoom('房主用户')
-  const guest = await browser.newPage()
+  const guest = await peerPage(browser)
   try {
     const main = await youtube(page)
     const other = await youtube(guest)
@@ -714,7 +801,7 @@ test('YouTube 脚本按需加载，网络错误可重试，晚加入成员能从
     await v.play()
   })
   await expect(page.getByText('1/1 可播放')).toBeVisible()
-  const guest = await browser.newPage()
+  const guest = await peerPage(browser)
   try {
     const other = await youtube(guest)
     await new RoomHelper(guest).joinRoom(url, '成员乙')
@@ -741,8 +828,8 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
   browser,
 }) => {
   const { roomId, url } = await new RoomHelper(page).createRoom('房主用户')
-  const guest = await browser.newPage()
-  const admin = await browser.newPage()
+  const guest = await peerPage(browser)
+  const admin = await peerPage(browser)
   try {
     await serveVideo(page)
     const failed = new Set<string>()
@@ -760,6 +847,7 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
     await admin.getByRole('complementary').getByText(new RegExp(roomId)).click()
     const details = admin.getByRole('article')
     await expect(details).toContainText('B · 播放失败 · 已恢复')
+    await expect(details).toContainText('B · 播放失败 · 已恢复 · 自动')
     await expect(details).not.toContainText('A · 播放失败')
     await expect(details).not.toContainText('首次共同开播')
     await page
@@ -783,8 +871,8 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
   test.setTimeout(60000)
   const { url, roomId } = await new RoomHelper(page).createRoom('房主用户')
   const id = new URL(url).searchParams.get('session')!
-  const member = await browser.newPage()
-  const admin = await browser.newPage({
+  const member = await peerPage(browser)
+  const admin = await peerPage(browser, {
     viewport: { width: 1340, height: 950 },
   })
   const detail = admin.getByRole('article')
@@ -849,6 +937,8 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
     await admin.getByRole('button', { name: '确认关闭' }).click()
     await expect(detail).toContainText('选片 1 次 · 哔哩哔哩')
     await expect(detail).toContainText('在线加载失败 1 次')
+    await expect(detail).toContainText('手动重试 1 次')
+    await expect(detail).toContainText('平均用时')
     await expect(detail).toContainText('取址 2 次')
     await expect(detail).not.toContainText('分享完成 0/0')
     const history = await (

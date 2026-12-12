@@ -491,6 +491,7 @@ export type Diagnostic = {
       stalled: boolean
     }
 )
-export type StreamError = 'network' | 'decode' | 'format'
+export type StreamError =
+  'network' | 'decode' | 'format' | 'noProgress' | 'frameTimeout'
 
 export type * from './admin'

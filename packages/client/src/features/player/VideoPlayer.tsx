@@ -356,7 +356,9 @@ export const VideoPlayer = memo(function VideoPlayer({
           role="status"
           className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 p-3 text-center text-sm text-white"
         >
-          {streamStatus === 'refreshing' ? (
+          {streamStatus === 'offline' ? (
+            '等待网络连接，恢复后将自动重试…'
+          ) : streamStatus === 'refreshing' ? (
             '正在重新获取播放地址…'
           ) : (
             <>

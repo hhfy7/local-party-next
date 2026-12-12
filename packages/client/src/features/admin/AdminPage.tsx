@@ -259,7 +259,12 @@ export default function AdminPage() {
           {board || page ? (
             <div className="adm-layout">
               <aside aria-label={history ? '场次列表' : '房间列表'}>
-                {board && <PlatformSummary platform={board.platform} />}
+                {board && (
+                  <PlatformSummary
+                    platform={board.platform}
+                    rooms={board.rooms}
+                  />
+                )}
                 {board && (
                   <LiveList rooms={board.rooms} selected={id} select={select} />
                 )}

@@ -102,7 +102,9 @@ export class PlaybackController {
         this.refresh()
     })
     this.heartbeat = setInterval(() => {
-      if (!video.paused && !video.seeking) this.send('heartbeat')
+      if (this.stream?.checkProgress()) this.failStream(true)
+      if (!video.paused && (!video.seeking || (this.stream && this.waiting)))
+        this.send('heartbeat')
       if (this.publishedFollow) this.observe(this.publishedFollow)
     }, HEARTBEAT_MS)
     if (video.error) this.onError()
@@ -365,6 +367,7 @@ export class PlaybackController {
   }
 
   private onPlaying = () => {
+    this.stream?.watchStability()
     this.diagnostics.playing()
     this.clearSeekWait()
     this.waiting = false
@@ -390,6 +393,7 @@ export class PlaybackController {
   }
 
   private onPause = () => {
+    this.stream?.resetProgress()
     this.clearSeekWait()
     this.waiting = false
     this.playIntent = false
@@ -433,7 +437,9 @@ export class PlaybackController {
     this.publishFollowState()
   }
 
-  private onError = () => {
+  private onError = () => this.failStream(false)
+
+  private failStream(stalled: boolean) {
     this.clearSeekWait()
     this.host.cancel()
     clearTimeout(this.pauseTimer)
@@ -463,10 +469,13 @@ export class PlaybackController {
     }
     this.follower.resetSource()
     this.diagnostics = new PlaybackDiagnostics(this.video)
-    this.stream.failed()
+    this.stream.failed(stalled)
+    // The old request may come back while a replacement is in flight.
+    if (stalled) this.video.pause()
   }
 
   private onVisibility = () => {
+    this.stream?.resetProgress()
     this.clock.stop()
     if (document.visibilityState === 'visible' && this.joined()) {
       this.clock.start(this.socket)

@@ -14,6 +14,9 @@ export const labels = {
   youtube: 'YouTube',
   bilibili: '哔哩哔哩',
   network: '浏览器报告网络错误',
+  noProgress: '播放与缓冲均无进展',
+  frameTimeout: '新地址首帧超时',
+  manualRetry: '手动重试',
   decode: '视频解码失败',
   format: '浏览器无法加载此媒体',
   created: '创建房间',
@@ -86,6 +89,8 @@ export function stage(room: LiveRoom) {
   if (room.stage === 'empty') return '等待回收'
   const host = room.members.find(m => m.host)
   if (host?.stale) return '房主反馈过期'
+  if (host?.recovery === 'refreshing' || host?.recovery === 'decoding')
+    return '房主正在恢复'
   if (host?.issue === 'playError') return '房主播放失败'
   if (room.stage === 'waiting')
     return host?.issue === 'buffering' ? '房主缓冲' : '等待房主'
@@ -151,7 +156,9 @@ export function condition(member: LiveMember, room: LiveRoom) {
 
 export function attention(room: LiveRoom) {
   const issues = room.members.flatMap(m =>
-    m.issue ? [m.name + ' · ' + labels[m.issue]] : [],
+    m.issue
+      ? [m.name + ' · ' + (m.recovery ? condition(m, room) : labels[m.issue])]
+      : [],
   )
   for (const task of room.tasks)
     if (task.stalled) issues.push(task.receiver + ' · 传输停滞')

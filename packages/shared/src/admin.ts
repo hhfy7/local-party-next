@@ -95,6 +95,8 @@ export interface PlatformHealth {
   }[]
   affectedMembers: number
   recoveries: number
+  automaticRecoveries: number
+  repeatedMembers: number
   meanRecoveryMs?: number
 }
 export type Activity =
@@ -109,6 +111,7 @@ export type Activity =
   | 'sourceOk'
   | 'address'
   | 'retry'
+  | 'manualRetry'
   | 'resumed'
   | 'frame'
   | 'matched'
@@ -130,7 +133,7 @@ export interface RoomEvent {
   step?: TaskStatus
   source?: SourceKind
   phase?: SourcePhase
-  result?: SourceResult
+  result?: SourceResult | 'automatic' | 'manual'
   elapsed?: number
   error?: StreamError
 }
@@ -193,6 +196,9 @@ export interface PlaybackSummary {
   requests: { phase: SourcePhase; total: number; failed: number }[]
   loadFailures: number
   loadRecovered: number
+  automaticRecoveries: number
+  manualRetries: number
+  meanRecoveryMs: number | null
   affected: number
   buffering: number
   bufferRecovered: number

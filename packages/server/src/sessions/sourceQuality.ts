@@ -46,7 +46,8 @@ function bucket() {
       rooms: new Set<string>(),
       lastSuccess: 0,
     })),
-    members: new Set<string>(),
+    members: new Map<string, number>(),
+    automatic: 0,
     recovered: 0,
     recoveryMs: 0,
   }
@@ -78,10 +79,12 @@ export class PlatformWindow {
     }
   }
   failed(member: string, now: number) {
-    this.current(now).members.add(member)
+    const counts = this.current(now).members
+    counts.set(member, (counts.get(member) ?? 0) + 1)
   }
-  recovered(ms: number, now: number) {
+  recovered(ms: number, now: number, automatic = false) {
     const current = this.current(now)
+    if (automatic) current.automatic++
     current.recovered++
     current.recoveryMs += ms
   }
@@ -90,7 +93,9 @@ export class PlatformWindow {
     const sum = bucket()
     for (const [key, minute] of this.minutes) {
       if (key > Math.floor(now / 60000)) continue
-      for (const member of minute.members) sum.members.add(member)
+      for (const [member, count] of minute.members)
+        sum.members.set(member, (sum.members.get(member) ?? 0) + count)
+      sum.automatic += minute.automatic
       sum.recovered += minute.recovered
       sum.recoveryMs += minute.recoveryMs
       minute.requests.forEach((r, i) => {
@@ -110,6 +115,9 @@ export class PlatformWindow {
       })),
       affectedMembers: sum.members.size,
       recoveries: sum.recovered,
+      automaticRecoveries: sum.automatic,
+      repeatedMembers: [...sum.members.values()].filter(count => count >= 3)
+        .length,
       meanRecoveryMs: sum.recovered
         ? Math.round(sum.recoveryMs / sum.recovered)
         : undefined,

@@ -4,7 +4,10 @@ const originalFetch = globalThis.fetch
 let serial = 0
 globalThis.fetch = async (input, init) => {
   const url = new URL(input)
-  if (url.hostname !== 'api.bilibili.com') return originalFetch(input, init)
+  if (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+    return originalFetch(input, init)
+  if (url.hostname !== 'api.bilibili.com')
+    throw new Error('Unexpected external request in the offline test server')
   if (url.pathname === '/x/web-interface/view')
     return Response.json({
       code: 0,

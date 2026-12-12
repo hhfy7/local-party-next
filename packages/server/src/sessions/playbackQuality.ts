@@ -17,6 +17,7 @@ interface Feedback {
   issueSince?: number
   recovery?: LiveMember['recovery']
   error?: LiveMember['error']
+  manual?: boolean
   resumeFrom?: number
   playing: boolean
   at?: number
@@ -35,7 +36,7 @@ export class PlaybackQuality {
       kind: RoomEvent['kind'],
       clientId: string,
       outcome?: RoomEvent['outcome'],
-      detail?: Pick<RoomEvent, 'source' | 'elapsed' | 'error'>,
+      detail?: Pick<RoomEvent, 'source' | 'elapsed' | 'error' | 'result'>,
     ) => void,
   ) {}
 
@@ -92,6 +93,12 @@ export class PlaybackQuality {
       this.event('missing', user.clientId, ready ? 'recovered' : 'unknown')
     const now = Date.now()
     const recovered = ready && prev?.issue === 'playError'
+    const result =
+      recovered && source === 'bilibili' && prev.recovery === 'decoding'
+        ? prev.manual
+          ? 'manual'
+          : 'automatic'
+        : undefined
     const since = prev?.issueSince
     const elapsed = since === undefined ? undefined : Math.max(0, now - since)
     if (prev?.issue)
@@ -99,7 +106,7 @@ export class PlaybackQuality {
         prev.issue,
         user.clientId,
         recovered ? 'recovered' : 'unknown',
-        { source, elapsed },
+        { source, elapsed, result },
       )
     const context = {
       room: logRef(this.room),
@@ -117,7 +124,7 @@ export class PlaybackQuality {
       this.event('playError', user.clientId, 'started', { source })
     } else {
       if (source === 'bilibili' && recovered && elapsed !== undefined)
-        platform.recovered(elapsed, now)
+        platform.recovered(elapsed, now, result === 'automatic')
       if (recovered)
         log('media.frame_recovered', { ...context, durationMs: elapsed })
       else this.event('frame', user.clientId)
@@ -263,6 +270,7 @@ export class PlaybackQuality {
       const f = this.feedback.get(user.id)
       if (
         this.room.media.source?.kind !== 'online' ||
+        this.room.media.source.provider.id !== 'bilibili' ||
         f?.issue !== 'playError' ||
         canPlay(user, this.room.media) ||
         f.recovery === d.state
@@ -274,8 +282,18 @@ export class PlaybackQuality {
         d.state !== 'retry'
       )
         return
+      if (d.state === 'refreshing' && f.recovery === 'retry') {
+        f.manual = true
+        this.event('manualRetry', user.clientId, null, { source: 'bilibili' })
+      }
       const error = d.error
-      if (error === 'network' || error === 'decode' || error === 'format')
+      if (
+        error === 'network' ||
+        error === 'decode' ||
+        error === 'format' ||
+        error === 'noProgress' ||
+        error === 'frameTimeout'
+      )
         f.error = error
       f.at = Date.now()
       f.recovery = d.state

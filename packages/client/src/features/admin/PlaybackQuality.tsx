@@ -6,14 +6,34 @@ import {
 } from '@local-party/shared'
 import { clock, labels, readiness, readableTime, sourceReason } from './labels'
 
-export function PlatformSummary({ platform }: { platform: PlatformHealth }) {
-  const failed = platform.requests.reduce((n, r) => n + r.failed, 0)
+export function PlatformSummary({
+  platform,
+  rooms,
+}: {
+  platform: PlatformHealth
+  rooms: LiveRoom[]
+}) {
+  const waiting = rooms
+    .filter(room => room.playback?.source === 'bilibili')
+    .reduce(
+      (count, room) =>
+        count + room.members.filter(m => m.recovery === 'retry').length,
+      0,
+    )
+  const multiple = platform.requests.some(r => r.affected >= 2 && r.failed >= 3)
   return (
     <details className="adm-platform">
       <summary>
         哔哩哔哩 · 近 10 分钟{' '}
-        {failed > 0 && (
-          <span className="text-attention"> · {failed} 次请求失败</span>
+        {waiting > 0 && (
+          <span className="text-attention"> · {waiting} 人待重试</span>
+        )}
+        {multiple && <span className="text-attention"> · 多场请求失败</span>}
+        {platform.repeatedMembers > 0 && (
+          <span className="text-attention">
+            {' '}
+            · {platform.repeatedMembers} 人反复加载失败
+          </span>
         )}
       </summary>
       <small>{clock(platform.since)} 起 · 并发换址只计一次上游请求</small>
@@ -45,8 +65,10 @@ export function PlatformSummary({ platform }: { platform: PlatformHealth }) {
         <small className="block">
           加载失败涉及 {platform.affectedMembers} 人次 · 首帧恢复{' '}
           {platform.recoveries} 次
+          {platform.automaticRecoveries > 0 &&
+            '（自动 ' + platform.automaticRecoveries + ' 次）'}
           {platform.meanRecoveryMs !== undefined &&
-            ' · 平均用时 ' + readableTime(platform.meanRecoveryMs)}
+            ' · 上报后平均用时 ' + readableTime(platform.meanRecoveryMs)}
         </small>
       </div>
     </details>
@@ -262,6 +284,12 @@ export function PlaybackHistory({ summary }: { summary: PlaybackSummary }) {
         <p className="adm-meta">
           在线加载失败 {loadFailures} 次 · 涉及 {affected} 人 · 首帧恢复{' '}
           {loadRecovered} 次
+          {summary.automaticRecoveries > 0 &&
+            '（自动 ' + summary.automaticRecoveries + ' 次）'}
+          {summary.meanRecoveryMs != null &&
+            ' · 上报后平均用时 ' + readableTime(summary.meanRecoveryMs)}
+          {summary.manualRetries > 0 &&
+            ' · 手动重试 ' + summary.manualRetries + ' 次'}
         </p>
       )}
       {buffering > 0 && (
