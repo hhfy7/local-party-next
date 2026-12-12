@@ -4,7 +4,7 @@
 
 ## 宿主机配置
 
-在运行 Docker 的服务器上，进入包含 [docker-compose.yml](../docker-compose.yml) 的项目根目录。首次从[模板](../.env.example)创建同级的 `.env`。已有文件时直接编辑，保留原来的密钥和路径。
+本地开发和 Docker Compose 都使用仓库根目录的 `.env`，与 [docker-compose.yml](../docker-compose.yml) 同级。每台机器保留自己的配置。首次从[模板](../.env.example)创建同级的 `.env`。已有文件时直接编辑，保留原来的密钥和路径。
 
 ```bash
 cp -n .env.example .env
@@ -31,7 +31,7 @@ docker compose port local-party 4000
 docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Type}} {{.Source}} -> {{.Destination}}{{end}}{{end}}' local-party
 ```
 
-本地运行 `pnpm dev` 时，后端从 [packages/server/.env.example](../packages/server/.env.example) 对应的 `packages/server/.env` 读取配置。此时用 `LP_DATABASE` 指定完整文件路径，Docker 的挂载与端口配置不参与启动。
+本地运行 `pnpm dev` 时，只有后端读取根目录的 `.env`。修改后重启开发服务。同一台机器上的开发服务和 Compose 共用管理口令、可信代理、YouTube 密钥和日志级别。直接运行后端用 `LP_DATABASE` 指定 SQLite 文件，Compose 用 `LP_DATA_DIR` 指定挂载目录，两者默认分别存储。
 
 ## 构建产物
 
@@ -52,24 +52,52 @@ docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.T
 
 ## 管理入口与口令
 
-开发地址为 [localhost:5173/admin](http://localhost:5173/admin)，容器地址为 [localhost:3000/local-party/admin](http://localhost:3000/local-party/admin)。只有部署者持有管理口令，房主与观众无需配置。未设置口令、哈希格式错误或受信代理 IP 配置错误时，管理接口返回 503，场次记录照常写入。
+只有部署者持有管理口令，房主与观众无需配置。未设置口令、哈希格式错误或可信代理 IP 格式无效时，管理接口返回 503，场次记录照常写入。建议本地和生产各生成一份独立口令。
 
-1. 用 Node.js 24 在私密终端运行 `node scripts/admin-key.mjs generate`。[生成器](../scripts/admin-key.mjs)用 32 字节安全随机数生成带 `lp_` 前缀的口令。把仅显示一次的明文保存到密码管理器，登录时粘贴。启动服务不会生成、打印或重置口令。不要将明文发到聊天、写入命令参数、URL、日志或前端变量。
-2. 将另一行 `LP_ADMIN_HASH=...` 注入部署服务的运行环境，也可使用下表中的配置文件。哈希含随机盐和 scrypt 校验值。已有文件直接编辑，保留 YouTube 等其他配置。限制文件权限，例如 `chmod 600 .env`。同名进程环境变量优先于文件，切换前确认没有旧值。
-3. 使用下表命令验证原口令与配置是否匹配。交互输入不回显，校验失败返回非零退出码。直接注入环境变量的终端可执行 `node scripts/admin-key.mjs verify`。如果已有密码管理器生成的随机口令，也可执行 `node scripts/admin-key.mjs hash` 输入 24–256 字符的原口令，仅把输出填入 `LP_ADMIN_HASH`。
-4. 首次部署按下文构建启动。仅轮换或停用口令时，修改或清空哈希后重启开发后端，或沿用当前镜像标签执行 `TAG=<当前标签> docker compose up -d --no-build --force-recreate --wait`。重建会结束活动房间并注销所有管理会话，建议先确认空闲。仅执行 `docker compose restart` 不会重新读取环境。遗失明文时重新生成并轮换。
+### 本地开发登录
 
-| 方式                                    | 首次准备                                                  | 离线校验                                                            |
-| --------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
-| [Compose](../.env.example)              | `cp -n .env.example .env`                                 | `node --env-file=.env scripts/admin-key.mjs verify`                 |
-| [开发](../packages/server/.env.example) | `cp -n packages/server/.env.example packages/server/.env` | `node --env-file=packages/server/.env scripts/admin-key.mjs verify` |
+在仓库根目录用 Node.js 24 执行。已有 `.env` 时跳过复制，保留其他配置。
+
+```bash
+cp -n .env.example .env
+chmod 600 .env
+node scripts/admin-key.mjs generate
+```
+
+[生成器](../scripts/admin-key.mjs)直接使用 32 字节安全随机数，无需输入密码。请在私密终端运行，分别保存两行输出。
+
+- **以 `lp_` 开头的 46 个字符**是登录口令。只显示一次，先存入浏览器密码管理器，登录管理页时填这一串。不要发到聊天，也不要写进配置、命令参数或 URL。
+- **以 `LP_ADMIN_HASH=` 开头的一整行**包含随机盐和 scrypt 校验值。用它替换 `.env` 中原有的同名行。保留一行即可。开发时 `LP_ADMIN_TRUSTED_PROXY=` 留空，[Vite](../packages/client/vite.config.ts) 已转发管理请求，无需安装或配置 Nginx。
+
+保存后执行下列命令，粘贴刚才保存的登录口令，按回车。输入不回显。确认匹配后启动或重启开发服务。
+
+```bash
+node --env-file=.env scripts/admin-key.mjs verify
+pnpm dev
+```
+
+打开 [本地管理页](http://localhost:5173/admin)。如果 Vite 另选了端口，在终端显示的 Local 地址后加 `/admin`。遗失口令时重新生成并替换哈希，服务启动不会自动生成或重置口令。若要对密码管理器已有的随机口令计算哈希，运行 `node scripts/admin-key.mjs hash`，交互输入 24–256 个字符，将输出填到 `LP_ADMIN_HASH=` 后。直接注入环境变量时用 `node scripts/admin-key.mjs verify` 校验。
 
 ### 登录和反向代理
 
 - 仅在 HTTPS 或本机回环地址登录。会话 Cookie 限 `/api/admin`，有效 8 小时，HttpOnly、SameSite=Strict，HTTPS 下附加 Secure。退出立即撤销本次会话。管理页没有生成、重置或找回口令的接口。
 - 同一 IP 滚动 5 分钟内验证失败 5 次，立即禁止该 IP 登录 15 分钟。期间正确口令也不能登录，重试不会续期。成功清零。返回 429 和 `Retry-After` 秒数。同 IP 同时只校验一次，全服务最多两次并发，超出时提示稍后再试。已登录会话和观影不受影响。计数、封禁及会话只在进程内保存，重启清空，不写 IP 到 SQLite。共用同一出口的设备共享限额。
-- 默认按 TCP 对端地址计数，忽略客户端转发头。部署在一层反向代理后时，保留原始 Host，代理覆盖 `X-Forwarded-For` 为实际客户端 IP。将 `LP_ADMIN_TRUSTED_PROXY` 设为服务端看到的**直接代理 IP**，可能是 Docker 网桥网关。只有该地址的最后一个转发值会被采用，缺失或非法时拒绝登录。使用多个代理时先在受信入口归一化。未配置时代理后的客户端可能共享限额。
-- 同机反代可在根目录 `.env` 设置 `LP_BIND_ADDRESS=127.0.0.1`。确保外部不能绕过代理直连 3000，尤其当容器看到的来源都是同一个网关时。可在代理上额外限制 `/local-party/admin` 和 `/api/admin/` 只允许个人 VPN 访问。禁止记录请求体、Cookie 和配置输出。
+
+### 通过 Nginx 访问管理后台
+
+**为什么要填可信代理？** 访客可以自行发送 `X-Forwarded-For`。Nginx 先用自己看到的访客 IP 覆盖这个请求头，后端再用 `LP_ADMIN_TRUSTED_PROXY` 核对请求是否来自指定代理。只有匹配时才按请求头中的最后一个 IP 计数，此时头缺失或无效会拒绝登录。留空或地址不匹配时按直接连接来源计数，多名访客可能一起被限制登录。更换手机或 Wi-Fi 不用改配置。
+
+下面适用于宿主机 Nginx 直接接收公网 HTTPS 请求，Compose 在同一台机器发布 3000 端口的情况。前面还有 CDN 或其他代理时，先在受信入口核实客户端地址。
+
+1. **先配置 Nginx。** 保留现有的 `/local-party/` 和 `/socket.io/`。把 [管理接口转发规则](../deploy/nginx/local-party-admin.conf) 的内容加到同一个 HTTPS `server { ... }` 里，与已有的 `location` 平级。页面在 `/local-party/admin`，登录和数据请求走 `/api/admin/`。只转发页面会导致接口 404。不要记录请求体或 Cookie。在使用 systemd 的服务器执行 `sudo nginx -t && sudo systemctl reload nginx`。
+2. **确认访问入口和代理地址。** 确认观众都从网站访问后，在[仓库根目录的 `.env`](#宿主机配置) 设置 `LP_BIND_ADDRESS=127.0.0.1`，让外部无法绕过 Nginx 直连 3000。原来直接用 IP 加 3000 访问的人需要改用网站。用下方命令查看 Docker 网桥网关。它是候选值，需与容器内后端实际看到的直接代理地址核对。网络重建后重新确认。不要填访客公网 IP、容器自身 IP 或照抄监听地址。
+
+   ```bash
+   docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' local-party
+   ```
+
+3. **再配置服务端。** 在私密终端重新运行 `node scripts/admin-key.mjs generate`，把生产口令另存到浏览器密码管理器。在服务器仓库根目录的 `.env` 中写入 `LP_ADMIN_HASH` 和确认过的 `LP_ADMIN_TRUSTED_PROXY`。核对前可先留空可信代理。切勿提交 `.env`。运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`，同名终端变量优先于文件。
+4. **应用配置并验证。** 首次上线按[部署流程](#从推送到上线)构建。仅更新配置时可沿用当前镜像标签执行 `TAG=<当前标签> docker compose up -d --no-build --force-recreate --wait`。先确认空闲，重建会结束活动房间和管理会话。单独执行 `docker compose restart` 不会读取新配置。打开网站的 `/local-party/admin`，输入生产口令，确认能进入实时看板并退出。未登录访问 `/api/admin/live` 应返回 401，503 表示管理未启用或配置格式有误。
 
 ## SQLite 数据、备份与恢复
 
@@ -77,7 +105,7 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 
 | 环境               | 配置                                     | 实际位置                                                              |
 | ------------------ | ---------------------------------------- | --------------------------------------------------------------------- |
-| Compose 默认       | 保持 `LP_DATA_DIR` 为空                  | 项目的 `party-data` 命名卷挂到 `/app/data`，库为 `local-party.sqlite` |
+| Compose 默认       | 保持 `LP_DATA_DIR` 为空                  | `party-data` 卷挂到 `/app/data`，默认项目名下的完整卷名为 `local-party-next_party-data` |
 | Compose 宿主机目录 | 例如 `LP_DATA_DIR=/srv/local-party/data` | `/srv/local-party/data/local-party.sqlite`                            |
 | 直接启动           | `LP_DATABASE` 可指定完整绝对文件名       | 默认 `~/.local/share/local-party/local-party.sqlite`                  |
 
@@ -214,7 +242,7 @@ TAG=local LOG_LEVEL=info LOG_MAX_SIZE=20m LOG_MAX_FILES=5 docker compose up -d -
 
 Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local` 驱动。轮转后可继续用 `docker compose logs` 读取归档。超过份数后删除最旧的一份，删除容器也会删除它的全部日志。需跨发布留存时，提前用 `docker compose logs --no-log-prefix local-party > "$HOME/local-party-$(date +%Y%m%d-%H%M%S).ndjson" 2>&1` 导出。
 
-直接运行 Node 时只使用 `LOG_LEVEL`。本地开发可以写入 `packages/server/.env`，也可以运行 `LOG_LEVEL=debug pnpm dev`。`debug` 增加播放操作、跟随状态变更和分享排队，所有级别都跳过心跳、测速和常规健康检查。`debug` 和 `info` 走标准输出，`warn` 和 `error` 走标准错误，留存由运行环境负责。
+直接运行 Node 时只使用 `LOG_LEVEL`。本地开发可以写入 `.env`，也可以运行 `LOG_LEVEL=debug pnpm dev`。`debug` 增加播放操作、跟随状态变更和分享排队，所有级别都跳过心跳、测速和常规健康检查。`debug` 和 `info` 走标准输出，`warn` 和 `error` 走标准错误，留存由运行环境负责。
 
 ## HTTPS 与网络
 
@@ -227,6 +255,6 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 ## YouTube 点播
 
 1. 在 [Google Cloud 控制台](https://console.cloud.google.com/apis/library/youtube.googleapis.com)启用 YouTube Data API v3，创建仅允许调用该 API 的服务端密钥。固定出口可再限制来源 IP。留意查询配额。
-2. 本地开发在 `packages/server/.env` 设置 `YOUTUBE_API_KEY` 后启动 `pnpm dev`。当前 ECS 从部署用户的环境读取同名变量，Compose 在创建后端容器时注入。密钥只在后端运行时使用，不要设置为 `VITE_*`、提交到 Git 或写入镜像。未配置时不发起 YouTube 请求。未配置、密钥无效或配额耗尽时，房主粘贴 YouTube 链接会看到「暂不支持 YouTube 播放」，哔哩哔哩和本地影片仍可用。
+2. 本地开发在 `.env` 设置 `YOUTUBE_API_KEY` 后启动 `pnpm dev`。当前 ECS 从部署用户的环境读取同名变量，Compose 在创建后端容器时注入。密钥只在后端运行时使用，不要设置为 `VITE_*`、提交到 Git 或写入镜像。未配置时不发起 YouTube 请求。未配置、密钥无效或配额耗尽时，房主粘贴 YouTube 链接会看到「暂不支持 YouTube 播放」，哔哩哔哩和本地影片仍可用。
 3. 服务端需能访问 `https://youtube.googleapis.com`。每台观影设备都要能加载 YouTube 脚本、嵌入页面和媒体。自定义 CSP 时检查 `script-src`、`frame-src` 对 `https://www.youtube.com` 的许可及脚本依赖，封面预览需要 `img-src` 允许 `https://i.ytimg.com`。浏览器需能向嵌入页面提供站点来源，建议保留 `strict-origin-when-cross-origin`。禁止发送 Referer 可能导致播放器错误 153。
 4. 上线前核对 [YouTube 开发者政策](https://developers.google.com/youtube/terms/developer-policies)、站点隐私披露及当地同意要求。用[真实平台验收步骤](TESTING.md#youtube-点播)在目标域名和两端实际网络验证。

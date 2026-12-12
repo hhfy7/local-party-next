@@ -27,7 +27,10 @@ pnpm dev
 
 ## 管理与场次记录
 
-单人管理入口为开发环境 `/admin`、生产环境 `/local-party/admin`。运行 `node scripts/admin-key.mjs generate`，将原口令保存在密码管理器，服务端只配置 `LP_ADMIN_HASH`。未配置时管理功能关闭。登录后可查看实时诊断、查询场次和确认关房。
+本地开发和 Docker Compose 都读取仓库根目录的 `.env`。每台机器各自从[统一模板](.env.example)创建一份。运行 `node scripts/admin-key.mjs generate`，把 `lp_` 开头的随机口令存入浏览器密码管理器。只把输出中的 `LP_ADMIN_HASH=...` 整行写入 `.env`。留空时关闭管理接口，SQLite 仍记录场次。
+
+- **本地开发**时 `LP_ADMIN_TRUSTED_PROXY` 留空。重启 `pnpm dev`，打开 [本机管理页](http://localhost:5173/admin)。详见[本地口令设置](docs/DEPLOYMENT_GUIDE.md#本地开发登录)。
+- **网站部署**时先[配置 Nginx 和可信代理](docs/DEPLOYMENT_GUIDE.md#通过-nginx-访问管理后台)，再从网站的 `/local-party/admin` 登录。
 
 SQLite 使用 Node.js 24 内置模块。Compose 默认外置到 `party-data` 卷，设置 `LP_DATA_DIR` 可改用宿主机目录。场次记录保留 7 天，关房操作保留 30 天。详见[口令生成、验证和代理配置](docs/DEPLOYMENT_GUIDE.md#管理入口与口令)及[数据挂载与备份](docs/DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复)。
 

@@ -90,6 +90,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 ## 构建与诊断
 
+本地开发和 Compose 共用[仓库根目录的配置模板](../.env.example)。`pnpm dev` 的后端主进程用 Node.js 加载仓库根目录的可选 `.env`，独立运行 `app.cjs` 时读取工作目录。已注入的环境变量优先。Compose 只向容器传入声明的服务端变量，SQLite 使用挂载目录。详见[宿主机配置](DEPLOYMENT_GUIDE.md#宿主机配置)。
+
 业务确认使用判别联合 `Reply`，错误包含类型化 code 和面向用户的 detail（error）；页面通过 code 决定恢复路径。构建元数据包含完整提交哈希、构建时间和 dirty 标识，可在控制台调用 `getAppVersion()`。控制台和该函数的 `buildTime` 都使用东八区时间，保留毫秒和 `+08:00` 偏移量，不随构建机或浏览器的时区变化。
 
 [服务端日志](../packages/server/src/logger.ts)集中定义事件、级别、中文说明和允许输出的字段。类型检查和 JSON 序列化使用同一份字段清单。调用方从已验证的操作或已生效的状态变化中挑选字段，失败只记录错误码、阶段和安全的分类信息。房间与分享按对象生成独立的临时编号，成员沿用房内加入顺序。多个设备共用的换址请求只记录一次平台结果。禁止透传 Socket 参数、异常原文、凭据、原始标识或媒体信息。[配置与排查](DEPLOYMENT_GUIDE.md#服务端日志) · [回归测试](../packages/server/src/__tests__/unit/logger.test.ts)
