@@ -49,6 +49,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 ## 工程回归
 
+- [页面更新](../e2e/smoke/client-update.mjs) 随生产和容器冒烟执行。在 320px 视口模拟旧入口脚本，验证稍后提醒、真实断线重连、昵称保留、手动刷新更新，以及已移除的房间分包返回 404 后刷新恢复。[状态单测](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖同版、离房和回滚。
 - [字幕](../e2e/specs/subtitle.spec.ts)从房主上传入口验证 WebVTT 首句误入文件头时能提示行号。房主、在场成员、晚加入者的原生轨道都应保留原文件名、两句对白和时间。
 - [会话](../e2e/specs/room-session.spec.ts) 在 WebSocket 升级后分别推迟预确认、最终回执 8.45 秒，核对首页缓存、重试和对端人数。另在落盘后截断最终确认，检查恢复后只保留一个席位。还覆盖两轮主动离开、存储不可读／不可写／不可删除、配额耗尽。密码房邀请只在 fragment 携带凭据。
 - [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。播放精度的固定采样与性能分布见[性能规范](PERFORMANCE.md)。

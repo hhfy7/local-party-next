@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import compression from 'compression'
 import express from 'express'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { Server } from 'socket.io'
@@ -11,7 +12,12 @@ import type {
 import { registerRoomHandlers } from './socket/roomHandler'
 import { roomStore } from './state/roomStore'
 
-function serveClient(app: express.Express, dir: string) {
+function serveClient(app: express.Express, dir?: string) {
+  if (!dir) {
+    app.get('/', (_req, res) => res.type('text').send('Local Party Server'))
+    return null
+  }
+  const buildTime = readFileSync(resolve(dir, 'build-time.txt'), 'utf8')
   app.get('/', (_req, res) => res.redirect(301, '/local-party/'))
   app.use('/local-party', compression())
   app.use(
@@ -26,13 +32,13 @@ function serveClient(app: express.Express, dir: string) {
   app.get('/local-party/room/:roomId', (_req, res) =>
     res.sendFile(resolve(dir, 'index.html')),
   )
+  return buildTime
 }
 
 export function createPartyServer(clientDir?: string) {
   const app = express()
   app.disable('x-powered-by')
-  if (clientDir) serveClient(app, clientDir)
-  else app.get('/', (_req, res) => res.type('text').send('Local Party Server'))
+  const clientBuild = serveClient(app, clientDir)
 
   app.use(['/health', '/maintenance'], (req, res, next) => {
     // Only the container itself can inspect room counts or control draining.
@@ -67,7 +73,10 @@ export function createPartyServer(clientDir?: string) {
       serveClient: false,
     },
   )
-  io.on('connection', socket => registerRoomHandlers(io, socket))
+  io.on('connection', socket => {
+    if (clientBuild !== null) socket.emit('client_build', clientBuild)
+    registerRoomHandlers(io, socket)
+  })
 
   async function close() {
     await io.close()

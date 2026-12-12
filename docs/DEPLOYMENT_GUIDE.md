@@ -9,9 +9,13 @@
 | 镜像内路径     | 来源                           | 用途                                            |
 | -------------- | ------------------------------ | ----------------------------------------------- |
 | `/app/app.cjs` | `packages/server/dist/app.cjs` | 服务端代码、共享运行逻辑和 npm 依赖打成一个文件 |
-| `/app/public/` | `packages/client/dist/`        | 前端入口、分块脚本、样式和图片                  |
+| `/app/public/` | `packages/client/dist/`        | 前端入口、分块脚本、样式、图片和 `build-time.txt` |
 
 本机试用运行 `TAG=local docker compose up -d --build --wait`。只需要后端时，在仓库根目录运行 `pnpm --filter @local-party/server build`，将 `app.cjs` 复制到装有 Node.js 24 的机器即可。运行 `node app.cjs` 默认监听 4000，可用 `PORT` 修改。设置 `CLIENT_DIST` 指向前端构建目录即可同时提供页面。密钥由进程环境或工作目录的 `.env` 提供。
+
+### 用户如何收到前端更新
+
+部署时整目录替换前端产物并重启服务，保留其中的 `build-time.txt`。新打开或刷新的页面会重新验证入口 HTML，反向代理应保留入口的 `Cache-Control: no-cache`。已打开的页面在重连后检查版本，点击「立即刷新」才重新加载。首次上线此功能前已打开的页面需要先刷新一次。更新提示不改变容器替换时已有房间会结束的行为。
 
 ## 手动部署
 

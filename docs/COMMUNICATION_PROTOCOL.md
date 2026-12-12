@@ -2,6 +2,10 @@
 
 Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC 信令；HTTP 长轮询可升级到 WebSocket。事件名与 DTO 以 [共享类型](../packages/shared/src/types.ts) 为准。服务端内存模型不属于通信协议。
 
+## 页面版本
+
+提供前端静态文件的服务端在每次连接建立时向该连接发送一次 `client_build(buildTime)`，包含当前前端构建时间字符串。首页和房间页都接收，重连时重新比较。客户端只检查是否与本页构建时间相同，回滚同样适用。版本差异只用于提醒，不阻止入房或恢复，不触发自动刷新。开发环境由 Vite 单独提供页面，后端不发送该事件。
+
 ## 房间会话
 
 - `create_room` 和 `join_room` 都带唯一的 `requestId` 和稳定 `clientId`。5 位房号不区分大小写。服务端在原连接发 `confirm_room(requestId, reply)`，只有当前进入意图回答 true 才核验身份、容量和场次并分配席位。成功回执直接携带房号、场次 `instanceId`、请求 ID、房名、房主、成员、历史、影片和恢复凭据。失败回执给出 code 和错误文字。客户端只提交一次当前连接的当前请求。

@@ -11,7 +11,20 @@ export default defineConfig(({ command }) => ({
   // 如果是本地开发(serve)，基础路径就是根目录 /
   // 如果是打包发布(build)，基础路径就是你公网子目录 /local-party/
   base: command === 'serve' ? '/' : '/local-party/', // 开发环境用根路径，生产打包用子路径
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'client-build-time',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'build-time.txt',
+          source: buildInfo.buildTime,
+        })
+      },
+    },
+  ],
   optimizeDeps: {
     include: ['react-error-boundary', 'zustand/vanilla', 'hash-wasm'],
   },
