@@ -1,3 +1,4 @@
+import { PlaybackDiagnostics } from './PlaybackDiagnostics'
 import type { Socket } from 'socket.io-client'
 import type {
   ClientToServerEvents,
@@ -17,6 +18,7 @@ const HEARTBEAT_MS = 2000
 const NATIVE_PAUSE_GRACE_MS = 80
 
 export class PlaybackController {
+  private diagnostics: PlaybackDiagnostics
   private disposed = false
   private sessionKey = ''
   private host = false
@@ -49,7 +51,9 @@ export class PlaybackController {
     private identity: FileIdentity,
     private socket: RoomSocket,
     private onFollowState: (value: FollowState) => void,
-  ) {}
+  ) {
+    this.diagnostics = new PlaybackDiagnostics(video)
+  }
 
   start() {
     const video = this.video
@@ -79,6 +83,8 @@ export class PlaybackController {
     })
     this.heartbeat = setInterval(() => {
       if (!video.paused && !video.seeking) this.send('heartbeat')
+      if (!this.host && this.joined() && this.publishedFollow)
+        this.observe(this.publishedFollow)
     }, HEARTBEAT_MS)
     this.refresh()
   }
@@ -261,6 +267,7 @@ export class PlaybackController {
         snapshot.rate,
       )
       if (change.type === 'seek') {
+        this.diagnostics.correct()
         this.setRemoteRate(snapshot.rate)
         this.seekRemote(change.time)
       } else this.setRemoteRate(change.rate)
@@ -333,6 +340,7 @@ export class PlaybackController {
   }
 
   resync = () => {
+    this.diagnostics.resetCorrections()
     if (this.disposed || !this.joined()) return
     const { media, hostId } = useAppStore.getState()
     if (!matchesRoomVideo(this.identity, media.file) || !media.playback) return
@@ -348,6 +356,15 @@ export class PlaybackController {
     }
   }
 
+  private observe(follow: FollowState) {
+    const { media } = useAppStore.getState()
+    this.diagnostics.observe(
+      this.sessionKey + ':' + media.revision,
+      follow,
+      media.playback,
+      this.waiting,
+    )
+  }
   private publishFollowState = () => {
     if (this.disposed) return
     const state = useAppStore.getState()
@@ -367,6 +384,7 @@ export class PlaybackController {
       this.publishedFollow = follow
       this.socket.emit('update_follow_state', follow)
     }
+    if (!this.host && this.joined()) this.observe(follow)
   }
   private seekRemote(time: number) {
     this.remoteSeek = time
@@ -416,6 +434,7 @@ export class PlaybackController {
     else this.publishFollowState()
   }
   private onPlaying = () => {
+    this.diagnostics.playing()
     this.clearSeekWait()
     this.waiting = false
     if (this.host) this.send('heartbeat')
@@ -475,6 +494,7 @@ export class PlaybackController {
     this.publishFollowState()
   }
   private onError = () => {
+    this.diagnostics.error()
     this.clearSeekWait()
     this.restoration = null
     clearTimeout(this.pauseTimer)

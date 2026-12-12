@@ -1,3 +1,4 @@
+import { SessionInfo } from './DiagnosticNotice'
 import { activeShareFor } from '@local-party/shared'
 import { useContext, useState, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
@@ -148,6 +149,7 @@ export function RoomPanel({
           onShare={onShare}
         />
         <div className={`${showInfo ? 'block' : 'hidden'} md:block`}>
+          <SessionInfo />
           <VideoActions
             isHost={isHost}
             hasVideo={hasVideo}

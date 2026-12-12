@@ -1,3 +1,4 @@
+import { screening } from '../admin/screening'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -18,10 +19,11 @@ export function leaveRoom(
   permanent = false,
 ) {
   const room = roomStore.findRoomByUserSocketId(socket.id)
-  if (!room) return
+  if (!room || screening(room).closing) return
   const previousMedia = snapshotMedia(room)
   const member = roomStore.removeMember(room, socket.id)
   if (!member) return
+  screening(room).leave(member, permanent)
   endTransferOnLeave(io, room.id, socket.id)
   socket.leave(room.id)
   io.to(room.id).emit('user_left', socket.id)
@@ -76,6 +78,8 @@ export function leaveRoom(
         },
       }
     } else resetMedia(current, null)
+    screening(current).resetPlayback()
+    screening(current).event('host', host.clientId)
     io.to(current.id).emit('host_updated', host.id)
     io.to(current.id).emit('media_updated', snapshotMedia(current))
     appendMessage(io, current, {

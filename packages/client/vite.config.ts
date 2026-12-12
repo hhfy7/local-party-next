@@ -24,6 +24,7 @@ export default defineConfig(({ command }) => ({
     port: 5173,
     host: true,
     proxy: {
+      '/api/admin/': { target: `http://127.0.0.1:${process.env.PORT || 4000}` },
       '/socket.io': {
         target: `http://127.0.0.1:${process.env.PORT || 4000}`,
         ws: true,

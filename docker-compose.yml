@@ -8,6 +8,10 @@ services:
     restart: always
     environment:
       - PORT=4000
+      - LP_DATABASE=/app/data/local-party.sqlite
+      - LP_ADMIN_HASH=${LP_ADMIN_HASH:-}
+    volumes:
+      - party-data:/app/data
     ports:
       - '127.0.0.1:4000:4000'
     healthcheck:
@@ -57,3 +61,6 @@ services:
           memory: 128M
         reservations:
           memory: 32M
+
+volumes:
+  party-data:

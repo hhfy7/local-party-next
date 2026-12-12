@@ -1,4 +1,7 @@
+import { screening } from '../../admin/screening'
 import {
+  failureKinds,
+  transferSteps,
   MAX_TRANSFER_BYTES,
   MAX_SHARE_RECIPIENTS,
   type User,
@@ -139,6 +142,7 @@ export const registerP2PHandlers = (
     }
     const position = snapshotMedia(room).playback?.timestamp ?? 0
     for (const { id, receiver } of batch) {
+      screening(room).invite(id, host, receiver, file.size)
       activeTransfers.set(id, {
         roomId: room.id,
         revision,
@@ -220,18 +224,32 @@ export const registerP2PHandlers = (
           ? hash.slice(0, 12)
           : '未知'
       }
-      finishTransfer(io, transfer, {
-        status: 'failed',
-        reason: result.reason.slice(0, 500),
-        details: [
-          typeof result.details === 'string'
-            ? result.details.slice(0, 300)
-            : '',
-          `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      })
+      finishTransfer(
+        io,
+        transfer,
+        {
+          status: 'failed',
+          reason: result.reason.slice(0, 500),
+          failure:
+            result.failure && failureKinds.includes(result.failure)
+              ? result.failure
+              : 'unknown',
+          step:
+            result.step && transferSteps.includes(result.step)
+              ? result.step
+              : undefined,
+          details: [
+            typeof result.details === 'string'
+              ? result.details.slice(0, 300)
+              : '',
+            `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+        true,
+        socket.id,
+      )
     } else finishTransfer(io, transfer, { status: result.status })
   }
   socket.on('end_transfer', finish)

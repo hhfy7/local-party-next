@@ -4,6 +4,7 @@ import { useAppStore } from '@/stores/useAppStore'
 
 export function RoomInviteButton({ roomId }: { roomId: string }) {
   const socket = useAppStore(state => state.socket)
+  const sessionId = useAppStore(s => s.sessionId)
   const connected = useAppStore(state => state.connected)
   const [pending, setPending] = useState(false)
   const [manualLink, setManualLink] = useState<URL | null>(null)
@@ -25,6 +26,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       url.search = ''
       url.hash = ''
       if (reply.token) url.searchParams.set('token', reply.token)
+      url.searchParams.set('session', sessionId)
       try {
         await navigator.clipboard.writeText(url.href)
         toast.success(

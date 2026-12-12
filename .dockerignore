@@ -4,3 +4,11 @@
 test-results
 playwright-report
 .env
+
+.env.*
+**/.env*
+data
+keys
+**/*.sqlite*
+**/*.db*
+backups

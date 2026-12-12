@@ -31,13 +31,14 @@ it('连接变更时使用房间恢复凭据重入，每个新连接尝试一次'
     timeout: vi.fn().mockReturnThis(),
   }
   localStorage.setItem('lp_client_id', oldUser.clientId)
-  saveRoomSession(roomId, 'private-resume-token')
+  saveRoomSession(roomId, 'sid', 'private-resume-token')
   useAppStore.setState({
     socket: socket as unknown as NonNullable<
       ReturnType<typeof useAppStore.getState>['socket']
     >,
     connected: true,
     roomId,
+    sessionId: 'sid',
     currentUser: oldUser,
   })
   renderHook(() => useRoomLogic(roomId), {

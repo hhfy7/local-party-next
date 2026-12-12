@@ -1,3 +1,4 @@
+import { DiagnosticNotice } from './DiagnosticNotice'
 import { MAX_USERNAME_LEN, normalizeNickname } from '@local-party/shared'
 import { useState, type FormEvent } from 'react'
 import { BackIcon, EyeIcon, EyeOffIcon } from '@/components/icons'
@@ -143,6 +144,7 @@ export function JoinModal({
               </div>
             </div>
           )}
+          <DiagnosticNotice />
           {feedback && (
             <p role="alert" className="text-danger text-sm">
               {feedback}

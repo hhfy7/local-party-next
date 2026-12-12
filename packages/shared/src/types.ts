@@ -131,7 +131,10 @@ export function emptyMedia(revision = 0): RoomMedia {
 
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
+  room_closed: (sessionId: string, stopped: boolean) => void
   room_joined: (data: {
+    sessionId: string
+    alias: string
     roomId: string
     roomName: string
     hostId: string
@@ -148,7 +151,7 @@ export interface ServerToClientEvents {
   playback_updated: (playback: PlaybackSnapshot) => void
   receive_message: (msg: ChatMessage) => void
   chat_cleared: () => void
-  kicked: (reason: string) => void
+  kicked: (reason: string, cause: 'removed' | 'replaced') => void
 
   // 房主邀请成员接收文件，成员同意后交换 WebRTC 信令
   receive_transfer_offer: (
@@ -170,6 +173,8 @@ export type ErrorCode =
   | 'wrong_password'
   | 'invalid_invite'
   | 'room_missing'
+  | 'session_ended'
+  | 'storage_unavailable'
   | 'room_full'
   | 'banned'
   | 'identity_conflict'
@@ -189,6 +194,7 @@ export type RoomReply = Reply<{ roomId: string }>
 
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {
+  diagnostic: (data: Diagnostic) => void
   join_room: (
     data: {
       roomId: string
@@ -197,6 +203,7 @@ export interface ClientToServerEvents {
       password?: string
       token?: string
       resumeToken?: string
+      sessionId?: string
     },
     callback: (res: RoomReply) => void,
   ) => void
@@ -271,7 +278,13 @@ export interface TransferFileInfo {
 
 export type TransferResult =
   | { status: 'completed' | 'rejected' | 'cancelled' }
-  | { status: 'failed'; reason: string; details?: string }
+  | {
+      status: 'failed'
+      reason: string
+      details?: string
+      step?: TransferStep
+      failure?: FailureKind
+    }
 
 export const formatDuration = (seconds: number) => {
   const h = Math.floor(seconds / 3600)
@@ -279,4 +292,166 @@ export const formatDuration = (seconds: number) => {
   const s = Math.floor(seconds % 60)
   const pad = (n: number) => n.toString().padStart(2, '0')
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+}
+
+// Diagnostic messages contain only observations. Room membership supplies identity.
+export const playbackIssues = [
+  'buffering',
+  'blocked',
+  'playError',
+  'previewError',
+  'drift',
+] as const
+export type PlaybackIssue = (typeof playbackIssues)[number]
+export const problems = [
+  ...playbackIssues,
+  'stalled',
+  'failed',
+  'missing',
+] as const
+export type Problem = (typeof problems)[number]
+export const transferSteps = [
+  'invited',
+  'preparing',
+  'queued',
+  'connecting',
+  'transferring',
+  'confirming',
+] as const
+export type TransferStep = (typeof transferSteps)[number]
+export const failureKinds = [
+  'quota',
+  'storage',
+  'integrity',
+  'connection',
+  'timeout',
+  'read',
+  'send',
+  'protocol',
+  'disconnected',
+  'unknown',
+] as const
+export type FailureKind = (typeof failureKinds)[number]
+export type Diagnostic = {
+  sessionId: string
+  revision: number
+  seq: number
+} & (
+  | { kind: 'player'; playing: boolean; issue: PlaybackIssue | null }
+  | {
+      kind: 'receive'
+      transferId: string
+      step: TransferStep
+      bytes: number
+      stalled: boolean
+    }
+)
+export const closeReasons = ['abuse', 'support', 'maintenance'] as const
+export type CloseReason = (typeof closeReasons)[number]
+export interface CloseRequest {
+  sessionId: string
+  operation: string
+  impact: string
+  reason: CloseReason
+}
+export interface CloseRecord {
+  operation: string
+  sessionId: string
+  at: number
+  reason: CloseReason
+  people: number
+  tasks: number
+  result: 'pending' | 'closed' | 'changed' | 'unknown'
+}
+export type Ending = 'empty' | 'admin' | 'interrupted'
+export interface SessionSummary {
+  sessionId: string
+  started: number
+  lastActive: number
+  ended: number | null
+  reason: Ending | null
+  peak: number
+  together: number | null
+  gap: number
+}
+export type TaskStatus = TransferStep | TransferResult['status'] | 'interrupted'
+export interface TaskRecord {
+  taskId: string
+  sender: string
+  receiver: string
+  started: number
+  updated: number
+  status: TaskStatus
+  step: TransferStep
+  side: 'sender' | 'receiver' | null
+  failure: FailureKind | null
+}
+export type Activity =
+  | 'created'
+  | 'joined'
+  | 'returned'
+  | 'left'
+  | 'disconnected'
+  | 'host'
+  | 'media'
+  | 'matched'
+  | 'together'
+  | 'empty'
+  | 'admin'
+  | 'interrupted'
+  | 'task'
+  | Problem
+export interface RoomEvent {
+  at: number
+  member: string | null
+  kind: Activity
+  outcome: 'started' | 'recovered' | 'unknown' | null
+  taskId?: string
+  step?: TaskStatus
+}
+export interface LiveTask extends TaskRecord {
+  percent?: number
+  speed?: number
+  feedback?: number
+  stalled?: boolean
+  stale?: boolean
+}
+export interface LiveMember {
+  alias: string
+  name: string
+  host: boolean
+  mode: FollowState | 'host'
+  playing: boolean
+  feedback?: number
+  issue?: PlaybackIssue
+  stale: boolean
+}
+export interface LiveRoom extends SessionSummary {
+  code: string
+  name: string
+  stage: PlaybackCommand['state'] | 'lobby' | 'reconnecting' | 'empty'
+  members: LiveMember[]
+  tasks: LiveTask[]
+  attention: boolean
+  missing: boolean
+  impact: string
+  events: RoomEvent[]
+}
+export interface Dashboard {
+  rooms: LiveRoom[]
+  writable: boolean
+  at: number
+}
+export interface HistoryRow extends SessionSummary {
+  problems: Problem[]
+  total: number
+  completed: number
+}
+export interface HistoryPage {
+  rows: HistoryRow[]
+  more: boolean
+  selected: SessionSummary | null
+  events: RoomEvent[]
+  tasks: TaskRecord[]
+  operations: CloseRecord[]
 }

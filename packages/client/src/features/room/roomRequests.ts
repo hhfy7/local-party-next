@@ -51,14 +51,19 @@ export async function requestRoom(
             clientId,
             resumeToken: getRoomSession(
               request.input.roomId.trim().toUpperCase(),
+              request.input.sessionId,
             ),
           })
     if (
       !reply.success &&
-      reply.code === 'room_missing' &&
-      request.kind === 'join'
+      (reply.code === 'session_ended' || reply.code === 'room_missing') &&
+      request.kind === 'join' &&
+      request.input.sessionId
     )
-      clearRoomSession(request.input.roomId.toUpperCase())
+      clearRoomSession(
+        request.input.roomId.toUpperCase(),
+        request.input.sessionId,
+      )
     if (!ticket.cancelled) return reply
     const state = useAppStore.getState()
     if (

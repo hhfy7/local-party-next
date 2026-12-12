@@ -26,6 +26,7 @@ COPY --chown=node:node --from=builder /app/packages/shared/package.json ./packag
 COPY --chown=node:node --from=builder /app/packages/shared/src/types.ts ./packages/shared/src/types.ts
 COPY --chown=node:node --from=builder /app/packages/server/package.json ./packages/server/package.json
 COPY --chown=node:node --from=builder /app/packages/server/dist ./packages/server/dist
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 WORKDIR /app/packages/server
 EXPOSE 4000

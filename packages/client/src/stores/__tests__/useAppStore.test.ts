@@ -26,6 +26,8 @@ const user = {
 function joinRoom() {
   listeners.get('room_joined')?.({
     roomId: 'room',
+    sessionId: 'sid',
+    alias: 'A',
     roomName: '夜场放映',
     hostId: user.id,
     users: [user],

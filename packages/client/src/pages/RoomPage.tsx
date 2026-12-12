@@ -1,3 +1,4 @@
+import { DiagnosticNotice } from '@/features/room/DiagnosticNotice'
 import { subtitleFormat } from '@/features/subtitle/subtitle'
 import {
   useCallback,
@@ -78,7 +79,14 @@ function RoomGate({ roomId }: { roomId: string }) {
       <ErrorScreen message={roomError.error} onBack={() => navigate('/')} />
     )
   if (isAutoJoining && !joined)
-    return <LoadingScreen onBack={() => navigate('/')} />
+    return (
+      <>
+        <LoadingScreen onBack={() => navigate('/')} />
+        <div className="fixed inset-x-0 bottom-8 mx-auto max-w-md px-5">
+          <DiagnosticNotice />
+        </div>
+      </>
+    )
   if (!joined)
     return (
       <JoinModal
@@ -91,10 +99,10 @@ function RoomGate({ roomId }: { roomId: string }) {
         onBack={() => navigate('/')}
       />
     )
-  return <ActiveRoom roomId={roomId} />
+  return <ActiveRoom />
 }
 
-const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
+const ActiveRoom = memo(function ActiveRoom() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [tab, setTab] = useState<PanelTab>(() =>
     window.matchMedia('(min-width: 768px)').matches ? 'chat' : 'room',
@@ -144,6 +152,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const [droppedFile, setDroppedFile] = useState<File | null>(null)
   const navigate = useNavigate()
   const users = useAppStore(s => s.users)
+  const sessionId = useAppStore(s => s.sessionId)
   const leave = useAppStore(s => s.leaveRoom)
   const videoRef = useRef<HTMLVideoElement>(null)
   const layoutRef = useRef<HTMLElement>(null)
@@ -167,7 +176,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     pickFile,
     videoUrl,
     setVideoFile,
-  } = useFileHandler(roomId)
+  } = useFileHandler(sessionId)
   const { followState, triggerResync } = useVideoSync(
     videoRef,
     videoUrl,

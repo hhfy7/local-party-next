@@ -46,7 +46,7 @@ export class AuthHelper extends RoomHelper {
 
     // 返回房间信息
     const url = this.page.url()
-    const roomId = url.split('/').pop()
+    const roomId = new URL(url).pathname.split('/').pop()
     return { roomId, url }
   }
 

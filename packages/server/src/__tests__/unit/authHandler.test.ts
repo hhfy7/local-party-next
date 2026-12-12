@@ -1,3 +1,4 @@
+import { screening } from '../../admin/screening'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
 import { roomStore } from '../../state/roomStore'
@@ -463,7 +464,7 @@ describe('认证处理器', () => {
       }
       roomStore.createRoom(room)
 
-      const token = generateToken(roomId)
+      const token = generateToken(screening(room).id)
       const clientId = 'client-new'
 
       let callbackResult: any = null
@@ -500,9 +501,9 @@ describe('认证处理器', () => {
         >[0],
         guest as unknown as Parameters<typeof registerAuthHandlers>[1],
       )
-      const token = generateToken(room.id)
+      const token = generateToken(screening(room).id)
       vi.advanceTimersByTime(179_999)
-      expect(verifyToken(token, room.id)).toBe(true)
+      expect(verifyToken(token, screening(room).id)).toBe(true)
       vi.advanceTimersByTime(1)
       const join = guest.on.mock.calls.find(
         ([name]) => name === 'join_room',
@@ -630,6 +631,7 @@ describe('认证处理器', () => {
       expect(oldSocket.emit).toHaveBeenCalledWith(
         'kicked',
         '您已在其他标签页或设备登录',
+        'replaced',
       )
       expect(oldSocket.disconnect).toHaveBeenCalledWith(true)
 
@@ -1287,6 +1289,7 @@ describe('认证处理器', () => {
       expect(targetSocket.emit).toHaveBeenCalledWith(
         'kicked',
         '您已被房主移出房间',
+        'removed',
       )
       expect(targetSocket.disconnect).toHaveBeenCalledWith(true)
 

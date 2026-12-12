@@ -1,3 +1,4 @@
+import { screening } from '../admin/screening'
 import type { RoomState } from './RoomState'
 import { ROOM_CAPACITY, type User } from '@local-party/shared'
 
@@ -67,6 +68,7 @@ export const roomStore = {
     roomStore.cancelCleanup(roomId)
     roomStore.cancelHostProtection(roomId)
     const room = rooms.get(roomId)
+    if (room && !screening(room).closing) void screening(room).end('empty')
     if (room)
       for (const user of room.users) {
         if (membership.get(user.id) === roomId) membership.delete(user.id)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 import { startProductionServer } from '../fixtures/production-server.mjs'
 
+if (!process.env.SMOKE_BASE_URL) await import('./database.mjs')
 const server = process.env.SMOKE_BASE_URL ? null : await startProductionServer()
 const base = process.env.SMOKE_BASE_URL ?? server.base
 const browser = await chromium.launch({
@@ -39,6 +40,21 @@ try {
   const errors = []
   for (const page of [host, member])
     page.on('pageerror', error => errors.push(error.message))
+  const adminStatus = (await fetch(new URL('/api/admin/live', base))).status
+  assert.ok(adminStatus === 401 || adminStatus === 503)
+  await host.goto(new URL('admin', base).href)
+  await host.reload()
+  if (adminStatus === 401)
+    await expect(host.getByLabel('管理口令')).toBeVisible()
+  else await expect(host.getByRole('alert')).toContainText('管理口令配置')
+  if (process.env.SMOKE_ADMIN_PASSWORD) {
+    assert.equal(adminStatus, 401)
+    await host.getByLabel('管理口令').fill(process.env.SMOKE_ADMIN_PASSWORD)
+    await host.getByRole('button', { name: '登录' }).click()
+    await expect(host.getByText('当前无人观影')).toBeVisible()
+    await host.getByRole('button', { name: '退出' }).click()
+    await expect(host.getByLabel('管理口令')).toBeVisible()
+  }
   await host.goto(base)
   await host.getByText('创建房间', { exact: true }).click()
   await host.getByPlaceholder('例如: Jack').fill('容器验收')
@@ -74,6 +90,7 @@ try {
         roomJoin: true,
         chat: true,
         deepRouteReload: true,
+        adminStatus,
         build,
         browser: browser.version(),
       },

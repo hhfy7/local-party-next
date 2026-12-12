@@ -1,3 +1,4 @@
+import { report } from '@/features/room/diagnostics'
 import { useState, useRef, useCallback, memo, type Ref } from 'react'
 import type { Subtitle, FollowState } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
@@ -88,6 +89,8 @@ export const VideoStage = memo(function VideoStage({
 
   const handleVideoError = useCallback(
     (event: React.SyntheticEvent<HTMLVideoElement>) => {
+      if (isReading)
+        report({ kind: 'player', playing: false, issue: 'previewError' })
       const error = event.currentTarget.error
 
       let msg = '视频播放出错'
@@ -106,7 +109,7 @@ export const VideoStage = memo(function VideoStage({
       console.error('[VideoStage]', msg, error)
       setMediaError({ url: videoUrl, message: msg })
     },
-    [videoUrl],
+    [videoUrl, isReading],
   )
 
   return (

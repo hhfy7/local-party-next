@@ -81,6 +81,24 @@ try {
     try {
       const host = await hostContext.newPage(),
         guest = await guestContext.newPage()
+      const traffic = {
+        events: 0,
+        bytes: 0,
+        diagnostics: 0,
+        diagnosticBytes: 0,
+      }
+      for (const page of [host, guest])
+        page.on('websocket', ws => {
+          ws.on('framesent', ({ payload }) => {
+            if (typeof payload !== 'string' || !payload.startsWith('42')) return
+            traffic.events++
+            traffic.bytes += Buffer.byteLength(payload)
+            if (payload.includes('"diagnostic"')) {
+              traffic.diagnostics++
+              traffic.diagnosticBytes += Buffer.byteLength(payload)
+            }
+          })
+        })
       const errors = []
       for (const page of [host, guest])
         page.on('pageerror', e => errors.push(e.message))
@@ -161,6 +179,7 @@ try {
         .getByRole('region', { name: '文件传输' })
       const transferStart = performance.now()
       console.log('verified', verifiedMs, 'ms; awaiting transfer')
+      await guest.getByRole('button', { name: /查看影片邀请/ }).click()
       await invite.getByRole('button', { name: '接受', exact: true }).click()
       const heaps = []
       let progressLoggedAt = performance.now()
@@ -242,7 +261,14 @@ try {
         timeout: 30_000,
       })
       await expect(gv).toHaveJSProperty('paused', false, { timeout: 30_000 })
-      await host.waitForTimeout(2000)
+      const drift = []
+      for (let i = 0; i < 8; i++) {
+        await host.waitForTimeout(250)
+        const [a, b] = await Promise.all(
+          [hv, gv].map(v => v.evaluate(el => el.currentTime)),
+        )
+        drift.push(Math.round(Math.abs(a - b) * 1000))
+      }
       const [hostDecode, guestDecode] = await Promise.all(
         [hv, gv].map(v =>
           v.evaluate(v => {
@@ -263,6 +289,8 @@ try {
       await expect.poll(storage, { timeout: 30_000 }).toEqual([])
       const result = {
         ...config,
+        traffic,
+        driftP95Ms: percentile(drift, 0.95),
         encodedBytes: original,
         bytes: size,
         firstFrameMs,

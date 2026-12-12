@@ -6,6 +6,8 @@ import { AppErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { LoadingScreen } from '@/components/ui/StatusScreens'
 import { GlobalConnectionAlert } from '@/components/ui/GlobalConnectionAlert'
 
+const AdminPage = lazy(() => import('@/features/admin/AdminPage'))
+
 const RoomPage = lazy(() =>
   import('@/pages/RoomPage').then(module => ({ default: module.RoomPage })),
 )
@@ -31,6 +33,7 @@ export function App() {
         <Suspense fallback={<LoadingScreen />}>
           <Routes>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/admin" element={<AdminPage />} />
             <Route path="/room/:roomId" element={<RoomPage />} />
           </Routes>
         </Suspense>

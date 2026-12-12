@@ -1,3 +1,4 @@
+import { screening } from '../../admin/screening'
 import { randomUUID } from 'node:crypto'
 import {
   emptyMedia,
@@ -18,6 +19,7 @@ import { leaveRoom } from '../../state/roomMembership'
 import { generateRoomId } from '../../utils/idGenerator'
 import { generateToken, verifyToken } from '../../utils/token'
 
+const reserved = new Set<string>()
 const findRoomByCode = (code: string) =>
   typeof code === 'string' ? roomStore.getRoom(code.toUpperCase()) : undefined
 
@@ -26,8 +28,11 @@ export const registerAuthHandlers = (
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
   // --- 创建房间 ---
-  socket.on('create_room', (data, callback) => {
+  let creating = false
+  socket.on('create_room', async (data, callback) => {
     if (typeof callback !== 'function') return
+    if (creating)
+      return callback({ success: false, code: 'busy', error: '正在建房' })
     if (roomStore.isDraining()) {
       callback({
         success: false,
@@ -61,7 +66,8 @@ export const registerAuthHandlers = (
     }
 
     let roomId = generateRoomId()
-    while (roomStore.getRoom(roomId)) roomId = generateRoomId()
+    while (roomStore.getRoom(roomId) || reserved.has(roomId))
+      roomId = generateRoomId()
 
     const newUser: User = {
       id: socket.id,
@@ -85,11 +91,35 @@ export const registerAuthHandlers = (
       bannedClients: new Set(),
     }
 
+    const session = screening(newRoom)
+    creating = true
+    reserved.add(roomId)
+    try {
+      const pending = session.create()
+      if (pending) await pending
+    } catch {
+      callback({
+        success: false,
+        code: 'storage_unavailable',
+        error: '场次记录暂时无法保存，请稍后再建房',
+      })
+      return
+    } finally {
+      creating = false
+      reserved.delete(roomId)
+    }
+    if (socket.disconnected || roomStore.isDraining()) {
+      void session.end('empty')
+      callback({ success: false, code: 'cancelled', error: '建房已取消' })
+      return
+    }
     leaveRoom(io, socket, true)
     roomStore.createRoom(newRoom)
     socket.join(roomId)
 
     socket.emit('room_joined', {
+      sessionId: session.id,
+      alias: session.alias(clientId),
       roomId,
       roomName: newRoom.name,
       hostId: newRoom.hostId,
@@ -99,7 +129,6 @@ export const registerAuthHandlers = (
       media: newRoom.media,
     })
 
-    console.log(`[Create] Room:${roomId} created by ${safeUsername}`)
     callback({ success: true, roomId })
   })
 
@@ -122,13 +151,33 @@ export const registerAuthHandlers = (
       return
     }
     const { roomId: code, password, token, clientId, resumeToken } = data
+    if (creating)
+      return callback({ success: false, code: 'busy', error: '正在建房' })
     const room = findRoomByCode(code)
+    if (
+      data.sessionId !== undefined &&
+      (!room || screening(room).id !== data.sessionId)
+    ) {
+      callback({
+        success: false,
+        code: 'session_ended',
+        error: '本场放映已结束。',
+      })
+      return
+    }
 
     if (!room) {
       callback({ success: false, code: 'room_missing', error: '房间不存在' })
       return
     }
 
+    const session = screening(room)
+    if (session.closing)
+      return callback({
+        success: false,
+        code: 'session_ended',
+        error: '本场放映已结束。',
+      })
     const roomId = room.id
     if (
       roomStore.isDraining() &&
@@ -199,7 +248,7 @@ export const registerAuthHandlers = (
         })
         return
       }
-      if (!verifyToken(token, roomId)) {
+      if (!verifyToken(token, session.id)) {
         callback({
           success: false,
           code: 'invalid_invite',
@@ -247,9 +296,10 @@ export const registerAuthHandlers = (
       if (duplicate.id !== socket.id)
         endTransferOnLeave(io, room.id, duplicate.id)
       roomStore.removeMember(room, duplicate.id)
+      session.leave(duplicate, false)
       if (duplicate.id !== socket.id) {
         const oldSocket = io.sockets.sockets.get(duplicate.id)
-        oldSocket?.emit('kicked', '您已在其他标签页或设备登录')
+        oldSocket?.emit('kicked', '您已在其他标签页或设备登录', 'replaced')
         oldSocket?.disconnect(true)
       }
       io.to(roomId).emit('user_left', duplicate.id)
@@ -281,9 +331,13 @@ export const registerAuthHandlers = (
     }
 
     roomStore.addMember(room, newUser)
+    session.event(isReturning ? 'returned' : 'joined', clientId)
+    if (room.hostId === socket.id) session.event('host', clientId)
     socket.join(roomId)
 
     socket.emit('room_joined', {
+      sessionId: session.id,
+      alias: session.alias(clientId),
       roomId,
       roomName: room.name,
       hostId: room.hostId,
@@ -295,9 +349,6 @@ export const registerAuthHandlers = (
 
     socket.to(roomId).emit('user_joined', newUser)
 
-    console.log(
-      `[Join] ${safeUsername} joined Room:${roomId}. Total: ${room.users.length}`,
-    )
     callback({ success: true, roomId })
   })
 
@@ -339,7 +390,7 @@ export const registerAuthHandlers = (
       return
     }
 
-    const token = generateToken(room.id)
+    const token = generateToken(screening(room).id)
     callback({ success: true, token })
   })
 
@@ -402,17 +453,13 @@ export const registerAuthHandlers = (
       }
 
       // 通知被踢用户
-      targetSocket.emit('kicked', '您已被房主移出房间')
+      targetSocket.emit('kicked', '您已被房主移出房间', 'removed')
       // 强制断开连接
       targetSocket.disconnect(true)
 
       // Disconnect normally performs removal synchronously; use the same owner if it did not.
       leaveRoom(io, targetSocket)
     }
-
-    console.log(
-      `[Kick] ${room.users.find(u => u.id === socket.id)?.username} kicked ${targetUser.username} from Room:${room.id}`,
-    )
 
     callback({ success: true })
   })
