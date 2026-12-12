@@ -2,6 +2,37 @@
 
 一张镜像 `local-party-next:<TAG>`，一个容器 `local-party`，一个对外端口 `3000`。Node.js 在容器内监听 `4000`，同时提供 [放映室](http://localhost:3000/local-party/) 和同源的 `/socket.io/`。视频字节不经过业务服务端。
 
+## 宿主机配置
+
+在运行 Docker 的服务器上，进入包含 [docker-compose.yml](../docker-compose.yml) 的项目根目录。首次从[模板](../.env.example)创建同级的 `.env`。已有文件时直接编辑，保留原来的密钥和路径。
+
+```bash
+cp -n .env.example .env
+chmod 600 .env
+```
+
+在该目录执行 `docker compose up` 时，Compose 会自动读取 `.env`。[部署脚本](../deploy.sh)也会先进入项目根目录再调用 Compose。模板本身不会自动生效。同名的终端环境变量优先，五项配置也都可通过部署用户的环境提供。`.env` 由宿主机保管，Git 和镜像构建均忽略它。
+
+例如，使用宿主机目录保存数据库，且 Nginx 或 Caddy 直接运行在同一台宿主机上，可以在 `.env` 中填入以下两行。首次启动前按[目录权限说明](#sqlite-数据备份与恢复)准备目录。已有历史时先备份并迁移。
+
+```dotenv
+LP_DATA_DIR=/srv/local-party/data
+LP_BIND_ADDRESS=127.0.0.1
+```
+
+- **数据库**。Compose 将宿主机目录挂载到容器的 `/app/data`。应用在容器内使用固定文件名，宿主机上对应 `/srv/local-party/data/local-party.sqlite`。留空时使用 Docker 管理的命名卷。不要在根目录 `.env` 用 `LP_DATABASE` 指定宿主机路径。
+- **访问范围**。`127.0.0.1:3000` 只接受宿主机本地访问，反向代理可转发到 `http://127.0.0.1:3000`。手机不能再通过服务器 IP 直连 3000，仍可通过代理的 HTTPS 域名访问。若代理在另一个容器内，它的 `127.0.0.1` 指向自己。需要从其他设备直连时可填宿主机的局域网 IPv4 地址，留空则在所有 IPv4 网卡发布端口，注意限制防火墙和云安全组。此设置影响放映室、管理页和 Socket 连接。
+- **服务端配置**。Compose 将 `LP_ADMIN_HASH`、`LP_ADMIN_TRUSTED_PROXY` 和 `YOUTUBE_API_KEY` 传给容器。管理口令及反代后的 IP 识别见[登录和反向代理](#登录和反向代理)。`LP_BIND_ADDRESS` 不决定管理权限，也不能用于推断可信代理地址。
+
+保存后可运行 `docker compose config --quiet` 检查配置语法。修改这五项无需重打镜像，按[口令轮换步骤](#管理入口与口令)用原镜像重建容器即可。重建会结束活动房间，`docker compose restart` 不会应用新配置。启动后用以下命令核对实际端口与挂载位置，避免打印含密钥的完整配置。
+
+```bash
+docker compose port local-party 4000
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Type}} {{.Source}} -> {{.Destination}}{{end}}{{end}}' local-party
+```
+
+本地运行 `pnpm dev` 时，后端从 [packages/server/.env.example](../packages/server/.env.example) 对应的 `packages/server/.env` 读取配置。此时用 `LP_DATABASE` 指定完整文件路径，Docker 的挂载与端口配置不参与启动。
+
 ## 构建产物
 
 根目录的 [Dockerfile](../Dockerfile) 在构建阶段按锁文件安装依赖并执行 `pnpm build`。运行阶段使用相同版本的 Node.js 24，以普通用户运行 `node app.cjs`。运行目录分为程序、前端静态资源和独立数据目录。
