@@ -118,6 +118,84 @@ describe('TransferSession', () => {
     )
     expect(Peer.last.close).toHaveBeenCalledOnce()
   })
+  it('创建 offer 失败只申请一次失败结算，确认后关闭通道和连接', async () => {
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class extends Peer {
+        constructor() {
+          super()
+          this.createOffer.mockRejectedValue(new Error('协商失败'))
+        }
+      },
+    )
+    const { session, socket, end } = setup('send')
+    session.queue()
+    await session.startSending()
+    const peer = Peer.last
+    expect(peer.createOffer).toHaveBeenCalledOnce()
+    expect(session.view.phase).toBe('settling')
+    peer.channel.onclose?.()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        reason: '无法发起 WebRTC 连接',
+      }),
+    )
+    expect(end).not.toHaveBeenCalled()
+    session.settle({ status: 'failed', reason: '无法发起 WebRTC 连接' })
+    expect(session.view.phase).toBe('failed')
+    expect(peer.channel.close).toHaveBeenCalledOnce()
+    expect(peer.close).toHaveBeenCalledOnce()
+    expect(end).toHaveBeenCalledOnce()
+  })
+  it('建连等待满 45 秒才请求失败，确认再超时 8 秒只释放一次', async () => {
+    vi.useFakeTimers()
+    const { session, socket, end } = setup('send')
+    session.queue()
+    await session.startSending()
+    const peer = Peer.last
+    socket.emit.mockClear()
+    vi.advanceTimersByTime(44_999)
+    expect(session.view.phase).toBe('connecting')
+    expect(socket.emit).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(1)
+    expect(session.view.phase).toBe('settling')
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        details: expect.stringContaining('建立直连'),
+      }),
+    )
+    peer.channel.onopen?.()
+    vi.advanceTimersByTime(7_999)
+    expect(session.view.phase).toBe('settling')
+    expect(end).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    session.settle({ status: 'cancelled' })
+    expect(session.view.phase).toBe('failed')
+    expect(peer.channel.close).toHaveBeenCalledOnce()
+    expect(peer.close).toHaveBeenCalledOnce()
+    expect(end).toHaveBeenCalledOnce()
+  })
+  it('主动取消后未收到服务端确认也会释放会话', async () => {
+    vi.useFakeTimers()
+    const { session, socket, end } = setup('send')
+    session.queue()
+    await session.startSending()
+    session.requestEnd({ status: 'cancelled' })
+    expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
+      status: 'cancelled',
+    })
+    expect(session.view.phase).toBe('settling')
+    vi.advanceTimersByTime(8_000)
+    expect(session.view.phase).toBe('failed')
+    expect(end).toHaveBeenCalledOnce()
+  })
   it('本地已发完时等待对方确认，关闭通道也不能预先宣布成功', async () => {
     const { session, socket } = setup('send')
     session.queue()
@@ -208,24 +286,51 @@ describe('TransferSession', () => {
   })
 })
 
-it('结束请求无服务端确认也在有限时间内释放会话', async () => {
-  vi.useFakeTimers()
-  const { session, end } = setup('send')
-  session.queue()
-  await session.startSending()
-  session.requestEnd({ status: 'cancelled' })
-  expect(session.view.phase).toBe('settling')
-  vi.advanceTimersByTime(8000)
-  expect(session.view.phase).toBe('failed')
-  expect(end).toHaveBeenCalledOnce()
-})
-
 describe('P1-07 目标文件提交与房间确认', () => {
   beforeEach(() => vi.stubGlobal('RTCPeerConnection', Peer))
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
+  it.each(['选择文件', '打开写入器'])(
+    '%s期间换片，迟到的结果不能接受邀请或提交文件',
+    async stage => {
+      const { session, socket, received, end } = setup('receive')
+      let resume!: () => void
+      const gate = new Promise<void>(resolve => {
+        resume = resolve
+      })
+      const writer = {
+        write: vi.fn(),
+        truncate: vi.fn(),
+        close: vi.fn(),
+        abort: vi.fn(async () => {}),
+      }
+      const createWritable = vi.fn(async () => {
+        await gate
+        return writer
+      })
+      vi.stubGlobal('showSaveFilePicker', async () => {
+        if (stage === '选择文件') await gate
+        return { createWritable }
+      })
+      const accepting = session.accept(true)
+      if (stage === '打开写入器')
+        await vi.waitFor(() => expect(createWritable).toHaveBeenCalledOnce())
+      expect(session.view.phase).toBe('preparing')
+      session.settle({ status: 'cancelled' })
+      resume()
+      await accepting
+
+      if (stage === '选择文件') expect(createWritable).not.toHaveBeenCalled()
+      else expect(writer.abort).toHaveBeenCalledOnce()
+      expect(writer.close).not.toHaveBeenCalled()
+      expect(socket.emit).not.toHaveBeenCalled()
+      expect(received).not.toHaveBeenCalled()
+      expect(session.view.phase).toBe('cancelled')
+      expect(end).toHaveBeenCalledOnce()
+    },
+  )
   it.each(['写入时', '关闭过程中', '关闭后', '超时', '已确认'])(
     '%s 只结算一次，不要覆盖已保存文件',
     async stage => {
