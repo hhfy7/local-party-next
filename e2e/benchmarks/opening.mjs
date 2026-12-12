@@ -118,6 +118,7 @@ async function play(pages, route, recovery, result) {
       await host.getByRole('button', { name: '放入房间' }).click()
     } else {
       await host.locator('#hidden-file-input').setInputFiles(file)
+      await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     }
   }
   if (route === 'local') {

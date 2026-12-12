@@ -2,6 +2,7 @@ import type { SessionWriter } from '../sessions/records'
 import type { IdentifiedVideo } from '../sources/types'
 import type {
   ChatMessage,
+  SubtitleInfo,
   RoomMedia,
   StreamAddress,
   Reply,
@@ -10,6 +11,7 @@ import type {
 
 export interface RoomMember extends User {
   awaitingReceipt?: true
+  subtitleUpload?: { info: SubtitleInfo; bytes: Buffer; offset: number }
   videoDuration?: number
   candidate?: {
     id: string
@@ -39,6 +41,7 @@ export interface RoomState {
   chatReceipts?: Map<string, number>
   memberOrder?: Map<string, number>
   media: RoomMedia
+  subtitleBytes?: Buffer
   stream?: {
     resolve: () => Promise<string>
     pending?: Promise<Reply<{ stream: StreamAddress }>>

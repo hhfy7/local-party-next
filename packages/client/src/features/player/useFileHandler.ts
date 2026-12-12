@@ -2,10 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   beginReplacement,
+  canPublish,
   publicationIntent,
   type Publication,
 } from './localMedia'
-import { sameFile, roomFile, type FileIdentity } from '@local-party/shared'
+import {
+  activeShareFor,
+  sameFile,
+  roomFile,
+  type FileIdentity,
+} from '@local-party/shared'
 import { readVideoIdentity } from '@/features/player/videoIdentity'
 import {
   clearVideoHandle,
@@ -69,6 +75,11 @@ function isAbortError(error: unknown) {
 }
 
 export function useFileHandler(instanceId?: string) {
+  const [pending, setPending] = useState<{
+    file: File
+    publish: boolean
+    confirm: () => void
+  } | null>(null)
   const [source, setSource] = useState<Source | null>(null)
   const [verifiedBytes, setVerifiedBytes] = useState(0)
   const [cachedFileHandle, setCachedFileHandle] =
@@ -169,23 +180,70 @@ export function useFileHandler(instanceId?: string) {
     [],
   )
 
-  const setVideoFile = useCallback(
+  // Keep the current player, cached handle and room untouched while the host
+  // reviews the exact file. A received video never carries publication intent.
+  const select = useCallback(
     async (
       file: File,
-      publication = publicationIntent(useAppStore.getState()),
-      received?: ReceivedVideo,
+      publication: Publication,
+      selection: number,
+      handle?: FileSystemFileHandle,
+      restore = false,
     ) => {
-      const selection = ++intent.current
-      const result = load(file, publication, received)
-      if (isCurrent(selection) && file.size) clearCachedHandle(selection)
-      await result
+      const open = async () => {
+        if (!isCurrent(selection)) return
+        if (publication && !canPublish(publication, useAppStore.getState())) {
+          toast.error('房间已变化，请重新选片')
+          return
+        }
+        const result = load(file, publication)
+        if (file.size && !restore) {
+          if (!handle) clearCachedHandle(selection)
+          else {
+            setCachedFileHandle(handle)
+            if (instanceId)
+              await saveVideoHandle(instanceId, handle).catch(() => {
+                if (isCurrent(selection))
+                  toast.error('文件已打开，但无法记住本次选择')
+              })
+          }
+        }
+        await result
+      }
+      const { currentUser, messages } = useAppStore.getState()
+      if (
+        file.size &&
+        (publication ||
+          (currentUser && activeShareFor(messages, currentUser.clientId)))
+      ) {
+        setPending({
+          file,
+          publish: !!publication,
+          confirm: () => {
+            setPending(null)
+            void open()
+          },
+        })
+      } else await open()
     },
-    [clearCachedHandle, isCurrent, load],
+    [clearCachedHandle, instanceId, isCurrent, load],
+  )
+
+  const setVideoFile = useCallback(
+    (file: File, publication = publicationIntent(useAppStore.getState())) =>
+      select(file, publication, ++intent.current),
+    [select],
   )
 
   const receiveFile = useCallback(
-    (received: ReceivedVideo) => setVideoFile(received.file, null, received),
-    [setVideoFile],
+    (received: ReceivedVideo) => {
+      setPending(null)
+      const selection = ++intent.current
+      void load(received.file, null, received)
+      if (isCurrent(selection) && received.file.size)
+        clearCachedHandle(selection)
+    },
+    [load, clearCachedHandle, isCurrent],
   )
 
   const pickFile = useCallback(async () => {
@@ -205,21 +263,12 @@ export function useFileHandler(instanceId?: string) {
       })
       const file = await handle.getFile()
       if (!isCurrent(selection)) return
-      const result = load(file, publication)
-      if (file.size) {
-        setCachedFileHandle(handle)
-        if (instanceId)
-          await saveVideoHandle(instanceId, handle).catch(() => {
-            if (isCurrent(selection))
-              toast.error('文件已打开，但无法记住本次选择')
-          })
-      }
-      await result
+      await select(file, publication, selection, handle)
     } catch (error) {
       if (isCurrent(selection) && !isAbortError(error))
         toast.error('无法打开所选文件')
     }
-  }, [instanceId, isCurrent, load])
+  }, [isCurrent, select])
 
   const restoreCachedVideo = useCallback(async () => {
     if (!cachedFileHandle) return
@@ -233,13 +282,14 @@ export function useFileHandler(instanceId?: string) {
       )
         throw new Error('Permission denied')
       const file = await cachedFileHandle.getFile()
-      if (isCurrent(selection)) await load(file, publication)
+      if (isCurrent(selection))
+        await select(file, publication, selection, cachedFileHandle, true)
     } catch (error) {
       if (!isCurrent(selection) || isAbortError(error)) return
       toast.error('无法访问上次的文件，可能已被移动或删除。')
       clearCachedHandle(selection)
     }
-  }, [cachedFileHandle, load, isCurrent, clearCachedHandle])
+  }, [cachedFileHandle, select, isCurrent, clearCachedHandle])
 
   const handleInputSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0]
@@ -297,6 +347,8 @@ export function useFileHandler(instanceId?: string) {
   }, [])
   return {
     getGeneration,
+    pending,
+    cancelSelection: () => setPending(null),
     cancelVerification,
     verifiedBytes,
     saveFile,

@@ -169,6 +169,7 @@ try {
     const video = []
     for (const path of files) {
       await page.locator('#hidden-file-input').setInputFiles(path)
+      await page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
       await page.waitForFunction(
         () => window.measurements.files.at(-1)?.previewMs !== undefined,
       )

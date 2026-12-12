@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -487,7 +488,12 @@ describe('在线选片权限与版本', () => {
     await owner.request('select_video', await identify())
     const { revision, playback } = room.media
     const data = { revision, version: 1 }
-    room.media.subtitle = { name: 'test.vtt', content: 'WEBVTT' }
+    room.media.subtitle = {
+      name: 'test.vtt',
+      version: 'one',
+      size: 6,
+      gzip: false,
+    }
     emit.mockClear()
     const responses = await Promise.all([
       owner.request('refresh_stream', data),
@@ -825,22 +831,36 @@ it('P2-02 字幕上限按 UTF-8 字节计算，拒绝超限后保留旧轨', asy
   const header = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n'
   const content =
     header + '字'.repeat(160000) + 'a'.repeat(20000 - header.length)
-  const subtitle = { name: '短片.vtt', content }
+  const submit = (text: string) => {
+    const chunk = gzipSync(text)
+    return owner.request('sync_subtitle', {
+      revision: room.media.revision,
+      subtitle: {
+        name: '短片.vtt',
+        chunk,
+        size: chunk.length,
+        offset: 0,
+        version: null,
+        gzip: true,
+        secret: 'private',
+      },
+    })
+  }
   expect(Buffer.byteLength(content)).toBe(500000)
-  const revision = room.media.revision
-  expect(
-    await owner.request('sync_subtitle', {
-      revision,
-      subtitle: { ...subtitle, secret: 'private' },
-    }),
-  ).toEqual({ success: true })
-  expect(
-    await owner.request('sync_subtitle', {
-      revision,
-      subtitle: { ...subtitle, content: content + 'a' },
-    }),
-  ).toMatchObject({ success: false, code: 'invalid_media' })
-  expect(room.media.subtitle).toEqual(subtitle)
+  expect(await submit(content)).toMatchObject({ success: true })
+  const track = room.media.subtitle
+  expect(track).toEqual({
+    name: '短片.vtt',
+    size: gzipSync(content).length,
+    version: expect.any(String),
+    gzip: true,
+  })
+  expect(await submit(content + 'a')).toMatchObject({
+    success: false,
+    code: 'invalid_media',
+  })
+  expect(room.media.subtitle).toBe(track)
+  expect(room.subtitleBytes).toEqual(gzipSync(content))
 })
 
 it('房主可用 0.25 至 4 倍速，非法倍速或进度不广播、不推进序号', () => {

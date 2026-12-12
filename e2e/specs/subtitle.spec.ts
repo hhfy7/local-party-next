@@ -129,6 +129,7 @@ test('首页晚加入取得既有字幕，房主换片自动清除旧字幕', as
       ]),
     }
     await host.locator('#hidden-file-input').setInputFiles(nextFilm)
+    await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     await expect(host.locator('video track')).toHaveCount(0)
     await expect(member.locator('video track')).toHaveCount(0)
     await member.reload()
@@ -367,5 +368,84 @@ test('P2-02 SRT 双空格箭头的两句都能显示，混入损坏时段时两�
     }
   } finally {
     await member.close()
+  }
+})
+
+test('大字幕只广播版本，匹配后分块取回原文，晚加入不携带正文', async ({
+  page,
+  browser,
+}) => {
+  const guest = await browser.newPage()
+  let hostPulls = 0
+  page.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => {
+      if (String(payload).includes('"read_subtitle"')) hostPulls++
+    })
+  })
+  const pulls: string[] = []
+  const packets: number[] = []
+  guest.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => {
+      if (String(payload).includes('"read_subtitle"'))
+        pulls.push(String(payload))
+    })
+    socket.on('framereceived', ({ payload }) =>
+      packets.push(Buffer.byteLength(payload)),
+    )
+  })
+  try {
+    const film = 'e2e/test-assets/small-video.mp4'
+    const host = new RoomHelper(page)
+    const { url } = await host.createRoom('房主')
+    await host.injectVideoFile(film)
+    const time = (second: number) =>
+      new Date(second * 1000).toISOString().slice(11, 23)
+    const count = 5000
+    const content =
+      'WEBVTT\n\n' +
+      Array.from(
+        { length: count },
+        (_, i) =>
+          time(i) +
+          ' --> ' +
+          time(i + 1) +
+          '\n双语字幕校验段落 ' +
+          i +
+          ' · Subtitle number ' +
+          i +
+          '\n\n',
+      ).join('')
+    expect(Buffer.byteLength(content)).toBeGreaterThan(400000)
+    await page.getByLabel('选择字幕文件').setInputFiles({
+      name: '大字幕.vtt',
+      mimeType: 'text/vtt',
+      buffer: Buffer.from(content),
+    })
+    await expect(page.locator('video track')).toHaveAttribute(
+      'label',
+      '大字幕.vtt',
+    )
+    const member = new RoomHelper(guest)
+    await member.joinRoom(url, '晚加入', true)
+    await expect(guest.getByText(/房主上传了字幕/)).toBeVisible()
+    expect(pulls).toHaveLength(0)
+    await member.injectVideoFile(film)
+    await expect
+      .poll(() =>
+        guest
+          .locator('video track')
+          .evaluate((t: HTMLTrackElement) => t.track.cues?.length),
+      )
+      .toBe(count)
+    expect(hostPulls).toBe(0)
+    expect(pulls.length).toBeGreaterThan(1)
+    expect(pulls.length).toBeLessThan(50)
+    expect(Math.max(...packets)).toBeLessThanOrEqual(4096)
+    const loaded = await guest
+      .locator('video track')
+      .evaluate((t: HTMLTrackElement) => fetch(t.src).then(r => r.text()))
+    expect(loaded.trim()).toBe(content.trim())
+  } finally {
+    await guest.close()
   }
 })

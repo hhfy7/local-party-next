@@ -12,6 +12,7 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
   const revision = room.media.revision + 1
   for (const user of room.users) {
     discardCandidate(user)
+    delete user.subtitleUpload
     delete user.matchedRevision
     delete user.videoDuration
     delete user.playbackStatus
@@ -24,6 +25,7 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
   room.media = emptyMedia(revision)
   room.media.source = source
   delete room.stream
+  delete room.subtitleBytes
   if (source)
     room.media.playback = {
       revision,

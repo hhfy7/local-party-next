@@ -162,6 +162,7 @@ try {
       }
       const selected = performance.now()
       await host.locator('#hidden-file-input').setInputFiles(path)
+      await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
       const hv = host.locator('video')
       await expect(host.locator('[data-frame-ready="true"]')).toBeVisible({
         timeout: 60_000,

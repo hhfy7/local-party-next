@@ -35,6 +35,7 @@ export async function verifyDelayedOffer(browser, base) {
           new URL('../test-assets/small-video.mp4', import.meta.url),
         ),
       )
+    await host.getByRole('button', { name: '确认打开' }).click()
     // Clearing is available only when there is something besides the live card.
     await host.getByRole('textbox', { name: '聊天消息' }).fill('旧消息')
     await host.getByRole('button', { name: '发送消息' }).click()

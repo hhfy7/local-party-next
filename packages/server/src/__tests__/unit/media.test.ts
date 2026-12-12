@@ -60,7 +60,12 @@ describe('房间领域状态', () => {
     const room = buildMockRoom()
     resetMedia(room, { kind: 'file', file })
     const revision = room.media.revision
-    room.media.subtitle = { name: 'film.vtt', content: 'WEBVTT' }
+    room.media.subtitle = {
+      name: 'film.vtt',
+      version: 'one',
+      size: 6,
+      gzip: false,
+    }
     expect(
       recordPlayback(room, {
         revision,
@@ -288,7 +293,12 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
     roomStore.createRoom(room)
     resetMedia(room, { kind: 'file', file })
     const revision = room.media.revision
-    room.media.subtitle = { name: 'old.vtt', content: 'WEBVTT' }
+    room.media.subtitle = {
+      name: 'old.vtt',
+      version: 'one',
+      size: 6,
+      gzip: false,
+    }
     updateDevice(room, room.users[1], {
       matched: true,
       revision,

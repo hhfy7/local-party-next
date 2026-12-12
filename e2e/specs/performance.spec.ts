@@ -69,6 +69,7 @@ test('本地视频先显示，后台身份验证完成前不能分享', async ({
   await page
     .locator('#hidden-file-input')
     .setInputFiles('e2e/test-assets/small-video.mp4')
+  await page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
   await expect(page.locator('video')).toBeVisible()
   await expect
     .poll(() =>

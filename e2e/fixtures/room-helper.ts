@@ -82,6 +82,8 @@ export class RoomHelper {
   async injectVideoFile(filePath: string, timeout = 10_000) {
     const fileInput = this.page.locator('#hidden-file-input')
     await fileInput.setInputFiles(filePath)
+    const confirm = this.page.getByRole('button', { name: /^确认(打开|更换)$/ })
+    if (await confirm.isVisible()) await confirm.click()
     const video = this.page.locator('video')
     await expect(video).toBeAttached()
     await expect

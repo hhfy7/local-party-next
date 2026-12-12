@@ -129,6 +129,11 @@ async function openFilm() {
   useAppStore.setState({ media })
   enter()
   await drop(film.fileName)
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(document.querySelector('video')).toBeNull()
+  await act(async () => {
+    fireEvent.click(button('确认打开'))
+  })
 }
 
 function browserFeature(target: object, key: string, value: unknown) {
@@ -240,6 +245,11 @@ it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放�
 it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单，确认离开才结束邀请', async () => {
   const { container } = enter()
   await drop(film.fileName)
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(document.querySelector('video')).toBeNull()
+  await act(async () => {
+    fireEvent.click(button('确认打开'))
+  })
   const video = container.querySelector('video')!
   expect(video).toHaveAttribute('src', 'blob:movie.mp4')
   expect(sent('publish_file')).toHaveLength(0)
@@ -309,13 +319,14 @@ it('拖入后房间已换片，旧确认不能撤回新片，首帧就绪也不�
   await confirmReplacement()
   showFrame()
   expect(sent('publish_file')).toHaveLength(0)
-  expect(emit).toHaveBeenCalledWith('report_file_match', {
-    revision: 3,
-    matched: false,
-  })
+  expect(toast.error).toHaveBeenCalledWith('房间已变化，请重新选片')
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
 })
 
-it('取消拖入后用选片菜单更换，确认只打开本地选择器，未选文件前保留原片', async () => {
+it('取消拖入或在本地选择器选错影片时，确认前不公开文件信息并保留原片', async () => {
   await openFilm()
   const pick = vi.spyOn(fileInput(), 'click')
   await drop('abandoned.mp4')
@@ -324,10 +335,15 @@ it('取消拖入后用选片菜单更换，确认只打开本地选择器，未�
 
   fireEvent.click(button('换片'))
   fireEvent.click(screen.getByText('打开本地视频'))
-  expect(screen.getByRole('dialog')).not.toHaveTextContent('abandoned.mp4')
-  expect(pick).not.toHaveBeenCalled()
-  await confirmReplacement()
   expect(pick).toHaveBeenCalledOnce()
+  fireEvent.change(fileInput(), {
+    target: { files: [new File(['private'], 'private.mp4')] },
+  })
+  expect(screen.getByRole('dialog')).toHaveTextContent('private.mp4')
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('abandoned.mp4')
+  expect(screen.getByRole('dialog')).toHaveTextContent('验证后成员可见')
+  cancelDialog()
+  expect(JSON.stringify(emit.mock.calls)).not.toContain('private.mp4')
   expect(document.querySelector('video')).toHaveAttribute(
     'src',
     'blob:movie.mp4',
@@ -430,9 +446,16 @@ it('在线片只允许房主换片，成员拖入本地视频不能替换播放�
 it('房主拖入损坏的字幕时显示行号，保留原片和原字幕', async () => {
   await openFilm()
   browserFeature(HTMLTrackElement.prototype, 'track', { mode: 'hidden' })
-  act(() =>
+  vi.mocked(useAppStore.getState().socket!.emitWithAck).mockResolvedValueOnce({
+    success: true,
+    chunk: new TextEncoder().encode('WEBVTT'),
+  })
+  await act(async () =>
     useAppStore.setState({
-      media: { ...media, subtitle: { name: '原轨.srt', content: 'WEBVTT' } },
+      media: {
+        ...media,
+        subtitle: { name: '原轨.srt', version: 'old', size: 6, gzip: false },
+      },
     }),
   )
   await drop('损坏.VTT', 'WEBVTT\n00:00:xx.000 --> 00:00:03.000\n坏')

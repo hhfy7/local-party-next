@@ -169,13 +169,26 @@ describe('媒体协议服务端权限', () => {
     const { owner, member, room, notify } = setupRoom()
     owner.publish_file({ requestId: 'current', file: film, revision: 0 })
     const { revision } = room.media
+    const chunk = Buffer.from('WEBVTT\n\n00:01.000 --> 00:03.000\n你好')
     const subtitle = {
       name: '中文字幕.vtt',
-      content: 'WEBVTT\n\n00:01.000 --> 00:03.000\n你好',
+      chunk,
+      size: chunk.length,
+      offset: 0,
+      version: null,
+      gzip: false,
     }
     const ack = vi.fn()
     owner.sync_subtitle({ revision, subtitle }, ack)
-    expect(ack).toHaveBeenCalledExactlyOnceWith({ success: true })
+    const version = room.media.subtitle!.version
+    expect(ack).toHaveBeenCalledExactlyOnceWith({ success: true, version })
+    expect(JSON.stringify(notify.mock.calls)).not.toContain('WEBVTT')
+    expect(room.media.subtitle).toEqual({
+      name: subtitle.name,
+      version,
+      size: chunk.length,
+      gzip: false,
+    })
     notify.mockClear()
     ack.mockClear()
     member.sync_subtitle({ revision, subtitle: null }, ack)
@@ -185,11 +198,16 @@ describe('媒体协议服务端权限', () => {
       code: 'invalid_media',
     })
     expect(ack.mock.calls).toEqual([[denied], [denied]])
-    expect(room.media.subtitle).toEqual(subtitle)
+    expect(room.media.subtitle?.version).toBe(version)
     expect(notify).not.toHaveBeenCalled()
-
+    const request = { revision, version, offset: 0 }
+    member.read_subtitle(request, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true, chunk })
     owner.sync_subtitle({ revision, subtitle: null }, ack)
-    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(ack).toHaveBeenLastCalledWith({ success: true, version: null })
+    member.read_subtitle(request, ack)
+    expect(ack).toHaveBeenLastCalledWith(denied)
+    expect(room.subtitleBytes).toBeUndefined()
     expect(notify).toHaveBeenCalledWith(
       'media_updated',
       expect.objectContaining({ revision, subtitle: null }),
@@ -201,6 +219,93 @@ describe('媒体协议服务端权限', () => {
     expect(
       screening(room).events.filter(event => event.kind === 'media'),
     ).toHaveLength(1)
+  })
+
+  it('分块发布原子替换，限制读取大小并隔离版本、越界请求和离房成员', () => {
+    const { owner, member, guest, room, notify, connection } = setupRoom()
+    owner.publish_file({ requestId: 'current', file: film, revision: 0 })
+    const { revision } = room.media
+    const session = screening(room)
+    session.report(guest, {
+      kind: 'player',
+      sessionId: session.id,
+      revision,
+      seq: 1,
+      playing: false,
+      issue: 'playError',
+    })
+    const events = [...session.events]
+    const ack = vi.fn()
+    const bytes = Buffer.from(
+      'WEBVTT\n\n00:01.000 --> 00:03.000\n' + '字'.repeat(2500),
+    )
+    const first = {
+      name: 'a.vtt',
+      size: bytes.length,
+      gzip: false,
+      version: null,
+      offset: 0,
+      chunk: bytes.subarray(0, 4096),
+    }
+    notify.mockClear()
+    owner.sync_subtitle({ revision, subtitle: first }, ack)
+    const { version } = ack.mock.lastCall![0]
+    expect(room.media.subtitle).toBeNull()
+    expect(notify).not.toHaveBeenCalled()
+    const last = {
+      ...first,
+      offset: 4096,
+      chunk: bytes.subarray(4096),
+      version,
+    }
+    const denied = expect.objectContaining({
+      success: false,
+      code: 'invalid_media',
+    })
+    for (const subtitle of [
+      { ...last, version: 'other' },
+      { ...last, offset: 4097 },
+      { ...last, chunk: bytes },
+    ]) {
+      owner.sync_subtitle({ revision, subtitle }, ack)
+      expect(ack).toHaveBeenLastCalledWith(denied)
+    }
+    owner.sync_subtitle({ revision, subtitle: last }, ack)
+    expect(room.media.subtitle?.version).toBe(version)
+    // A duplicate final chunk must not publish twice or reset playback diagnostics.
+    owner.sync_subtitle({ revision, subtitle: last }, ack)
+    expect(ack).toHaveBeenLastCalledWith(denied)
+    expect(
+      notify.mock.calls.filter(([name]) => name === 'media_updated'),
+    ).toHaveLength(1)
+    expect(room.messages).toMatchObject([{ kind: 'subtitle' }])
+    expect(session.events).toEqual(events)
+    expect(session.live(false).members).toContainEqual(
+      expect.objectContaining({ issue: 'playError' }),
+    )
+    expect(JSON.stringify(notify.mock.calls)).not.toContain('字字字')
+    expect(room.subtitleBytes?.equals(bytes)).toBe(true)
+    const request = { revision, version, offset: 0 }
+    for (const delta of [
+      { offset: 1 },
+      { offset: -4096 },
+      { offset: 8192 },
+      { revision: revision - 1 },
+      { version: 'other' },
+    ]) {
+      member.read_subtitle({ ...request, ...delta }, ack)
+      expect(ack).toHaveBeenLastCalledWith(denied)
+    }
+    connection('stranger').read_subtitle(request, ack)
+    expect(ack).toHaveBeenLastCalledWith(denied)
+    member.read_subtitle(request, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true, chunk: first.chunk })
+    member.read_subtitle({ ...request, offset: 4096 }, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true, chunk: last.chunk })
+    owner.publish_file({ requestId: 'current', revision, file: null })
+    expect(room.subtitleBytes).toBeUndefined()
+    member.read_subtitle(request, ack)
+    expect(ack).toHaveBeenLastCalledWith(denied)
   })
 
   it('P1-01 / P1-02 只有房主能发布，成员仅上报匹配，广播丢弃多余字段', () => {

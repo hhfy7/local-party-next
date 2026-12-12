@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { MAX_SUBTITLE_BYTES } from '@local-party/shared'
+import { downloadSubtitle, uploadSubtitle } from './subtitleTransfer'
+import { MAX_SUBTITLE_BYTES, type Subtitle } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { readSubtitle, subtitleFormat } from './subtitle'
 import { SubtitleError } from './SubtitleError'
@@ -11,11 +12,51 @@ import {
 
 export function useSubtitle(identity: PlaybackIdentity | null) {
   const matches = useAppStore(s => matchesRoomVideo(identity, s.media))
-  const subtitle = useAppStore(s => s.media.subtitle)
+  const info = useAppStore(s => s.media.subtitle)
+  const revision = useAppStore(s => s.media.revision)
+  const connection = useAppStore(s =>
+    s.connected && s.currentUser?.id === s.socket?.id ? s.socket : null,
+  )
+  const [loaded, setLoaded] = useState<{
+    version: string
+    track: Subtitle
+  } | null>(null)
+  // The room snapshot and upload acknowledgement can render in either order.
+  // Bind the local text to its acknowledged version before considering a read.
+  const upload = useRef<{
+    revision: number
+    version: ReturnType<typeof uploadSubtitle>
+    track: Subtitle
+  } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const subtitle =
+    matches && info && loaded?.version === info.version ? loaded.track : null
+  useEffect(() => {
+    if (!matches || !info || !connection || subtitle || failed === info.version)
+      return
+    const controller = new AbortController()
+    const { signal } = controller
+    const load = async () => {
+      try {
+        const local = upload.current
+        const track =
+          local?.revision === revision &&
+          (await local.version.catch(() => null)) === info.version
+            ? local.track
+            : await downloadSubtitle(connection, revision, info, signal)
+        if (!signal.aborted) setLoaded({ version: info.version, track })
+      } catch {
+        if (!signal.aborted && connection.connected) setFailed(info.version)
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [matches, info, revision, connection, subtitle, failed])
   const request = useRef(0)
   useEffect(
     () => () => {
       request.current++
+      upload.current = null
     },
     [identity],
   )
@@ -45,6 +86,8 @@ export function useSubtitle(identity: PlaybackIdentity | null) {
           latest.media.revision === media.revision &&
           latest.hostId === hostId &&
           latest.currentUser?.id === hostId &&
+          latest.socket === socket &&
+          socket.connected &&
           socket.id === hostId
         )
       }
@@ -59,20 +102,19 @@ export function useSubtitle(identity: PlaybackIdentity | null) {
             ? { name: file.name, content: await readSubtitle(file, type) }
             : null
         if (!current()) return
-        const reply = await socket.timeout(5000).emitWithAck('sync_subtitle', {
-          revision: media.revision,
-          subtitle: track,
-        })
-        if (!current()) return
-        if (!reply.success) toast.error(reply.error)
-        else
-          toast.success(
-            !file
-              ? '已移除字幕'
-              : type === 'ass'
-                ? 'ASS 对白已同步'
-                : '字幕已同步',
-          )
+        const pending = uploadSubtitle(socket, media.revision, track, current)
+        upload.current = track
+          ? { revision: media.revision, track, version: pending }
+          : null
+        const version = await pending
+        if (!current() || version === undefined) return
+        toast.success(
+          !file
+            ? '已移除字幕'
+            : type === 'ass'
+              ? 'ASS 对白已发布'
+              : '字幕已发布',
+        )
       } catch (error) {
         if (current())
           toast.error(
@@ -89,7 +131,10 @@ export function useSubtitle(identity: PlaybackIdentity | null) {
   const removeSubtitle = useCallback(() => submit(null), [submit])
   return {
     removeSubtitle,
-    subtitle: matches ? subtitle : null,
+    subtitle,
+    subtitleName: matches ? (info?.name ?? null) : null,
+    downloading: matches && !!info && !!connection && !subtitle,
+    retrySubtitle: info?.version === failed ? () => setFailed(null) : null,
     handleUploadSubtitle: submit,
   }
 }

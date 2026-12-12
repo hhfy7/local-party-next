@@ -30,6 +30,12 @@
 2. 从终端中的观影入口创建房间。确认调试看板能看到新房间，日常开发服务不受影响。修改前端样式，确认页面热更新且房间保留。
 3. 修改后端源码，确认新窗口自动登录且旧房间与历史已清空。按 Ctrl+C 退出，确认调试端口释放。主动退出登录后，重新运行命令即可获得新会话。
 
+## 受限网络和移动控制
+
+- `pnpm test --grep '大字幕只广播|手机房主能通过字幕|暂停后手机入房'` 验证 5,000 句 WebVTT 的分块、晚加入、字幕开关下的可见高度、触屏唤醒和横屏补加载。额外用真实 iOS、Android 和 iPadOS 验证系统全屏、软键盘、后台与旋转。
+- `pnpm test --grep '房间先收到成功卡|IndexedDB 慢速' --workers=1` 分别延迟实际 WebRTC 传输的房间确认、模拟 128 kbps 分片到达间隔并写入真实 IndexedDB。传输单测还覆盖 30 秒后的过期确认。
+- 低带宽验收时，限制七人房业务服务器的**总出口**为 1 Mbps。先发布接近上限的字幕，再让六人同时加入。匹配后分别在上传和分发过程中暂停，记录最后一位成员收到指令的耗时。区分按钮到事件发出的时间、业务网络耗时和媒体缓冲时间。
+
 ## 单测与覆盖率
 
 `pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。

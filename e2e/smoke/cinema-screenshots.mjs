@@ -83,6 +83,8 @@ try {
     process.env.CINEMA_VIDEO ?? join(root, 'e2e/test-assets/small-video.mp4')
   for (const page of [host, members[0], members[1]]) {
     await page.locator('#hidden-file-input').setInputFiles(path)
+    if (page === host)
+      await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     await expect(page.locator('[data-frame-ready="true"]')).toBeVisible()
   }
   await expect(host.getByText('3/4 可播放')).toBeVisible()

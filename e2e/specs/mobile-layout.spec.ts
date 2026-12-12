@@ -82,6 +82,7 @@ test('P2-04 短屏减少动效，品牌、人数和换片可读，键盘关闭�
   await page
     .locator('#hidden-file-input')
     .setInputFiles('e2e/test-assets/small-video.mp4')
+  await page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
   const change = page.getByRole('button', { name: /^换片/ })
   await expect(change).toBeInViewport()
   await expect(change).toHaveCSS('transition-duration', '0s')

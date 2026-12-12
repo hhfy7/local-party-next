@@ -31,10 +31,6 @@ import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { VideoActions } from '@/features/player/VideoActions'
 import { RoomPanel } from '@/features/room/RoomPanel'
-import {
-  publicationIntent,
-  type Publication,
-} from '@/features/player/localMedia'
 import { roomPath, invitationToken } from '@/features/room/roomLink'
 
 export function RoomPage() {
@@ -116,14 +112,8 @@ const ActiveRoom = memo(function ActiveRoom({
     open: openPicker,
     close: closePicker,
   } = useSourcePicker()
-  const [confirmation, setConfirmation] = useState<
-    'leave' | 'pick' | 'drop' | null
-  >(null)
+  const [leaving, setLeaving] = useState(false)
   const [sharing, setSharing] = useState(false)
-  const [droppedFile, setDroppedFile] = useState<{
-    file: File
-    publication: Publication
-  } | null>(null)
   const navigate = useNavigate()
   const users = useAppStore(s => s.users)
   const leave = useAppStore(s => s.leaveRoom)
@@ -137,6 +127,8 @@ const ActiveRoom = memo(function ActiveRoom({
   )
   const {
     publication,
+    pending,
+    cancelSelection,
     receiveFile,
     getGeneration,
     cancelVerification,
@@ -166,8 +158,14 @@ const ActiveRoom = memo(function ActiveRoom({
     : localUrl
   const { followState, triggerResync, streamStatus, retryStream } =
     useVideoSync(videoRef, publication, identity)
-  const { subtitle, handleUploadSubtitle, removeSubtitle } =
-    useSubtitle(identity)
+  const {
+    subtitle,
+    subtitleName,
+    downloading,
+    retrySubtitle,
+    handleUploadSubtitle,
+    removeSubtitle,
+  } = useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
   const shareContext = useMemo(
@@ -186,12 +184,8 @@ const ActiveRoom = memo(function ActiveRoom({
     openChat()
     setSharing(true)
   }, [fileObject, canShare, users, openChat])
-  const requestPick = () => {
-    if (p2p.actions.hasActive() || (isHost && hasVideo)) setConfirmation('pick')
-    else void pickFile()
-  }
   const requestLeave = () => {
-    if (p2p.actions.hasActive()) setConfirmation('leave')
+    if (p2p.actions.hasActive()) setLeaving(true)
     else {
       leave()
       navigate('/')
@@ -211,24 +205,10 @@ const ActiveRoom = memo(function ActiveRoom({
         if (online && !isHost)
           return void toast.error('只有房主可以更换在线影片')
         closePicker()
-        if (p2p.actions.hasActive() || (isHost && hasVideo)) {
-          setDroppedFile({
-            file,
-            publication: publicationIntent(useAppStore.getState()),
-          })
-          setConfirmation('drop')
-        } else void setVideoFile(file)
+        void setVideoFile(file)
       } else toast.error('不支持的文件格式')
     },
-    [
-      handleUploadSubtitle,
-      setVideoFile,
-      p2p.actions,
-      online,
-      isHost,
-      hasVideo,
-      closePicker,
-    ],
+    [handleUploadSubtitle, setVideoFile, online, isHost, closePicker],
   )
 
   const requiredVideo =
@@ -280,15 +260,29 @@ const ActiveRoom = memo(function ActiveRoom({
                 triggerResync={triggerResync}
                 cachedFileHandle={cachedFileHandle}
                 onRestore={restoreCachedVideo}
-                onPick={requestPick}
+                onPick={pickFile}
                 subtitle={subtitle}
                 onLink={() => openPicker('')}
               />
+              {downloading && !picker && (
+                <div
+                  role="status"
+                  className="absolute top-2 right-2 z-10 rounded-lg bg-black/80 px-3 py-2 text-xs text-white"
+                >
+                  {retrySubtitle ? (
+                    <button onClick={retrySubtitle} className="underline">
+                      字幕加载失败，点击重试
+                    </button>
+                  ) : (
+                    '正在加载字幕…'
+                  )}
+                </div>
+              )}
               {picker && (
                 <SourcePicker
                   initialLink={picker.link}
                   revision={picker.revision}
-                  onPick={requestPick}
+                  onPick={pickFile}
                   onClose={closePicker}
                 />
               )}
@@ -304,64 +298,70 @@ const ActiveRoom = memo(function ActiveRoom({
                 file={fileObject}
                 canShare={canShare}
                 received={isP2PVideo}
-                subtitleName={subtitle?.name ?? null}
+                subtitleName={subtitleName}
                 onSubtitle={handleUploadSubtitle}
                 onRemoveSubtitle={removeSubtitle}
-                onChange={isHost ? () => openPicker() : requestPick}
+                onChange={isHost ? () => openPicker() : pickFile}
                 onShare={share}
                 onSave={saveFile}
               />
             )}
           </section>
-          {confirmation && (
-            <Dialog
-              title={confirmation === 'leave' ? '离开放映室？' : '更换影片？'}
-              onCancel={() => {
-                setConfirmation(null)
-                setDroppedFile(null)
-              }}
-            >
+          {leaving && (
+            <Dialog title="离开放映室？" onCancel={() => setLeaving(false)}>
               <p className="mb-4">
-                {confirmation === 'leave' ? (
-                  '当前文件分享尚未结束，此操作将取消正在进行的传输。'
-                ) : (
-                  <>
-                    {droppedFile && (
-                      <strong className="block break-all">
-                        {droppedFile.file.name}
-                      </strong>
-                    )}
-                    换片后将重置房间进度和字幕，结束当前分享。本地文件需单独分享给成员。
-                  </>
-                )}
+                当前文件分享尚未结束，此操作将取消正在进行的传输。
               </p>
               <div className="flex gap-2">
                 <button
                   className="rounded-xl border px-4 py-2"
-                  onClick={() => {
-                    setConfirmation(null)
-                    setDroppedFile(null)
-                  }}
+                  onClick={() => setLeaving(false)}
                 >
                   返回
                 </button>
                 <button
                   className="bg-accent text-on-accent rounded-xl px-4 py-2"
                   onClick={() => {
-                    if (confirmation === 'leave') {
-                      leave()
-                      navigate('/')
-                    } else if (confirmation === 'drop' && droppedFile)
-                      void setVideoFile(
-                        droppedFile.file,
-                        droppedFile.publication,
-                      )
-                    else void pickFile()
-                    setDroppedFile(null)
-                    setConfirmation(null)
+                    leave()
+                    navigate('/')
                   }}
                 >
-                  确认{confirmation === 'leave' ? '离开' : '更换'}
+                  确认离开
+                </button>
+              </div>
+            </Dialog>
+          )}
+          {pending && (
+            <Dialog
+              title={hasVideo ? '更换影片？' : '确认选片'}
+              onCancel={cancelSelection}
+            >
+              <strong className="block break-all">{pending.file.name}</strong>
+              <p className="text-muted mt-1 text-sm">
+                {formatFileSize(pending.file.size)}
+              </p>
+              <p className="my-4 text-sm leading-relaxed">
+                {pending.publish ? (
+                  <>
+                    {hasVideo && '换片将重置房间进度和字幕，结束当前分享。'}
+                    验证后成员可见文件名、大小和校验值。视频仅在另行分享并被接受后直传。
+                  </>
+                ) : (
+                  '打开本地文件将取消当前接收。文件信息仅在本机比对。'
+                )}
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  className="rounded-xl border px-4 py-2"
+                  onClick={cancelSelection}
+                >
+                  返回
+                </button>
+                <button
+                  className="bg-accent text-on-accent rounded-xl px-4 py-2"
+                  onClick={pending.confirm}
+                >
+                  {hasVideo ? '确认更换' : '确认打开'}
                 </button>
               </div>
             </Dialog>

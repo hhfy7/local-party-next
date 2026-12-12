@@ -7,7 +7,7 @@ const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
-test('拖入本地视频直接打开，再次拖入须确认，取消会保留原片', async ({
+test('拖入本地视频先核对文件名，确认后打开，取消更换会保留原片', async ({
   page,
 }) => {
   await new RoomHelper(page).createRoom('房主用户')
@@ -15,6 +15,9 @@ test('拖入本地视频直接打开，再次拖入须确认，取消会保留�
   await page.getByRole('button', { name: '粘贴视频链接' }).click()
   const picker = page.getByRole('region', { name: '选片' })
   await picker.drop({ files: videoPath })
+  await expect(page.getByRole('dialog')).toContainText('small-video.mp4')
+  await expect(page.locator('video')).toHaveCount(0)
+  await page.getByRole('button', { name: '确认打开' }).click()
   await expect(picker).toHaveCount(0)
   const video = page.locator('video')
   await expect(video).toHaveAttribute('src', /^blob:/)

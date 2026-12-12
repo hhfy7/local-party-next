@@ -155,7 +155,7 @@ describe('房间 Socket 状态', () => {
       title: '更新后的标题',
       stream: { version: 2, url: 'second' },
     }
-    const subtitle = { name: 'a.vtt', content: 'WEBVTT' }
+    const subtitle = { name: 'a.vtt', size: 6, version: 'one', gzip: false }
     const update = { ...media, source: newer, subtitle }
     listeners.get('media_updated')?.(update)
     expect(useAppStore.getState().media).toMatchObject({

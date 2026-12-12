@@ -194,6 +194,21 @@ export interface PlaybackSnapshot extends PlaybackState {
 
 export const MAX_SUBTITLE_BYTES = 500_000
 
+export const SUBTITLE_CHUNK_BYTES = 4096
+
+export interface SubtitleInfo {
+  name: string
+  version: string
+  size: number // bytes on the wire
+  gzip: boolean
+}
+
+export interface SubtitleUpload extends Omit<SubtitleInfo, 'version'> {
+  version: string | null // assigned by the server on the first chunk
+  offset: number
+  chunk: Uint8Array
+}
+
 export interface Subtitle {
   name: string
   content: string // normalized WebVTT
@@ -203,7 +218,7 @@ export interface RoomMedia {
   revision: number
   source: MediaSource | null
   playback: PlaybackSnapshot | null
-  subtitle: Subtitle | null
+  subtitle: SubtitleInfo | null
 }
 
 // Scoped to one room. A new address or title never changes the playback session.
@@ -357,8 +372,12 @@ export interface ClientToServerEvents {
   update_follow_state: (data: { revision: number; status: FollowState }) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (
-    data: { revision: number; subtitle: Subtitle | null },
-    callback: (reply: Reply) => void,
+    data: { revision: number; subtitle: SubtitleUpload | null },
+    callback: (reply: Reply<{ version: string | null }>) => void,
+  ) => void
+  read_subtitle: (
+    data: { revision: number; version: string; offset: number },
+    callback: (reply: Reply<{ chunk: Uint8Array | ArrayBuffer }>) => void,
   ) => void
   measure_latency: (callback: (serverTime: number) => void) => void
   kick_user: (

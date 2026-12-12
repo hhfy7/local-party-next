@@ -127,6 +127,8 @@ async function run(scenario, rate) {
       await page
         .locator('#hidden-file-input')
         .setInputFiles(join(root, 'e2e/test-assets/small-video.mp4'))
+      if (page === host)
+        await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     }
     await host
       .getByText(/2\/2 (就绪|已匹配|可播放)/)

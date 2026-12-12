@@ -21,6 +21,12 @@ const old = { name: '原轨.srt', content: 'WEBVTT' }
 const source =
   '1\n00:00:01,000 --> 00:00:02,000\n第一句\n\n2\n00:00:03,000  -->  00:00:04,000\n第二句'
 const emitWithAck = vi.fn()
+const read = vi.fn()
+async function mountSubtitle() {
+  const hook = renderHook(() => useSubtitle(identity))
+  await act(async () => {})
+  return hook
+}
 const revoke = vi.fn()
 const originalTrack = Object.getOwnPropertyDescriptor(
   HTMLTrackElement.prototype,
@@ -33,7 +39,10 @@ beforeEach(() => {
   const socket = {
     id: 'host',
     connected: true,
-    timeout: () => ({ emitWithAck }),
+    timeout: () => ({
+      emitWithAck: (event: string, data: unknown) =>
+        event === 'read_subtitle' ? read(data) : emitWithAck(event, data),
+    }),
   }
   useAppStore.setState({
     currentUser: {
@@ -44,12 +53,21 @@ beforeEach(() => {
     },
     hostId: 'host',
     roomId: 'ABCDE',
-    media: { ...emptyMedia(7), source: identity, subtitle: old },
+    connected: true,
+    media: {
+      ...emptyMedia(7),
+      source: identity,
+      subtitle: { name: old.name, version: 'old', size: 6, gzip: false },
+    },
     socket: socket as unknown as ReturnType<
       typeof useAppStore.getState
     >['socket'],
   })
-  emitWithAck.mockResolvedValue({ success: true })
+  read.mockResolvedValue({
+    success: true,
+    chunk: new TextEncoder().encode(old.content),
+  })
+  emitWithAck.mockResolvedValue({ success: true, version: 'next' })
   vi.stubGlobal('URL', {
     createObjectURL: () => 'blob:validation',
     revokeObjectURL: revoke,
@@ -80,7 +98,7 @@ async function finishTrack() {
 }
 
 it('P2-02 原生解析丢句时拒绝发布，保留旧轨，重选成功释放两次校验资源', async () => {
-  const { result } = renderHook(() => useSubtitle(identity))
+  const { result } = await mountSubtitle()
   const submit = async () => {
     const upload = result.current.handleUploadSubtitle(
       new File([source], '完整.srt'),
@@ -94,21 +112,28 @@ it('P2-02 原生解析丢句时拒绝发布，保留旧轨，重选成功释放�
   expect(result.current.subtitle).toEqual(old)
   expect(toast.error).toHaveBeenCalledOnce()
   cueCount = 2
-  await submit()
+  await act(submit)
   expect(emitWithAck).toHaveBeenCalledExactlyOnceWith('sync_subtitle', {
     revision: 7,
     subtitle: {
       name: '完整.srt',
-      content: expect.stringContaining('00:00:03.000 --> 00:00:04.000'),
+      size: expect.any(Number),
+      offset: 0,
+      gzip: false,
+      version: null,
+      chunk: expect.anything(),
     },
   })
-  expect(toast.success).toHaveBeenCalledWith('字幕已同步')
+  expect(
+    new TextDecoder().decode(emitWithAck.mock.calls[0][1].subtitle.chunk),
+  ).toContain('00:00:03.000 --> 00:00:04.000')
+  expect(toast.success).toHaveBeenCalledWith('字幕已发布')
   expect(revoke).toHaveBeenCalledTimes(2)
   expect(document.querySelector('video[hidden]')).toBeNull()
 })
 
 it('首句混入 VTT 头部时，不能把浏览器留下的第二句发布到房间', async () => {
-  const { result } = renderHook(() => useSubtitle(identity))
+  const { result } = await mountSubtitle()
   const text =
     'WEBVTT\n00:00:xx.000 --> 00:00:03.000\n第一句\n\n00:00:04.000 --> 00:00:07.000\n第二句'
   cueCount = 1
@@ -127,7 +152,7 @@ it('首句混入 VTT 头部时，不能把浏览器留下的第二句发布到�
 })
 
 it('P2-02 字幕输入可重选，无效行号和校验超时均不改变已有字幕', async () => {
-  const { result } = renderHook(() => useSubtitle(identity))
+  const { result } = await mountSubtitle()
   render(
     <SubtitlePicker
       name={old.name}
@@ -154,11 +179,11 @@ it('P2-02 字幕输入可重选，无效行号和校验超时均不改变已有�
 })
 
 it('移除或换片时旧解析不提交，移除失败显示错误', async () => {
-  const { result } = renderHook(() => useSubtitle(identity))
+  const { result } = await mountSubtitle()
   const pending = () =>
     result.current.handleUploadSubtitle(new File([source], '旧.srt'))
   const first = pending()
-  await result.current.removeSubtitle()
+  await act(() => result.current.removeSubtitle())
   expect(emitWithAck).toHaveBeenCalledWith('sync_subtitle', {
     revision: 7,
     subtitle: null,
@@ -170,7 +195,7 @@ it('移除或换片时旧解析不提交，移除失败显示错误', async () =
     code: 'forbidden',
     error: '无权移除',
   })
-  await result.current.removeSubtitle()
+  await act(() => result.current.removeSubtitle())
   expect(toast.error).toHaveBeenCalledWith('无权移除')
   const second = pending()
   act(() => useAppStore.setState({ media: emptyMedia(8) }))
@@ -182,8 +207,76 @@ it('移除或换片时旧解析不提交，移除失败显示错误', async () =
   expect(toast.error).toHaveBeenCalledWith('请先完成当前视频的验证')
 })
 
+it('房主先收到新字幕快照时等待上传确认，复用本地原文，不再读取首块', async () => {
+  const { result } = await mountSubtitle()
+  let confirm!: () => void
+  emitWithAck.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        confirm = () => resolve({ success: true, version: 'new' })
+      }),
+  )
+  const publishing = result.current.handleUploadSubtitle(
+    new File([source], '新轨.srt'),
+  )
+  await finishTrack()
+  const { media } = useAppStore.getState()
+  await act(async () =>
+    useAppStore.setState({
+      media: {
+        ...media,
+        subtitle: { ...media.subtitle!, name: '新轨.srt', version: 'new' },
+      },
+    }),
+  )
+  expect(read).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    confirm()
+    await publishing
+  })
+  expect(result.current.subtitle?.content).toContain('第二句')
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('字幕分块缺失时允许原地重试，保留当前播放器', async () => {
+  read.mockResolvedValueOnce({ success: true, chunk: new Uint8Array(1) })
+  const { result } = await mountSubtitle()
+  expect(result.current.subtitle).toBeNull()
+  expect(result.current.retrySubtitle).toBeTypeOf('function')
+  await act(async () => result.current.retrySubtitle!())
+  expect(result.current.subtitle).toEqual(old)
+  expect(result.current.downloading).toBe(false)
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+it('按版本拉取，旧轨迟到不能覆盖同名新轨，未匹配不下载', async () => {
+  let finish!: () => void
+  read.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () => resolve({ success: true, chunk: new Uint8Array(6) })
+      }),
+  )
+  const { result } = await mountSubtitle()
+  expect(read).toHaveBeenCalledTimes(1)
+  const media = useAppStore.getState().media
+  await act(async () =>
+    useAppStore.setState({
+      media: { ...media, subtitle: { ...media.subtitle!, version: 'new' } },
+    }),
+  )
+  expect(result.current.subtitle).toEqual(old)
+  await act(async () => finish())
+  expect(result.current.subtitle).toEqual(old)
+  await act(async () =>
+    useAppStore.setState({ media: { ...media, source: null } }),
+  )
+  expect(result.current.subtitle).toBeNull()
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
 it('A5 旧字幕确认晚于换片时不给新片显示成功提示', async () => {
-  const { result } = renderHook(() => useSubtitle(identity))
+  const { result } = await mountSubtitle()
   let complete!: () => void
   emitWithAck.mockImplementationOnce(
     () =>

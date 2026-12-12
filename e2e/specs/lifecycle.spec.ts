@@ -61,6 +61,7 @@ test('房主播放中跳转，成员随后打开同一文件并跟随播放、�
     const hostInput = host.page.locator('#hidden-file-input')
     const guestInput = guest.page.locator('#hidden-file-input')
     await hostInput.setInputFiles(file(1))
+    await host.page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     await expect(
       guest.page.getByRole('heading', { name: '与房主匹配影片' }),
     ).toBeVisible()
@@ -68,6 +69,7 @@ test('房主播放中跳转，成员随后打开同一文件并跟随播放、�
     await guestInput.setInputFiles(file(1))
     await expect(guestVideo).toBeVisible()
     await hostInput.setInputFiles(nextVideo)
+    await host.page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     await expect(
       guest.page.getByRole('heading', { name: '与房主匹配影片' }),
     ).toBeVisible()

@@ -31,7 +31,7 @@ export function publicationIntent(state: Room) {
 
 export type Publication = ReturnType<typeof publicationIntent>
 
-function canPublish(
+export function canPublish(
   intent: Publication,
   state: Room,
 ): intent is NonNullable<Publication> {

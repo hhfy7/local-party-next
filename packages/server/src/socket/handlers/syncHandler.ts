@@ -1,4 +1,5 @@
 import { screening } from '../../sessions/screening'
+import { appendSubtitle } from '../../state/subtitle'
 import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -18,7 +19,7 @@ import {
 } from '../../state/media'
 import { log, logRef, logRejections, memberNumber } from '../../logger'
 import {
-  MAX_SUBTITLE_BYTES,
+  SUBTITLE_CHUNK_BYTES,
   roomFile,
   sameFile,
   formatDuration,
@@ -188,35 +189,29 @@ export function registerSyncHandlers(
     if (typeof ack !== 'function') return
     const room = currentRoom()
     const reply = logRejections('sync_subtitle', room, ack)
-    const subtitle = data?.subtitle
-    if (
-      !room ||
-      room.hostId !== socket.id ||
-      !room.media.source ||
-      (room.media.source.kind === 'online' &&
-        room.media.source.player === 'youtube') ||
-      data?.revision !== room.media.revision ||
-      (subtitle !== null &&
-        (!subtitle ||
-          typeof subtitle.name !== 'string' ||
-          !subtitle.name ||
-          subtitle.name.length > 255 ||
-          typeof subtitle.content !== 'string' ||
-          !subtitle.content.startsWith('WEBVTT') ||
-          !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(subtitle.content) ||
-          Buffer.byteLength(subtitle.content) > MAX_SUBTITLE_BYTES))
-    ) {
+    const owner = room?.users.find(user => user.id === socket.id)
+    const invalid = () =>
       reply({
         success: false,
         code: 'invalid_media',
         error: '当前影片或字幕无效',
       })
-      return
-    }
-    room.media = {
-      ...room.media,
-      subtitle: subtitle && { name: subtitle.name, content: subtitle.content },
-    }
+    if (
+      !room ||
+      !owner ||
+      owner.awaitingReceipt ||
+      room.hostId !== socket.id ||
+      !room.media.source ||
+      (room.media.source.kind === 'online' &&
+        room.media.source.player === 'youtube') ||
+      data?.revision !== room.media.revision
+    )
+      return invalid()
+    const result = appendSubtitle(room, owner, data.subtitle)
+    if (!result) return invalid()
+    reply({ success: true, version: result.version })
+    if (!result.done) return
+    const subtitle = room.media.subtitle
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     appendMessage(io, room, {
       type: 'system',
@@ -224,6 +219,30 @@ export function registerSyncHandlers(
       username: room.users.find(user => user.id === socket.id)?.username,
       content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
-    reply({ success: true })
+  })
+
+  socket.on('read_subtitle', (data, ack) => {
+    if (typeof ack !== 'function') return
+    const room = currentRoom()
+    const member = room?.users.find(user => user.id === socket.id)
+    const offset = data?.offset
+    if (
+      !room ||
+      !member ||
+      member.awaitingReceipt ||
+      !room.subtitleBytes ||
+      data?.revision !== room.media.revision ||
+      data.version !== room.media.subtitle?.version ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset >= room.subtitleBytes.length ||
+      offset % SUBTITLE_CHUNK_BYTES !== 0
+    ) {
+      return ack({ success: false, code: 'invalid_media', error: '字幕已失效' })
+    }
+    ack({
+      success: true,
+      chunk: room.subtitleBytes.subarray(offset, offset + SUBTITLE_CHUNK_BYTES),
+    })
   })
 }

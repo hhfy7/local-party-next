@@ -517,6 +517,7 @@ for (const mib of sizes) {
           await sibling.close()
         }
         await host.locator('#hidden-file-input').setInputFiles(videoPath)
+        await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
         await expect(
           guest.getByRole('heading', { name: '与房主匹配影片' }),
         ).toBeVisible()
@@ -700,6 +701,7 @@ test('P2P 接收过程中主动换片使旧传输结果失效', async ({ browser
     await host.shareVideo()
     await guest.acceptTransfer()
     await guest.page.locator('#hidden-file-input').setInputFiles(videoPath)
+    await guest.page.getByRole('button', { name: '确认打开' }).click()
     await expect(
       host.page.getByRole('region', { name: '文件传输' }).getByRole('status'),
     ).toHaveText('分享已取消')
