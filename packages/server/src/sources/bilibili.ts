@@ -24,7 +24,15 @@ async function api<T>(
       signal: AbortSignal.timeout(10000),
     },
   )
-  if (!response.ok) throw new Error('Bilibili API unavailable')
+  if (!response.ok)
+    throw new SourceError(
+      'source_unavailable',
+      '暂时无法获取视频信息，请稍后重试',
+      {
+        reason: 'upstream_http',
+        status: response.status,
+      },
+    )
   const { code, data } = (await response.json()) as { code: number; data: T }
   if (code !== 0 || !data)
     throw new SourceError(

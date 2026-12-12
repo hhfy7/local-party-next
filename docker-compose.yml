@@ -8,7 +8,14 @@ services:
     image: local-party-next:${TAG:-latest}
     container_name: local-party
     restart: always
+    logging:
+      driver: local
+      options:
+        max-size: '${LOG_MAX_SIZE:-10m}'
+        max-file: '${LOG_MAX_FILES:-3}'
+        compress: 'true'
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     ports:
       - '3000:4000'

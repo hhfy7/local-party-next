@@ -66,6 +66,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 业务确认使用判别联合 `Reply`，错误包含类型化 code 和面向用户的 detail（error）；页面通过 code 决定恢复路径。构建元数据包含完整提交哈希、UTC 构建时间和 dirty 标识，可在控制台调用 `getAppVersion()`。
 
+[服务端日志](../packages/server/src/logger.ts)集中定义事件、级别、中文说明和允许输出的字段。类型检查和 JSON 序列化使用同一份字段清单。调用方从已验证的操作或已生效的状态变化中挑选字段，失败只记录错误码、阶段和安全的分类信息。房间与分享按对象生成独立的临时编号，成员沿用房内加入顺序。多个设备共用的换址请求只记录一次平台结果。禁止透传 Socket 参数、异常原文、凭据、原始标识或媒体信息。[配置与排查](DEPLOYMENT_GUIDE.md#服务端日志) · [回归测试](../packages/server/src/__tests__/unit/logger.test.ts)
+
 服务端先由 TypeScript 检查生产代码，再由 [esbuild](../packages/server/build.mjs) 从 `src/app.ts` 将业务代码、shared 和第三方运行依赖打成 `dist/app.cjs`。lint 同时类型检查单元测试。[生产镜像](../Dockerfile)只复制这个文件和 Vite 的静态产物。一个 Node 进程负责 `/local-party/` 页面、房间深链接和 `/socket.io/`，前端自带 Socket.IO 客户端。入口 HTML 每次重新验证，带哈希的 assets 缓存一年。开发环境仍由 Vite 提供页面并代理 Socket。
 
 ## 视觉主题

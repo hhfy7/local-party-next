@@ -8,6 +8,7 @@ import {
 import type { Server } from 'socket.io'
 
 import { roomStore } from './roomStore'
+import { log, logRef } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 interface Transfer {
@@ -21,6 +22,16 @@ interface Transfer {
 }
 export const activeTransfers = new Map<string, Transfer>()
 let queueSequence = 0
+
+function transferContext(transfer: Transfer) {
+  const room = roomStore.getRoom(transfer.roomId)
+  return {
+    room: room && logRef(room),
+    transfer: logRef(transfer),
+    revision: transfer.revision,
+  }
+}
+
 function publishState(
   io: RoomServer,
   transfer: Transfer,
@@ -39,6 +50,7 @@ function publishState(
 export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
+  log('transfer.queued', transferContext(transfer))
   publishState(io, transfer, { status: 'accepted' })
 }
 
@@ -56,6 +68,7 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     if (session.phase !== 'queued') continue
     slots--
     session.phase = 'active'
+    log('transfer.started', transferContext(session))
     io.to(session.receiverId).emit('transfer_accepted', session.id)
     io.to(session.senderId).emit('transfer_accepted', session.id)
   }
@@ -65,13 +78,22 @@ export function finishTransfer(
   io: RoomServer,
   transfer: Transfer,
   result: TransferResult,
-  promote = true,
+  trigger:
+    'sender' | 'receiver' | 'sender_left' | 'receiver_left' | 'media_changed',
 ) {
   activeTransfers.delete(transfer.id)
+  log(result.status === 'failed' ? 'transfer.failed' : 'transfer.ended', {
+    ...transferContext(transfer),
+    phase: transfer.phase,
+    status: result.status,
+    trigger,
+  })
   publishState(io, transfer, result)
   io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)
   io.to(transfer.receiverId).emit('transfer_ended', transfer.id, result)
-  if (promote) promoteTransfers(io, transfer.roomId)
+  // Bulk cancellation and departures release all affected slots together.
+  if (trigger === 'sender' || trigger === 'receiver')
+    promoteTransfers(io, transfer.roomId)
 }
 
 export function endTransferOnLeave(
@@ -88,7 +110,7 @@ export function endTransferOnLeave(
         io,
         transfer,
         { status: 'failed', reason: '对方已离开房间，请重新分享' },
-        false,
+        transfer.senderId === socketId ? 'sender_left' : 'receiver_left',
       )
   }
   promoteTransfers(io, roomId)
@@ -97,6 +119,6 @@ export function endTransferOnLeave(
 export function invalidateTransfers(io: RoomServer, roomId: string) {
   for (const transfer of activeTransfers.values()) {
     if (transfer.roomId === roomId)
-      finishTransfer(io, transfer, { status: 'cancelled' }, false)
+      finishTransfer(io, transfer, { status: 'cancelled' }, 'media_changed')
   }
 }

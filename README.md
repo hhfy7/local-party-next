@@ -21,6 +21,8 @@ pnpm dev
 
 本机在根目录执行 `TAG=local docker compose up -d --build --wait`，打开 [放映室](http://localhost:3000/local-party/)。一个 Node.js 进程提供前端页面和房间服务，应用文件只有 `app.cjs` 和 `public/`。推送到 `master` 并通过检查后，服务器拉取同一提交再构建镜像。原双容器环境先按[首次切换说明](docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)操作。
 
+用 `docker compose logs --tail 100 -f local-party` 查看服务端日志。默认每份 10 MiB，保留 3 份。按房间查故障、调整级别和轮转大小见[服务端日志](docs/DEPLOYMENT_GUIDE.md#服务端日志)。
+
 ## 使用
 
 1. 首页默认「创建房间」，填昵称即可创建。需要房间名或 4 位数字密码时展开选填项。朋友可以打开邀请链接，也可以在「加入房间」粘贴本站邀请链接或输入 5 位房间号。房间号不区分大小写。无密码房的链接在房间关闭前有效。密码房的链接可免密加入 3 分钟，过期后在原页面补填密码。
