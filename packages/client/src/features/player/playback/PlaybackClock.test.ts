@@ -5,6 +5,7 @@ import { PlaybackClock } from './PlaybackClock'
 const snapshot: PlaybackSnapshot = {
   revision: 1,
   sequence: 3,
+  lastSeek: null,
   kind: 'play',
   state: 'playing',
   timestamp: 2,

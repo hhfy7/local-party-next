@@ -174,6 +174,105 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
   }
 })
 
+test('手机首帧时长晚到、普通播放受限，房主前后跳转仍能自动同步哔哩哔哩', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    await Promise.all([serveVideo(page), serveVideo(guest)])
+    await new RoomHelper(guest).joinRoom(url, '手机', true)
+    await guest.evaluate(() => {
+      const proto = HTMLMediaElement.prototype
+      const play = proto.play
+      proto.play = function () {
+        return this.muted
+          ? play.call(this)
+          : Promise.reject(new DOMException('Policy', 'NotAllowedError'))
+      }
+      const duration = Object.getOwnPropertyDescriptor(proto, 'duration')!
+      Object.defineProperty(proto, 'duration', {
+        ...duration,
+        get() {
+          return 0
+        },
+      })
+      document.addEventListener(
+        'canplay',
+        event => {
+          const video = event.target as HTMLVideoElement
+          // The native decoder is ready before the browser exposes the duration.
+          setTimeout(() => {
+            Object.defineProperty(proto, 'duration', duration)
+            video.dispatchEvent(new Event('durationchange'))
+          }, 100)
+        },
+        { capture: true, once: true },
+      )
+      document.addEventListener(
+        'loadeddata',
+        e => e.stopImmediatePropagation(),
+        true,
+      )
+    })
+    await identify(page)
+    await page.getByRole('button', { name: '放入房间' }).click()
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await expect(guest.locator('[data-frame-ready="true"]')).toBeVisible()
+    const video = guest.locator('video')
+    const timeline = guest.getByRole('progressbar', { name: '播放进度' })
+    const box = (await timeline.boundingBox())!
+    await timeline.tap({ position: { x: box.width * 0.8, y: box.height / 2 } })
+    await expect(video).toHaveJSProperty('currentTime', 0)
+    await expect(
+      guest.getByRole('button', { name: '等待房主播放' }),
+    ).toBeDisabled()
+    const hostSlider = page.getByRole('slider', { name: '播放进度' })
+    const bar = (await hostSlider.boundingBox())!
+    await hostSlider.click({
+      position: { x: bar.width * 0.3, y: bar.height / 2 },
+    })
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeCloseTo(9, 0)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(guest.getByRole('button', { name: /追赶房主/ })).toHaveCount(0)
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveJSProperty('muted', true)
+    await guest.getByRole('button', { name: '开启声音' }).tap()
+    await expect(video).toHaveJSProperty('muted', false)
+    await guest.getByRole('button', { name: '暂停', exact: true }).tap()
+    const member = page.getByRole('article', { name: '手机' })
+    await expect(member).toContainText('临时暂停')
+    await page.getByRole('button', { name: '前进 10 秒' }).click()
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(18)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(member).toContainText('临时暂停')
+    await page.getByRole('button', { name: '暂停', exact: true }).click()
+    await expect(page.getByText('暂停了视频', { exact: true })).toBeVisible()
+    await expect(page.getByRole('article', { name: '房主用户' })).toContainText(
+      '房间已暂停',
+    )
+    await expect(member).toContainText('临时暂停')
+    await guest.getByRole('button', { name: '播放', exact: true }).tap()
+    await expect(member).toContainText('跟随房主')
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(
+      guest.getByRole('button', { name: '等待房主播放' }),
+    ).toBeDisabled()
+  } finally {
+    await guest.close()
+  }
+})
+
 test('只有出错端刷新一次，失败可手动重试并恢复最新房间进度', async ({
   page,
   browser,
@@ -248,7 +347,7 @@ test('手机候场与换片共用选片流程，真实换片清空字幕并回�
   await expect(page.locator('video track')).toHaveCount(0)
 })
 
-test('双端首播失败只换一次地址，已脱离成员在确认换分 P 后回到房间', async ({
+test('双端首播失败只换一次地址，确认换分 P 后清除临时暂停', async ({
   page,
   browser,
 }) => {
@@ -271,10 +370,9 @@ test('双端首播失败只换一次地址，已脱离成员在确认换分 P �
     expect(requests[0].size).toBe(2)
     expect(requests[1]).toEqual(requests[0])
     const other = guest.locator('video')
-    await other.evaluate((v: HTMLVideoElement) => {
-      v.currentTime = 7
-    })
-    await expect(guest.getByRole('button', { name: /追赶房主/ })).toBeVisible()
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    await guest.getByRole('button', { name: '暂停', exact: true }).click()
+    await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
     await page.getByRole('button', { name: '换片' }).click()
     await identify(page)
     await page.getByRole('button', { name: /P2 · 第二集/ }).click()
@@ -282,7 +380,10 @@ test('双端首播失败只换一次地址，已脱离成员在确认换分 P �
     await expect(other).toHaveAttribute('src', /bilivideo\.com\/102\//)
     await expect(page.getByText('2/2 可播放')).toBeVisible()
     await expect(other).toHaveJSProperty('currentTime', 0)
-    await expect(guest.getByRole('button', { name: /追赶房主/ })).toHaveCount(0)
+    await expect(guest.getByText(/临时暂停 ·/)).toHaveCount(0)
+    await expect(page.getByRole('article', { name: '成员丙' })).toContainText(
+      '跟随房主',
+    )
   } finally {
     await guest.close()
   }
@@ -417,16 +518,28 @@ test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交
     await other.evaluate((v: HTMLVideoElement) => {
       v.currentTime = 9
     })
-    const catchUp = guest.getByRole('button', { name: '追赶房主', exact: true })
-    await expect(catchUp).toBeVisible()
+    await expect(other).toHaveJSProperty('currentTime', 4)
     await expect(main).toHaveJSProperty('currentTime', 4)
+    await main.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(other).toHaveJSProperty('paused', false)
+    await other.evaluate((v: HTMLVideoElement) => v.pause())
+    await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
     await main.evaluate((v: HTMLVideoElement) => {
       v.currentTime = 13
     })
     await expect(guest.getByText(/跳转到了 00:13/).last()).toBeVisible()
-    await expect(other).toHaveJSProperty('currentTime', 9)
-    await catchUp.click()
-    await expect(other).toHaveJSProperty('currentTime', 13)
+    await expect
+      .poll(() => other.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeCloseTo(13, 0)
+    await expect(other).toHaveJSProperty('paused', true)
+    await expect
+      .poll(() => main.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(15)
+    await other.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(guest.getByText('正在跟随房主')).toBeVisible()
+    await expect
+      .poll(() => other.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(15)
     await selectYouTube(page, true)
     await expect(guest.getByText('正在跟随房主')).toBeVisible()
     await expect(other).toHaveJSProperty('currentTime', 0)

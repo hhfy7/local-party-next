@@ -32,6 +32,10 @@ export class StreamRecovery {
     return this.status !== null
   }
 
+  get needsFrame() {
+    return this.readySocket !== this.socket.id
+  }
+
   dispose() {
     this.disposed = true
     clearTimeout(this.loading)
@@ -62,7 +66,7 @@ export class StreamRecovery {
       !this.current() ||
       this.suspended ||
       this.video.readyState < 2 ||
-      this.readySocket === this.socket.id
+      !this.needsFrame
     )
       return
     this.readySocket = this.socket.id

@@ -20,6 +20,42 @@ import type {
 const file = { fileName: 'film.mp4', fileSize: 10, fileHash: 'a'.repeat(64) }
 
 describe('房间领域状态', () => {
+  it('跳转目标不随播放、心跳和延迟补偿前进，换片后清空', () => {
+    const room = buildMockRoom()
+    resetMedia(room, { kind: 'file', file })
+    const command = {
+      revision: room.media.revision,
+      state: 'playing' as const,
+      timestamp: 34,
+      rate: 1,
+    }
+    const seek = recordPlayback(room, {
+      ...command,
+      kind: 'seek',
+      capturedAt: Date.now() - 500,
+    })
+    expect(seek?.timestamp).toBeGreaterThan(34)
+    expect(
+      recordPlayback(room, {
+        ...command,
+        timestamp: 39,
+        kind: 'heartbeat',
+        afterSequence: 1,
+      }),
+    ).toMatchObject({ sequence: 2, lastSeek: { sequence: 1, timestamp: 34 } })
+    expect(snapshotMedia(room).playback?.lastSeek).toEqual({
+      sequence: 1,
+      timestamp: 34,
+    })
+    expect(
+      recordPlayback(room, { ...command, timestamp: 3, kind: 'seek' }),
+    ).toMatchObject({
+      sequence: 3,
+      lastSeek: { sequence: 3, timestamp: 3 },
+    })
+    resetMedia(room, { kind: 'file', file })
+    expect(room.media.playback?.lastSeek).toBeNull()
+  })
   it('换片增加版本，清除字幕，旧版本的播放命令不能改变新片', () => {
     const room = buildMockRoom()
     resetMedia(room, { kind: 'file', file })
@@ -171,7 +207,7 @@ it('P1-10 只补偿播放中的有效采样，忽略迟到心跳和上行私有�
   }
 })
 
-it('P1-08 同片不保证可播，本地观看仍匹配；仅房主失败冻结进度，后续心跳不能解冻', () => {
+it('P1-08 同片不保证可播，临时暂停仍匹配；仅房主失败冻结进度，后续心跳不能解冻', () => {
   const room = buildMockRoom({
     hostId: 'a',
     users: [buildMockUser({ id: 'a' }), buildMockUser({ id: 'b' })],
@@ -196,13 +232,13 @@ it('P1-08 同片不保证可播，本地观看仍匹配；仅房主失败冻结�
   updateDevice(room, host, ready)
   updateDevice(room, guest, { matched: true, revision, status: 'loading' })
   expect(canPlay(guest, room.media)).toBe(false)
-  guest.followState = 'local'
+  guest.followState = 'paused'
   updateDevice(room, guest, ready)
   expect(canPlay(guest, room.media)).toBe(true)
   recordPlayback(room, command)
   expect(updateDevice(room, guest, failed)).toBeNull()
   expect(isMatched(guest, room.media)).toBe(true)
-  expect(guest.followState).toBe('local')
+  expect(guest.followState).toBe('paused')
   expect(room.media.playback?.state).toBe('playing')
   expect(updateDevice(room, host, failed)?.state).toBe('waiting')
   const frozen = snapshotMedia(room)

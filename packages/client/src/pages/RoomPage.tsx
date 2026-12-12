@@ -372,6 +372,12 @@ const ActiveRoom = memo(function ActiveRoom({
             </StageFrame>
             {hasVideo && !requiredVideo && (
               <VideoActions
+                key={onlineKey ?? videoUrl}
+                playback={
+                  videoUrl && !streamStatus
+                    ? { videoRef, followState, triggerResync }
+                    : undefined
+                }
                 file={fileObject}
                 canShare={canShare}
                 received={isP2PVideo}

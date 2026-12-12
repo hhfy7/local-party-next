@@ -202,14 +202,14 @@ it('向上翻阅时新消息不强制滚到底部，重新接近底部后继续�
   expect(log.scrollTop).toBe(500)
 })
 
-it('P1-08 成员本地观看仍可播放，出错后撤销可播，未匹配独立显示', () => {
+it('P1-08 成员临时暂停仍可播放，出错后撤销可播，未匹配独立显示', () => {
   const file = { fileName: 'video', fileHash: 'hash', fileSize: 123 }
   const host = { ...me, matchedRevision: 1, playbackStatus: 'ready' as const }
   const peer: User = {
     ...guest,
     matchedRevision: 1,
     playbackStatus: 'ready',
-    followState: 'local',
+    followState: 'paused',
   }
   useAppStore.setState({
     media: { ...emptyMedia(1), source: { kind: 'file', file } },
@@ -218,7 +218,7 @@ it('P1-08 成员本地观看仍可播放，出错后撤销可播，未匹配独�
   panel()
   const list = within(screen.getByRole('group', { name: '房间成员' }))
   expect(list.getByText('2/2 可播放')).toBeVisible()
-  expect(list.getByText('本地观看')).toBeVisible()
+  expect(list.getByText('临时暂停')).toBeVisible()
   act(() =>
     useAppStore.setState({
       users: [host, { ...peer, playbackStatus: 'failed' }],

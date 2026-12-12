@@ -15,6 +15,7 @@ interface Props {
   retryStream: () => void
   onError?: React.ReactEventHandler<HTMLVideoElement>
   followState: FollowState
+  triggerResync: () => void
 }
 type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 type Zone = 'left' | 'center' | 'right'
@@ -27,16 +28,21 @@ export const VideoPlayer = memo(function VideoPlayer({
   streamStatus,
   retryStream,
   followState,
+  triggerResync,
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
   const [frameReady, setFrameReady] = useState(false)
+  const checkFrame = (event: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (!frameReady && event.currentTarget.readyState >= 2) setFrameReady(true)
+  }
   const [fullscreen, setFullscreen] = useState(false)
   const [localRate, setLocalRate] = useState(1)
   const roomRate = useAppStore(s => s.media.playback?.rate ?? 1)
   const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
-  const rate = !isHost && followState === 'following' ? roomRate : localRate
+  const roomPlaying = useAppStore(s => s.media.playback?.state === 'playing')
+  const waitingForHost = !isHost && !roomPlaying && followState !== 'paused'
   const [feedback, setFeedback] = useState<{
     label: string
     key: number
@@ -104,6 +110,10 @@ export const VideoPlayer = memo(function VideoPlayer({
     if (!video) return
     const request = ++pendingPlay.current
     if (video.paused) {
+      if (!isHost) {
+        if (!waitingForHost) triggerResync()
+        return
+      }
       try {
         await video.play()
         if (pendingPlay.current === request) flash('▶')
@@ -154,7 +164,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       if (tap.current.zone === zone) {
         tap.current = null
         if (zone === 'center') void toggleFullscreen()
-        else skip(zone === 'right' ? 10 : -10)
+        else if (isHost) skip(zone === 'right' ? 10 : -10)
         return
       }
     }
@@ -173,7 +183,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       role="region"
       aria-label="视频播放器"
       tabIndex={0}
-      aria-keyshortcuts="Space ArrowLeft ArrowRight F"
+      aria-keyshortcuts={isHost ? 'Space ArrowLeft ArrowRight F' : 'Space F'}
       onKeyDown={event => {
         if (
           event.target !== event.currentTarget ||
@@ -203,12 +213,16 @@ export const VideoPlayer = memo(function VideoPlayer({
         src={src}
         className="h-full w-full object-contain"
         playsInline
-        preload="metadata"
-        onLoadedMetadata={event => {
-          event.currentTarget.preload = 'auto'
-        }}
+        webkit-playsinline="true"
+        x5-playsinline="true"
+        x5-video-player-type="h5-page"
+        preload="auto"
         onEmptied={() => setFrameReady(false)}
         onLoadedData={() => setFrameReady(true)}
+        onPlaying={checkFrame}
+        onSeeked={checkFrame}
+        onCanPlay={checkFrame}
+        onTimeUpdate={frameReady ? undefined : checkFrame}
         onError={onError}
       >
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
@@ -218,7 +232,11 @@ export const VideoPlayer = memo(function VideoPlayer({
         className="player-picture"
         aria-hidden="true"
         onClick={pictureClick}
-        title="单击播放或暂停 · 中央双击全屏 · 两侧双击跳过 10 秒"
+        title={
+          isHost
+            ? '单击播放或暂停 · 中央双击全屏 · 两侧双击跳过 10 秒'
+            : '单击暂停或恢复跟随 · 中央双击全屏'
+        }
       >
         {feedback && (
           <span key={feedback.key} className="player-feedback">
@@ -226,6 +244,11 @@ export const VideoPlayer = memo(function VideoPlayer({
           </span>
         )}
       </div>
+      {!isHost && followState === 'paused' && !streamStatus && (
+        <span role="status" className="playback-notice pointer-events-none">
+          临时暂停 · 点击播放跟上房主
+        </span>
+      )}
       {streamStatus && (
         <div
           role="status"
@@ -249,7 +272,9 @@ export const VideoPlayer = memo(function VideoPlayer({
       <PlayerControls
         playerRef={container}
         mediaRef={mediaRef}
-        rate={rate}
+        rate={isHost ? localRate : roomRate}
+        isHost={isHost}
+        waitingForHost={waitingForHost}
         fullscreen={fullscreen}
         onTogglePlay={togglePlay}
         status={

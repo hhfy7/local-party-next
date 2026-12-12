@@ -125,7 +125,8 @@ export function registerSyncHandlers(
       room.hostId === socket.id ||
       ![
         'following',
-        'local',
+        'paused',
+        'unsupportedRate',
         'blocked',
         'waiting',
         'offline',

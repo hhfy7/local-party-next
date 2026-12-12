@@ -9,7 +9,7 @@ function Player() {
   return (
     <div ref={player} role="region" tabIndex={0}>
       <video ref={media} />
-      <PlayerTimeline playerRef={player} mediaRef={media} />
+      <PlayerTimeline playerRef={player} mediaRef={media} canSeek />
     </div>
   )
 }

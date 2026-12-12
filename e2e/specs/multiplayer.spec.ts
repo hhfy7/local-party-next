@@ -102,7 +102,7 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
   }
 })
 
-test('1.75倍速稳定跟随十秒、无周期性硬 seek，主动本地观看不受房主控制', async ({
+test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更新成员的暂停画面', async ({
   browser,
 }) => {
   test.setTimeout(60_000)
@@ -166,23 +166,48 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，主动本地观看�
     }
     await hv.evaluate((v: HTMLVideoElement) => v.play())
     await expect(gv).toHaveJSProperty('paused', false)
-    await gv.evaluate((v: HTMLVideoElement) => {
-      v.pause()
-      v.currentTime = 4
-    })
-    const catchup = guest.page.getByRole('button', { name: /追赶房主/ })
-    await expect(catchup).toBeVisible()
-    await hv.evaluate((v: HTMLVideoElement) => {
-      v.currentTime = 12
-      v.playbackRate = 1.25
-    })
+    await guest.page.getByRole('button', { name: '暂停', exact: true }).click()
+    const paused = guest.page.getByText(/临时暂停 · 点击播放/)
+    await expect(paused).toBeVisible()
+    const held = await gv.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await expect(
+      guest.page.getByRole('progressbar', { name: '播放进度' }),
+    ).toBeVisible()
+    await expect(guest.page.getByLabel('播放速度')).toHaveCount(0)
+    await guest.page
+      .getByRole('region', { name: '视频播放器' })
+      .press('ArrowRight')
+    await host.page.getByLabel('播放速度').selectOption('1.25')
+    await expect(gv).toHaveJSProperty('playbackRate', 1.25)
     await expect(gv).toHaveJSProperty('paused', true)
-    await expect(gv).toHaveJSProperty('currentTime', 4)
-    await catchup.click()
-    await expect(gv).toHaveJSProperty('paused', false)
+    await expect(gv).toHaveJSProperty('currentTime', held)
+    const slider = host.page.getByRole('slider', { name: '播放进度' })
+    const box = (await slider.boundingBox())!
+    await host.page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2)
+    await host.page.mouse.down()
+    await host.page.mouse.move(
+      box.x + box.width * 0.4,
+      box.y + box.height / 2,
+      { steps: 6 },
+    )
+    await expect(paused).toBeVisible()
+    await host.page.mouse.up()
     await expect
       .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
-      .toBeGreaterThan(12)
+      .toBeCloseTo(12, 0)
+    const frame = await gv.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await expect
+      .poll(() => hv.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(frame + 1)
+    await expect(paused).toBeVisible()
+    await expect(gv).toHaveJSProperty('paused', true)
+    await expect(gv).toHaveJSProperty('currentTime', frame)
+    await guest.page.getByRole('button', { name: '播放', exact: true }).click()
+    await expect(gv).toHaveJSProperty('paused', false)
+    await expect(paused).toHaveCount(0)
+    await expect
+      .poll(() => gv.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(frame + 1)
   } finally {
     await Promise.all([host.page.close(), guest.page.close()])
   }
@@ -311,9 +336,43 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
     await host.page.locator('video').evaluate((v: HTMLVideoElement) => v.play())
     const firstVideo = first.page.locator('video')
     await expect(firstVideo).toHaveJSProperty('paused', false)
-    await firstVideo.evaluate((v: HTMLVideoElement) => v.pause())
+    const pause = first.page.getByRole('button', { name: '暂停', exact: true })
+    await pause.click()
     const card = host.page.getByRole('article', { name: '乙' })
-    await expect(card).toContainText('本地观看')
+    for (const peer of peers) {
+      await expect(
+        peer.page.getByRole('article', { name: '甲' }),
+      ).toContainText('播放中')
+      await expect(
+        peer.page.getByRole('article', { name: '乙' }),
+      ).toContainText('临时暂停')
+      await expect(peer.page.getByRole('log')).not.toContainText('暂停了视频')
+    }
+    const frozen = await firstVideo.evaluate(
+      (v: HTMLVideoElement) => v.currentTime,
+    )
+    const hv = host.page.locator('video')
+    await expect
+      .poll(() => hv.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(frozen + 1)
+    await expect(firstVideo).toHaveJSProperty('currentTime', frozen)
+    await first.page.getByRole('button', { name: '播放', exact: true }).click()
+    for (const peer of peers)
+      await expect(
+        peer.page.getByRole('article', { name: '乙' }),
+      ).toContainText('跟随房主')
+    await expect
+      .poll(async () => {
+        const [a, b] = await Promise.all(
+          [hv, firstVideo].map(video =>
+            video.evaluate((v: HTMLVideoElement) => v.currentTime),
+          ),
+        )
+        return Math.abs(a - b)
+      })
+      .toBeLessThan(0.25)
+    await pause.click()
+    await expect(card).toContainText('临时暂停')
     await expect(host.page.getByText('3/3 可播放')).toBeVisible()
     await firstVideo.evaluate(v => {
       Object.defineProperty(v, 'error', { value: { code: 3 } })

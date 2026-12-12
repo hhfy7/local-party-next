@@ -62,7 +62,7 @@ it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分�
         {
           ...guest,
           matchedRevision: 1,
-          followState: 'local',
+          followState: 'paused',
           playbackStatus: 'failed',
         },
       ],
@@ -101,6 +101,70 @@ it('接收者只可保存和操作本机文件，切到在线片不能改片或�
   rerender(<VideoActions {...props} file={null} canShare={false} />)
   expect(screen.getByRole('heading', { name: '点播' })).toBeVisible()
   expect(screen.queryByRole('button')).toBeNull()
+})
+it('浏览器阻止播放时可在画面外授权，恢复就绪后收起长时间加载提示', () => {
+  vi.useFakeTimers()
+  try {
+    const { props, rerender } = setup()
+    act(() =>
+      useAppStore.setState({
+        currentUser: guest,
+        media: {
+          ...emptyMedia(2),
+          source: {
+            kind: 'online',
+            player: 'native',
+            provider: { id: 'bilibili', name: '哔哩哔哩' },
+            videoId: 'BV1WJyFzvEzD',
+            title: '影片',
+            part: { id: 'p1', label: 'P1', durationSeconds: 275 },
+            stream: { version: 1, url: 'https://test.bilivideo.com/video.mp4' },
+          },
+          playback: {
+            revision: 2,
+            sequence: 1,
+            lastSeek: null,
+            state: 'playing',
+            kind: 'play',
+            timestamp: 0,
+            rate: 1,
+            sampledAt: Date.now(),
+          },
+        },
+      }),
+    )
+    const triggerResync = vi.fn()
+    const videoRef = { current: document.createElement('video') }
+    rerender(
+      <VideoActions
+        {...props}
+        file={null}
+        playback={{ videoRef, triggerResync, followState: 'blocked' }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '点击播放并追赶' }))
+    expect(triggerResync).toHaveBeenCalledOnce()
+    rerender(
+      <VideoActions
+        {...props}
+        file={null}
+        playback={{ videoRef, triggerResync, followState: 'following' }}
+      />,
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(15000)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('若手机已有画面')
+    act(() =>
+      useAppStore.setState({
+        currentUser: { ...guest, matchedRevision: 2, playbackStatus: 'ready' },
+      }),
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 it('拖入链接不截获原生行为，视频文件仅在松手时打开一次', () => {
   const drop = vi.fn()

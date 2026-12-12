@@ -99,7 +99,13 @@ export function observeLocalFile(
     // Applying the paused room position can lower readyState before the
     // queued loadeddata event runs. A seek does not erase a decoded frame.
     if (video?.error) decoded = false
-    else if (video && video.readyState >= 2) decoded = true
+    else if (
+      video &&
+      video.readyState >= 2 &&
+      Number.isFinite(video.duration) &&
+      video.duration > 0
+    )
+      decoded = true
     if (
       !matches &&
       !published &&
@@ -139,12 +145,18 @@ export function observeLocalFile(
     'durationchange',
     'seeked',
     'canplay',
+    'playing',
     'error',
   ]
+  const checkFrame = () => {
+    if (!decoded && video && video.readyState >= 2) refresh()
+  }
+  video?.addEventListener('timeupdate', checkFrame)
   for (const event of events) video?.addEventListener(event, refresh)
   refresh()
   return () => {
     unsubscribe()
+    video?.removeEventListener('timeupdate', checkFrame)
     for (const event of events) video?.removeEventListener(event, refresh)
   }
 }

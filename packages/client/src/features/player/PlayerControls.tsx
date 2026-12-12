@@ -7,6 +7,8 @@ type Props = {
   playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
   rate: number
+  isHost: boolean
+  waitingForHost: boolean
   fullscreen: boolean
   onTogglePlay: () => void
   status: string
@@ -17,12 +19,14 @@ function Tool({
   icon,
   label,
   pressed,
+  disabled,
   onClick,
   className,
 }: {
   icon: ComponentProps<typeof ControlIcon>['name']
   label: string
   pressed?: boolean
+  disabled?: boolean
   onClick: () => void
   className?: string
 }) {
@@ -33,6 +37,7 @@ function Tool({
       aria-label={label}
       title={label}
       aria-pressed={pressed}
+      disabled={disabled}
       onClick={onClick}
     >
       <ControlIcon name={icon} />
@@ -51,6 +56,8 @@ export function PlayerControls({
   playerRef,
   mediaRef,
   rate,
+  isHost,
+  waitingForHost,
   fullscreen,
   onTogglePlay,
   status,
@@ -107,31 +114,40 @@ export function PlayerControls({
   )
   return (
     <>
-      {paused && (
+      {paused && !waitingForHost && (
         <span className="player-play-mark" aria-hidden="true">
           <ControlIcon name="play" />
         </span>
       )}
       <div className="player-controls" role="group" aria-label="播放控制">
-        <PlayerTimeline playerRef={playerRef} mediaRef={mediaRef} />
+        <PlayerTimeline
+          playerRef={playerRef}
+          mediaRef={mediaRef}
+          canSeek={isHost}
+        />
         <div className="player-tools">
           <Tool
             icon={paused ? 'play' : 'pause'}
-            label={paused ? '播放' : '暂停'}
+            label={paused ? (waitingForHost ? '等待房主播放' : '播放') : '暂停'}
+            disabled={paused && waitingForHost}
             onClick={onTogglePlay}
           />
-          <Tool
-            className="player-skip"
-            icon="back"
-            label="后退 10 秒"
-            onClick={() => onSkip(-10)}
-          />
-          <Tool
-            className="player-skip"
-            icon="forward"
-            label="前进 10 秒"
-            onClick={() => onSkip(10)}
-          />
+          {isHost && (
+            <>
+              <Tool
+                className="player-skip"
+                icon="back"
+                label="后退 10 秒"
+                onClick={() => onSkip(-10)}
+              />
+              <Tool
+                className="player-skip"
+                icon="forward"
+                label="前进 10 秒"
+                onClick={() => onSkip(10)}
+              />
+            </>
+          )}
           <Tool
             icon={volume ? 'volume' : 'muted'}
             label={volume ? '静音' : '取消静音'}
@@ -159,21 +175,26 @@ export function PlayerControls({
           />
           <span className="player-spacer" />
           <span className="player-status">{status}</span>
-          <select
-            aria-label="播放速度"
-            title="播放速度"
-            value={rate}
-            onChange={event => {
-              const video = mediaRef.current
-              if (video) video.playbackRate = Number(event.currentTarget.value)
-            }}
-          >
-            {rates.map(speed => (
-              <option key={speed} value={speed}>
-                {Number(speed.toFixed(2))}×
-              </option>
-            ))}
-          </select>
+          {isHost ? (
+            <select
+              aria-label="播放速度"
+              title="播放速度"
+              value={rate}
+              onChange={event => {
+                const video = mediaRef.current
+                if (video)
+                  video.playbackRate = Number(event.currentTarget.value)
+              }}
+            >
+              {rates.map(speed => (
+                <option key={speed} value={speed}>
+                  {Number(speed.toFixed(2))}×
+                </option>
+              ))}
+            </select>
+          ) : (
+            rate !== 1 && <span className="px-1 text-xs">{rate}×</span>
+          )}
           {captions !== null && (
             <Tool
               className="player-captions"

@@ -585,7 +585,7 @@ it('A5 迟到的跟随状态和旧序号心跳不改变当前版本', () => {
   member.send('update_follow_state', { revision, status: 'following' })
   member.send('update_follow_state', {
     revision: revision - 1,
-    status: 'local',
+    status: 'paused',
   })
   expect(guest.followState).toBe('following')
   const command = { revision, state: 'playing', rate: 2, timestamp: 4 }

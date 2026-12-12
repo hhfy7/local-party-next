@@ -50,6 +50,15 @@ const tracks = Object.assign(new EventTarget(), {
   0: { mode: 'showing' },
 })
 beforeEach(() => {
+  useAppStore.setState({
+    hostId: 'host',
+    currentUser: {
+      id: 'host',
+      username: '房主',
+      clientId: 'member',
+      roomId: 'room',
+    },
+  })
   vi.useFakeTimers()
   vi.spyOn(HTMLMediaElement.prototype, 'textTracks', 'get').mockReturnValue(
     tracks as unknown as TextTrackList,
@@ -87,7 +96,7 @@ it('验证中的预览、已解码首帧和换址失败给出各自的入口，�
   renderState({
     isReading: false,
     streamStatus: 'refreshing',
-    followState: 'local',
+    followState: 'paused',
   })
   expect(screen.getByRole('status')).toHaveTextContent('正在重新获取播放地址')
   expect(screen.queryByRole('button', { name: /追赶/ })).toBeNull()
@@ -97,12 +106,16 @@ it('验证中的预览、已解码首帧和换址失败给出各自的入口，�
   expect(props.ref.current).toBe(video)
 })
 
-it('成员本地观看和被拦截时可追赶，等待时不误报脱离，误选文件隐藏旧画面', () => {
-  const { renderState, props } = mount({ followState: 'local' })
-  fireEvent.click(button('本地观看 · 追赶房主'))
-  renderState({ followState: 'blocked' })
-  fireEvent.click(button('点击播放并追赶'))
-  expect(props.triggerResync).toHaveBeenCalledTimes(2)
+it('临时暂停后点播放恢复跟随，等待时不误报暂停，误选文件隐藏旧画面', () => {
+  useAppStore.setState({ hostId: 'other' })
+  const { renderState, props, play } = mount({ followState: 'paused' })
+  expect(screen.getByRole('status')).toHaveTextContent('临时暂停')
+  expect(screen.getByRole('progressbar', { name: '播放进度' })).toBeVisible()
+  expect(screen.queryByLabelText('播放速度')).toBeNull()
+  expect(screen.queryByRole('button', { name: /10 秒|追赶/ })).toBeNull()
+  fireEvent.click(button('播放'))
+  expect(play).not.toHaveBeenCalled()
+  expect(props.triggerResync).toHaveBeenCalledOnce()
   renderState({ followState: 'waiting' })
   expect(screen.getByRole('status')).toHaveTextContent('缓冲等待')
   expect(screen.queryByRole('button', { name: /追赶/ })).toBeNull()

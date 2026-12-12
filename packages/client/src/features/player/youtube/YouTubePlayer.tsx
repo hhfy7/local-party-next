@@ -182,10 +182,10 @@ function playbackNotice(
         message: '需要手动播放',
         followAction: playing ? '点击播放并追赶' : '开启跟随',
       }
-    case 'local':
-      return { message: '本地观看', followAction: '追赶房主' }
+    case 'paused':
+      return { message: '临时暂停 · 点击播放跟上房主' }
     case 'unsupportedRate':
-      return { message: '此设备不支持房主的倍速', followAction: '追赶房主' }
+      return { message: '此设备不支持房主的倍速', followAction: '重试' }
     default:
       return { message: '正在跟随房主' }
   }

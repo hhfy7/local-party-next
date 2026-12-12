@@ -40,6 +40,7 @@ export function leaveRoom(
       ...previousMedia,
       playback: {
         ...previousMedia.playback,
+        kind: 'waiting',
         state: 'waiting',
         sequence: previousMedia.playback.sequence + 1,
       },
@@ -88,6 +89,7 @@ export function promoteHost(io: RoomServer, current: RoomState) {
         ...current.media.playback,
         revision,
         sequence: 0,
+        lastSeek: null,
         state: 'paused',
         kind: 'restore',
         sampledAt: Date.now(),

@@ -132,6 +132,27 @@ it('P1-08 接收后首次定位与 loadeddata 重叠，定位结束后按真实�
     duration: 100,
   })
 })
+it('手机本地视频首帧时长暂为零，时间更新拿到实际时长后只补报一次', () => {
+  const { video, socket, intent } = setup()
+  useAppStore.setState({ media: { ...emptyMedia(3), source: target } })
+  Object.defineProperty(video, 'duration', { value: 0, writable: true })
+  stop = observeLocalFile(video, file, intent)
+  expect(socket.emit).toHaveBeenLastCalledWith('report_file_match', {
+    revision: 3,
+    matched: true,
+    status: 'loading',
+  })
+  Object.assign(video, { duration: 275 })
+  video.dispatchEvent(new Event('timeupdate'))
+  video.dispatchEvent(new Event('timeupdate'))
+  expect(socket.emit).toHaveBeenCalledTimes(2)
+  expect(socket.emit).toHaveBeenLastCalledWith('report_file_match', {
+    revision: 3,
+    matched: true,
+    status: 'ready',
+    duration: 275,
+  })
+})
 it('P1-08 已解码后定位暂时降低 readyState，不能撤销可播或重复上报', () => {
   const { video, socket, intent } = setup()
   useAppStore.setState({ media: { ...emptyMedia(3), source: target } })

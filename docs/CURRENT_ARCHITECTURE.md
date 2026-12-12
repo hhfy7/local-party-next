@@ -22,23 +22,24 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 ## 房间、身份与媒体
 
 - [roomRequests](../packages/client/src/features/room/roomRequests.ts) 在 Zustand 内管理进入意图、连接、请求和恢复。页面只注册访问和消费结果。同一房号的不同场次以 instanceId 隔离。成功回执是唯一的快照提交入口，离开立即撤销自动恢复。[roomAdmission](../packages/server/src/state/roomAdmission.ts) 负责身份、席位、快照，[publicUser](../packages/server/src/state/publicUser.ts) 统一筛选公开字段。服务端在分配前预确认，最终确认未到会回收席位。断线前已写入的新凭据可用于恢复空缺的本人席位，不能替代已确认的新连接。
-- [localMedia](../packages/client/src/features/player/localMedia.ts) 把房主主动选片时的权限绑定到该次选择。验证后复核连接、发起人、场次、角色和版本。成员文件只在本机比较，不传名称、大小或摘要。匹配决定邀请资格，当前版本匹配并可解码才计入“可播放”和优先移交。跟随、手动授权、本地观看与缓冲独立表达。
+- [localMedia](../packages/client/src/features/player/localMedia.ts) 把房主主动选片时的权限绑定到该次选择。验证后复核连接、发起人、场次、角色和版本。成员文件只在本机比较，不传名称、大小或摘要。匹配决定邀请资格，当前版本匹配并可解码才计入“可播放”和优先移交。跟随、手动授权、临时暂停与缓冲独立表达。
 
 - 房间含房主容量为 7 人，房主可单独候场。浏览器标识 `clientId` 是稳定成员身份；当前 `User.id` 对应 Socket 连接，重连会改变。恢复凭据验证通过才能替换同一成员的连接。聊天作者使用稳定成员标识，而非连接 ID；历史昵称保留发送时的值。建房、加入、改名都先去首尾空白，按同一长度上限规范化昵称。超长输入保留前 12 个 UTF-16 码元，避免截断代理对；空名拒绝。
 - 服务端用连接→房间索引定位成员。房主短断后保留 5 秒恢复期，主动退出立即移交；优先选当前片匹配且设备可播的在线成员，保留影片与字幕并开启新 revision，否则等待新房主选片，空房间保留 5 分钟。后端重启会结束所有房间。
 - 房间媒体快照包含本地或在线影片身份、递增媒体 revision、当前播放快照及字幕。每个有效播放更新由服务端分配递增 sequence。换片清除字幕、从零秒暂停；不同 revision 或旧序号的指令不改变当前电影。
 - 文件选择后立即创建本地预览；Worker 增量计算完整文件 SHA-256。只有身份验证完成且房主文件一致后才参与房间同步、分享或字幕提交。取消/替换文件终止旧 Worker，禁止旧结果回写。成员匹配错误时显示所需文件，旧视频暂停。首次定位可能与首帧事件重叠，定位完成及可播放事件也会核对解码状态。已有首帧的影片在定位或短暂缓冲时保留可播资格，解码错误则撤销。
-- 播放控制走原生媒体事件。成员根据单调时钟和连接往返时间估算目标，微小漂移保持原速度，小漂移轻微调速，大漂移跳转；离散 seek 立即发送。点按时间轴直接定位；拖动只预览时间，松手时双方立即定位同一目标，保留播放或暂停状态。成员解码目标帧期间心跳不重复定位。房主跳转后连续一个同步周期仍缺少数据，房间才进入缓冲等待。画面单击播放或暂停，中央双击或 F 切换全屏，两侧双击和控制栏按钮前后跳 10 秒，方向键每步预览 5 秒，长按和拖动都在松开时提交一次；Esc 或失焦取消预览。远程播放与暂停事件分别按队列计数识别；异步播放请求在新暂停或会话切换后失效，浏览器的暂时中止不误报为播放权限不足。成员主动暂停、拖动或调速进入本地观看，任何房主命令不覆盖此状态；主动追赶使用最新快照。基础倍速、等待、结束、掉线恢复及成员跟随状态独立表达。
+- 播放控制走原生媒体事件。成员根据单调时钟和连接往返时间估算目标，微小漂移保持原速度，小漂移轻微调速，大漂移跳转；离散 seek 立即发送。房主点按时间轴直接定位，拖动只预览时间，松手后定位。成员只读进度。成员解码目标帧期间心跳不重复定位。房主跳转后连续一个同步周期仍缺少数据，房间才进入缓冲等待。画面单击播放或暂停，中央双击或 F 切换全屏，房主可通过两侧双击和控制栏按钮前后跳 10 秒，方向键每步预览 5 秒，长按和拖动都在松开时提交一次；Esc 或失焦取消预览。远程播放与暂停事件分别按队列计数识别；异步播放请求在新暂停或会话切换后失效，浏览器的暂时中止不误报为播放权限不足。
+- 成员临时暂停时，播放器在本机记住暂停位置，向房间报告 `paused`。新的房主跳转仅更新该位置，普通心跳、房主开播和调速都不会解除临时暂停。换址或短断重连时，通过快照的 `lastSeek` 识别错过的跳转，取房主当时指定的目标，避免把之后的播放时间算入暂停画面。点播放恢复跟随，按房间最新进度、倍速和播放状态执行。换片或房主移交开启新版本，清除旧暂停点。
 - 支持 WebVTT、SRT 和 ASS。上传方读取 UTF-8 或带 BOM 的 UTF-16。ASS 导入对白、时间、硬换行及基本对齐，忽略字体、绘图、定位动画及卡拉 OK 特效。SRT 和 ASS 在上传方转换为浏览器原生 WebVTT。提交前逐段校验时间、UTF-8 字节数和原生解析条数，损坏时保留旧轨，时间行错误显示行号。显示字幕时，控制栏为原生字幕预留独立空间，控制栏隐藏后恢复完整画面。字幕作为媒体快照的一部分同步，包括晚加入和重连。只在匹配影片上创建字幕 track，换片及卸载释放旧 URL。
 
 ## 播放器和会话身份
 
-- 两种播放器共用 [FollowPolicy](../packages/client/src/features/player/playback/syncPolicy.ts) 解释过期快照、应用与纠偏、脱离、等待和追赶。[PlaybackClock](../packages/client/src/features/player/playback/PlaybackClock.ts) 用低延迟样本估算上下行时间，心跳绑定最新序号。原生播放器起播时相差不超过 250 毫秒可用原帧起播，按一个心跳周期调速，最多偏离基础速度 4%。常规播放相差不足 200 毫秒不会触发调速，已开始的调速在差距缩至 50 毫秒以内时结束。显式跳转单独执行。YouTube 层依据缓冲期间实际媒体位移和平台倍速处理，避免把停顿当成手动跳转。
+- 两种播放器共用 [FollowPolicy](../packages/client/src/features/player/playback/syncPolicy.ts) 解释过期快照、应用与纠偏、临时暂停、等待和恢复。[PlaybackClock](../packages/client/src/features/player/playback/PlaybackClock.ts) 用低延迟样本估算上下行时间，心跳绑定最新序号。原生播放器起播时相差不超过 250 毫秒可用原帧起播，按一个心跳周期调速，最多偏离基础速度 4%。常规播放相差不足 200 毫秒不会触发调速，已开始的调速在差距缩至 50 毫秒以内时结束。显式跳转单独执行。YouTube 层依据缓冲期间实际媒体位移和平台倍速处理，避免把停顿当成手动跳转。
 
-- [PlaybackController](../packages/client/src/features/player/playback/PlaybackController.ts) 负责订阅和卸载、发送心跳、判断缓冲并分派原生媒体事件。[HostPlayback](../packages/client/src/features/player/playback/HostPlayback.ts) 区分首次进入、房主重连和成员接任。接任期间等待新 revision，恢复定位和播放完成后只发一次状态。[FollowerPlayback](../packages/client/src/features/player/playback/FollowerPlayback.ts) 处理命令去重、漂移修正与本地脱离，区分同步命令触发的浏览器事件和成员操作。两个角色模块均不访问 Socket 或全局状态。
+- [PlaybackController](../packages/client/src/features/player/playback/PlaybackController.ts) 负责订阅和卸载、发送心跳、判断缓冲并分派原生媒体事件。[HostPlayback](../packages/client/src/features/player/playback/HostPlayback.ts) 区分首次进入、房主重连和成员接任。接任期间等待新 revision，恢复定位和播放完成后只发一次状态。[FollowerPlayback](../packages/client/src/features/player/playback/FollowerPlayback.ts) 处理命令去重、漂移修正与临时暂停，区分同步命令触发的浏览器事件和成员操作。两个角色模块均不访问 Socket 或全局状态。
 - [在线会话标识](../packages/shared/src/types.ts) 由房间内的 revision、平台 ID、视频 ID 和分集 ID 共同确定。播放器挂载、字幕、资源清理和异步换址使用同一标识。相同会话收到新的快照对象时，更新标题和字幕，保留本机可用地址。即使重放相同分集，新 revision 也会让上一次播放的事件和换址结果失效。
 - [YouTubePlayer](../packages/client/src/features/player/youtube/YouTubePlayer.tsx) 只在确认 YouTube 影片后挂载。加载官方脚本前清除地址栏的邀请令牌。组件按会话标识和本机重试次数重建，切换时释放计时器、订阅和 iframe。房主用平台控件操作，成员在本次进房首次跟随时主动开启。脚本启动播放前检查页面可见且播放器露出超过一半。错误只影响当前设备，房主播放中失败会冻结房间进度。
-- [YouTubePlayback](../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。成员通过共用的 [targetTime](../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员独立操作后可再次追赶。
+- [YouTubePlayback](../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。成员通过共用的 [targetTime](../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员临时暂停时保留暂停画面，点击播放恢复跟随。成员通过官方控件跳转或调速时按跟随状态纠正。设备不支持房主倍速时暂停并提示。
 
 ## 在线选片和地址恢复
 
@@ -46,8 +47,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 - 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../packages/client/src/features/player/useSourcePicker.ts) 将选片草稿限定在当前房主与影片版本，处理非编辑区域的粘贴。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 对每条连接按平台独立限制识别与确认次数，将候选绑定到本次入房成员，五分钟过期、离房或换片时释放，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
 - [哔哩哔哩解析器](../packages/server/src/sources/bilibili.ts) 只从哔哩哔哩视频详情页链接提取编号和分 P，由固定的 `view` 接口获得片名、分集、aid 和 CID。确认时才请求 `playurl`，只接受单段 MP4（含 `mp4720` 等带分辨率的格式标记）和受信 CDN 的 HTTPS 地址。房间持有本集解析函数，刷新无需反复获取分集。无账号凭据、视频代理、转码或定时续签。
 - [YouTube 解析器](../packages/server/src/sources/youtube.ts) 仅在识别 YouTube 链接时读取服务端密钥，未配置则立即返回「暂不支持 YouTube 播放」，不发起外部请求。密钥无效或配额用尽也只向房主返回同一提示。配置后按规范化的视频 ID 查询 [videos.list](https://developers.google.com/youtube/data/reference/rest/v3/videos/list)。核对公开性、嵌入许可、直播状态、年龄标记、[儿童向标记](https://developers.google.com/youtube/data/guides/made_for_kids_status)和时长。每片只有一个分集 `main`。服务端只传视频身份和元数据，官方播放器自行处理媒体、广告和字幕。平台仍可能在某个地区或设备上拒绝播放。
-- 原生播放器解码首帧后、YouTube 进入播放且取得有效时长后，按 revision 报告就绪，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令和成员追赶复用本地片的协议。仅原生播放器支持外部字幕。在线片不进入 WebRTC 分享。
-- [StreamRecovery](../packages/client/src/features/player/playback/StreamRecovery.ts) 单独管理临时地址版本。服务端合并同一房间、同一 revision 和同一失败版本的刷新，已有更新版本时直接返回。只有失败端替换 `src`，其他端保留可用地址。取址最多 12 秒，新地址等待首帧另计 15 秒。换址期间屏蔽浏览器产生的暂停、跳转和倍速事件。首帧就绪后，跟随成员应用最新快照，已脱离成员恢复个人状态，房主从等待位置恢复原播放意图。新地址连续出错时停止自动请求并提供重试。签名 URL 不进入聊天记录、本地存储或诊断日志。
+- 原生播放器取得可解码的当前帧和有效正时长后报告就绪。首次加载事件不完整时，在定位完成、开始播放或时间更新时复查。浏览器推迟加载元数据时，跟随成员先响应开播，能定位后应用最新快照。有声播放被拦截时只尝试一次静音播放，仍被拒绝则等待成员点击授权。YouTube 进入播放且取得有效时长后才上报。就绪按 revision 隔离，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令和成员追赶复用本地片的协议。仅原生播放器支持外部字幕。在线片不进入 WebRTC 分享。
+- [StreamRecovery](../packages/client/src/features/player/playback/StreamRecovery.ts) 单独管理临时地址版本。服务端合并同一房间、同一 revision 和同一失败版本的刷新，已有更新版本时直接返回。只有失败端替换 `src`，其他端保留可用地址。取址最多 12 秒，新地址等待首帧另计 15 秒。换址期间屏蔽浏览器产生的暂停、跳转和倍速事件。首帧就绪后，跟随成员应用最新快照，临时暂停的成员恢复暂停画面，房主从等待位置恢复原播放意图。新地址连续出错时停止自动请求并提供重试。签名 URL 不进入聊天记录、本地存储或诊断日志。
 
 ## 文件传输与资源生命周期
 

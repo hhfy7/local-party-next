@@ -87,6 +87,7 @@
 }
 .player-tools button,
 .player-tools select,
+.player-controls [role='progressbar'],
 .player-controls input {
   pointer-events: auto;
 }
@@ -102,7 +103,11 @@
   color: inherit;
   font-size: 12px;
 }
-.player-tools button:hover,
+.player-tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.player-tools button:enabled:hover,
 .player-tools select:hover {
   background: #ffffff26;
 }
@@ -156,7 +161,8 @@
   color: #b0b1a8;
   font-style: normal;
 }
-.player-timeline input {
+.player-timeline input,
+.player-timeline [role='progressbar'] {
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -168,6 +174,8 @@
       #ffffff59 var(--progress)
     )
     left center / 100% 3px no-repeat;
+}
+.player-timeline input {
   cursor: pointer;
   touch-action: none;
 }

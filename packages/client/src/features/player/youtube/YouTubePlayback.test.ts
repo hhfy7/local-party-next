@@ -123,10 +123,9 @@ describe('YouTube 房间控制', () => {
     expect(player.time).toBe(5)
     player.time = 30
     sync.sample()
-    expect(status).toHaveBeenLastCalledWith('local')
+    expect(status).toHaveBeenLastCalledWith('following')
+    expect(player.time).toBe(5)
     update({ kind: 'seek', timestamp: 20 })
-    expect(player.time).toBe(30)
-    sync.catchUp()
     expect(player.time).toBe(20)
     expect(commands()).toEqual([])
   })
@@ -167,7 +166,7 @@ describe('YouTube 房间控制', () => {
     expect(status).toHaveBeenLastCalledWith('following')
     expect(player.state).not.toBe(1)
   })
-  it('已跟随成员自行暂停只影响本机，重连后保留本地观看', () => {
+  it('成员暂停只影响本机，重连保留暂停，点播放自动跟上房主', () => {
     const { sync, player, update, status, commands } = setup(false, {
       state: 'playing',
     })
@@ -179,8 +178,15 @@ describe('YouTube 房间控制', () => {
     expect(status).toHaveBeenLastCalledWith('offline')
     useAppStore.setState({ connected: true })
     update({ kind: 'heartbeat', timestamp: 6 })
-    expect(status).toHaveBeenLastCalledWith('local')
+    expect(status).toHaveBeenLastCalledWith('paused')
     expect(player.time).toBe(0)
+    player.time = 21
+    sync.sample()
+    expect(player.time).toBe(0)
+    player.state = 1
+    sync.sample()
+    expect(player.time).toBe(6)
+    expect(status).toHaveBeenLastCalledWith('following')
     expect(commands()).toEqual([])
   })
   it('重新进入的房主从保存的位置预载，不允许相关视频接管房间', () => {
@@ -241,7 +247,7 @@ describe('P1-09 缓冲与主动操作', () => {
       expect(player.time).toBe(45)
     },
   )
-  it.each(['跳转', '调速'])('成员缓冲期间主动%s后保留本地观看', action => {
+  it.each(['跳转', '调速'])('成员缓冲期间主动%s后回到房间时间线', action => {
     const { player, sync, update, status } = setup(false, { state: 'playing' })
     sync.catchUp()
     sync.sample()
@@ -252,11 +258,13 @@ describe('P1-09 缓冲与主动操作', () => {
     else player.rate = 1.5
     player.state = 1
     sync.sample()
+    expect(player.rate).toBe(1)
+    expect(player.time).toBe(1)
     update({ kind: 'seek', timestamp: 45 })
-    expect(status).toHaveBeenLastCalledWith('local')
-    expect(player.time).not.toBe(45)
+    expect(status).toHaveBeenLastCalledWith('following')
+    expect(player.time).toBe(45)
   })
-  it('后台恢复不把停摆时间误判为本地跳转，主动脱离仍然保留', () => {
+  it('后台恢复不误判为暂停，主动跳转也会回到房间进度', () => {
     const { player, sync, update, status } = setup(false, { state: 'playing' })
     sync.catchUp()
     sync.sample()
@@ -270,8 +278,8 @@ describe('P1-09 缓冲与主动操作', () => {
     sync.sample()
     document.dispatchEvent(new Event('visibilitychange'))
     update({ kind: 'seek', timestamp: 22 })
-    expect(status).toHaveBeenLastCalledWith('local')
-    expect(player.time).toBe(7)
+    expect(status).toHaveBeenLastCalledWith('following')
+    expect(player.time).toBe(22)
   })
   it('房主恢复解码不会把缓冲误判为 seek', () => {
     const { player, sync, commands } = setup(true)
@@ -286,7 +294,7 @@ describe('P1-09 缓冲与主动操作', () => {
   })
 })
 
-it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、脱离和追赶', () => {
+it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、临时暂停和恢复', () => {
   const { player, sync, status, update } = setup()
   const video = document.createElement('video')
   const native = new FollowerPlayback(video, vi.fn())
@@ -308,19 +316,27 @@ it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、脱�
   step({ sequence: 3, kind: 'restore', state: 'playing', timestamp: 14 })
   step({ sequence: 2, kind: 'seek', timestamp: 6 })
   expect(player.time).toBe(14)
-  player.time = video.currentTime = 34
-  native.onSeeking()
+  player.state = 2
+  video.pause()
+  native.onPause()
   sync.sample()
-  step({ sequence: 4, kind: 'seek', timestamp: 40 })
-  expect(player.time).toBe(34)
-  expect(native.state).toBe('local')
-  const { playback } = useAppStore.getState().media
-  if (!playback) throw Error('缺少媒体')
-  native.catchUp(playback, playback.timestamp)
-  sync.catchUp()
+  // The stale seek above was rejected, not part of the server's timeline.
+  step({ sequence: 4, kind: 'heartbeat', timestamp: 40, lastSeek: null })
+  expect(player.time).toBe(14)
+  expect(native.state).toBe('paused')
+  step({ sequence: 5, kind: 'seek', timestamp: 40 })
   expect(player.time).toBe(video.currentTime)
   expect(player.time).toBe(40)
-  expect(status).toHaveBeenLastCalledWith('following')
+  expect(status).toHaveBeenLastCalledWith('paused')
+  expect(player.state).toBe(2)
+  expect(video.paused).toBe(true)
+  step({ sequence: 6, kind: 'heartbeat', timestamp: 48 })
+  expect(player.time).toBe(40)
+  step({ sequence: 7, kind: 'seek', timestamp: 3, rate: 1.5 })
+  expect(player.time).toBe(3)
+  expect(player.rate).toBe(1.5)
+  expect(native.state).toBe('paused')
+  expect(player.state).toBe(2)
 })
 
 it('P1-09 房主恢复前台重报进度，不将中断采样误记作主动播放或跳转', () => {

@@ -1,5 +1,11 @@
 export type FollowState =
-  'following' | 'local' | 'blocked' | 'waiting' | 'offline' | 'unmatched'
+  | 'following'
+  | 'paused'
+  | 'blocked'
+  | 'waiting'
+  | 'offline'
+  | 'unmatched'
+  | 'unsupportedRate'
 
 export interface User {
   id: string
@@ -180,6 +186,8 @@ export interface PlaybackCommand extends PlaybackState {
 
 export interface PlaybackSnapshot extends PlaybackState {
   sequence: number
+  /** The requested frame stays fixed while the playing clock advances. */
+  lastSeek: { sequence: number; timestamp: number } | null
   sampledAt: number
 }
 
