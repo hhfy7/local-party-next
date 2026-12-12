@@ -184,7 +184,7 @@ export class FileReceiver {
   private acknowledged = 0
   firstChunk?: number
   committing = false
-  committed = false
+  savedToDevice = false
 
   private constructor(
     private info: TransferFileInfo,
@@ -306,15 +306,17 @@ export class FileReceiver {
     let file: File
     try {
       file = await this.sink.finish(() => {
-        this.committed = true
+        this.savedToDevice = true
       })
     } catch (error) {
       throw storageError(error)
     } finally {
       this.committing = false
     }
-    if (file.size !== this.info.size)
-      throw new Error('临时文件写入不完整，请检查接收设备空间后重新分享')
+    if (file.size !== this.info.size) {
+      this.savedToDevice = false
+      throw new Error('文件写入不完整，请检查接收设备空间后重新分享')
+    }
     this.handedOff = true
     return {
       file,
