@@ -20,7 +20,7 @@ afterEach(() => {
   emitWithAck.mockReset()
 })
 
-it('输入仅发出最后一条识别请求，迟到的错误不会覆盖新预览', async () => {
+it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆盖哔哩哔哩预览', async () => {
   vi.useFakeTimers()
   let finishFirst!: (value: unknown) => void
   const first = new Promise(resolve => {
@@ -50,7 +50,7 @@ it('输入仅发出最后一条识别请求，迟到的错误不会覆盖新预�
     act(async () => {
       await vi.advanceTimersByTimeAsync(350)
     })
-  edit(link)
+  edit('https://youtu.be/M7lc1UVf-VE')
   await settle()
   edit(link + '?p=3')
   edit(link + '?p=2')
@@ -58,7 +58,9 @@ it('输入仅发出最后一条识别请求，迟到的错误不会覆盖新预�
   expect(emitWithAck).toHaveBeenCalledTimes(2)
   expect(emitWithAck).toHaveBeenLastCalledWith('identify_video', link + '?p=2')
   expect(screen.getByText('新影片')).toBeVisible()
-  await act(async () => finishFirst({ success: false, error: '选片已失效' }))
+  await act(async () =>
+    finishFirst({ success: false, error: '暂不支持 YouTube 播放' }),
+  )
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.getByText('新影片')).toBeVisible()
 })

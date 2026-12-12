@@ -264,6 +264,11 @@ export function SourcePicker({
               setError('')
             }}
           />
+          {candidate.provider.id === 'youtube' && (
+            <p className="text-muted text-xs">
+              使用 YouTube 官方播放器和字幕，成员需能访问 YouTube 并点击跟随。
+            </p>
+          )}
           <div className="source-confirm">
             <span>
               {replacing
@@ -314,7 +319,7 @@ export function SourcePicker({
               ? '正在连接…'
               : checking
                 ? '正在获取影片信息…'
-                : '目前支持' + videoSiteNames + '公开视频'}
+                : '可粘贴' + videoSiteNames + '公开视频链接'}
             {error && (
               <button
                 type="submit"

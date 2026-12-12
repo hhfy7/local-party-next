@@ -59,6 +59,20 @@ try {
   await expect(
     member.getByText('生产 Socket 正常', { exact: true }),
   ).toBeVisible()
+  if (server) {
+    // The in-process production build must work without platform credentials.
+    delete process.env.YOUTUBE_API_KEY
+    const youtubeRequests = []
+    host.on('request', req => {
+      if (/youtube|ytimg/.test(req.url())) youtubeRequests.push(req.url())
+    })
+    await host.getByRole('button', { name: '粘贴视频链接' }).click()
+    await host.getByLabel('视频链接').fill('https://youtu.be/M7lc1UVf-VE')
+    await expect(host.getByRole('alert')).toContainText('暂不支持 YouTube 播放')
+    await expect(host.locator('iframe')).toHaveCount(0)
+    await expect(member.getByRole('alert')).toHaveCount(0)
+    assert.deepEqual(youtubeRequests, [])
+  }
   const build = await host.evaluate(() => window.getAppVersion())
   if (process.env.SMOKE_COMMIT) {
     assert.equal(build.commitHash, process.env.SMOKE_COMMIT)
@@ -71,6 +85,7 @@ try {
         base,
         assets: assets.length,
         roomJoin: true,
+        ...(server && { youtubeWithoutKey: true }),
         chat: true,
         deepRouteReload: true,
         build,

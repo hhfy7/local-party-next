@@ -191,7 +191,13 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const identity = useAppStore(
     useShallow(s => playbackIdentity(s.media, fileIdentity)),
   )
-  const videoUrl = online?.stream.url ?? localUrl
+  const onlineKey = useAppStore(s => onlineSessionKey(s.media))
+  const hasVideo = !!online || !!localUrl
+  const videoUrl = online
+    ? online.player === 'native'
+      ? online.stream.url
+      : null
+    : localUrl
   const { followState, triggerResync, streamStatus, retryStream } =
     useVideoSync(videoRef, localUrl, identity)
   const { subtitle, handleUploadSubtitle, removeSubtitle } =
@@ -264,7 +270,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     setSharing(true)
   }, [fileObject, canShare, users, openChat])
   const requestPick = () => {
-    if (p2p.actions.hasActive() || (isHost && videoUrl)) setConfirmation('pick')
+    if (p2p.actions.hasActive() || (isHost && hasVideo)) setConfirmation('pick')
     else void pickFile()
   }
   const requestLeave = () => {
@@ -278,6 +284,8 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     (file: File) => {
       const name = file.name.toLowerCase()
       if (subtitleFormat(name)) {
+        if (online?.player === 'youtube')
+          return toast.error('请在 YouTube 播放器中选择字幕')
         void handleUploadSubtitle(file)
       } else if (
         file.type.startsWith('video/') ||
@@ -285,7 +293,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       ) {
         if (online && !isHost) return toast.error('只有房主可以更换在线影片')
         closePicker()
-        if (p2p.actions.hasActive() || (isHost && videoUrl)) {
+        if (p2p.actions.hasActive() || (isHost && hasVideo)) {
           setDroppedFile(file)
           setConfirmation('drop')
         } else void setVideoFile(file)
@@ -297,7 +305,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       p2p.actions,
       online,
       isHost,
-      videoUrl,
+      hasVideo,
       closePicker,
     ],
   )
@@ -327,7 +335,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
               <VideoStage
                 ref={videoRef}
                 videoUrl={videoUrl}
-                onlineKey={identity?.kind === 'online' ? identity.key : null}
+                onlineKey={onlineKey}
+                youtubeId={
+                  online?.player === 'youtube' ? online.videoId : undefined
+                }
                 streamStatus={streamStatus}
                 retryStream={retryStream}
                 requiredVideo={requiredVideo}
@@ -361,7 +372,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
                 />
               )}
             </StageFrame>
-            {videoUrl && !requiredVideo && (
+            {hasVideo && !requiredVideo && (
               <VideoActions
                 file={fileObject}
                 canShare={canShare}

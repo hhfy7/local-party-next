@@ -42,6 +42,7 @@ export function VideoActions({
           !activeShareFor(s.messages, peer.clientId),
       ),
   )
+  const allowSubtitles = host && online?.player !== 'youtube'
   const title = online?.title ?? file?.name
   return (
     <section aria-label="视频操作" className="media-tools">
@@ -55,14 +56,14 @@ export function VideoActions({
             : file && '本地视频 · ' + formatFileSize(file.size)}
         </p>
       </div>
-      {host && (
+      {allowSubtitles && (
         <SubtitlePicker
           name={subtitleName}
           onSelect={onSubtitle}
           disabled={!online && !canShare}
         />
       )}
-      {host && subtitleName && (
+      {allowSubtitles && subtitleName && (
         <button
           className="media-tool"
           title="移除字幕"

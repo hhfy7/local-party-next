@@ -7,7 +7,7 @@ const cdn = 'https://test.bilivideo.com/**'
 const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
 
 test.beforeEach(async ({ page }) => {
-  await page.route('https://i0.hdslb.com/**', route =>
+  await page.route('https://{i0.hdslb.com,i.ytimg.com}/**', route =>
     route.fulfill({
       path: 'packages/client/src/assets/stills/afterglow.webp',
       contentType: 'image/webp',
@@ -94,7 +94,7 @@ test('只接受完整视频链接，分享参数在发往房间前移除', async
   await page.getByRole('button', { name: '粘贴视频链接' }).click()
   const field = page.getByLabel('视频链接')
   await field.fill('BV1PnnK61E6r')
-  await expect(page.getByRole('alert')).toContainText('完整的哔哩哔哩视频链接')
+  await expect(page.getByRole('alert')).toContainText('完整的视频链接')
   expect(requests).toHaveLength(0)
   await identify(
     page,
@@ -283,6 +283,235 @@ test('双端首播失败只换一次地址，已脱离成员在确认换分 P �
     await expect(page.getByText('2/2 就绪')).toBeVisible()
     await expect(other).toHaveJSProperty('currentTime', 0)
     await expect(guest.getByRole('button', { name: /追赶房主/ })).toHaveCount(0)
+  } finally {
+    await guest.close()
+  }
+})
+
+const ytApi = 'https://www.youtube.com/iframe_api'
+const ytLink = 'https://youtu.be/M7lc1UVf-VE?si=discard&t=3'
+async function youtube(page: Page) {
+  await page.route(ytApi, route =>
+    route.fulfill({
+      path: 'e2e/fixtures/youtube-player.js',
+      contentType: 'application/javascript',
+    }),
+  )
+  await page.route('**/youtube-fixture.mp4', route => serveRange(route))
+  return page.frameLocator('.youtube-viewport iframe').locator('video')
+}
+
+async function selectYouTube(page: Page, replace = false) {
+  if (replace) await page.getByRole('button', { name: '更换视频' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByLabel('视频链接').fill(ytLink)
+  await expect(page.getByText('YouTube · 00:30')).toBeVisible()
+  await expect(page.locator('.source-cover img')).toHaveAttribute(
+    'src',
+    'https://i.ytimg.com/vi/M7lc1UVf-VE/mqdefault.jpg',
+  )
+  await expect(page.getByText(/使用 YouTube 官方播放器/)).toBeVisible()
+  await page
+    .getByRole('button', { name: replace ? '确认换片' : '放入房间' })
+    .click()
+  await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+}
+
+test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续同步并可再次选片', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await browser.newPage()
+  try {
+    const external: string[] = []
+    for (const viewer of [page, guest]) {
+      viewer.on('request', req => {
+        if (/youtube|ytimg/.test(req.url())) external.push(req.url())
+      })
+      await serveVideo(viewer)
+    }
+    await new RoomHelper(guest).joinRoom(url, '成员甲')
+    await identify(page)
+    await page.getByRole('button', { name: '放入房间' }).click()
+    await expect(page.getByText('2/2 就绪')).toBeVisible()
+    const main = page.locator('video')
+    const other = guest.locator('video')
+    const src = await main.getAttribute('src')
+    await main.evaluate(async (video: HTMLVideoElement) => {
+      video.currentTime = 2
+      await video.play()
+    })
+    await expect(other).toHaveJSProperty('paused', false)
+    await page.getByRole('button', { name: '更换视频' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    const error = page.getByRole('alert')
+    for (const id of ['BadKey00001', 'OverQuota01', 'RateLimit01']) {
+      await page.getByLabel('视频链接').fill('https://youtu.be/' + id)
+      await expect(error).toContainText('暂不支持 YouTube 播放')
+      await expect(error).toBeInViewport()
+      await expect(page.getByRole('button', { name: '确认换片' })).toHaveCount(
+        0,
+      )
+      await expect(guest.getByRole('alert')).toHaveCount(0)
+      for (const video of [main, other]) {
+        await expect(video).toHaveAttribute('src', src!)
+        await expect(video).toHaveJSProperty('paused', false)
+      }
+    }
+    expect(external).toEqual([])
+    expect(
+      await other.evaluate((v: HTMLVideoElement) => v.currentTime),
+    ).toBeGreaterThan(2)
+    await identify(page, link + '/?p=2')
+    await expect(error).toHaveCount(0)
+    await page.getByRole('button', { name: '确认换片' }).click()
+    await expect(other).toHaveAttribute('src', /bilivideo\.com\/102\//)
+    await expect(page.getByText('2/2 就绪')).toBeVisible()
+  } finally {
+    await guest.close()
+  }
+})
+
+test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交', async ({
+  page,
+  browser,
+}) => {
+  const host = new RoomHelper(page)
+  const { url } = await host.createRoom('房主用户')
+  const guest = await browser.newPage()
+  try {
+    const main = await youtube(page)
+    const other = await youtube(guest)
+    await new RoomHelper(guest).joinRoom(url, '成员甲')
+    await selectYouTube(page)
+    await expect(page.getByLabel('选择字幕文件')).toHaveCount(0)
+    await expect(guest.getByRole('button', { name: '更换视频' })).toHaveCount(0)
+    await expect(guest.getByRole('button', { name: '开启跟随' })).toBeVisible()
+    await main.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(guest.getByText('播放并追赶', { exact: true })).toBeVisible()
+    await expect(other).toHaveJSProperty('paused', true)
+    await guest.getByRole('button', { name: '播放并追赶' }).click()
+    await expect(other).toHaveJSProperty('paused', false)
+    await expect(page.getByText('2/2 就绪')).toBeVisible()
+    await main.evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 16
+    })
+    await expect
+      .poll(() => other.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(15)
+    await main.evaluate((v: HTMLVideoElement) => {
+      v.pause()
+      v.currentTime = 3
+      v.playbackRate = 1.5
+    })
+    await expect(other).toHaveJSProperty('paused', true)
+    await expect(other).toHaveJSProperty('currentTime', 3)
+    await expect(other).toHaveJSProperty('playbackRate', 1.5)
+    for (const time of [21, 4]) {
+      await main.evaluate((v: HTMLVideoElement, t) => {
+        v.currentTime = t
+      }, time)
+      await expect(other).toHaveJSProperty('currentTime', time)
+    }
+    await other.evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 9
+    })
+    const catchUp = guest.getByRole('button', { name: '追赶房主', exact: true })
+    await expect(catchUp).toBeVisible()
+    await expect(main).toHaveJSProperty('currentTime', 4)
+    await main.evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 13
+    })
+    await expect(guest.getByText(/跳转到了 00:13/).last()).toBeVisible()
+    await expect(other).toHaveJSProperty('currentTime', 9)
+    await catchUp.click()
+    await expect(other).toHaveJSProperty('currentTime', 13)
+    await selectYouTube(page, true)
+    await expect(guest.getByText('正在跟随房主')).toBeVisible()
+    await expect(other).toHaveJSProperty('currentTime', 0)
+    await main.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(page.getByText('2/2 就绪')).toBeVisible()
+    await page.getByRole('button', { name: '离开房间' }).click()
+    await expect(guest.getByText(/房主控制 ·/)).toBeVisible()
+    await expect(other).toHaveJSProperty('paused', true)
+    await new RoomHelper(guest).injectVideoFile(file)
+    await expect(guest.locator('iframe')).toHaveCount(0)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入播放器', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 750 })
+  await new RoomHelper(page).createRoom('房主用户')
+  const main = await youtube(page)
+  await serveVideo(page)
+  await selectYouTube(page)
+  const iframe = page.locator('.youtube-viewport iframe')
+  await expect(iframe).toBeInViewport()
+  expect((await iframe.boundingBox())?.height).toBeGreaterThanOrEqual(200)
+  await main.evaluate(v => {
+    setTimeout(() => v.dispatchEvent(new Event('fixture-error')), 50)
+  })
+  await expect(page.getByRole('alert')).toContainText('不允许在站外播放')
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+  await page.getByRole('button', { name: '更换视频' }).click()
+  await identify(page)
+  await page.getByRole('button', { name: '确认换片' }).click()
+  await expect(iframe).toHaveCount(0)
+  await expect(page.locator('video')).toHaveAttribute('src', /bilivideo.com/)
+})
+
+test('YouTube 脚本按需加载，网络错误可重试，晚加入成员能从当前进度追赶', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const main = await youtube(page)
+  let attempts = 0
+  await page.route(
+    ytApi,
+    route => {
+      attempts++
+      return route.abort()
+    },
+    { times: 1 },
+  )
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByLabel('视频链接').fill(ytLink)
+  await expect(page.getByText('YouTube · 00:30')).toBeVisible()
+  expect(attempts).toBe(0)
+  await page.getByRole('button', { name: '放入房间' }).click()
+  await expect(page.getByRole('alert')).toContainText('无法加载 YouTube')
+  expect(attempts).toBe(1)
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+  await main.evaluate(async (v: HTMLVideoElement) => {
+    v.currentTime = 10
+    await v.play()
+  })
+  await expect(page.getByText('1/1 就绪')).toBeVisible()
+  const guest = await browser.newPage()
+  try {
+    const other = await youtube(guest)
+    await new RoomHelper(guest).joinRoom(url, '成员乙')
+    await guest.getByRole('button', { name: '播放并追赶' }).click()
+    await expect(page.getByText('2/2 就绪')).toBeVisible()
+    await expect
+      .poll(() => other.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(10)
+    await main.evaluate((v: HTMLVideoElement) => v.pause())
+    await expect(other).toHaveJSProperty('paused', true)
+    const times = await Promise.all(
+      [main, other].map(video =>
+        video.evaluate((v: HTMLVideoElement) => v.currentTime),
+      ),
+    )
+    expect(Math.abs(times[0] - times[1])).toBeLessThan(0.5)
   } finally {
     await guest.close()
   }
