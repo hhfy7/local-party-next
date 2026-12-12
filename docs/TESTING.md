@@ -7,7 +7,7 @@
 | 命令                               | 验证                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、Oxlint、TypeScript、Shell 语法 |
-| `pnpm typecheck`                   | TypeScript 7 检查 shared、前端、前端构建配置、后端、单元测试和 E2E                                     |
+| `pnpm typecheck`                   | TypeScript 7 检查 shared、前后端、构建与测试配置、单元测试和 E2E                                      |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
 | `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
@@ -23,9 +23,17 @@
 
 只有两项均通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
 
+## 依赖维护
+
+[工作区配置](../pnpm-workspace.yaml)的 `catalog` 统一管理 TypeScript、Node 类型、Vite、Vitest 和覆盖率插件。Node 类型与 [.nvmrc](../.nvmrc) 的主版本保持一致，Vitest 和覆盖率插件一起升级。安装时检查 peer 依赖，遇到未批准的依赖构建脚本会失败。目前只有 esbuild 需要执行安装脚本。
+
+1. 运行 `pnpm -r outdated` 检查直接依赖，运行 `pnpm audit` 检查含间接依赖的已知安全公告。用 `pnpm -r why ws` 这样的命令定位具体引入路径。
+2. 优先在上游允许的版本范围内更新。新版本发布满 24 小时后才参与常规解析。检查 `pnpm-lock.yaml` 的实际变化，运行 `pnpm dedupe --check` 确认能否合并重复版本。多个主版本共存时先核对各自的上游约束。
+3. 用 `pnpm install --frozen-lockfile` 验证锁文件，复查 `pnpm audit`，然后执行 `pnpm verify`。改动测试工具时再跑 `pnpm test:coverage`。
+
 ## 静态检查与格式化
 
-[根配置](../tsconfig.json)统一开启 `strict`、未使用变量和参数检查、switch 穿透检查、返回路径检查、显式 `override`、索引访问检查和精确可选属性。测试继承同一套类型检查。数组取值先确认元素存在，长度固定的数据可用元组。协议中没有值的可选字段应省略，明确需要清空的内部状态使用包含 `undefined` 的类型。
+[根配置](../tsconfig.json)统一开启 `strict`、未使用变量和参数检查、switch 穿透检查、返回路径检查、显式 `override`、索引访问检查和精确可选属性。测试继承同一套类型检查。TypeScript 同时校验依赖的声明文件，服务端的 Vitest 配置也参与类型检查。数组取值先确认元素存在，长度固定的数据可用元组。协议中没有值的可选字段应省略，明确需要清空的内部状态使用包含 `undefined` 的类型。
 
 [Oxlint 配置](../.oxlintrc.json)显式列出原有的 JavaScript、TypeScript、React Hooks 和热更新检查。`oxlint-tsgolint` 提供 Promise 用法和 switch 分支完整性检查。React 事件属性允许异步回调，回调内部仍要处理异步任务。测试替身可使用显式 `any`。预期的格式由 [Prettier 配置](../.prettierrc)决定，运行 `pnpm format` 同时整理 Tailwind 类名。
 

@@ -34,13 +34,13 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
-    "@types/node": "^24.19.5",
+    "@types/node": "catalog:",
     "oxc-parser": "^0.162.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "typescript": "~7.0.2",
-    "vite": "~8.4.2"
+    "typescript": "catalog:",
+    "vite": "catalog:"
   }
 }

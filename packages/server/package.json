@@ -9,7 +9,7 @@
     "test:unit": "vitest",
     "test:unit:run": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "oxlint src && pnpm typecheck",
+    "lint": "oxlint . && pnpm typecheck",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -21,11 +21,11 @@
   "devDependencies": {
     "@types/compression": "^1.8.1",
     "@types/express": "^5.0.6",
-    "@types/node": "^24.19.5",
-    "@vitest/coverage-v8": "~5.1.2",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "esbuild": "0.28.2",
     "tsx": "^4.23.15",
-    "typescript": "~7.0.2",
-    "vitest": "~5.1.2"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
