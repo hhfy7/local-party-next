@@ -380,6 +380,24 @@ describe('播放快照和媒体控制', () => {
       }),
     )
   })
+  it('房主播放到片尾，先到的暂停事件不会在结束后补发暂停', () => {
+    const { video, socket } = setup(true)
+    socket.emit.mockClear()
+    video.paused = false
+    video.currentTime = video.duration
+    video.pause()
+    video.ended = true
+    video.dispatchEvent(new Event('ended'))
+    vi.advanceTimersByTime(100)
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'playback_command',
+      expect.objectContaining({
+        kind: 'ended',
+        state: 'ended',
+        timestamp: 100,
+      }),
+    )
+  })
   it('房主连接改变后重新发布已挂载视频的实际进度', () => {
     const { video, socket } = setup(true)
     socket.emit.mockClear()
@@ -425,9 +443,10 @@ describe('播放快照和媒体控制', () => {
     })
     expect(manual).toHaveBeenLastCalledWith('paused')
   })
-  it('接任房主时等待新媒体版本再发布本地播放状态', () => {
+  it('接任房主时等待新媒体版本，按快照暂停后只发布一次恢复', () => {
     const { video, socket } = setup()
     video.currentTime = 29
+    video.paused = false
     socket.emit.mockClear()
     useAppStore.setState({ hostId: self.id })
     video.dispatchEvent(new Event('ratechange'))
@@ -444,10 +463,45 @@ describe('播放快照和媒体控制', () => {
         subtitle: null,
       },
     })
-    expect(socket.emit).toHaveBeenCalledWith(
+    vi.advanceTimersByTime(100)
+    expect(video.paused).toBe(true)
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
       'playback_command',
-      expect.objectContaining({ revision: 2, kind: 'restore', timestamp: 29 }),
+      expect.objectContaining({
+        revision: 2,
+        kind: 'restore',
+        state: 'paused',
+        timestamp: 29,
+      }),
     )
+  })
+  it('接任时的播放请求在重连后才被拒绝，不会把新会话标记为受限', async () => {
+    const { video, socket, manual } = setup()
+    video.play.mockRejectedValueOnce(
+      new DOMException('blocked', 'NotAllowedError'),
+    )
+    useAppStore.setState({ hostId: self.id })
+    useAppStore.setState(s => ({
+      media: {
+        ...s.media,
+        revision: 2,
+        playback: snapshot(0, 'restore', 28, false, 2),
+      },
+    }))
+    expect(video.play).toHaveBeenCalledOnce()
+    useAppStore.setState({ connected: false })
+    socket.id = 'reconnected'
+    useAppStore.setState({
+      connected: true,
+      currentUser: { ...self, id: socket.id },
+      hostId: socket.id,
+    })
+    manual.mockClear()
+    socket.emit.mockClear()
+    await Promise.resolve()
+    video.dispatchEvent(new Event('seeked'))
+    expect(manual).toHaveBeenLastCalledWith('following')
+    expect(socket.emit).not.toHaveBeenCalled()
   })
   it('卸载取消所有计时器及订阅，不再发送命令', () => {
     const { video, socket, controller, update } = setup(true)
@@ -538,6 +592,77 @@ describe('在线影片换址', () => {
     success: true,
     stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
   }
+  it.each([4999, 5000])(
+    '新地址出帧后 %d 毫秒再次失败，只有稳定满 5 秒才可再次自动换址',
+    async ms => {
+      const { video, socket, streamStatus } = setup(false, online)
+      // 旧地址播放 4 秒后失效，剩余 1 秒的计时不能让新地址提前恢复重试。
+      video.readyState = 2
+      video.dispatchEvent(new Event('loadeddata'))
+      vi.advanceTimersByTime(4000)
+      video.readyState = 1
+      socket.emitWithAck.mockResolvedValueOnce(replacement)
+      video.dispatchEvent(new Event('error'))
+      await Promise.resolve()
+      video.dispatchEvent(new Event('loadedmetadata'))
+      vi.advanceTimersByTime(1000)
+      video.readyState = 2
+      video.dispatchEvent(new Event('loadeddata'))
+      vi.advanceTimersByTime(ms)
+      socket.emitWithAck.mockClear().mockResolvedValueOnce({
+        success: true,
+        stream: { version: 3, url: 'https://test.bilivideo.com/c.mp4' },
+      })
+      video.dispatchEvent(new Event('error'))
+      if (ms === 4999) {
+        expect(socket.emitWithAck).not.toHaveBeenCalled()
+        expect(streamStatus).toHaveBeenLastCalledWith('failed')
+      } else {
+        expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(
+          'refresh_stream',
+          {
+            revision: 1,
+            version: 2,
+          },
+        )
+        expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+      }
+    },
+  )
+  it('取址期间重复报错和点击重试只请求一次，新地址加载失败后取消等待', async () => {
+    const { video, socket, controller, streamStatus } = setup(false, online)
+    socket.emitWithAck.mockClear().mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    video.dispatchEvent(new Event('error'))
+    await controller.retryStream()
+    expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(
+      'refresh_stream',
+      {
+        revision: 1,
+        version: 1,
+      },
+    )
+    expect(video.src).toBe(replacement.stream.url)
+    video.dispatchEvent(new Event('error'))
+    expect(streamStatus).toHaveBeenLastCalledWith('failed')
+    vi.advanceTimersByTime(15000)
+    expect(streamStatus.mock.calls).toEqual([['refreshing'], ['failed']])
+  })
+  it.each(['成功', '失败'])(
+    '卸载后取址才%s，不写入地址或通知旧界面',
+    async result => {
+      const { video, socket, controller, streamStatus } = setup(false, online)
+      if (result === '成功')
+        socket.emitWithAck.mockResolvedValueOnce(replacement)
+      else socket.emitWithAck.mockRejectedValueOnce(new Error('timeout'))
+      video.dispatchEvent(new Event('error'))
+      controller.dispose()
+      await Promise.resolve()
+      expect(video.src).toBe('')
+      expect(streamStatus).toHaveBeenCalledExactlyOnceWith('refreshing')
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
   it.each(['seeked', 'playing', 'timeupdate'])(
     '首帧时长为零不误报，%s 时有有效画面补报一次',
     event => {
@@ -705,6 +830,41 @@ describe('在线影片换址', () => {
       expect.anything(),
     )
   })
+  it('房主丢失元数据后用快照换址，自动播放被拒时先报告暂停，点击后再开播', async () => {
+    const { video, socket, update, controller, manual } = setup(true, online)
+    video.readyState = 0
+    update({ ...snapshot(1, 'play', 24, false), rate: 1.5 })
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    const position = { revision: 1, timestamp: 24, rate: 1.5 }
+    expect(socket.emit).toHaveBeenCalledWith('playback_command', {
+      ...position,
+      kind: 'waiting',
+      state: 'waiting',
+    })
+    video.play.mockRejectedValueOnce(
+      new DOMException('blocked', 'NotAllowedError'),
+    )
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
+    video.dispatchEvent(new Event('seeked'))
+    await Promise.resolve()
+    expect(manual).toHaveBeenLastCalledWith('blocked')
+    expect(socket.emit).toHaveBeenLastCalledWith('playback_command', {
+      ...position,
+      kind: 'restore',
+      state: 'paused',
+    })
+    controller.resync()
+    await Promise.resolve()
+    expect(manual).toHaveBeenLastCalledWith('following')
+    expect(socket.emit).toHaveBeenLastCalledWith('playback_command', {
+      ...position,
+      kind: 'play',
+      state: 'playing',
+    })
+  })
   it('房主故障先等待，加载后恢复跳转目标、播放意图和倍速', async () => {
     const { video, socket } = setup(true, online)
     await video.play()
@@ -854,6 +1014,7 @@ it('P2-01 取址请求失败后可重试，卸载会取消媒体等待', async (
   })
   await controller.retryStream()
   controller.dispose()
+  expect(vi.getTimerCount()).toBe(0)
   vi.advanceTimersByTime(120000)
   expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
 })
