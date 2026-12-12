@@ -130,7 +130,13 @@ export function registerSourceHandlers(
     if (selecting || !allow(attempts)) return reply(busy)
     selecting = true
     try {
-      const url = await selected.resolve()
+      const playback =
+        selected.player === 'native'
+          ? {
+              player: selected.player,
+              stream: { version: 1, url: await selected.resolve() },
+            }
+          : { player: selected.player }
       if (
         currentRoom() !== room ||
         room.hostId !== socket.id ||
@@ -147,9 +153,10 @@ export function registerSourceHandlers(
         videoId,
         title,
         part: selected.part,
-        stream: { version: 1, url },
+        ...playback,
       })
-      room.stream = { resolve: selected.resolve, attempts: [] }
+      if (selected.player === 'native')
+        room.stream = { resolve: selected.resolve, attempts: [] }
       io.to(room.id).emit('media_updated', room.media)
       for (const user of room.users) io.to(room.id).emit('user_updated', user)
       reply({ success: true })
@@ -190,6 +197,7 @@ export function registerSourceHandlers(
       !room ||
       !session ||
       source?.kind !== 'online' ||
+      source.player !== 'native' ||
       data?.revision !== room.media.revision ||
       !Number.isSafeInteger(data.version) ||
       data.version < 1 ||

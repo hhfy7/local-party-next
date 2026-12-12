@@ -1338,3 +1338,32 @@
     padding: 0;
   }
 }
+
+/* The official embed needs at least 200 × 200. Keep room actions outside it. */
+.youtube-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: black;
+  color: white;
+  border-radius: 8px;
+}
+.youtube-viewport {
+  flex: 1;
+  min-width: 200px;
+  min-height: 200px;
+}
+.youtube-viewport > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+}
+@media (max-width: 767px) {
+  .room-body:not([data-mobile-panel='room']) .youtube-stage {
+    flex: none;
+    height: min(254px, 46dvh);
+  }
+}

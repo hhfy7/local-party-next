@@ -97,6 +97,7 @@ function setup() {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   for (const id of Object.keys(roomStore.getAllRooms()))
     roomStore.deleteRoom(id)
@@ -276,5 +277,145 @@ describe('在线选片权限与版本', () => {
     resetMedia(room, { kind: 'file', file: film })
     expect(await late).toMatchObject({ code: 'invalid_media' })
     expect(room.media.source?.kind).toBe('file')
+  })
+})
+
+describe('YouTube 官方播放器', () => {
+  const videoId = 'M7lc1UVf-VE'
+  const url = 'https://www.youtube.com/watch?v=' + videoId
+  const item = {
+    id: videoId,
+    snippet: { title: '点播', liveBroadcastContent: 'none' },
+    status: { privacyStatus: 'public', embeddable: true, madeForKids: false },
+    contentDetails: { duration: 'P1DT1H2M3S' },
+  }
+  it.each([
+    url + '&t=3&list=abc#hello',
+    'https://m.youtube.com/watch?v=' + videoId,
+    'https://youtu.be/' + videoId + '?si=secret',
+    'https://youtube.com/shorts/' + videoId,
+    'https://www.youtube.com/embed/' + videoId,
+  ])('仅保留单个视频 ID %s', input => {
+    const result = parseVideoLink(input)
+    if (!result.success) throw new Error(result.error)
+    expect(result.url.href).toBe(url)
+  })
+  it('拒绝域名仿冒、播放列表、无效编号和缺少的配置，不访问平台', async () => {
+    const { owner, fetch } = setup()
+    vi.stubEnv('YOUTUBE_API_KEY', '')
+    for (const input of [
+      'https://www.youtube.com.evil.org/watch?v=' + videoId,
+      'https://www.youtube.com/playlist?list=abc',
+      url + 'a',
+      'https://youtu.be/foo?v=' + videoId,
+      'https://youtube.com/@channel',
+      'https://www.youtube.com/watch?v=bad%2Fvideoid',
+    ])
+      expect(parseVideoLink(input).success).toBe(false)
+    expect(await owner.request('identify_video', url)).toMatchObject({
+      code: 'source_unavailable',
+      error: expect.stringContaining('密钥'),
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it.each([
+    { id: 'wrong' },
+    { status: { ...item.status, privacyStatus: 'private' } },
+    { status: { ...item.status, embeddable: false } },
+    { status: { ...item.status, madeForKids: true } },
+    { status: { ...item.status, madeForKids: undefined } },
+    { snippet: { ...item.snippet, liveBroadcastContent: 'live' } },
+    { snippet: { ...item.snippet, liveBroadcastContent: 'upcoming' } },
+    { contentDetails: { duration: 'PT0S' } },
+    {
+      contentDetails: {
+        ...item.contentDetails,
+        contentRating: { ytRating: 'ytAgeRestricted' },
+      },
+    },
+  ])('平台元数据不满足播放条件时保留原片 %j', async invalid => {
+    const { owner, fetch, room } = setup()
+    vi.stubEnv('YOUTUBE_API_KEY', 'fixture')
+    fetch.mockResolvedValueOnce(
+      Response.json({ items: [{ ...item, ...invalid }] }),
+    )
+    expect(await owner.request('identify_video', url)).toMatchObject({
+      success: false,
+    })
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
+  })
+  it('只由服务端查询元数据，不发布密钥、视频流或外部字幕，仍由房主控制', async () => {
+    const { owner, member, fetch, emit, room } = setup()
+    const secret = 'fixture-credential'
+    vi.stubEnv('YOUTUBE_API_KEY', secret)
+    expect(await member.request('identify_video', url)).toMatchObject({
+      code: 'forbidden',
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockResolvedValueOnce(new Response(secret, { status: 403 }))
+    const denied = await owner.request('identify_video', url)
+    expect(denied).toMatchObject({ code: 'source_unavailable' })
+    expect(JSON.stringify(denied)).not.toContain(secret)
+    fetch.mockResolvedValueOnce(Response.json({ items: [item] }))
+    const result = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      url + '&t=6',
+    )
+    if (!result.success) throw new Error(result.error)
+    expect(result.candidate.parts).toEqual([
+      { id: 'main', label: '点播', durationSeconds: 90123 },
+    ])
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^https:\/\/youtube\.googleapis\.com\/youtube\/v3\/videos\?id=M7lc1UVf-VE&/,
+      ),
+      expect.objectContaining({
+        headers: { 'X-Goog-Api-Key': secret },
+        redirect: 'error',
+      }),
+    )
+    expect(fetch.mock.calls[1][0]).not.toContain(secret)
+    expect(emit).not.toHaveBeenCalled()
+    const choice = {
+      candidateId: result.candidate.candidateId,
+      partId: 'main',
+      revision: room.media.revision,
+    }
+    expect(await owner.request('select_video', choice)).toEqual({
+      success: true,
+    })
+    const { revision } = room.media
+    expect(room.media.source).toMatchObject({
+      kind: 'online',
+      videoId,
+      player: 'youtube',
+    })
+    expect(room.media.source).not.toHaveProperty('stream')
+    expect(room.stream).toBeUndefined()
+    expect(
+      await owner.request('refresh_stream', { revision, version: 1 }),
+    ).toMatchObject({ code: 'invalid_media' })
+    expect(
+      await owner.request('sync_subtitle', {
+        revision,
+        subtitle: {
+          name: 'test.vtt',
+          content: 'WEBVTT\n00:01.000 --> 00:02.000\ntest',
+        },
+      }),
+    ).toMatchObject({ code: 'invalid_media' })
+    const seek = {
+      revision,
+      kind: 'seek',
+      timestamp: 37,
+      state: 'paused',
+      rate: 1.5,
+    }
+    member.send('playback_command', seek)
+    expect(room.media.playback?.timestamp).toBe(0)
+    owner.send('playback_command', seek)
+    expect(room.media.playback).toMatchObject(seek)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify([result, emit.mock.calls])).not.toContain(secret)
   })
 })

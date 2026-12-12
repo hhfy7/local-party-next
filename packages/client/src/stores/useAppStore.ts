@@ -36,7 +36,9 @@ interface AppState {
 function preserveStream(media: RoomMedia, previous: AppState) {
   if (
     media.source?.kind === 'online' &&
+    media.source.player === 'native' &&
     previous.media.source?.kind === 'online' &&
+    previous.media.source.player === 'native' &&
     onlineSessionKey(media) === onlineSessionKey(previous.media)
   )
     return {

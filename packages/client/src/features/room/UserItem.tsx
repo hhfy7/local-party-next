@@ -14,7 +14,11 @@ function status(
 ) {
   if (onlineRevision !== undefined) {
     if (user.onlinePlayback?.revision !== onlineRevision)
-      return { color: 'bg-attention', text: '加载中' }
+      return {
+        color: 'bg-attention',
+        text:
+          !isHost && user.followState === 'blocked' ? '等待手动播放' : '加载中',
+      }
     if (user.onlinePlayback.status === 'failed')
       return { color: 'bg-attention', text: '加载异常' }
   } else if (!user.fileHash) return { color: 'bg-disabled', text: '等待选择' }

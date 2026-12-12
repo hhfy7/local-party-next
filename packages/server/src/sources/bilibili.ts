@@ -114,6 +114,7 @@ export async function identifyBilibili(link: URL): Promise<VideoDetails> {
     partLabel: '分 P',
     selectedPartId: 'p' + selected.page,
     parts: pages.map(p => ({
+      player: 'native',
       part: {
         id: 'p' + p.page,
         label:

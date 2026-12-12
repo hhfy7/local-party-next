@@ -19,6 +19,7 @@ const self = { id: 'self', username: '我', clientId: 'member', roomId: 'room' }
 
 const online: OnlineVideo = {
   kind: 'online',
+  player: 'native',
   provider: { id: 'bilibili', name: '哔哩哔哩' },
   videoId: 'BV1B7411m7LV',
   title: '短片',

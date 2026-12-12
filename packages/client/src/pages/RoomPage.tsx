@@ -187,7 +187,12 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const identity = useAppStore(
     useShallow(s => playbackIdentity(s.media, fileIdentity)),
   )
-  const videoUrl = online?.stream.url ?? localUrl
+  const onlineKey = useAppStore(s => onlineSessionKey(s.media))
+  const videoUrl = online
+    ? online.player === 'native'
+      ? online.stream.url
+      : null
+    : localUrl
   const { followState, triggerResync, streamStatus, retryStream } =
     useVideoSync(videoRef, localUrl, identity)
   const { subtitle, handleUploadSubtitle, removeSubtitle } =
@@ -275,6 +280,8 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
     (file: File) => {
       const name = file.name.toLowerCase()
       if (subtitleFormat(name)) {
+        if (online?.player === 'youtube')
+          return toast.error('请在 YouTube 播放器中选择字幕')
         void handleUploadSubtitle(file)
       } else if (
         file.type.startsWith('video/') ||
@@ -341,7 +348,10 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             <VideoStage
               ref={videoRef}
               videoUrl={videoUrl}
-              onlineKey={identity?.kind === 'online' ? identity.key : null}
+              onlineKey={onlineKey}
+              youtubeId={
+                online?.player === 'youtube' ? online.videoId : undefined
+              }
               streamStatus={streamStatus}
               retryStream={retryStream}
               requiredVideo={requiredVideo}
@@ -424,7 +434,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             onTabChange={setTab}
             open={sidebarOpen}
             file={fileObject}
-            hasVideo={!!videoUrl}
+            hasVideo={!!videoUrl || !!online}
             canShare={canShare}
             received={isP2PVideo}
             subtitleName={subtitle?.name ?? null}

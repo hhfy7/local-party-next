@@ -34,7 +34,7 @@ try {
       .click()
     await page.waitForURL(/room\//)
   }
-  await host.getByLabel('哔哩哔哩视频链接').fill(link)
+  await host.getByLabel('视频链接').fill(link)
   await host.getByRole('button', { name: '识别', exact: true }).click()
   await host.getByRole('button', { name: '放入房间' }).click()
   await host.getByText('2/2 就绪').waitFor({ timeout: 60000 })
