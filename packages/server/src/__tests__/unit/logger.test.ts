@@ -6,6 +6,7 @@ import { registerRoomHandlers } from '../../socket/roomHandler'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
 import {
+  itemAt,
   createMockServer,
   createMockSocket,
   memoryWriter,
@@ -56,8 +57,10 @@ function setup() {
     },
     created,
   )
-  const { roomId, resumeToken, instanceId, requestId } =
-    created.mock.calls[0][0]
+  const { roomId, resumeToken, instanceId, requestId } = itemAt(
+    created.mock.calls,
+    0,
+  )[0]
   expect(records()).toEqual([])
   host.send('room_received', requestId, true)
   const guest = connect()

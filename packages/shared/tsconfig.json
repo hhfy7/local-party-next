@@ -7,9 +7,6 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "composite": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitReturns": true,
     "types": []
   }
 }

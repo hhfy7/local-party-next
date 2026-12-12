@@ -27,28 +27,11 @@ declare global {
   }
 
   interface FileSystemFileHandle {
-    kind: 'file'
-    name: string
-    getFile(): Promise<File>
-    createWritable(
-      options?: FileSystemCreateWritableOptions,
-    ): Promise<FileSystemWritableFileStream>
     queryPermission(options?: {
       mode: 'read' | 'readwrite'
     }): Promise<PermissionState>
     requestPermission(options?: {
       mode: 'read' | 'readwrite'
     }): Promise<PermissionState>
-  }
-
-  interface FileSystemWritableFileStream {
-    write(data: BufferSource | Blob | string): Promise<void>
-    close(): Promise<void>
-    seek(position: number): Promise<void>
-    truncate(size: number): Promise<void>
-  }
-
-  interface FileSystemCreateWritableOptions {
-    keepExistingData?: boolean
   }
 }

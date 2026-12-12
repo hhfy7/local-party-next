@@ -247,10 +247,8 @@ export const registerP2PHandlers = (
             result.failure && failureKinds.includes(result.failure)
               ? result.failure
               : 'unknown',
-          step:
-            result.step && transferSteps.includes(result.step)
-              ? result.step
-              : undefined,
+          ...(result.step &&
+            transferSteps.includes(result.step) && { step: result.step }),
           details: [
             typeof result.details === 'string'
               ? result.details.slice(0, 300)

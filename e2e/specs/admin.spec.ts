@@ -153,9 +153,12 @@ test('四人先入房观影，后台随后能按昵称定位单个缓冲成员�
   const movie = fileURLToPath(
     new URL('../test-assets/small-video.mp4', import.meta.url),
   )
-  const peers = await Promise.all(
-    [1, 2, 3, 4].map(async () => new RoomHelper(await browser.newPage())),
-  )
+  const peers = await Promise.all([
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+  ])
   try {
     const [host, guest] = peers
     const { url, roomId } = await host.createRoom('房主用户')
@@ -201,9 +204,12 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
 }) => {
   test.setTimeout(90000)
   const { path, cleanup } = await sizedVideo(132)
-  const peers = await Promise.all(
-    [1, 2, 3, 4].map(async () => new RoomHelper(await browser.newPage())),
-  )
+  const peers = await Promise.all([
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+  ])
   const [host, ...guests] = peers
   try {
     const { roomId, url } = await host.createRoom('房主用户')

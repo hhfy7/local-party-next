@@ -6,7 +6,8 @@
 
 | 命令                               | 验证                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、ESLint、TypeScript、Shell 语法 |
+| `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、Oxlint、TypeScript、Shell 语法 |
+| `pnpm typecheck`                   | TypeScript 7 检查 shared、前端、前端构建配置、后端、单元测试和 E2E                                     |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
 | `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
@@ -21,6 +22,14 @@
 - `p2p` 直接从源码启动测试服务，执行真实 P2P E2E。失败时上传 `playwright-results-p2p`。
 
 只有两项均通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
+
+## 静态检查与格式化
+
+[根配置](../tsconfig.json)统一开启 `strict`、未使用变量和参数检查、switch 穿透检查、返回路径检查、显式 `override`、索引访问检查和精确可选属性。测试继承同一套类型检查。数组取值先确认元素存在，长度固定的数据可用元组。协议中没有值的可选字段应省略，明确需要清空的内部状态使用包含 `undefined` 的类型。
+
+[Oxlint 配置](../.oxlintrc.json)显式列出原有的 JavaScript、TypeScript、React Hooks 和热更新检查。`oxlint-tsgolint` 提供 Promise 用法和 switch 分支完整性检查。React 事件属性允许异步回调，回调内部仍要处理异步任务。测试替身可使用显式 `any`。预期的格式由 [Prettier 配置](../.prettierrc)决定，运行 `pnpm format` 同时整理 Tailwind 类名。
+
+[协议检查脚本](../scripts/contracts.mjs)用 `oxc-parser` 解析 TS 和 TSX，交叉核对共享接口、两端的静态事件名和协议文档。新增事件时使用字符串字面量或无插值的模板字符串。解析错误会指出文件名，单独运行 `node --test scripts/check-contracts.test.mjs` 可验证检查逻辑。
 
 ## 本地后台调试
 

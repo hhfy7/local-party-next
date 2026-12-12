@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '../useAppStore'
 import {
   emptyMedia,
@@ -34,7 +34,8 @@ function joinRoom(media: RoomMedia = emptyMedia()) {
     kind: 'create',
     input: { username: user.username, roomName: '夜场放映' },
   })
-  const call = socket.emit.mock.calls[socket.emit.mock.calls.length - 1]
+  const call = socket.emit.mock.lastCall
+  assert.isDefined(call)
   const [, { requestId }, reply] = call
   const confirm = vi.fn()
   listeners.get('confirm_room')?.(requestId, confirm)
@@ -94,7 +95,7 @@ describe('房间 Socket 状态', () => {
     const peer = { ...user, id: 'peer' }
     listeners.get('user_joined')?.(peer)
     listeners.get('user_updated')?.({ ...peer, matchedRevision: 5 })
-    expect(useAppStore.getState().users[1].matchedRevision).toBe(5)
+    expect(useAppStore.getState().users[1]?.matchedRevision).toBe(5)
     listeners.get('host_updated')?.(peer.id)
     expect(useAppStore.getState().hostId).toBe(peer.id)
     listeners.get('user_left')?.(peer.id)
@@ -185,7 +186,7 @@ describe('房间 Socket 状态', () => {
         timestamp: i,
       })
     expect(useAppStore.getState().messages).toHaveLength(MAX_MESSAGES)
-    expect(useAppStore.getState().messages[0].id).toBe('10')
+    expect(useAppStore.getState().messages[0]?.id).toBe('10')
   })
   it('分享在滚动或清空历史后仍可接受，结果在原位更新并可清除', () => {
     joinRoom()

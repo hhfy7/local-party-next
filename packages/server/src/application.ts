@@ -106,7 +106,7 @@ export async function createPartyServer(
     error,
     _req,
     res,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express requires four parameters.
+    // oxlint-disable-next-line no-unused-vars -- Express requires four parameters.
     _next,
   ) => {
     const status = error?.status ?? error?.statusCode

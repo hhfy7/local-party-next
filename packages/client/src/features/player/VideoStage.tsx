@@ -16,12 +16,12 @@ import { VideoEmptyState } from '@/features/player/VideoEmptyState'
 const YouTubePlayer = lazy(() => import('./youtube/YouTubePlayer'))
 
 interface VideoStageProps {
-  youtubeId?: string
+  youtubeId?: string | undefined
   videoUrl: string | null
   onlineKey: string | null
   streamStatus: StreamStatus
   retryStream: () => void
-  requiredVideo?: string
+  requiredVideo?: string | undefined
   isReading: boolean
   verificationFraction: number
   verificationText: string

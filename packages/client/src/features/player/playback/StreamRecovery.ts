@@ -20,10 +20,10 @@ export class StreamRecovery {
   private stableTimer?: ReturnType<typeof setTimeout>
   private status: StreamStatus = null
   private disposed = false
-  private loading?: ReturnType<typeof setTimeout>
-  private readySocket?: string
-  private sample?: { time: number; buffered: number; at: number }
-  private cause?: StreamError
+  private loading: ReturnType<typeof setTimeout> | undefined
+  private readySocket: string | undefined
+  private sample: { time: number; buffered: number; at: number } | undefined
+  private cause: StreamError | undefined
 
   constructor(
     private video: HTMLVideoElement,
@@ -118,7 +118,7 @@ export class StreamRecovery {
   private reportRecovery(state: 'retry' | 'refreshing' | 'decoding') {
     if (!this.current()) return
     report(
-      { kind: 'stream', state, error: this.cause },
+      { kind: 'stream', state, ...(this.cause && { error: this.cause }) },
       useAppStore.getState().media.revision,
     )
   }

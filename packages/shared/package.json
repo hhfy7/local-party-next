@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "build": "tsc",
-    "lint": "eslint src && tsc -p tsconfig.json"
+    "lint": "oxlint src && pnpm typecheck",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {
     ".": "./src/types.ts",

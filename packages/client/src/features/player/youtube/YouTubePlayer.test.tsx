@@ -8,6 +8,11 @@ import { loadPlayer } from './api'
 
 type Options = ConstructorParameters<Awaited<ReturnType<typeof loadPlayer>>>[1]
 const frames: Embed[] = []
+function frame(index: number) {
+  const embed = frames[index]
+  if (!embed) throw new Error('缺少 YouTube 播放器 ' + index)
+  return embed
+}
 class Embed extends Frame {
   constructor(
     _element: HTMLElement,
@@ -89,7 +94,7 @@ it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe �
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
   })
-  expect(frames[0].options.playerVars).toMatchObject({
+  expect(frame(0).options.playerVars).toMatchObject({
     controls: 1,
     autoplay: 0,
   })
@@ -97,14 +102,14 @@ it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe �
     vi.advanceTimersByTime(20000)
   })
   expect(screen.getByRole('alert')).toHaveTextContent('播放器连接超时')
-  expect(frames[0].destroy).toHaveBeenCalledOnce()
+  expect(frame(0).destroy).toHaveBeenCalledOnce()
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
   })
-  act(() => frames[1].ready())
+  act(() => frame(1).ready())
   expect(screen.getByRole('status')).toHaveTextContent('房主控制')
-  expect(frames[1].cueVideoById).toHaveBeenCalledWith(id, 5)
-  expect(frames[0].destroy).toHaveBeenCalledOnce()
+  expect(frame(1).cueVideoById).toHaveBeenCalledWith(id, 5)
+  expect(frame(0).destroy).toHaveBeenCalledOnce()
 })
 
 it('成员授权后追赶，平台阻拦显示操作入口，本地暂停后可再次追赶', async () => {
@@ -112,7 +117,7 @@ it('成员授权后追赶，平台阻拦显示操作入口，本地暂停后可�
   await act(async () => {
     await Promise.resolve()
   })
-  const player = frames[0]
+  const player = frame(0)
   act(() => player.ready())
   expect(player.playVideo).not.toHaveBeenCalled()
   player.playVideo.mockImplementationOnce(() => {})
@@ -160,7 +165,7 @@ it('成员端失败只撤销本端就绪，重试后旧播放器事件不起作�
   await act(async () => {
     await Promise.resolve()
   })
-  const player = frames[0]
+  const player = frame(0)
   act(() => player.ready())
   fireEvent.click(screen.getByRole('button', { name: '开启跟随' }))
   act(() => player.options.events.onError({ data: 101 }))
@@ -180,12 +185,12 @@ it('成员端失败只撤销本端就绪，重试后旧播放器事件不起作�
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
   })
-  act(() => frames[1].ready())
+  act(() => frame(1).ready())
   socket.emit.mockClear()
   act(() => player.options.events.onError({ data: 153 }))
   expect(screen.getByRole('status')).toHaveTextContent('正在跟随房主')
   expect(socket.emit).not.toHaveBeenCalled()
   unmount()
   expect(disconnect).toHaveBeenCalled()
-  expect(frames[1].destroy).toHaveBeenCalledOnce()
+  expect(frame(1).destroy).toHaveBeenCalledOnce()
 })

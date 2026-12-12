@@ -9,7 +9,7 @@ export function roomPath({
   instanceId,
 }: {
   roomId: string
-  instanceId?: string
+  instanceId?: string | undefined
 }) {
   return (
     '/room/' +

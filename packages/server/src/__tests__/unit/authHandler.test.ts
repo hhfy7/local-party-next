@@ -17,6 +17,7 @@ import {
 } from '../../state/roomAdmission'
 import { generateToken, verifyToken } from '../../utils/token'
 import {
+  itemAt,
   buildMockRoom,
   buildMockUser,
   createMockSocket,
@@ -63,7 +64,7 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
     const ack = vi.fn<(value: RoomReply) => void>()
     action(ack)
     expect(ack).toHaveBeenCalledOnce()
-    const reply = ack.mock.calls[0][0]
+    const reply = itemAt(ack.mock.calls, 0)[0]
     if (received && reply.success)
       handler('room_received')(reply.requestId, true)
     return reply
@@ -92,12 +93,12 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
     invite: (roomId: string) => {
       const ack = vi.fn<(reply: Reply<{ token?: string }>) => void>()
       handler('generate_invite_token')({ roomId }, ack)
-      return ack.mock.calls[0][0]
+      return itemAt(ack.mock.calls, 0)[0]
     },
     kick: (targetUserId: string) => {
       const ack = vi.fn<(reply: Reply) => void>()
       handler('kick_user')({ targetUserId }, ack)
-      return ack.mock.calls[0][0]
+      return itemAt(ack.mock.calls, 0)[0]
     },
     disconnect: handler('disconnect'),
     leave: handler('leave_room'),
@@ -107,7 +108,9 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
 function fixture(password?: string) {
   const io = createMockServer()
   const host = browser(io, 'host')
-  const created = success(host.create({ password }))
+  const created = success(
+    host.create(password !== undefined ? { password } : {}),
+  )
   const room = roomStore.getRoom(created.roomId)
   if (!room) throw new Error('房间未创建')
   return { io, host, room, created, guest: browser(io, 'guest') }
@@ -225,7 +228,7 @@ describe('创建与进入', () => {
     const created = success(
       host.create({ username: ' 1234567890123 ', roomName: 'a'.repeat(40) }),
     )
-    expect(created.users[0].username).toBe('123456789012')
+    expect(itemAt(created.users, 0).username).toBe('123456789012')
     expect(created.roomName).toHaveLength(30)
   })
   it('拒绝不存在的房间与缺少连接身份的请求', () => {
@@ -299,10 +302,10 @@ describe('P1-04 超时和 P1-05 退出', () => {
     }
     join(data, ack)
     guest.leave('old')
-    confirms[0](null, true)
+    itemAt(confirms, 0)(null, true)
     expect(ack).not.toHaveBeenCalled()
     join({ ...data, requestId: 'new' }, ack)
-    confirms[1](new Error('timeout'), false)
+    itemAt(confirms, 1)(new Error('timeout'), false)
     expect(ack).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'cancelled' }),
     )
@@ -323,7 +326,7 @@ describe('P1-04 超时和 P1-05 退出', () => {
     const next = roomStore.createRoom(
       buildMockRoom({ id: room.id, instanceId: 'new' }),
     )
-    confirms[0](null, true)
+    itemAt(confirms, 0)(null, true)
     expect(ack).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'room_missing' }),
     )
@@ -495,7 +498,9 @@ describe('恢复、替换、移交和清理', () => {
   it('接收者被新标签接管时结束旧直传，按接受顺序补位且不影响并行传输', () => {
     const { host, guest, created, room, io } = fixture()
     const joined = success(guest.join(room.id))
-    const [b, c, d] = ['b', 'c', 'd'].map(id => browser(io, id))
+    const b = browser(io, 'b'),
+      c = browser(io, 'c'),
+      d = browser(io, 'd')
     for (const peer of [b, c, d]) success(peer.join(room.id))
     host.handler('publish_file')({
       requestId: created.requestId,
@@ -735,10 +740,10 @@ describe('昵称、邀请与移除', () => {
     expect(ack).toHaveBeenLastCalledWith(
       expect.objectContaining({ code: 'invalid_input' }),
     )
-    expect(room.users[1].username).toBe('guest')
+    expect(itemAt(room.users, 1).username).toBe('guest')
     rename('1234567890123', ack)
-    expect(room.users[1].username).toBe('123456789012')
-    room.users[1].videoDuration = 30
+    expect(itemAt(room.users, 1).username).toBe('123456789012')
+    itemAt(room.users, 1).videoDuration = 30
     rename(' 新昵称 ', ack)
     expect(room.users.map(user => user.username)).toEqual(['host', '新昵称'])
     expect(io.to(room.id).emit).toHaveBeenLastCalledWith('user_updated', {

@@ -137,9 +137,10 @@ export async function identifyBilibili(
       'part_missing',
       '未找到这个分 P，请修改或移除链接中的 p 参数',
     )
+  const cover = coverUrl(pic)
   return {
     videoId: bvid,
-    coverUrl: coverUrl(pic),
+    ...(cover && { coverUrl: cover }),
     title: title.slice(0, 300),
     partLabel: '分 P',
     selectedPartId: 'p' + selected.page,

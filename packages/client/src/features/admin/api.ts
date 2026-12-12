@@ -26,10 +26,15 @@ export async function request<T>(
 ): Promise<T> {
   const response = await fetch('/api/admin/' + path, {
     method: data ? 'POST' : 'GET',
-    headers: data
-      ? { 'Content-Type': 'application/json', 'X-Local-Party': 'admin' }
-      : undefined,
-    body: data ? JSON.stringify(data) : undefined,
+    ...(data
+      ? {
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Local-Party': 'admin',
+          },
+          body: JSON.stringify(data),
+        }
+      : {}),
     cache: 'no-store',
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(8000)])

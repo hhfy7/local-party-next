@@ -100,7 +100,7 @@ it('在协商支持时用 256 KiB 减少读取和写入任务，同时保持接�
   expect(sender.allQueued).toBe(false)
   expect(sender.acknowledge(RECEIVE_WINDOW)).toBe(true)
   await vi.waitFor(() => expect(sender.allQueued).toBe(true))
-  expect(channel.send.mock.calls[16][0].byteLength).toBe(3)
+  expect(channel.send.mock.calls[16]?.[0].byteLength).toBe(3)
   sender.stop()
 })
 

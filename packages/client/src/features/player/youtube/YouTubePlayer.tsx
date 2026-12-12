@@ -52,7 +52,7 @@ function Embed({
     let visible = false
     const observer = new IntersectionObserver(
       ([entry]) => {
-        visible = entry.intersectionRatio > 0.5
+        visible = (entry?.intersectionRatio ?? 0) > 0.5
       },
       { threshold: [0, 0.5, 1] },
     )
@@ -186,7 +186,8 @@ function playbackNotice(
       return { message: '临时暂停 · 点击播放跟上房主' }
     case 'unsupportedRate':
       return { message: '此设备不支持房主的倍速', followAction: '重试' }
-    default:
+    case 'following':
+    case 'unmatched':
       return { message: '正在跟随房主' }
   }
 }

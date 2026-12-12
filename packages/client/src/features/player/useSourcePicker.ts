@@ -9,7 +9,7 @@ export function useSourcePicker() {
   const [draft, setDraft] = useState<{
     hostId: string
     revision: number
-    link?: string
+    link: string | undefined
   } | null>(null)
   const active =
     draft && draft.hostId === hostId && draft.revision === revision

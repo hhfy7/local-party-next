@@ -18,7 +18,7 @@ import { parseRoomLink, roomPath } from './roomLink'
 
 interface Invitation {
   roomId: string
-  onJoin: (name: string, password?: string) => void
+  onJoin: (name: string, password?: string) => void | Promise<void>
   inviteStatus: 'none' | 'pending' | 'invalid'
   pending: boolean
   error: string
@@ -77,7 +77,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     }
     if (invitation) {
       setError('')
-      invitation.onJoin(username, token ? undefined : password)
+      await invitation.onJoin(username, token ? undefined : password)
       return
     }
     if (!creating && !target)
@@ -91,16 +91,19 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
             input: {
               username,
               roomId: target.roomId,
-              instanceId: target.instanceId,
-              token: token ? target.token : undefined,
-              password: token ? undefined : password,
+              ...(target.instanceId !== undefined && {
+                instanceId: target.instanceId,
+              }),
+              ...(token && target.token
+                ? { token: target.token }
+                : { password }),
             },
           }
         : { kind: 'create', input: { username, roomName, password } },
     )
     setBusy(false)
     if (reply.success) {
-      navigate(roomPath(reply))
+      await navigate(roomPath(reply))
       return
     }
     if (reply.code === 'session_ended' || reply.code === 'room_missing')

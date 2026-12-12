@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 function connect(store = useAppStore) {
-  const pending: {
+  const requests: {
     requestId: string
     reply: (error: Error | null, value?: RoomReply) => void
   }[] = []
@@ -31,10 +31,10 @@ function connect(store = useAppStore) {
       (
         event: string,
         data: { requestId: string },
-        reply: (typeof pending)[number]['reply'],
+        reply: (typeof requests)[number]['reply'],
       ) => {
         if (event === 'create_room' || event === 'join_room')
-          pending.push({ requestId: data.requestId, reply })
+          requests.push({ requestId: data.requestId, reply })
       },
     ),
   }
@@ -54,8 +54,13 @@ function connect(store = useAppStore) {
       kind: 'join',
       input: { username: '房主', roomId: 'ROOM1' },
     })
+  function pending(index: number) {
+    const request = requests[index]
+    if (!request) throw new Error('缺少入房请求 ' + index)
+    return request
+  }
   function success(index: number, changes: Partial<Snapshot> = {}) {
-    const { requestId, reply } = pending[index]
+    const { requestId, reply } = pending(index)
     reply(null, {
       success: true,
       requestId,
@@ -93,10 +98,11 @@ describe('P1-04 房间请求生命周期', () => {
     })
     expect(socket.emit).toHaveBeenCalledWith(
       'join_room',
-      expect.objectContaining({ instanceId: 'old', session: undefined }),
+      expect.objectContaining({ instanceId: 'old' }),
       expect.any(Function),
     )
-    pending[0].reply(null, {
+    expect(socket.emit.mock.calls[0]?.[1]).not.toHaveProperty('session')
+    pending(0).reply(null, {
       success: false,
       code: 'session_ended',
       error: '本场放映已结束',
@@ -113,11 +119,11 @@ describe('P1-04 房间请求生命周期', () => {
     expect(await second).toMatchObject({ success: false, code: 'busy' })
     success(0)
     expect(await first).toMatchObject({ success: true })
-    expect(useAppStore.getState().requestId).toBe(pending[0].requestId)
+    expect(useAppStore.getState().requestId).toBe(pending(0).requestId)
     expect(socket.emit).toHaveBeenCalledTimes(2)
     expect(socket.emit).toHaveBeenLastCalledWith(
       'room_received',
-      pending[0].requestId,
+      pending(0).requestId,
       true,
     )
   })
@@ -137,7 +143,7 @@ describe('P1-04 房间请求生命周期', () => {
     expect(socket.emit).toHaveBeenCalledTimes(2)
     expect(socket.emit).toHaveBeenLastCalledWith(
       'leave_room',
-      pending[0].requestId,
+      pending(0).requestId,
     )
     expect(useAppStore.getState().roomId).toBeNull()
     expect(getRoomSession('ROOM1')).toEqual(previous)
@@ -160,7 +166,7 @@ describe('P1-04 房间请求生命周期', () => {
     expect(await request).toMatchObject({ success: true, ...previous })
     expect(socket.emit).toHaveBeenLastCalledWith(
       'room_received',
-      pending[0].requestId,
+      pending(0).requestId,
       false,
     )
     expect(tab.getState()).toMatchObject({ roomId: 'ROOM1', ...previous })
@@ -171,7 +177,7 @@ describe('P1-04 房间请求生命周期', () => {
     const { create, socket, pending, success } = connect()
     const old = create()
     useAppStore.getState().cancelRoomRequest()
-    expect(socket.emit).toHaveBeenCalledWith('leave_room', pending[0].requestId)
+    expect(socket.emit).toHaveBeenCalledWith('leave_room', pending(0).requestId)
     const current = create()
     success(1)
     success(0)
@@ -184,16 +190,16 @@ describe('P1-04 房间请求生命周期', () => {
     })
     expect(socket.emit).toHaveBeenLastCalledWith(
       'room_received',
-      pending[1].requestId,
+      pending(1).requestId,
       true,
     )
   })
   it('超时后不落盘，不接受旧的成功快照，下一次可以重试', async () => {
     const { create, socket, pending, success } = connect()
     const old = create()
-    pending[0].reply(new Error('timeout'))
+    pending(0).reply(new Error('timeout'))
     expect(await old).toMatchObject({ success: false, code: 'timeout' })
-    expect(socket.emit).toHaveBeenCalledWith('leave_room', pending[0].requestId)
+    expect(socket.emit).toHaveBeenCalledWith('leave_room', pending(0).requestId)
     success(0)
     expect(getRoomSession('ROOM1')).toBeUndefined()
     expect(useAppStore.getState().roomId).toBeNull()

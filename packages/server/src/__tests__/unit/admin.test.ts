@@ -16,11 +16,13 @@ import { resetMedia, recordPlayback } from '../../state/media'
 import { activeTransfers } from '../../state/transferState'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
 import {
+  itemAt,
   buildMockRoom,
   buildMockUser,
   createMockSocket,
 } from '../utils/testUtils'
 import type {
+  User,
   RoomReply,
   HistoryPage,
   CloseRequest,
@@ -47,9 +49,14 @@ afterEach(async () => {
     rmSync(dir, { recursive: true, force: true })
 })
 function setup() {
-  const users = Array.from({ length: 4 }, () =>
-    buildMockUser({ roomId: 'ABCDE', followState: 'following' }),
-  )
+  const member = () =>
+    buildMockUser({ roomId: 'ABCDE', followState: 'following' })
+  const users = [member(), member(), member(), member()] satisfies [
+    User,
+    User,
+    User,
+    User,
+  ]
   const room = roomStore.createRoom(
     buildMockRoom({
       ...(journal && { writer: journal }),
@@ -526,7 +533,7 @@ it('空房保留五分钟，保留期不延长最后一次有人在场的时间'
   const lastActive = Date.now()
   roomStore.scheduleCleanup(room.id)
   vi.advanceTimersByTime(299999)
-  expect(dashboard(journal).rooms[0].stage).toBe('empty')
+  expect(itemAt(dashboard(journal).rooms, 0).stage).toBe('empty')
   vi.advanceTimersByTime(1)
   expect(dashboard(journal).rooms).toHaveLength(0)
   const page = await journal.history({ ...filters, selected: session.id })
@@ -635,7 +642,7 @@ it('只读房主快照按倍速推算并在等待、过期及断线时冻结，�
   expect(JSON.stringify(first)).not.toMatch(/private-name|secret-hash/)
   expect(room.media.playback?.timestamp).toBe(10)
   expect(session.live(true).playback?.position).toBe(10)
-  room.users[0].videoDuration = 12
+  itemAt(room.users, 0).videoDuration = 12
   expect(session.live(false).playback?.position).toBe(12)
   vi.advanceTimersByTime(6100)
   session.tick(Date.now())
@@ -747,7 +754,7 @@ it('房主快照过期时，即使定时检查还未运行，也不能记录首�
   expect(session.summary.together).toBeNull()
   session.tick(Date.now())
   report(2)
-  expect(session.live(false).members[0].stale).toBe(true)
+  expect(itemAt(session.live(false).members, 0).stale).toBe(true)
   expect(session.summary.together).toBeNull()
   // Generic player diagnostics do not refresh the authoritative host clock.
   session.report(host, {

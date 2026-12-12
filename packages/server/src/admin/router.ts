@@ -6,7 +6,10 @@ import { closeRoom, dashboard } from './rooms'
 import type { Journal } from '../storage/journal'
 
 const lifetime = 8 * 3600000
-const isId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{20}$/.test(v)
+const isProblem = (v: unknown): v is Problem =>
+  problems.some(problem => problem === v)
+const isId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[0-9a-f]{20}$/.test(v)
 
 export function adminRouter(
   io: Parameters<typeof closeRoom>[0],
@@ -95,7 +98,7 @@ export function adminRouter(
     if (
       (sessionId !== undefined && !isId(sessionId)) ||
       (selected !== undefined && !isId(selected)) ||
-      (problem !== undefined && !problems.includes(problem as Problem)) ||
+      (problem !== undefined && !isProblem(problem)) ||
       (summaryOnly !== undefined && summaryOnly !== '1') ||
       ![from, to].every(Number.isSafeInteger) ||
       ![offset, eventOffset, taskOffset].every(
@@ -106,15 +109,15 @@ export function adminRouter(
       return res.sendStatus(400)
     return res.json(
       await journal.history({
-        sessionId: sessionId as string | undefined,
-        selected: selected as string | undefined,
+        ...(sessionId !== undefined && { sessionId }),
+        ...(selected !== undefined && { selected }),
         from,
         to,
         offset,
         eventOffset,
         taskOffset,
         summaryOnly: summaryOnly === '1',
-        problem: problem as Problem | undefined,
+        ...(problem !== undefined && { problem }),
       }),
     )
   })

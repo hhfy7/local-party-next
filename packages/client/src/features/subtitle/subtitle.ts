@@ -43,7 +43,7 @@ function seconds(time: string) {
 // preceding dialogue. The browser may silently discard that cue too.
 function rejectEmbeddedTiming(lines: string[], start: number, end: number) {
   for (let i = start; i < end; i++)
-    if (lines[i].includes('-->'))
+    if (lines[i]?.includes('-->'))
       throw new SubtitleError('字幕第 ' + (i + 1) + ' 行前缺少空行')
 }
 
@@ -53,32 +53,32 @@ function timedCues(source: string, srt: boolean) {
   let count = 0
   let index = 0
   while (index < lines.length) {
-    if (/^[ \t]*$/.test(lines[index])) {
+    const header = lines[index] ?? ''
+    if (/^[ \t]*$/.test(header)) {
       lines[index++] = ''
       continue
     }
     const first = index
-    while (index < lines.length && !/^[ \t]*$/.test(lines[index])) index++
+    while (!/^[ \t]*$/.test(lines[index] ?? '')) index++
     if (
       !srt &&
-      (first === 0 || /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(lines[first]))
+      (first === 0 || /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(header))
     ) {
       rejectEmbeddedTiming(lines, first, index)
       continue
     }
-    const hasId = srt
-      ? /^\d+$/.test(lines[first].trim())
-      : !lines[first].includes('-->')
+    const hasId = srt ? /^\d+$/.test(header.trim()) : !header.includes('-->')
     const line = first + Number(hasId)
     const timing = lines[line]?.trim().match(/^(\S+)\s+-->\s+(\S+)(.*)$/)
-    const start = timing && (srt ? timing[1].replace(',', '.') : timing[1])
-    const end = timing && (srt ? timing[2].replace(',', '.') : timing[2])
-    if (!timing || !start || !end || !(seconds(end) > seconds(start)))
+    const [, from, to, settings = ''] = timing ?? []
+    const start = srt ? from?.replace(',', '.') : from
+    const end = srt ? to?.replace(',', '.') : to
+    if (!start || !end || !(seconds(end) > seconds(start)))
       throw new SubtitleError('字幕第 ' + (line + 1) + ' 行的时间无效')
     if (line + 1 >= index)
       throw new SubtitleError('字幕第 ' + (line + 1) + ' 行缺少对白')
     rejectEmbeddedTiming(lines, line + 1, index)
-    lines[line] = start + ' --> ' + end + timing[3]
+    lines[line] = start + ' --> ' + end + settings
     count++
   }
   return { content: (srt ? 'WEBVTT\n\n' : '') + lines.join('\n'), count }

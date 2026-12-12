@@ -96,7 +96,7 @@ const contextKeys = [
 ] as const
 const logKeys = ['time', 'level', 'event', 'message', ...contextKeys]
 type Context = Partial<
-  Record<(typeof contextKeys)[number], string | number | boolean>
+  Record<(typeof contextKeys)[number], string | number | boolean | undefined>
 >
 
 export function log(event: keyof typeof events, fields: Context = {}) {

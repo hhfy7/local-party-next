@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, expect, it, vi } from 'vitest'
+import { assert, afterEach, expect, it, vi } from 'vitest'
 import { useRoomLogic } from '../useRoomLogic'
 import { useAppStore } from '@/stores/useAppStore'
 import { saveRoomSession, getRoomSession, saveNickname } from '@/utils/storage'
@@ -77,7 +77,9 @@ it('连接变更时使用房间恢复凭据重入，每个新连接尝试一次'
     expect.any(Function),
   )
   await act(async () => {
-    socket.emit.mock.calls[0][2](null, {
+    const call = socket.emit.mock.calls[0]
+    assert.isDefined(call)
+    call[2](null, {
       success: false,
       code: 'identity_conflict',
       error: '凭据已过期',

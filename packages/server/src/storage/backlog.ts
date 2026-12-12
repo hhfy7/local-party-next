@@ -26,8 +26,9 @@ export class Backlog {
     if (full) {
       let victim = -1
       let lowest = priority(batch)
-      for (let i = this.sending; i < this.length; i++) {
-        const rank = priority(this.batches[i])
+      for (const [i, pending] of this.batches.entries()) {
+        if (i < this.sending) continue
+        const rank = priority(pending)
         if (rank < lowest) {
           victim = i
           lowest = rank

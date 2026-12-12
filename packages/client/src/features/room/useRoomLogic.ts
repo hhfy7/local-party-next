@@ -37,7 +37,7 @@ export function useRoomLogic(roomId: string) {
       kicked ?? (error?.code === 'session_ended' ? error.error : null)
     if (!reason) return
     toast.error(reason, { duration: 5000 })
-    navigate('/')
+    void navigate('/')
   }, [kicked, navigate, error])
 
   const handleJoin = async (username: string, password?: string) => {
@@ -47,13 +47,12 @@ export function useRoomLogic(roomId: string) {
       kind: 'join',
       input: {
         roomId,
-        instanceId,
+        ...(instanceId !== undefined && { instanceId }),
         username,
-        password,
-        token:
-          password === undefined && inviteStatus === 'pending'
-            ? inviteToken
-            : undefined,
+        ...(password !== undefined && { password }),
+        ...(password === undefined &&
+          inviteStatus === 'pending' &&
+          inviteToken && { token: inviteToken }),
       },
     })
     setJoining(false)
@@ -71,7 +70,7 @@ export function useRoomLogic(roomId: string) {
       input: { username, roomName: username + '的房间' },
     })
     setJoining(false)
-    if (reply.success) navigate(roomPath(reply))
+    if (reply.success) await navigate(roomPath(reply))
     else if (reply.code !== 'cancelled') toast.error(reply.error)
   }
   return {

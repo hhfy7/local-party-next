@@ -11,6 +11,7 @@ import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
 import {
+  itemAt,
   buildMockRoom,
   buildMockUser,
   createMockSocket,
@@ -459,7 +460,7 @@ describe('聊天确认和历史', () => {
       owner.send_message({ id: 'msg-' + id, content: String(id) }, ack)
     for (let i = 0; i < 2048; i++) send(i)
     expect(room.messages).toHaveLength(100)
-    expect(room.messages[0].content).toBe('1948')
+    expect(itemAt(room.messages, 0).content).toBe('1948')
     notify.mockClear()
     ack.mockClear()
     send(0)

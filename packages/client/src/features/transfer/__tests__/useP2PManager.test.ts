@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { assert, beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   emptyMedia,
@@ -206,7 +206,7 @@ it('两分钟无人接受时邀请失效，迟到的接受、排队和建连事�
   event('receive_message', message)
   event('receive_transfer_offer', 't1', file, 3)
   vi.advanceTimersByTime(119_999)
-  expect(viewStore.getState().views[0].phase).toBe('invited')
+  expect(viewStore.getState().views[0]?.phase).toBe('invited')
   expect(socket.emit).not.toHaveBeenCalled()
   vi.advanceTimersByTime(1)
   await actions.acceptTransfer('t1')
@@ -220,7 +220,7 @@ it('两分钟无人接受时邀请失效，迟到的接受、排队和建连事�
   const failed = { status: 'failed' as const, reason: '邀请过期' }
   event('transfer_ended', 't1', failed)
   expect(actions.hasActive()).toBe(false)
-  expect(viewStore.getState().views[0].phase).toBe('failed')
+  expect(viewStore.getState().views[0]?.phase).toBe('failed')
   event('receive_message', { ...message, state: failed })
   expect(viewStore.getState().views).toEqual([])
   hook.unmount()
@@ -264,7 +264,9 @@ it.each(['原片', '已换片'])(
       }),
     )
     expect(received).not.toHaveBeenCalled()
-    const video = await append.mock.results[0].value
+    const result = append.mock.results[0]
+    assert.isDefined(result)
+    const video = await result.value
     const release = vi.spyOn(video, 'release')
     if (source === '已换片') generation++
     event('transfer_ended', 't1', { status: 'completed' })
@@ -303,15 +305,19 @@ it('A4 房主按成员匹配状态独立分批，重复邀请和旧批次回执�
   actions.shareFile(source, ['c'])
   expect(socket.emit).toHaveBeenCalledTimes(2)
   const [first, second] = socket.emit.mock.calls
+  assert.isDefined(first)
+  assert.isDefined(second)
   expect(first.slice(0, 3)).toEqual(['send_transfer_offer', file, 3])
   expect(first[3]).toHaveLength(2)
   expect(second[3]).toHaveLength(1)
-  const id = second[3][0].id
+  const target = second[3][0]
+  assert.isDefined(target)
+  const id = target.id
   first[4]({ success: false, code: 'busy', error: '邀请失效' })
   second[4]({ success: true })
   expect(viewStore.getState().views).toMatchObject([{ id, phase: 'waiting' }])
   event('transfer_queued', id)
-  expect(viewStore.getState().views[0].phase).toBe('queued')
+  expect(viewStore.getState().views[0]?.phase).toBe('queued')
   actions.cancelTransfer(id)
   event('transfer_ended', id, { status: 'cancelled' })
   event('transfer_accepted', id)

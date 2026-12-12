@@ -1,3 +1,4 @@
+import { itemAt } from '../utils/testUtils'
 import { Worker } from 'node:worker_threads'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -129,12 +130,16 @@ it('投递同步失败时立刻拦住紧随其后的结场，补写不能落在�
       'joined',
       'empty',
     ])
-    expect(JSON.parse(vi.mocked(console.warn).mock.calls[0][0])).toMatchObject({
+    expect(
+      JSON.parse(itemAt(vi.mocked(console.warn).mock.calls, 0)[0]),
+    ).toMatchObject({
       event: 'storage.unavailable',
       code: 'dispatch',
       action: 'save',
     })
-    expect(vi.mocked(console.warn).mock.calls[0][0]).not.toContain('private')
+    expect(itemAt(vi.mocked(console.warn).mock.calls, 0)[0]).not.toContain(
+      'private',
+    )
   } finally {
     await j.close()
   }
@@ -221,7 +226,9 @@ it('补写中途再次故障只重发未提交的批次，恢复计数覆盖整�
       'empty',
     ])
     expect(console.warn).toHaveBeenCalledOnce()
-    expect(JSON.parse(vi.mocked(console.info).mock.calls[0][0])).toMatchObject({
+    expect(
+      JSON.parse(itemAt(vi.mocked(console.info).mock.calls, 0)[0]),
+    ).toMatchObject({
       event: 'storage.recovered',
       replayed: 69,
       dropped: 0,

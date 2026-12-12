@@ -26,26 +26,24 @@ export function livePlayback(
     measured || (online ? source.part.durationSeconds : undefined)
   return {
     source: online ? source.provider.id : 'file',
-    part,
-    duration,
+    ...(part !== undefined && { part }),
+    ...(duration !== undefined && { duration }),
     estimated: !measured && !!duration,
-    position: playback
-      ? Math.min(playback.timestamp, duration ?? Infinity)
-      : undefined,
-    rate: playback?.rate,
+    ...(playback && {
+      position: Math.min(playback.timestamp, duration ?? Infinity),
+      rate: playback.rate,
+    }),
     ...(online ? timings : undefined),
   }
 }
 
+function counter() {
+  return { total: 0, failed: 0, rooms: new Set<string>(), lastSuccess: 0 }
+}
+
 function bucket() {
   return {
-    requests: sourcePhases.map(phase => ({
-      phase,
-      total: 0,
-      failed: 0,
-      rooms: new Set<string>(),
-      lastSuccess: 0,
-    })),
+    requests: { identify: counter(), resolve: counter(), refresh: counter() },
     members: new Map<string, number>(),
     automatic: 0,
     recovered: 0,
@@ -70,7 +68,7 @@ export class PlatformWindow {
     result: SourceResult,
     now: number,
   ) {
-    const r = this.current(now).requests[sourcePhases.indexOf(phase)]
+    const r = this.current(now).requests[phase]
     r.total++
     if (result === 'ok') r.lastSuccess = Math.max(now, r.lastSuccess)
     else {
@@ -98,29 +96,34 @@ export class PlatformWindow {
       sum.automatic += minute.automatic
       sum.recovered += minute.recovered
       sum.recoveryMs += minute.recoveryMs
-      minute.requests.forEach((r, i) => {
-        const total = sum.requests[i]
+      for (const phase of sourcePhases) {
+        const r = minute.requests[phase]
+        const total = sum.requests[phase]
         total.total += r.total
         total.failed += r.failed
         total.lastSuccess = Math.max(total.lastSuccess, r.lastSuccess)
         for (const room of r.rooms) total.rooms.add(room)
-      })
+      }
     }
     return {
       since: (Math.floor(now / 60000) - 9) * 60000,
-      requests: sum.requests.map(({ rooms, lastSuccess, ...r }) => ({
-        ...r,
-        affected: rooms.size,
-        lastSuccess: lastSuccess || undefined,
-      })),
+      requests: sourcePhases.map(phase => {
+        const { rooms, lastSuccess, ...counts } = sum.requests[phase]
+        return {
+          phase,
+          ...counts,
+          affected: rooms.size,
+          ...(lastSuccess > 0 && { lastSuccess }),
+        }
+      }),
       affectedMembers: sum.members.size,
       recoveries: sum.recovered,
       automaticRecoveries: sum.automatic,
       repeatedMembers: [...sum.members.values()].filter(count => count >= 3)
         .length,
-      meanRecoveryMs: sum.recovered
-        ? Math.round(sum.recoveryMs / sum.recovered)
-        : undefined,
+      ...(sum.recovered && {
+        meanRecoveryMs: Math.round(sum.recoveryMs / sum.recovered),
+      }),
     }
   }
 }

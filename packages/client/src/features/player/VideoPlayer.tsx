@@ -17,7 +17,7 @@ interface Props {
   subtitle: Subtitle | null
   streamStatus: StreamStatus
   retryStream: () => void
-  onError?: React.ReactEventHandler<HTMLVideoElement>
+  onError?: React.ReactEventHandler<HTMLVideoElement> | undefined
   followState: FollowState
   triggerResync: () => void
 }

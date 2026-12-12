@@ -49,10 +49,10 @@ interface Source {
 
 interface Resource {
   file: File
-  receivedIdentity?: FileIdentity
+  receivedIdentity: FileIdentity | undefined
   url: string
   controller: AbortController
-  release?: () => Promise<void>
+  release: (() => Promise<void>) | undefined
   saves: number
   retired: boolean
 }
@@ -261,6 +261,7 @@ export function useFileHandler(instanceId?: string) {
         ],
         multiple: false,
       })
+      if (!handle) return
       const file = await handle.getFile()
       if (!isCurrent(selection)) return
       await select(file, publication, selection, handle)

@@ -81,15 +81,12 @@ test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page })
       const css = getComputedStyle(document.documentElement)
       const luminance = (color: string) => {
         const hex = color.trim().slice(1)
-        const channels = (
-          hex.length === 3 ? [...hex].map(v => v + v).join('') : hex
-        )
-          .match(/.{2}/g)!
-          .map(part => parseInt(part, 16) / 255)
-          .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-        return (
-          0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-        )
+        const rgb = hex.length === 3 ? [...hex].map(v => v + v).join('') : hex
+        const channel = (offset: number) => {
+          const v = parseInt(rgb.slice(offset, offset + 2), 16) / 255
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+        }
+        return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
       }
       const pairs = [
         ['body', 'page'],
@@ -101,11 +98,10 @@ test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page })
         ['ready', 'ready-soft'],
         ['attention', 'attention-soft'],
         ['danger', 'danger-soft'],
-      ]
+      ] as const
       return pairs.map(([fg, bg]) => {
-        const [a, b] = [fg, bg].map(name =>
-          luminance(css.getPropertyValue('--' + name)),
-        )
+        const a = luminance(css.getPropertyValue('--' + fg))
+        const b = luminance(css.getPropertyValue('--' + bg))
         return {
           fg,
           bg,
@@ -200,7 +196,7 @@ test('竖屏平板在画面下并排显示成员和聊天，横屏恢复侧栏�
     [1024, 1366],
     [1366, 1024],
     [667, 375],
-  ]) {
+  ] as const) {
     await page.setViewportSize({ width, height })
     await expect(draft).toBeInViewport({ ratio: 1 })
     await expect(video).toHaveJSProperty('currentTime', 5)

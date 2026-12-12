@@ -279,7 +279,7 @@ test.describe('Authentication & Security', () => {
     await guest.page.getByRole('button', { name: '进入房间' }).click()
 
     // 验证成功
-    await expect(guest.page).toHaveURL(tokenUrl.split('#')[0])
+    await expect(guest.page).toHaveURL(tokenUrl.replace(/#.*$/, ''))
     await expect(guest.page.getByText('Host').first()).toBeVisible()
     expect(credentialInRequest).toBe(false)
   })

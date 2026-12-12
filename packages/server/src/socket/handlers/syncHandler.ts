@@ -176,7 +176,7 @@ export function registerSyncHandlers(
     appendMessage(io, room, {
       type: 'system',
       kind: 'playback',
-      username: user?.username,
+      ...(user && { username: user.username }),
       content,
     })
   })
@@ -212,11 +212,12 @@ export function registerSyncHandlers(
     reply({ success: true, version: result.version })
     if (!result.done) return
     const subtitle = room.media.subtitle
+    const user = room.users.find(member => member.id === socket.id)
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     appendMessage(io, room, {
       type: 'system',
       kind: 'subtitle',
-      username: room.users.find(user => user.id === socket.id)?.username,
+      ...(user && { username: user.username }),
       content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
   })

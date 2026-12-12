@@ -46,7 +46,9 @@ export default defineConfig({
     actionTimeout: 10000,
     launchOptions: {
       args: rtcBrowserArgs,
-      executablePath: process.env.PLAYWRIGHT_CHROMIUM,
+      ...(process.env.PLAYWRIGHT_CHROMIUM && {
+        executablePath: process.env.PLAYWRIGHT_CHROMIUM,
+      }),
     },
   },
   projects: [

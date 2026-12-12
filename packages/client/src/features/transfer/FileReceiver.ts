@@ -189,7 +189,7 @@ export class FileReceiver {
   private cleanup?: Promise<void>
   private queued = 0
   private writing = Promise.resolve()
-  private progressTimer?: ReturnType<typeof setTimeout>
+  private progressTimer: ReturnType<typeof setTimeout> | undefined
   private lastAckAt = 0
   private acknowledged = 0
   firstChunk?: number

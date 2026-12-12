@@ -9,7 +9,7 @@ import {
   renderHook,
   waitFor,
 } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import * as storage from '@/utils/storage'
 import { useFileHandler } from '../useFileHandler'
@@ -95,6 +95,16 @@ describe('选片与恢复上次视频', () => {
     vi.unstubAllGlobals()
   })
 
+  it('系统选择器返回空列表时保留已缓存的文件，不误报读取失败', async () => {
+    const { result, handle, save, clear } = await withCache()
+    vi.stubGlobal('showOpenFilePicker', vi.fn().mockResolvedValue([]))
+    await act(() => result.current.pickFile())
+    expect(result.current.cachedFileHandle).toBe(handle)
+    expect(clear).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('旧文件读取迟到时保留刚收到的影片，直至卸载才释放一次', async () => {
     const { result, handle, unmount } = await withCache()
     const old = deferred<File>()
@@ -107,7 +117,9 @@ describe('选片与恢复上次视频', () => {
 
     const release = vi.fn(async () => {})
     const video = receivedVideo(new File(['new'], 'received.mp4'), release)
-    await act(() => result.current.receiveFile(video))
+    await act(async () => {
+      result.current.receiveFile(video)
+    })
     old.resolve(new File(['old'], handle.name))
     await act(() => restoring)
 
@@ -224,7 +236,9 @@ describe('选片与恢复上次视频', () => {
     const removing = deferred<void>()
     clear.mockReturnValueOnce(removing.promise)
     const received = receivedVideo(new File(['a'], 'received.mp4'))
-    await act(() => result.current.receiveFile(received))
+    await act(async () => {
+      result.current.receiveFile(received)
+    })
     expect(clear).toHaveBeenCalledExactlyOnceWith('session')
 
     const next = fileHandle(new File(['b'], 'new.mp4'))
@@ -306,15 +320,20 @@ describe('选片与恢复上次视频', () => {
     act(() => {
       pending = result.current.setVideoFile(new File(['abc'], 'first.mp4'))
     })
-    const [, signal, progress] = vi.mocked(readVideoIdentity).mock.calls[0]
-    act(() => progress!(1))
+    const call = vi.mocked(readVideoIdentity).mock.calls[0]
+    assert.isDefined(call)
+    const [, signal, progress] = call
+    assert.isDefined(progress)
+    act(() => {
+      progress(1)
+    })
     expect(result.current.verifiedBytes).toBe(1)
     act(() => result.current.cancelVerification())
     expect(signal.aborted).toBe(true)
     const next = new File(['def'], 'next.mp4')
     await act(() => result.current.setVideoFile(next))
     await act(async () => {
-      progress!(2)
+      progress(2)
       check.reject(new Error('已取消'))
       await pending
     })
@@ -348,7 +367,7 @@ describe('选片与恢复上次视频', () => {
     const picker = vi.fn()
     vi.stubGlobal('showSaveFilePicker', picker)
     unmount()
-    await receiveFile(receivedVideo(file, release))
+    receiveFile(receivedVideo(file, release))
     await saveFile(file)
     expect(release).toHaveBeenCalledOnce()
     expect(clear).not.toHaveBeenCalled()
@@ -369,7 +388,9 @@ it('取消更换会保留收到的视频，实际换片后导出状态才改变�
     const { result, unmount } = renderHook(() => useFileHandler())
     const received = new File(['a'], 'received.mp4')
     const local = new File(['b'], 'local.mp4')
-    await act(() => result.current.receiveFile(receivedVideo(received)))
+    await act(async () => {
+      result.current.receiveFile(receivedVideo(received))
+    })
     await act(async () => result.current.pickFile())
     expect(result.current.fileObject).toBe(received)
     expect(result.current.isP2PVideo).toBe(true)
@@ -437,7 +458,9 @@ it('更换影片不提前释放正在导出的临时文件', async () => {
   try {
     const { result, unmount } = renderHook(() => useFileHandler())
     const first = new File(['old'], 'old.mp4')
-    await act(() => result.current.receiveFile(receivedVideo(first, release)))
+    await act(async () => {
+      result.current.receiveFile(receivedVideo(first, release))
+    })
     let saving!: Promise<void>
     act(() => {
       saving = result.current.saveFile(first)
@@ -479,7 +502,9 @@ it.each([
     const release = vi.fn(async () => {})
     const { result, unmount } = renderHook(() => useFileHandler())
     try {
-      await act(() => result.current.receiveFile(receivedVideo(file, release)))
+      await act(async () => {
+        result.current.receiveFile(receivedVideo(file, release))
+      })
       await act(() => result.current.saveFile(file))
       expect(download).toHaveBeenCalledExactlyOnceWith(
         'blob:download',
@@ -539,7 +564,9 @@ it('P1-06 接任保留同片，只有房主换片时也立即释放收到的资�
   useAppStore.setState({ media: { ...emptyMedia(1), source } })
   const { result, unmount } = renderHook(() => useFileHandler())
   try {
-    await act(() => result.current.receiveFile(received))
+    await act(async () => {
+      result.current.receiveFile(received)
+    })
     act(() => useAppStore.setState({ media: { ...emptyMedia(2), source } }))
     expect(result.current.fileObject).toBe(received.file)
     expect(release).not.toHaveBeenCalled()

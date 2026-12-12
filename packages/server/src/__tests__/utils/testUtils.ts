@@ -164,3 +164,9 @@ export function wait(ms: number): Promise<void> {
 export function flushPromises(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve))
 }
+
+export function itemAt<T>(items: readonly T[], index: number) {
+  const item = items[index]
+  if (item === undefined) throw new Error('缺少测试数据，索引 ' + index)
+  return item
+}

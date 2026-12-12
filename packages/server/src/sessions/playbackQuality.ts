@@ -14,21 +14,21 @@ const hostTimeout = 8000
 const memberTimeout = 90000
 
 interface Feedback {
-  issueSince?: number
+  issueSince?: number | undefined
   recovery?: LiveMember['recovery']
   error?: LiveMember['error']
   manual?: boolean
-  resumeFrom?: number
+  resumeFrom?: number | undefined
   playing: boolean
   at?: number
-  issue?: PlaybackIssue
-  stale?: boolean
+  issue?: PlaybackIssue | undefined
+  stale?: boolean | undefined
 }
 
 export class PlaybackQuality {
   private feedback = new Map<string, Feedback>()
-  private waitingAt?: number
-  private playingSince?: number
+  private waitingAt: number | undefined
+  private playingSince: number | undefined
   constructor(
     private room: RoomState,
     private alias: (clientId: string) => string,
@@ -106,7 +106,11 @@ export class PlaybackQuality {
         prev.issue,
         user.clientId,
         recovered ? 'recovered' : 'unknown',
-        { source, elapsed, result },
+        {
+          source,
+          ...(elapsed !== undefined && { elapsed }),
+          ...(result && { result }),
+        },
       )
     const context = {
       room: logRef(this.room),
@@ -163,12 +167,9 @@ export class PlaybackQuality {
         'buffering',
         host.clientId,
         state === 'playing' ? 'recovered' : 'unknown',
-        {
-          elapsed:
-            f.issueSince === undefined
-              ? undefined
-              : Math.max(0, now - f.issueSince),
-        },
+        f.issueSince === undefined
+          ? undefined
+          : { elapsed: Math.max(0, now - f.issueSince) },
       )
       f.issue = undefined
       f.issueSince = undefined
@@ -230,12 +231,9 @@ export class PlaybackQuality {
             (host && d.playing && !issue && !this.hostExpired(now))
             ? 'recovered'
             : 'unknown',
-          {
-            elapsed:
-              old.issueSince === undefined
-                ? undefined
-                : Math.max(0, Date.now() - old.issueSince),
-          },
+          old.issueSince === undefined
+            ? undefined
+            : { elapsed: Math.max(0, Date.now() - old.issueSince) },
         )
       if (issue) this.event(issue, user.clientId, 'started')
     }
@@ -302,7 +300,7 @@ export class PlaybackQuality {
           d.state === 'retry' ? 'retry' : 'address',
           user.clientId,
           null,
-          { error: f.error },
+          f.error ? { error: f.error } : undefined,
         )
       return
     }
@@ -360,17 +358,17 @@ export class PlaybackQuality {
         name: user.username,
         host,
         ready,
-        issueSince: f?.issueSince,
-        recovery: f?.recovery,
-        error: f?.error,
+        ...(f?.issueSince !== undefined && { issueSince: f.issueSince }),
+        ...(f?.recovery !== undefined && { recovery: f.recovery }),
+        ...(f?.error !== undefined && { error: f.error }),
         mode: host
           ? ('host' as const)
           : ready
             ? (user.followState ?? 'following')
             : ('unmatched' as const),
         playing: f?.playing ?? false,
-        feedback: f?.at,
-        issue: f?.issue,
+        ...(f?.at !== undefined && { feedback: f.at }),
+        ...(f?.issue !== undefined && { issue: f.issue }),
         stale:
           !!f?.stale ||
           (host && user.playbackStatus !== 'failed' && this.hostExpired(now)),

@@ -109,7 +109,7 @@ async function identify(page: Page, input = link) {
 
 const bytes = readFileSync(file)
 function serveRange(route: Route) {
-  const match = /^bytes=(\d+)-(\d*)/.exec(route.request().headers().range)
+  const match = /^bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
   const start = Number(match?.[1] || 0)
   const end = Math.min(Number(match?.[2] || bytes.length - 1), bytes.length - 1)
   return route.fulfill({
@@ -435,26 +435,30 @@ test('哔哩哔哩网络：房主首个 CDN 请求一直无响应时只换址一
     await expect(page.getByText('1/2 可播放')).toBeVisible()
     expect(addresses.size).toBe(1)
     await expect(page.getByText('2/2 可播放')).toBeVisible({ timeout: 25000 })
-    await expect(member.locator('video')).toHaveAttribute(
-      'src',
-      [...addresses][0],
-    )
+    const [firstAddress] = addresses
+    if (!firstAddress) throw new Error('未捕获房主的首个 CDN 请求')
+    await expect(member.locator('video')).toHaveAttribute('src', firstAddress)
     await page.locator('.player-picture').click()
+    const playbackTime = (peer: Page) =>
+      peer
+        .locator('video')
+        .evaluate((v: HTMLVideoElement) =>
+          !v.paused && v.getVideoPlaybackQuality().totalVideoFrames > 0
+            ? v.currentTime
+            : 0,
+        )
     await expect
       .poll(
         async () => {
-          const times = await Promise.all(
-            [page, member].map(p =>
-              p
-                .locator('video')
-                .evaluate((v: HTMLVideoElement) =>
-                  !v.paused && v.getVideoPlaybackQuality().totalVideoFrames > 0
-                    ? v.currentTime
-                    : 0,
-                ),
-            ),
+          const [hostTime, memberTime] = await Promise.all([
+            playbackTime(page),
+            playbackTime(member),
+          ])
+          return (
+            hostTime > 1 &&
+            memberTime > 1 &&
+            Math.abs(hostTime - memberTime) < 0.5
           )
-          return times.every(t => t > 1) && Math.abs(times[0] - times[1]) < 0.5
         },
         { timeout: 8000 },
       )
@@ -546,12 +550,16 @@ test('双端首播失败只换一次地址，确认换分 P 后清除临时暂�
 }) => {
   const { url } = await new RoomHelper(page).createRoom('房主用户')
   const guest = await peerPage(browser)
-  const requests = [new Set<string>(), new Set<string>()]
+  const hostRequests = new Set<string>()
+  const guestRequests = new Set<string>()
   try {
-    for (const [i, peer] of [page, guest].entries()) {
+    for (const [peer, requests] of [
+      [page, hostRequests],
+      [guest, guestRequests],
+    ] as const) {
       await peer.route(cdn, route => {
-        requests[i].add(route.request().url())
-        return requests[i].size === 1
+        requests.add(route.request().url())
+        return requests.size === 1
           ? route.fulfill({ status: 403 })
           : serveRange(route)
       })
@@ -560,8 +568,8 @@ test('双端首播失败只换一次地址，确认换分 P 后清除临时暂�
     await identify(page)
     await page.getByRole('button', { name: '放入房间' }).click()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
-    expect(requests[0].size).toBe(2)
-    expect(requests[1]).toEqual(requests[0])
+    expect(hostRequests.size).toBe(2)
+    expect(guestRequests).toEqual(hostRequests)
     const other = guest.locator('video')
     await page.getByRole('button', { name: '播放', exact: true }).click()
     await guest.getByRole('button', { name: '暂停', exact: true }).click()
@@ -812,11 +820,10 @@ test('YouTube 脚本按需加载，网络错误可重试，晚加入成员能从
       .toBeGreaterThan(10)
     await main.evaluate((v: HTMLVideoElement) => v.pause())
     await expect(other).toHaveJSProperty('paused', true)
-    const times = await Promise.all(
-      [main, other].map(video =>
-        video.evaluate((v: HTMLVideoElement) => v.currentTime),
-      ),
-    )
+    const times = await Promise.all([
+      main.evaluate((v: HTMLVideoElement) => v.currentTime),
+      other.evaluate((v: HTMLVideoElement) => v.currentTime),
+    ])
     expect(Math.abs(times[0] - times[1])).toBeLessThan(0.5)
   } finally {
     await guest.close()

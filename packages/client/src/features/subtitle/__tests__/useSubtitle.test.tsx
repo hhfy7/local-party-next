@@ -6,7 +6,7 @@ import {
   renderHook,
   screen,
 } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { assert, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { emptyMedia } from '@local-party/shared'
@@ -124,9 +124,11 @@ it('P2-02 原生解析丢句时拒绝发布，保留旧轨，重选成功释放�
       chunk: expect.anything(),
     },
   })
-  expect(
-    new TextDecoder().decode(emitWithAck.mock.calls[0][1].subtitle.chunk),
-  ).toContain('00:00:03.000 --> 00:00:04.000')
+  const call = emitWithAck.mock.calls[0]
+  assert.isDefined(call)
+  expect(new TextDecoder().decode(call[1].subtitle.chunk)).toContain(
+    '00:00:03.000 --> 00:00:04.000',
+  )
   expect(toast.success).toHaveBeenCalledWith('字幕已发布')
   expect(revoke).toHaveBeenCalledTimes(2)
   expect(document.querySelector('video[hidden]')).toBeNull()

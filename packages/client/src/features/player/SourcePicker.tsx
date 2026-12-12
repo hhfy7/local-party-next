@@ -12,13 +12,13 @@ import { SourceChoices } from './SourceChoices'
 import { useVideoPaste } from './useSourcePicker'
 
 interface Props {
-  initialLink?: string
+  initialLink?: string | undefined
   revision: number
   onPick: () => void
   onClose: () => void
 }
 
-function Cover({ src }: { src?: string }) {
+function Cover({ src }: { src: string | undefined }) {
   const [failed, setFailed] = useState(false)
   return (
     <div className="source-cover">

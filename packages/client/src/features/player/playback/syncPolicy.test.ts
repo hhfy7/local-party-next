@@ -67,7 +67,7 @@ describe('播放纠偏', () => {
         [0.05, 0.025],
         [0.051, 0.0255],
         [0.1, 0.05],
-      ]) {
+      ] as const) {
         expect(correction(0, gap, 2, phase)).toEqual({
           type: 'rate',
           rate: 2 + delta,

@@ -609,14 +609,17 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换'
   test.setTimeout(180_000)
   const { path, cleanup } = await sizedVideo(64)
   const host = new RoomHelper(await browser.newPage())
-  const guests = await Promise.all(
-    [1, 2, 3, 4].map(async () => new RoomHelper(await browser.newPage())),
-  )
+  const guests = await Promise.all([
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+  ])
   try {
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(path)
-    for (let i = 0; i < guests.length; i++)
-      await guests[i].joinRoom(url, `成员${i + 1}`, true)
+    for (const [i, guest] of guests.entries())
+      await guest.joinRoom(url, `成员${i + 1}`, true)
     await expect(host.page.getByRole('article')).toHaveCount(5)
     await host.shareVideo(false)
     const picker = host.page.getByRole('dialog', { name: '分享影片' })

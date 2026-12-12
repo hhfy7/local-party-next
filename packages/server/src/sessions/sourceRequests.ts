@@ -40,7 +40,7 @@ function failure(error: unknown) {
 }
 
 export class SourceRequests {
-  private attempt?: SourceAttempt
+  private attempt: SourceAttempt | undefined
   constructor(
     private room: RoomState,
     private record: (event: RoomEvent) => void,

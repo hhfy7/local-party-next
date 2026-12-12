@@ -4,7 +4,7 @@ Local Party Next 是无需注册的私人放映室，含房主最多 7 人可以
 
 ## 本地启动
 
-本项目使用 Node.js 24 LTS、pnpm 10 和 TypeScript 6。在项目根目录运行以下命令。首次使用 nvm 时，`nvm install` 会安装 `.nvmrc` 指定的 Node.js 版本。如果本机已安装项目指定的 pnpm，跳过 `corepack enable`。
+本项目使用 Node.js 24 LTS、pnpm 10 和 TypeScript 7。在项目根目录运行以下命令。首次使用 nvm 时，`nvm install` 会安装 `.nvmrc` 指定的 Node.js 版本。如果本机已安装项目指定的 pnpm，跳过 `corepack enable`。
 
 ```bash
 nvm install

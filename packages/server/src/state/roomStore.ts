@@ -61,6 +61,7 @@ export const roomStore = {
     const index = room.users.findIndex(user => user.id === socketId)
     if (index < 0) return undefined
     const [member] = room.users.splice(index, 1)
+    if (!member) return
     discardCandidate(member)
     if (membership.get(socketId) === room.id) membership.delete(socketId)
     return member

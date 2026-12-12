@@ -12,11 +12,13 @@ import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 interface Props {
-  playback?: {
-    videoRef: RefObject<HTMLVideoElement | null>
-    followState: FollowState
-    triggerResync: () => void
-  }
+  playback?:
+    | {
+        videoRef: RefObject<HTMLVideoElement | null>
+        followState: FollowState
+        triggerResync: () => void
+      }
+    | undefined
   file: File | null
   canShare: boolean
   received: boolean

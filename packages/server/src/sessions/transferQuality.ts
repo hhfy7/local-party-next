@@ -160,12 +160,11 @@ export class TransferQuality {
   live(): LiveTask[] {
     return [...this.tasks.values()].map(t => ({
       ...t.record,
-      percent:
-        t.bytes === undefined
-          ? undefined
-          : Math.min(99, Math.floor((100 * t.bytes) / t.size)),
-      speed: t.stale ? undefined : t.speed,
-      feedback: t.feedback,
+      ...(t.bytes !== undefined && {
+        percent: Math.min(99, Math.floor((100 * t.bytes) / t.size)),
+      }),
+      ...(!t.stale && t.speed !== undefined && { speed: t.speed }),
+      ...(t.feedback !== undefined && { feedback: t.feedback }),
       stalled: t.stalled,
       stale: t.stale,
     }))

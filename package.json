@@ -10,7 +10,8 @@
     "dev": "pnpm -r --parallel run dev",
     "dev:admin": "cd packages/server && node --watch --watch-kill-signal=SIGINT --import tsx ../../scripts/dev-admin.mjs",
     "build": "pnpm -r run build",
-    "lint": "node --test scripts/check-contracts.test.mjs && node scripts/check-doc-links.mjs && pnpm -r run lint && eslint e2e playwright.config.ts scripts packages/server/build.mjs packages/client/scripts && bash -n e2e/smoke/deploy-guards.sh && bash -n e2e/smoke/container.sh && bash -n deploy.sh && tsc -p e2e/tsconfig.json",
+    "typecheck": "pnpm -r run typecheck && tsc -p e2e/tsconfig.json",
+    "lint": "node --test scripts/check-contracts.test.mjs && node scripts/check-doc-links.mjs && pnpm typecheck && oxlint packages e2e playwright.config.ts scripts && bash -n e2e/smoke/deploy-guards.sh && bash -n e2e/smoke/container.sh && bash -n deploy.sh",
     "format": "prettier --write .",
     "clean": "rm -rf node_modules packages/*/node_modules packages/*/dist",
     "test": "playwright test",
@@ -32,18 +33,14 @@
     "review:cinema": "node e2e/smoke/cinema-screenshots.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^24.19.5",
-    "eslint": "^10.15.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.8",
-    "globals": "^17.14.0",
+    "oxc-parser": "^0.162.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript": "~7.0.2",
     "vite": "~8.4.2"
   }
 }

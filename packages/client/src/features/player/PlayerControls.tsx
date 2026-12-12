@@ -75,7 +75,7 @@ export function PlayerControls({
     const sound = () => setVolume(video.muted ? 0 : video.volume)
     const tracks = video.textTracks
     const subtitle = () =>
-      setCaptions(tracks.length ? tracks[0].mode === 'showing' : null)
+      setCaptions(tracks[0] ? tracks[0].mode === 'showing' : null)
     playback()
     sound()
     subtitle()

@@ -30,6 +30,7 @@ export const verifyToken = (token: string, instanceId: string): boolean => {
   try {
     const decoded = Buffer.from(token, 'base64').toString('utf-8')
     const [timestampStr, signature] = decoded.split(':')
+    if (!timestampStr || !signature) return false
     const timestamp = parseInt(timestampStr, 10)
 
     if (isNaN(timestamp)) return false

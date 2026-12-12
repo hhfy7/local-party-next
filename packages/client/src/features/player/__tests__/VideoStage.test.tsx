@@ -246,9 +246,13 @@ it('暂停进房遇到慢网络时延后提示，点击只加载本机，换片�
   Object.defineProperty(video, 'networkState', {
     value: HTMLMediaElement.NETWORK_LOADING,
   })
-  act(() => vi.advanceTimersByTime(14999))
+  act(() => {
+    vi.advanceTimersByTime(14999)
+  })
   expect(screen.queryByText('点击加载画面')).toBeNull()
-  act(() => vi.advanceTimersByTime(1))
+  act(() => {
+    vi.advanceTimersByTime(1)
+  })
   expect(screen.getByText('房主已暂停 · 05:06')).toBeVisible()
   expect(load).not.toHaveBeenCalled()
   fireEvent.click(button('点击加载画面'))
@@ -259,7 +263,9 @@ it('暂停进房遇到慢网络时延后提示，点击只加载本机，换片�
   renderState({ onlineKey: 'second' })
   expect(screen.queryByText('房主已暂停 · 05:06')).toBeNull()
   fireEvent.loadedData(props.ref.current!)
-  act(() => vi.advanceTimersByTime(16000))
+  act(() => {
+    vi.advanceTimersByTime(16000)
+  })
   expect(screen.queryByText('点击加载画面')).toBeNull()
 })
 

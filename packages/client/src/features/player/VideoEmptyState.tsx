@@ -11,7 +11,7 @@ interface Props {
   onRestore: () => void
   onPick: () => void
   onLink: () => void
-  requiredVideo?: string
+  requiredVideo?: string | undefined
 }
 
 export function VideoEmptyState({

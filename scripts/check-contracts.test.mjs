@@ -62,3 +62,29 @@ test('Worker 内部事件不属于 Socket 协议，同名 Socket 事件仍须声
     ).some(problem => problem.includes('message')),
   )
 })
+
+test('导出的接口、TSX 可选调用和静态模板事件名参与双向检查', () => {
+  const input = {
+    shared: shared.replaceAll('interface ', 'export interface '),
+    client: [
+      {
+        path: 'view.tsx',
+        source:
+          "socket.on('kicked', close); <button onClick={() => socket?.emitWithAck(`leave_room`)} />",
+      },
+    ],
+    server: [{ source: server }],
+    protocol,
+  }
+  assert.deepEqual(checkEvents(input), [])
+  input.client[0].source = 'socket.emit(`leave_${action}`)'
+  assert.ok(
+    checkEvents(input).some(error => error.includes('leave_room 缺少发送')),
+  )
+})
+
+test('解析失败时指出源文件，避免用不完整的语法树检查协议', () => {
+  const input = wire({ shared, client, server, protocol })
+  input.client = [{ path: 'broken.ts', source: 'const x = ;' }]
+  assert.throws(() => checkEvents(input), /broken\.ts/)
+})

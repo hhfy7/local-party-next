@@ -35,19 +35,19 @@ function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
 export class YouTubePlayback {
   private timer?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
-  private previous?: Sample
-  private socketId?: string
+  private previous: Sample | undefined
+  private socketId: string | undefined
   private host = false
   private ready = false
   private feedback = new PlayerFeedback()
   private readonly clock = new PlaybackClock()
   private readonly policy = new FollowPolicy('youtube')
-  private published?: PlayerStatus
+  private published: PlayerStatus | undefined
   private lastSent = 0
-  private bufferingSince?: number
+  private bufferingSince: number | undefined
   private waiting = false
   private lastSeek = -Infinity
-  private notice?: 'permission' | 'unsupportedRate'
+  private notice: 'permission' | 'unsupportedRate' | undefined
   private pendingUntil = 0
   private disposed = false
 

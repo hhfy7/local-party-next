@@ -134,7 +134,7 @@ test.describe('Video Playback Controls', () => {
     for (const [x, target] of [
       [0.87, start + 10],
       [0.13, start],
-    ]) {
+    ] as const) {
       await picture.dblclick({
         position: { x: box.width * x, y: box.height / 2 },
       })

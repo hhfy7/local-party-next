@@ -43,7 +43,8 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     await extra.page.getByPlaceholder('例如: Jack').fill('第八位')
     await extra.page.getByRole('button', { name: '进入房间' }).click()
     await expect(extra.page.getByRole('alert')).toContainText('上限7人')
-    const matched = members[2]
+    const [first, , matched] = members
+    if (!first || !matched) throw new Error('缺少测试成员')
     await matched.injectVideoFile(file)
     await expect(host.page.getByText('2/7 可播放')).toBeVisible()
     const subtitle = {
@@ -95,7 +96,7 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     ).toBeVisible()
     await expect(matched.page.getByRole('article')).toHaveCount(7)
     await expect(
-      members[0].page.getByRole('heading', { name: '与房主匹配影片' }),
+      first.page.getByRole('heading', { name: '与房主匹配影片' }),
     ).toBeVisible()
   } finally {
     await Promise.all(contexts.map(context => context.close()))
@@ -158,6 +159,7 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
       }
       samples.sort((a, b) => a - b)
       const p95 = samples[Math.ceil(samples.length * 0.95) - 1]
+      if (p95 === undefined) throw new Error('缺少漂移采样')
       console.log(`rate ${rate}: drift p95 ${Math.round(p95 * 1000)}ms`)
       expect(p95).toBeLessThanOrEqual(0.25)
       expect(Number(await gv.getAttribute('data-seeks'))).toBe(0)
@@ -318,9 +320,11 @@ test('P1-01 / P1-02 四方核对误选文件不进入广播、快照，接任重
 test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可播放成员', async ({
   browser,
 }) => {
-  const peers = await Promise.all(
-    ['甲', '乙', '丙'].map(async () => new RoomHelper(await browser.newPage())),
-  )
+  const peers = await Promise.all([
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+  ])
   const [host, first, next] = peers
   try {
     const { url } = await host.createRoom('甲')
@@ -363,11 +367,10 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
       ).toContainText('跟随房主')
     await expect
       .poll(async () => {
-        const [a, b] = await Promise.all(
-          [hv, firstVideo].map(video =>
-            video.evaluate((v: HTMLVideoElement) => v.currentTime),
-          ),
-        )
+        const [a, b] = await Promise.all([
+          hv.evaluate((v: HTMLVideoElement) => v.currentTime),
+          firstVideo.evaluate((v: HTMLVideoElement) => v.currentTime),
+        ])
         return Math.abs(a - b)
       })
       .toBeLessThan(0.25)

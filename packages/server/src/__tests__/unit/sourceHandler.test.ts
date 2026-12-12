@@ -17,7 +17,7 @@ import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { resetMedia } from '../../state/media'
 import { roomStore } from '../../state/roomStore'
-import { buildMockRoom, buildMockUser } from '../utils/testUtils'
+import { itemAt, buildMockRoom, buildMockUser } from '../utils/testUtils'
 
 const id = 'BV1PnnK61E6r'
 const link = 'https://www.bilibili.com/video/' + id
@@ -284,7 +284,7 @@ describe('在线选片权限与版本', () => {
     ])
     const warnings = vi.mocked(console.warn).mock.calls
     expect(warnings).toHaveLength(1)
-    expect(JSON.parse(warnings[0][0])).toMatchObject({
+    expect(JSON.parse(itemAt(warnings, 0)[0])).toMatchObject({
       event: 'source.failed',
       source: 'bilibili',
       action: 'refresh_stream',
@@ -333,9 +333,9 @@ describe('在线选片权限与版本', () => {
         code: 'unsupported_source',
       })
     }
-    expect(room.users[0].candidate).toBeDefined()
+    expect(itemAt(room.users, 0).candidate).toBeDefined()
     vi.advanceTimersByTime(300_000)
-    expect(room.users[0].candidate).toBeUndefined()
+    expect(itemAt(room.users, 0).candidate).toBeUndefined()
     expect(await owner.request('select_video', choice)).toMatchObject({
       code: 'invalid_media',
     })
@@ -395,7 +395,7 @@ describe('在线选片权限与版本', () => {
       matchedRevision: revision,
       playbackStatus: 'failed',
     })
-    expect(room.users[1].videoDuration).toBeUndefined()
+    expect(itemAt(room.users, 1).videoDuration).toBeUndefined()
     expect(room.media.source).toMatchObject({
       kind: 'online',
       videoId: id,
@@ -427,12 +427,12 @@ describe('在线选片权限与版本', () => {
       playing: true,
       issue: null,
     })
-    expect(session.live(false).members[1]).toMatchObject({
+    expect(itemAt(session.live(false).members, 1)).toMatchObject({
       issue: 'playError',
       playing: false,
     })
     member.send('online_ready', { revision, duration: 20 })
-    expect(session.live(false).members[1].mode).toBe('following')
+    expect(itemAt(session.live(false).members, 1).mode).toBe('following')
     expect(session.summary.together).toBeNull()
     expect(session.events.filter(e => e.kind === 'playError')).toMatchObject([
       { member: 'B', outcome: 'started' },
@@ -447,7 +447,7 @@ describe('在线选片权限与版本', () => {
     })
     owner.send('online_ready', failed)
     session.tick(Date.now() + 10000)
-    expect(session.live(false).members[0]).toMatchObject({
+    expect(itemAt(session.live(false).members, 0)).toMatchObject({
       issue: 'playError',
       stale: false,
     })
@@ -720,7 +720,7 @@ describe('YouTube 官方播放器', () => {
       const before = structuredClone(room.media)
       emit.mockClear()
       vi.stubEnv('YOUTUBE_API_KEY', 'private-value')
-      const count = platform.read(Date.now()).requests[0].total
+      const count = itemAt(platform.read(Date.now()).requests, 0).total
       fetch.mockResolvedValueOnce(new Response('private-value', { status }))
       const result = await owner.request('identify_video', url)
       expect(result).toMatchObject({
@@ -730,7 +730,7 @@ describe('YouTube 官方播放器', () => {
       })
       expect(JSON.stringify(result)).not.toContain('private-value')
       expect(console.warn).toHaveBeenCalledTimes(1)
-      const [line] = vi.mocked(console.warn).mock.calls[0]
+      const [line] = itemAt(vi.mocked(console.warn).mock.calls, 0)
       expect(JSON.parse(line)).toMatchObject({
         event: 'source.failed',
         action: 'identify_video',
@@ -758,7 +758,7 @@ describe('YouTube 官方播放器', () => {
         result: 'unavailable',
         elapsed: event?.elapsed,
       })
-      expect(platform.read(Date.now()).requests[0].total).toBe(count)
+      expect(itemAt(platform.read(Date.now()).requests, 0).total).toBe(count)
       expect(line).not.toContain('private-value')
       expect(line).not.toContain(videoId)
       expect(emit).not.toHaveBeenCalled()
@@ -839,7 +839,7 @@ describe('YouTube 官方播放器', () => {
         redirect: 'error',
       }),
     )
-    expect(fetch.mock.calls[1][0]).not.toContain(secret)
+    expect(itemAt(fetch.mock.calls, 1)[0]).not.toContain(secret)
     expect(emit).not.toHaveBeenCalled()
     const choice = {
       candidateId: result.candidate.candidateId,
@@ -1097,14 +1097,14 @@ it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟�
     error: 'decode',
   } as const
   s.report(guest, retry)
-  expect(s.live(false).members[1].recovery).toBeUndefined()
+  expect(itemAt(s.live(false).members, 1).recovery).toBeUndefined()
   member.send('online_ready', { revision, duration: null })
   s.report(guest, { ...retry, revision: revision - 1 })
   s.report(guest, { ...retry, error: 'https://private' as 'decode' })
-  expect(s.live(false).members[1].error).toBeUndefined()
+  expect(itemAt(s.live(false).members, 1).error).toBeUndefined()
   s.report(guest, { ...retry, state: 'refreshing' })
   s.report(guest, { ...retry, state: 'decoding' })
-  expect(s.live(false).members[1]).toMatchObject({
+  expect(itemAt(s.live(false).members, 1)).toMatchObject({
     recovery: 'decoding',
     error: 'decode',
     ready: false,
@@ -1116,7 +1116,7 @@ it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟�
     outcome: 'recovered',
     elapsed: 8000,
   })
-  expect(s.live(false).members[1].recovery).toBeUndefined()
+  expect(itemAt(s.live(false).members, 1).recovery).toBeUndefined()
   expect(s.summary.together).toBeNull()
   vi.advanceTimersByTime(2000)
   s.report(guest, { ...base, kind: 'player', issue: null, playing: true })
@@ -1144,7 +1144,7 @@ it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟�
   expect(JSON.stringify(s.live(false))).not.toContain('private')
   member.send('online_ready', { revision, duration: null })
   s.resetPlayback()
-  expect(s.live(false).members[1].issue).toBe('playError')
+  expect(itemAt(s.live(false).members, 1).issue).toBe('playError')
   member.send('online_ready', { revision, duration: 22 })
   const command = { revision, timestamp: 10, rate: 1 }
   owner.send('playback_command', { ...command, kind: 'pause', state: 'paused' })
@@ -1178,7 +1178,7 @@ it('哔哩哔哩网络：只记录状态变化，自动恢复与实际手动重�
     expect(s.live(false).attention).toBe(false)
   }
   expect(s.events.filter(e => e.kind === 'manualRetry')).toHaveLength(1)
-  expect(s.events.filter(e => e.kind === 'address')[0].error).toBe('noProgress')
+  expect(s.events.find(e => e.kind === 'address')?.error).toBe('noProgress')
   expect(
     s.events
       .filter(e => e.kind === 'playError' && e.outcome === 'recovered')
@@ -1212,7 +1212,7 @@ it('近十分钟按请求计次，受影响场次与成员去重，窗口外不�
   window.failed('s1:B', start + 120000)
   expect(window.read(start + 120000).repeatedMembers).toBe(1)
   expect(window.read(start + 600000).repeatedMembers).toBe(0)
-  expect(window.read(start + 600000).requests[0].total).toBe(0)
+  expect(itemAt(window.read(start + 600000).requests, 0).total).toBe(0)
   expect(window.read(start + 720000)).toMatchObject({
     affectedMembers: 0,
     recoveries: 0,

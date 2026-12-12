@@ -96,7 +96,7 @@ function RoomGate({ roomId }: { roomId: string }) {
 const ActiveRoom = memo(function ActiveRoom({
   instanceId,
 }: {
-  instanceId?: string
+  instanceId: string | undefined
 }) {
   const {
     layoutRef,
@@ -188,7 +188,7 @@ const ActiveRoom = memo(function ActiveRoom({
     if (p2p.actions.hasActive()) setLeaving(true)
     else {
       leave()
-      navigate('/')
+      void navigate('/')
     }
   }
   const handleFileDrop = useCallback(
@@ -323,7 +323,7 @@ const ActiveRoom = memo(function ActiveRoom({
                   className="bg-accent text-on-accent rounded-xl px-4 py-2"
                   onClick={() => {
                     leave()
-                    navigate('/')
+                    void navigate('/')
                   }}
                 >
                   确认离开

@@ -44,7 +44,7 @@ export function prepareRoom(
     id,
     instanceId: generateRecordId(),
     name: input.roomName.trim().substring(0, 30) || host.username + '的房间',
-    password: input.password,
+    ...(input.password !== undefined && { password: input.password }),
     hostId: host.id,
     hostMemberId: host.clientId,
     users: [host],

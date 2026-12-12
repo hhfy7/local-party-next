@@ -1,3 +1,4 @@
+import { itemAt } from '../utils/testUtils'
 import { expect, it } from 'vitest'
 import type {
   HistoryPage,
@@ -205,9 +206,9 @@ it('先筛选再分页，结束时间相同仍能逐场查全，精确查询遵�
       ids.filter((_, i) => i % 2),
     )
     expect(page.rows[0]).not.toHaveProperty('roomLogRef')
-    expect(history({ sessionId: ids[1] }).rows).toHaveLength(1)
+    expect(history({ sessionId: itemAt(ids, 1) }).rows).toHaveLength(1)
     expect(
-      history({ sessionId: ids[1], from: now - 1, to: now }).rows,
+      history({ sessionId: itemAt(ids, 1), from: now - 1, to: now }).rows,
     ).toHaveLength(0)
   } finally {
     run({ kind: 'stop' })

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { assert, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cleanTemporaryTransfers,
   FileReceiver,
@@ -273,7 +273,9 @@ it('Blob 与二进制分片按入队顺序校验，写入前就拒绝超过约�
   expect(verifying).toHaveBeenCalledOnce()
   expect(written).toHaveBeenCalledTimes(2)
   expect(written).toHaveBeenNthCalledWith(1, undefined)
-  const video = written.mock.calls[1][0]
+  const call = written.mock.calls[1]
+  assert.isDefined(call)
+  const video = call[0]
   expect(video?.file.size).toBe(3)
   await video?.release()
 })

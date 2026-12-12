@@ -61,7 +61,7 @@ function ShareRail({
     return () => observer.disconnect()
   }, [visible])
   if (!visible) return null
-  const groups: { x: number; cards: ShareMessage[] }[] = []
+  const groups: { x: number; cards: [ShareMessage, ...ShareMessage[]] }[] = []
   for (const card of [...shares].sort((a, b) => a.position - b.position)) {
     const x = Math.max(
       12,

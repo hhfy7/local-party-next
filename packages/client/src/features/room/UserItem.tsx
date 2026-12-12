@@ -39,7 +39,8 @@ function status(user: User, isHost: boolean, media: RoomMedia) {
         return { color: 'bg-attention', text: '缓冲等待' }
       case 'ended':
         return { color: 'bg-ready', text: '已结束' }
-      default:
+      case undefined:
+      case 'paused':
         return {
           color: 'bg-ready',
           text: media.playback?.sequence ? '房间已暂停' : '已选片',
@@ -57,7 +58,7 @@ function status(user: User, isHost: boolean, media: RoomMedia) {
 }
 
 interface Props {
-  editName?: () => void
+  editName?: (() => void) | undefined
   user: User
   isHost: boolean
   isMe: boolean

@@ -1,44 +1,52 @@
-import ts from 'typescript'
+import { parseSync, Visitor } from 'oxc-parser'
 
 function parse(source, path = 'source.ts') {
-  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest)
+  const { program, errors } = parseSync(path, source)
+  if (errors.length) throw new SyntaxError(path + ': ' + errors[0].message)
+  return program
+}
+
+function eventName(arg) {
+  if (arg?.type === 'Literal' && typeof arg.value === 'string') return arg.value
+  if (arg?.type === 'TemplateLiteral' && !arg.expressions.length)
+    return arg.quasis[0].value.cooked
+}
+
+// Engine.IO 和 SQLite Worker 的本地事件不属于房间协议。
+function localListener(target) {
+  if (target.type === 'MemberExpression' && !target.computed)
+    return ['worker', 'engine'].includes(target.property.name)
+  return (
+    target.type === 'TSNonNullExpression' &&
+    target.expression.type === 'Identifier' &&
+    target.expression.name === 'parentPort'
+  )
 }
 
 function calls(files) {
   const sent = new Set()
   const heard = new Set()
-  function visit(node) {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression)
-    ) {
-      const method = node.expression.name.text
-      const target = node.expression.expression
-      const arg = node.arguments[0]
-      if (arg && ts.isStringLiteralLike(arg)) {
-        if (method === 'emit' || method === 'emitWithAck') sent.add(arg.text)
-        if (method === 'on') {
-          // Engine.IO and the SQLite worker report local events outside the room protocol.
-          const local =
-            (ts.isPropertyAccessExpression(target) &&
-              ['worker', 'engine'].includes(target.name.text)) ||
-            (ts.isNonNullExpression(target) &&
-              ts.isIdentifier(target.expression) &&
-              target.expression.text === 'parentPort')
-          if (!local) heard.add(arg.text)
-        }
-      }
-    }
-    ts.forEachChild(node, visit)
-  }
-  for (const { path, source } of files) visit(parse(source, path))
+  const visitor = new Visitor({
+    CallExpression(node) {
+      const { callee } = node
+      if (callee.type !== 'MemberExpression' || callee.computed) return
+      const method = callee.property.name
+      const name = eventName(node.arguments[0])
+      if (name == null) return
+      if (method === 'emit' || method === 'emitWithAck') sent.add(name)
+      if (method === 'on' && !localListener(callee.object)) heard.add(name)
+    },
+  })
+  for (const { path, source } of files) visitor.visit(parse(source, path))
   return { sent, heard }
 }
 
 export function checkEvents({ shared, client, server, protocol }) {
-  const declarations = parse(shared).statements.filter(
-    ts.isInterfaceDeclaration,
-  )
+  const declarations = parse(shared)
+    .body.map(stmt =>
+      stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt,
+    )
+    .filter(node => node?.type === 'TSInterfaceDeclaration')
   const browser = calls(client)
   const service = calls(server)
   const documented = new Set(
@@ -52,8 +60,10 @@ export function checkEvents({ shared, client, server, protocol }) {
     ['ServerToClientEvents', service.sent, browser.heard],
     ['ClientToServerEvents', browser.sent, service.heard],
   ]) {
-    const declaration = declarations.find(node => node.name.text === type)
-    const names = new Set(declaration?.members.map(member => member.name.text))
+    const declaration = declarations.find(node => node.id.name === type)
+    const names = new Set(
+      declaration?.body.body.map(({ key }) => key.name ?? key.value),
+    )
     if (!names.size) errors.push('缺少事件声明 ' + type)
     for (const name of new Set([...names, ...sent, ...heard])) {
       if (

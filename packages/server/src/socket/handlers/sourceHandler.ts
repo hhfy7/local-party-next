@@ -35,7 +35,8 @@ const busy: Failure = {
 
 function allow(attempts: number[]) {
   const now = Date.now()
-  while (attempts.length && attempts[0] <= now - 60_000) attempts.shift()
+  while (attempts[0] !== undefined && attempts[0] <= now - 60_000)
+    attempts.shift()
   if (attempts.length >= 12) return false
   attempts.push(now)
   return true
@@ -99,7 +100,7 @@ export function registerSourceHandlers(
         success: true,
         candidate: {
           candidateId: host.candidate.id,
-          coverUrl: video.coverUrl,
+          ...(video.coverUrl && { coverUrl: video.coverUrl }),
           provider: video.provider,
           title: video.title,
           partLabel: video.partLabel,

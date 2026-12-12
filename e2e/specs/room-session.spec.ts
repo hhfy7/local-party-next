@@ -135,7 +135,7 @@ test('P1-05 从首页创建和加入各两轮，点击一次只离开一次', as
               const event = packet.match(
                 /^42\d*\["(create_room|join_room|leave_room)"/,
               )
-              if (event) events.push(event[1])
+              if (event?.[1]) events.push(event[1])
             }
             server.send(packet)
           })

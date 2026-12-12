@@ -1,3 +1,4 @@
+import { itemAt } from '../utils/testUtils'
 import { describe, expect, it } from 'vitest'
 import {
   activeShareFor,
@@ -104,7 +105,7 @@ describe('聊天中的分享卡', () => {
       })
     }
     expect(history).toHaveLength(100)
-    expect(history[2].id).toBe('13')
+    expect(itemAt(history, 2).id).toBe('13')
     expect(history.at(-1)?.id).toBe('110')
     expect(activeShareFor(history, '甲')).toEqual(accepted)
     expect(activeShareFor(history, '乙')).toEqual(offered)

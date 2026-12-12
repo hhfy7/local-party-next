@@ -9,6 +9,7 @@ import { activeTransfers } from '../../state/transferState'
 import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
 import {
+  itemAt,
   buildMockRoom,
   buildMockUser,
   createMockServer,
@@ -23,13 +24,14 @@ const file = {
 }
 
 function setup(guests = ['guest'], size = file.size) {
-  const users = ['host', ...guests].map(id =>
-    buildMockUser({ id, clientId: 'client-' + id, roomId: 'room' }),
-  )
+  const user = (id: string) =>
+    buildMockUser({ id, clientId: 'client-' + id, roomId: 'room' })
+  const owner = user('host')
+  const users = [owner, ...guests.map(user)]
   const room = buildMockRoom({
     id: 'room',
-    hostId: users[0].id,
-    hostMemberId: users[0].clientId,
+    hostId: owner.id,
+    hostMemberId: owner.clientId,
     users,
     media: {
       revision: 1,
@@ -67,10 +69,16 @@ function setup(guests = ['guest'], size = file.size) {
       call[1](...args)
     }
   }
-  const peers = Object.fromEntries(users.map(({ id }) => [id, connect(id)]))
+  const connections = new Map(users.map(({ id }) => [id, connect(id)]))
+  function peer(id: string) {
+    const send = connections.get(id)
+    if (!send) throw new Error('缺少测试连接 ' + id)
+    return send
+  }
+  const host = peer('host')
   function offer(...receivers: string[]) {
     const ack = vi.fn<(reply: Reply) => void>()
-    peers.host(
+    host(
       'send_transfer_offer',
       { ...file, size },
       1,
@@ -78,12 +86,14 @@ function setup(guests = ['guest'], size = file.size) {
       ack,
     )
     expect(ack).toHaveBeenCalledOnce()
-    return ack.mock.calls[0][0]
+    return itemAt(ack.mock.calls, 0)[0]
   }
   return {
-    host: peers.host,
-    guest: peers.guest,
-    peers,
+    host,
+    get guest() {
+      return peer('guest')
+    },
+    peer,
     offer,
     room,
     sent,
@@ -257,7 +267,7 @@ it('影片已换版或内容与已发布影片不一致时拒绝邀请，不通�
 })
 
 it('同一成员已有邀请时整批退回，拒绝后可重邀但不能复用历史卡片 ID', () => {
-  const { peers, offer, room, sent } = setup(['a', 'b'])
+  const { peer, offer, room, sent } = setup(['a', 'b'])
   expect(offer('a')).toEqual({ success: true })
   const targets = [
     { id: 'next-b', receiverId: 'b' },
@@ -265,15 +275,15 @@ it('同一成员已有邀请时整批退回，拒绝后可重邀但不能复用�
   ]
   const reply = vi.fn()
   sent.mockClear()
-  peers.host('send_transfer_offer', file, 1, targets, reply)
+  peer('host')('send_transfer_offer', file, 1, targets, reply)
   expect(reply).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ success: false, code: 'busy' }),
   )
   expect(sent).not.toHaveBeenCalled()
   expect([...activeTransfers.keys()]).toEqual(['t-a'])
-  peers.a('end_transfer', 't-a', { status: 'rejected' })
+  peer('a')('end_transfer', 't-a', { status: 'rejected' })
   expect(offer('a')).toMatchObject({ success: false, code: 'invalid_input' })
-  peers.host('send_transfer_offer', file, 1, targets, reply)
+  peer('host')('send_transfer_offer', file, 1, targets, reply)
   expect(reply).toHaveBeenLastCalledWith({ success: true })
   expect(room.messages).toMatchObject([
     { transferId: 't-a', state: { status: 'rejected' } },
@@ -301,7 +311,7 @@ it('单次最多邀请两位，整批校验后才建卡；之后可继续分享'
 })
 
 it('两批邀请按接受顺序排队，每空出一个发送槽只启动一笔传输', () => {
-  const { offer, peers, sent } = setup(['a', 'b', 'c', 'd'])
+  const { offer, peer, sent } = setup(['a', 'b', 'c', 'd'])
   function expectBoth(
     event: 'transfer_queued' | 'transfer_accepted',
     ...receivers: string[]
@@ -315,27 +325,27 @@ it('两批邀请按接受顺序排队，每空出一个发送槽只启动一笔�
   }
   offer('a', 'b')
   offer('c', 'd')
-  for (const id of ['a', 'b', 'd', 'c']) peers[id]('accept_transfer', 't-' + id)
+  for (const id of ['a', 'b', 'd', 'c']) peer(id)('accept_transfer', 't-' + id)
   expectBoth('transfer_queued', 'a', 'b', 'd', 'c')
   expectBoth('transfer_accepted', 'a', 'b')
 
-  peers.a('end_transfer', 't-a', { status: 'completed' })
+  peer('a')('end_transfer', 't-a', { status: 'completed' })
   expectBoth('transfer_accepted', 'a', 'b', 'd')
-  peers.a('end_transfer', 't-a', { status: 'completed' })
+  peer('a')('end_transfer', 't-a', { status: 'completed' })
   expectBoth('transfer_accepted', 'a', 'b', 'd')
-  peers.b('end_transfer', 't-b', { status: 'cancelled' })
+  peer('b')('end_transfer', 't-b', { status: 'cancelled' })
   expectBoth('transfer_accepted', 'a', 'b', 'd', 'c')
 })
 
 it('房主离开一次结束传输、排队和邀请，清理过程中不启动下一笔直连', () => {
   const ids = ['a', 'b', 'c', 'd']
-  const { offer, peers, sent, leave, room } = setup(ids)
+  const { offer, peer, sent, leave, room } = setup(ids)
   expect(offer('a', 'b')).toEqual({ success: true })
   expect(offer('c', 'd')).toEqual({ success: true })
-  for (const id of ['a', 'b', 'c']) peers[id]('accept_transfer', 't-' + id)
+  for (const id of ['a', 'b', 'c']) peer(id)('accept_transfer', 't-' + id)
   sent.mockClear()
   leave('host')
-  peers.d('accept_transfer', 't-d')
+  peer('d')('accept_transfer', 't-d')
   expect(activeTransfers.size).toBe(0)
   expect(room.messages).toMatchObject(
     ids.map(() => ({ state: { status: 'failed' } })),
@@ -353,22 +363,22 @@ it('房主离开一次结束传输、排队和邀请，清理过程中不启动�
 })
 
 it('只有邀请中的接收者可拒绝，尚未获得槽位不能确认完成', () => {
-  const { offer, peers, sent, room } = setup(['a', 'b', 'c'])
+  const { offer, peer, sent, room } = setup(['a', 'b', 'c'])
   expect(offer('a', 'b')).toEqual({ success: true })
   expect(offer('c')).toEqual({ success: true })
-  peers.a('accept_transfer', 't-a')
-  peers.b('accept_transfer', 't-b')
+  peer('a')('accept_transfer', 't-a')
+  peer('b')('accept_transfer', 't-b')
   sent.mockClear()
-  peers.host('end_transfer', 't-c', { status: 'rejected' })
-  peers.c('end_transfer', 't-c', { status: 'completed' })
+  peer('host')('end_transfer', 't-c', { status: 'rejected' })
+  peer('c')('end_transfer', 't-c', { status: 'completed' })
   expect(sent).not.toHaveBeenCalled()
-  peers.c('accept_transfer', 't-c')
+  peer('c')('accept_transfer', 't-c')
   expect(sent).toHaveBeenCalledWith('c', 'transfer_queued', 't-c')
   sent.mockClear()
-  peers.c('end_transfer', 't-c', { status: 'completed' })
-  peers.c('end_transfer', 't-c', { status: 'rejected' })
+  peer('c')('end_transfer', 't-c', { status: 'completed' })
+  peer('c')('end_transfer', 't-c', { status: 'rejected' })
   expect(sent).not.toHaveBeenCalled()
-  peers.c('end_transfer', 't-c', { status: 'cancelled' })
+  peer('c')('end_transfer', 't-c', { status: 'cancelled' })
   expect(room.messages[2]).toMatchObject({ state: { status: 'cancelled' } })
   expect(activeTransfers.size).toBe(2)
 })
@@ -393,8 +403,11 @@ it('影片超过 8 GiB 一字节时整批拒绝，不建卡也不通知接收者
 })
 
 it('SDP 和 ICE 只在获得槽位的双方间转发，SDP 还须匹配收发方向', () => {
-  const { offer, peers, sent } = setup(['a', 'b', 'c'])
-  const { host, a, b, c } = peers
+  const { offer, peer, sent } = setup(['a', 'b', 'c'])
+  const host = peer('host'),
+    a = peer('a'),
+    b = peer('b'),
+    c = peer('c')
   const request = { type: 'offer', sdp: 'request' } as const
   const answer = { type: 'answer', sdp: 'answer' } as const
   const ice = {
@@ -410,7 +423,7 @@ it('SDP 和 ICE 只在获得槽位的双方间转发，SDP 还须匹配收发方
   a('send_ice_candidate', 't-a', ice)
   expect(sent).not.toHaveBeenCalled()
 
-  for (const id of ['a', 'b', 'c']) peers[id]('accept_transfer', 't-' + id)
+  for (const id of ['a', 'b', 'c']) peer(id)('accept_transfer', 't-' + id)
   expect(sent).toHaveBeenCalledWith('c', 'transfer_queued', 't-c')
   sent.mockClear()
   host('send_transfer_description', 't-c', request)
@@ -475,7 +488,9 @@ it('P1-03 页面一直没加载时，服务端在 120 秒撤销邀请，迟到�
     vi.advanceTimersByTime(120_000)
     expect(activeTransfers.get('retry')?.phase).toBe('active')
     expect(console.warn).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(vi.mocked(console.warn).mock.calls[0][0])).toMatchObject({
+    expect(
+      JSON.parse(itemAt(vi.mocked(console.warn).mock.calls, 0)[0]),
+    ).toMatchObject({
       event: 'transfer.failed',
       phase: 'invited',
       trigger: 'invitation_timeout',
@@ -502,8 +517,8 @@ it('A3 只分享已发布目标，准备存储时已自行匹配的接收者不�
     file,
     1,
   )
-  r.room.users[1].matchedRevision = 1
-  r.room.users[1].playbackStatus = 'failed'
+  itemAt(r.room.users, 1).matchedRevision = 1
+  itemAt(r.room.users, 1).playbackStatus = 'failed'
   r.guest('accept_transfer', 'race')
   expect(activeTransfers.size).toBe(0)
   expect(r.room.messages[0]).toMatchObject({ state: { status: 'cancelled' } })

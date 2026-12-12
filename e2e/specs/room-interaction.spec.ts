@@ -163,7 +163,7 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
       [844, 390],
       [568, 320],
       [390, 844],
-    ]) {
+    ] as const) {
       await host.setViewportSize({ width, height })
       await expect
         .poll(() =>

@@ -47,27 +47,27 @@ export interface TransferView {
   phase: TransferPhase
   bytes: number
   bytesPerSecond?: number
-  reason?: string
-  details?: string
+  reason?: string | undefined
+  details?: string | undefined
 }
 
 export class TransferSession {
-  private pc?: RTCPeerConnection
-  private channel?: RTCDataChannel
+  private pc: RTCPeerConnection | undefined
+  private channel: RTCDataChannel | undefined
   private sender?: FileSender
   private timer?: ReturnType<typeof setTimeout>
   private pendingCandidates: TransferIceCandidate[] = []
   private readonly receiveLife = new AbortController()
   private receiver?: FileReceiver
-  private receivedFile?: ReceivedVideo
+  private receivedFile: ReceivedVideo | undefined
   private finalized = false
-  private renderTimer?: ReturnType<typeof setTimeout>
+  private renderTimer: ReturnType<typeof setTimeout> | undefined
   private lastRender = 0
   private rateAt = 0
   private rateBytes = 0
 
   private progressReport?: ReturnType<typeof setInterval>
-  private stallTimer?: ReturnType<typeof setTimeout>
+  private stallTimer: ReturnType<typeof setTimeout> | undefined
   private stalled = false
   private lastWritten = 0
 

@@ -36,9 +36,9 @@ function duration(value?: string) {
     /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/,
   )
   if (!match) return 0
-  const [days, hours, minutes, seconds] = match
-    .slice(1)
-    .map(x => Number(x ?? 0))
+  const [, days = 0, hours = 0, minutes = 0, seconds = 0] = match.map(value =>
+    Number(value ?? 0),
+  )
   return days * 86400 + hours * 3600 + minutes * 60 + seconds
 }
 
@@ -109,10 +109,11 @@ export async function identifyYouTube(
   const title = item.snippet.title
   if (typeof title !== 'string' || !title.trim())
     throw new Error('Invalid YouTube title')
+  const coverUrl = previewUrl(videoId, item.snippet.thumbnails?.medium?.url)
   return {
     videoId,
     title: title.slice(0, 300),
-    coverUrl: previewUrl(videoId, item.snippet.thumbnails?.medium?.url),
+    ...(coverUrl && { coverUrl }),
     partLabel: '视频',
     selectedPartId: 'main',
     parts: [

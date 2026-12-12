@@ -14,7 +14,7 @@ const SAMPLE_TTL_MS = 20000
 // an estimate: an asymmetric path can bias it by up to half the round trip.
 // Prefer the least-queued recent probe, without retaining a stale offset.
 export class PlaybackClock {
-  private sample?: { offset: number; rtt: number; at: number }
+  private sample: { offset: number; rtt: number; at: number } | undefined
   private timer?: ReturnType<typeof setInterval>
   private generation = 0
 

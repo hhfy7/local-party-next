@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { canPlay, isMatched } from '@local-party/shared'
 import { leaveRoom } from '../../state/roomMembership'
-import { createMockSocket, createMockServer } from '../utils/testUtils'
+import { itemAt, createMockSocket, createMockServer } from '../utils/testUtils'
 import {
   resetMedia,
   updateDevice,
@@ -110,7 +110,7 @@ describe('房间领域状态', () => {
     const user = buildMockUser({ id: 'host' })
     const room = buildMockRoom({ users: [user], hostId: user.id })
     resetMedia(room, { kind: 'file', file })
-    room.users[0].videoDuration = 15
+    itemAt(room.users, 0).videoDuration = 15
     recordPlayback(room, {
       revision: room.media.revision,
       kind: 'play',
@@ -156,7 +156,7 @@ describe('房间领域状态', () => {
         content: String(i),
       })
     expect(room.messages).toHaveLength(100)
-    expect(room.messages[0].content).toBe('10')
+    expect(itemAt(room.messages, 0).content).toBe('10')
     expect(new Set(room.messages.map(m => m.id)).size).toBe(100)
     expect(emit).toHaveBeenCalledTimes(110)
   })
@@ -237,12 +237,10 @@ it('P1-10 只补偿播放中的有效采样，忽略迟到心跳和上行私有�
 })
 
 it('P1-08 同片不保证可播，临时暂停仍匹配；仅房主失败冻结进度，后续心跳不能解冻', () => {
-  const room = buildMockRoom({
-    hostId: 'a',
-    users: [buildMockUser({ id: 'a' }), buildMockUser({ id: 'b' })],
-  })
+  const host = buildMockUser({ id: 'a' })
+  const guest = buildMockUser({ id: 'b' })
+  const room = buildMockRoom({ hostId: host.id, users: [host, guest] })
   resetMedia(room, { kind: 'file', file })
-  const [host, guest] = room.users
   const revision = room.media.revision
   const ready = {
     matched: true,
@@ -271,11 +269,12 @@ it('P1-08 同片不保证可播，临时暂停仍匹配；仅房主失败冻结�
   expect(room.media.playback?.state).toBe('playing')
   expect(updateDevice(room, host, failed)?.state).toBe('waiting')
   const frozen = snapshotMedia(room)
+  if (!frozen.playback) throw new Error('缺少冻结的播放状态')
   expect(
     recordPlayback(room, {
       ...command,
       kind: 'heartbeat',
-      afterSequence: frozen.playback?.sequence,
+      afterSequence: frozen.playback.sequence,
     }),
   ).toBeNull()
   expect(snapshotMedia(room)).toEqual(frozen)
@@ -299,13 +298,13 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
       size: 6,
       gzip: false,
     }
-    updateDevice(room, room.users[1], {
+    updateDevice(room, itemAt(room.users, 1), {
       matched: true,
       revision,
       status: 'failed',
     })
     if (healthy)
-      updateDevice(room, room.users[2], {
+      updateDevice(room, itemAt(room.users, 2), {
         matched: true,
         revision,
         status: 'ready',
@@ -346,7 +345,7 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
         sequence: 0,
         lastSeek: null,
       })
-      expect(canPlay(room.users[1], room.media)).toBe(true)
+      expect(canPlay(itemAt(room.users, 1), room.media)).toBe(true)
     } else expect(room.media.source).toBeNull()
   } finally {
     roomStore.deleteRoom(room.id)

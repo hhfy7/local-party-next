@@ -45,7 +45,9 @@ it('失焦取消，丢失的抬键和后续重复事件不会提交；新手势�
   const { slider, writes } = start()
   fireEvent.keyDown(slider, { key: 'ArrowLeft' })
   expect(slider).toHaveValue('7')
-  act(() => window.dispatchEvent(new Event('blur')))
+  act(() => {
+    window.dispatchEvent(new Event('blur'))
+  })
   fireEvent.keyDown(slider, { key: 'ArrowLeft', repeat: true })
   fireEvent.keyUp(slider, { key: 'ArrowLeft' })
   expect(slider).toHaveValue('12')

@@ -37,7 +37,7 @@ const findRoomByCode = (code: string) =>
 function address(socket: RoomSocket) {
   const ip =
     socket.handshake.address || socket.handshake.headers['x-forwarded-for']
-  return Array.isArray(ip) ? ip[0] : ip || ''
+  return (Array.isArray(ip) ? ip[0] : ip) ?? ''
 }
 
 function validEntry(data: {
@@ -74,7 +74,7 @@ export const registerAuthHandlers = (
   function confirm(
     requestId: string,
     reply: Acknowledge,
-    enter: (current: () => boolean) => void,
+    enter: (current: () => boolean) => void | Promise<void>,
   ) {
     const attempt = { requestId }
     challenge = attempt
@@ -90,7 +90,7 @@ export const registerAuthHandlers = (
             error: '已取消进入房间',
           })
         }
-        enter(() => challenge === attempt)
+        void enter(() => challenge === attempt)
       })
   }
 
@@ -153,7 +153,7 @@ export const registerAuthHandlers = (
         else room.resumeTokens.delete(member.clientId)
       },
     }
-    socket.join(room.id)
+    void socket.join(room.id)
     reply(roomSnapshot(room, requestId, credential.token, member.clientId))
   }
 

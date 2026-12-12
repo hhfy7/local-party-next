@@ -28,7 +28,7 @@ export class PlayerFeedback {
 export class PlaybackDiagnostics {
   private feedback = new PlayerFeedback()
   private corrections: number[] = []
-  private waitingSince?: number
+  private waitingSince: number | undefined
   private wasPlaying = false
   private key = ''
   private lastSeek = -1

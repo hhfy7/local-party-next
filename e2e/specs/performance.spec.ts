@@ -58,7 +58,7 @@ test('本地视频先显示，后台身份验证完成前不能分享', async ({
   await page.addInitScript(() => {
     const NativeWorker = Worker
     window.Worker = class extends NativeWorker {
-      postMessage(message: unknown) {
+      override postMessage(message: unknown) {
         setTimeout(() => super.postMessage(message), 1800)
       }
     }

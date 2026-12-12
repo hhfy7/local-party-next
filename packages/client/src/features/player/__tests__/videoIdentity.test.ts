@@ -1,4 +1,5 @@
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -35,6 +36,7 @@ describe('readVideoIdentity', () => {
     const { Worker, postMessage, controller, progress, read } = setup()
     const result = read()
     const worker = Worker.mock.instances[0]
+    assert.isDefined(worker)
     expect(postMessage).toHaveBeenCalledExactlyOnceWith(file)
     worker.onmessage(new MessageEvent('message', { data: { bytes: 2 } }))
     expect(progress).toHaveBeenCalledExactlyOnceWith(2)
@@ -64,6 +66,7 @@ describe('readVideoIdentity', () => {
       })
     const result = read()
     const worker = Worker.mock.instances[0]
+    assert.isDefined(worker)
     if (stage === '读取失败')
       worker.onmessage(
         new MessageEvent('message', { data: { error: message } }),
@@ -80,7 +83,7 @@ describe('readVideoIdentity', () => {
     const result = read()
     controller.abort(new Error('已换片'))
     await expect(result).rejects.toBe(controller.signal.reason)
-    expect(Worker.mock.instances[0].terminate).toHaveBeenCalledOnce()
+    expect(Worker.mock.instances[0]?.terminate).toHaveBeenCalledOnce()
   })
 
   it('已经取消的选择不会再启动 Worker', async () => {

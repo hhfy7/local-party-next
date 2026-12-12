@@ -38,7 +38,7 @@ class Screening {
   )
   private staged?: Change[]
   readonly sources: SourceRequests
-  private timings?: { identifyMs: number; resolveMs: number }
+  private timings: { identifyMs: number; resolveMs: number } | undefined
   private lastSaved = Date.now()
   private room: RoomState
 
@@ -96,9 +96,9 @@ class Screening {
     if (this.room.users.length) this.summary.lastActive = now
     const change: Change = {
       session: { ...this.summary },
-      event,
-      task: task && { ...task },
-      operation,
+      ...(event && { event }),
+      ...(task && { task: { ...task } }),
+      ...(operation && { operation }),
     }
     if (this.staged) this.staged.push(change)
     else
@@ -247,8 +247,8 @@ class Screening {
     )
     return {
       ...this.summary,
-      playback,
-      attempt,
+      ...(playback && { playback }),
+      ...(attempt && { attempt }),
       online: this.online,
       code: room.id,
       name: room.name,

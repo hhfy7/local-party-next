@@ -66,9 +66,9 @@ it('已结束场次自动刷新只读列表及操作，手动刷新重新读取�
     )
   const { result } = renderHook(() => useAdminSnapshot(path))
   await tick()
-  expect(load.mock.calls[0][0]).toBe(url)
+  expect(load.mock.calls[0]?.[0]).toBe(url)
   await tick(5000)
-  expect(load.mock.calls[1][0]).toBe(url + '&summaryOnly=1')
+  expect(load.mock.calls[1]?.[0]).toBe(url + '&summaryOnly=1')
   expect(result.current.snapshot?.data).toEqual({
     ...detail,
     rows: [],
@@ -76,7 +76,7 @@ it('已结束场次自动刷新只读列表及操作，手动刷新重新读取�
   })
   act(() => result.current.refresh())
   await tick()
-  expect(load.mock.calls[2][0]).toBe(url)
+  expect(load.mock.calls[2]?.[0]).toBe(url)
   await tick(5000)
   expect(result.current.snapshot?.data).toEqual({
     ...summary,
@@ -126,7 +126,7 @@ it('标签隐藏时取消旧请求，恢复后获取新场次，迟到的旧详�
   act(() => {
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  expect(load.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  expect(load.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
   rerender('history?selected=' + other.selected.sessionId)
   await tick(10000)
   expect(load).toHaveBeenCalledTimes(1)

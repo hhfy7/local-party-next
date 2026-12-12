@@ -1,10 +1,14 @@
-import { Page, expect } from '@playwright/test'
+import { type Browser, Page, expect } from '@playwright/test'
 
 /**
  * 房间操作助手 (Room Helper Fixture)
  * 封装建房、加入、文件注入等通用逻辑
  */
 export class RoomHelper {
+  static async open(browser: Browser) {
+    return new RoomHelper(await browser.newPage())
+  }
+
   readonly page: Page
 
   constructor(page: Page) {

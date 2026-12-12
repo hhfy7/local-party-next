@@ -1,6 +1,6 @@
 import { report } from '@/features/room/diagnostics'
 vi.mock('@/features/room/diagnostics', () => ({ report: vi.fn() }))
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   TransferSession,
   type TransferSocket,
@@ -537,7 +537,9 @@ describe('P1-07 目标文件提交与房间确认', () => {
         reason: expect.stringContaining('写入不完整'),
       }),
     )
-    session.settle(socket.emit.mock.calls[0][2])
+    const call = socket.emit.mock.calls[0]
+    assert.isDefined(call)
+    session.settle(call[2])
     expect(session.view.phase).toBe('failed')
     expect(session.view.reason).toContain('写入不完整')
     expect(received).not.toHaveBeenCalled()

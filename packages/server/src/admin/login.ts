@@ -36,7 +36,7 @@ type Result = 'ok' | 'invalid' | { retryAfter: number }
 
 export function createLogin(hash?: string) {
   const config = hash?.match(/^([0-9a-f]{32}):([0-9a-f]{128})$/)
-  if (!config) {
+  if (!config?.[1] || !config[2]) {
     if (hash) log('admin.disabled', { code: 'invalid_admin_hash' })
     return
   }

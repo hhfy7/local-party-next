@@ -23,12 +23,12 @@ export class Journal {
   private backlog = new Backlog()
   private order = 0
   private saving = new Set<Promise<boolean>>()
-  private unavailableSince?: number
+  private unavailableSince: number | undefined
   private dropped = 0
   private replayed = 0
   private dead = false
   private closing = false
-  private recovery?: Promise<void>
+  private recovery: Promise<void> | undefined
   private timer?: NodeJS.Timeout
   private purge?: NodeJS.Timeout
   get writable() {

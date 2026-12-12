@@ -40,7 +40,7 @@ export class PlaybackController {
   private readonly clock = new PlaybackClock()
   private publishedFollow: FollowState | null = null
   private waiting = false
-  private seekWaitTimer?: ReturnType<typeof setTimeout>
+  private seekWaitTimer: ReturnType<typeof setTimeout> | undefined
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
@@ -504,6 +504,6 @@ export class PlaybackController {
   private handlePlayback = (event: Event) => {
     // Replacing src can enqueue pause, seeking and ratechange on its own.
     if (this.stream?.suspended || this.video.error) return
-    this.playbackEvents[event.type]()
+    this.playbackEvents[event.type]?.()
   }
 }

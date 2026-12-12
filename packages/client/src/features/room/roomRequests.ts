@@ -46,8 +46,8 @@ export function createRoomRequests(
   let visit:
     | {
         roomId: string
-        instanceId?: string
-        token?: string
+        instanceId: string | undefined
+        token: string | undefined
         attempted?: string
       }
     | undefined
@@ -184,8 +184,8 @@ export function createRoomRequests(
             roomId: request.input.roomId.trim().toUpperCase(),
             requestId,
             clientId,
-            session,
-            previousRequestId,
+            ...(session && { session }),
+            ...(previousRequestId && { previousRequestId }),
           },
           receive,
         )
@@ -218,8 +218,10 @@ export function createRoomRequests(
       input: {
         roomId: target.roomId,
         username,
-        token: target.token,
-        instanceId: target.instanceId,
+        ...(target.token && { token: target.token }),
+        ...(target.instanceId !== undefined && {
+          instanceId: target.instanceId,
+        }),
       },
     })
     if (

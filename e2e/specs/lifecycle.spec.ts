@@ -115,10 +115,9 @@ test('密码房的房主在 WebSocket 短断后保留文件，重入后可以再
       .first()
     await expect(hostName).toBeVisible()
     await expect.poll(() => connections.length).toBe(1)
-    await Promise.all([
-      connections[0].server.close(),
-      connections[0].client.close(),
-    ])
+    const connection = connections[0]
+    if (!connection) throw new Error('未捕获房主连接')
+    await Promise.all([connection.server.close(), connection.client.close()])
     await expect(hostName).toHaveCount(0)
     await expect(hostName).toBeVisible({ timeout: 10000 })
     await host.verifyIdentity(true)

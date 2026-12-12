@@ -38,7 +38,7 @@ export function leaveRoom(
   const recoveryMs = departure === 'disconnect' ? HOST_RECOVERY_MS : 0
   screening(room).leave(member, departure, reason, recoveryMs)
   endTransferOnLeave(io, room.id, socket.id)
-  socket.leave(room.id)
+  void socket.leave(room.id)
   io.to(room.id).emit('user_left', socket.id)
   if (!host) {
     if (!room.users.length && !hostTransferTimers.has(room.id))
@@ -78,14 +78,15 @@ export function leaveRoom(
 
 export function promoteHost(io: RoomServer, current: RoomState) {
   const confirmed = current.users.filter(member => !member.awaitingReceipt)
-  if (!confirmed.length) {
+  const first = confirmed[0]
+  if (!first) {
     // Only provisional seats remain. Receipt commits resume the transfer,
     // while expiring the last provisional seat schedules normal cleanup.
     current.hostId = ''
     return
   }
   const matching = confirmed.find(user => canPlay(user, current.media))
-  const host = matching ?? confirmed[0]
+  const host = matching ?? first
   current.hostId = host.id
   current.hostMemberId = host.clientId
   if (matching && current.media.playback) {

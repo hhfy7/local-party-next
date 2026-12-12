@@ -5,18 +5,20 @@ import { SubtitleError } from './SubtitleError'
 function fields(line: string, format: string[]) {
   const row: Record<string, string> = Object.create(null)
   let start = 0
-  for (let i = 0; i < format.length; i++) {
+  for (const [i, field] of format.entries()) {
     const end = i === format.length - 1 ? line.length : line.indexOf(',', start)
     if (end < 0) return null
-    row[format[i]] = line.slice(start, end).trim()
+    row[field] = line.slice(start, end).trim()
     start = end + 1
   }
   return row
 }
-function timestamp(value: string) {
+function timestamp(value?: string) {
+  if (!value) return null
   const match = /^(\d{1,3}):([0-5]\d):([0-5]\d)\.(\d{2})$/.exec(value)
   if (!match) return null
   const [, h, m, s, cs] = match
+  if (!h || !m || !s || !cs) return null
   return {
     value: ((+h * 60 + +m) * 60 + +s) * 100 + +cs,
     stamp: h.padStart(2, '0') + ':' + m + ':' + s + '.' + cs + '0',
@@ -88,7 +90,10 @@ export function assToVtt(source: string): string {
       const end = timestamp(row.end)
       if (!start || !end || end.value <= start.value)
         throw new SubtitleError('字幕第 ' + (index + 1) + ' 行的时间无效')
-      const { text, settings } = cueText(row.text, styles.get(row.style))
+      const { text, settings } = cueText(
+        row.text,
+        row.style ? styles.get(row.style) : undefined,
+      )
       if (text)
         cues.push(start.stamp + ' --> ' + end.stamp + settings + '\n' + text)
     }
