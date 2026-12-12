@@ -92,6 +92,8 @@ try {
     await verifyDelayedOffer(browser, base)
   }
   const build = await host.evaluate(() => window.getAppVersion())
+  assert.match(build.buildTime, /\+08:00$/)
+  assert.ok(Number.isFinite(Date.parse(build.buildTime)))
   if (process.env.SMOKE_COMMIT) {
     assert.equal(build.commitHash, process.env.SMOKE_COMMIT)
     assert.equal(build.dirty, false)
