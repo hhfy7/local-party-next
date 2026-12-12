@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest'
+import {
+  activeShareFor,
+  canPlay,
+  emptyMedia,
+  formatDuration,
+  isMatched,
+  mergeChatMessage,
+  normalizeNickname,
+  onlineSessionKey,
+  sameFile,
+  type ChatMessage,
+  type OnlineVideo,
+  type ShareMessage,
+  type TransferResult,
+  type User,
+} from '@local-party/shared'
+import { parseVideoLink } from '@local-party/shared/videoLinks'
+
+it('昵称按 12 个 UTF-16 码元截断，保留完整表情并去掉截断后露出的空格', () => {
+  for (const [input, expected] of [
+    [null, ''],
+    [123, ''],
+    ['  ', ''],
+    ['  1234567890🎬  ', '1234567890🎬'],
+    ['12345678901🎬', '12345678901'],
+    ['1234567890 🎬', '1234567890'],
+  ] as const) {
+    const nickname = normalizeNickname(input)
+    expect(nickname).toBe(expected)
+    expect(normalizeNickname(nickname)).toBe(nickname)
+  }
+})
+
+function share(recipient: string, state: ShareMessage['state']): ShareMessage {
+  return {
+    id: 'card-' + recipient,
+    type: 'share',
+    timestamp: 1,
+    content: 'movie.mp4',
+    transferId: 'transfer-' + recipient,
+    sender: '房主',
+    recipient,
+    recipientClientId: recipient,
+    size: 123,
+    position: 42,
+    revision: 1,
+    state,
+  }
+}
+
+describe('聊天中的分享卡', () => {
+  it('只原位更新对应的邀请，不回退状态，不让其他传输覆盖同一张卡', () => {
+    const offered = share('甲', { status: 'offered' })
+    const unrelated = share('乙', { status: 'offered' })
+    const original = [offered, unrelated]
+    const accepted = share('甲', { status: 'accepted' })
+    const next = mergeChatMessage(original, accepted)
+    expect(original.map(item => item.state.status)).toEqual([
+      'offered',
+      'offered',
+    ])
+    expect(next).toEqual([accepted, unrelated])
+    const completed = share('甲', { status: 'completed' })
+    const other = { ...completed, transferId: 'other' }
+    expect(mergeChatMessage(next, offered)).toEqual([accepted, unrelated])
+    expect(mergeChatMessage(next, other)).toEqual([accepted, unrelated])
+    expect(mergeChatMessage(next, completed)).toEqual([completed, unrelated])
+  })
+
+  it('首个终态生效后，迟到邀请、接受或其他结算都不能改写结果', () => {
+    const results: TransferResult[] = [
+      { status: 'completed' },
+      { status: 'cancelled' },
+      { status: 'rejected' },
+      { status: 'failed', reason: '连接失败' },
+    ]
+    for (const result of results) {
+      const final = share('甲', result)
+      const history = [final]
+      expect(activeShareFor(history, '甲')).toBeUndefined()
+      for (const late of [
+        { status: 'offered' },
+        { status: 'accepted' },
+        ...results,
+      ] as const) {
+        expect(mergeChatMessage(history, share('甲', late))).toEqual([final])
+      }
+    }
+  })
+
+  it('滚动历史只淘汰最早的非活动消息，接收者仍能找到各自的邀请', () => {
+    const accepted = share('甲', { status: 'accepted' })
+    const offered = share('乙', { status: 'offered' })
+    let history: ChatMessage[] = [accepted, offered]
+    for (let i = 1; i <= 110; i++) {
+      history = mergeChatMessage(history, {
+        id: String(i),
+        type: 'text',
+        content: '消息' + i,
+        memberId: 'host',
+        username: '房主',
+        timestamp: i,
+      })
+    }
+    expect(history).toHaveLength(100)
+    expect(history[2].id).toBe('13')
+    expect(history.at(-1)?.id).toBe('110')
+    expect(activeShareFor(history, '甲')).toEqual(accepted)
+    expect(activeShareFor(history, '乙')).toEqual(offered)
+    expect(activeShareFor(history, '丙')).toBeUndefined()
+  })
+})
+
+describe('影片身份与播放资格', () => {
+  const file = {
+    fileName: 'movie.mp4',
+    fileSize: 123,
+    fileHash: 'a'.repeat(64),
+  }
+
+  it('同一文件改名仍匹配，大小或完整摘要改变就不匹配', () => {
+    expect(sameFile({ ...file, fileName: '副本.mp4' }, file)).toBe(true)
+    expect(sameFile({ ...file, fileSize: 124 }, file)).toBe(false)
+    expect(sameFile({ ...file, fileHash: 'a'.repeat(63) + 'b' }, file)).toBe(
+      false,
+    )
+  })
+
+  it('同片加载和失败仍算匹配，计入可播放要求当前版本已就绪，与临时暂停无关', () => {
+    const media = { ...emptyMedia(2), source: { kind: 'file' as const, file } }
+    const member: User = {
+      id: 'socket',
+      clientId: 'member',
+      roomId: 'ABCDE',
+      username: '甲',
+      followState: 'paused',
+      matchedRevision: 2,
+      playbackStatus: 'ready',
+    }
+    expect(canPlay(member, media)).toBe(true)
+    for (const playbackStatus of ['loading', 'failed'] as const) {
+      const device = { ...member, playbackStatus }
+      expect(isMatched(device, media)).toBe(true)
+      expect(canPlay(device, media)).toBe(false)
+    }
+    expect(canPlay({ ...member, matchedRevision: 1 }, media)).toBe(false)
+    expect(isMatched(member, emptyMedia(2))).toBe(false)
+  })
+
+  it('在线会话区分媒体版本、平台、视频和分集，保留标题更新和换址前的身份', () => {
+    const source = {
+      kind: 'online',
+      player: 'native',
+      provider: { id: 'bilibili', name: '哔哩哔哩' },
+      videoId: 'video',
+      title: '片名',
+      part: { id: '1', label: '第一集', durationSeconds: 60 },
+      stream: { url: 'first', version: 1 },
+    } satisfies OnlineVideo
+    const key = (video: OnlineVideo, revision = 2) =>
+      onlineSessionKey({ ...emptyMedia(revision), source: video })
+    const current = key(source)
+    expect(key({ ...source, title: '新片名' })).toBe(current)
+    expect(key({ ...source, stream: { url: 'new', version: 2 } })).toBe(current)
+    expect(key(source, 3)).not.toBe(current)
+    expect(
+      key({ ...source, provider: { ...source.provider, id: 'other' } }),
+    ).not.toBe(current)
+    expect(key({ ...source, videoId: 'other' })).not.toBe(current)
+    expect(key({ ...source, part: { ...source.part, id: '2' } })).not.toBe(
+      current,
+    )
+    expect(onlineSessionKey(emptyMedia(2))).toBeNull()
+  })
+})
+
+it('分享链接按清理前的 2048 字符限长，规范化后再次解析结果一致', () => {
+  const canonical = 'https://www.bilibili.com/video/BV1PnnK61E6r?p=2'
+  const full = (canonical + '#').padEnd(2048, 'a')
+  const parsed = parseVideoLink(full)
+  if (!parsed.success) throw new Error(parsed.error)
+  expect(parsed.url.href).toBe(canonical)
+  expect(parseVideoLink(parsed.url.href)).toEqual(parsed)
+  expect(parseVideoLink(full + 'a')).toMatchObject({
+    success: false,
+    code: 'invalid_input',
+  })
+})
+
+it('播放位置按整秒显示，满一小时才显示小时', () => {
+  expect(formatDuration(3599.999)).toBe('59:59')
+  expect(formatDuration(3600)).toBe('01:00:00')
+  expect(formatDuration(3661.9)).toBe('01:01:01')
+})
