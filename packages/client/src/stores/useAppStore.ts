@@ -36,6 +36,8 @@ export interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
   connected: boolean
   connectionError: boolean
+  clientUpdate: 'available' | 'deferred' | null
+  deferUpdate: () => void
   currentUser: User | null
   roomId: string | null
   roomName: string
@@ -119,6 +121,8 @@ export const useAppStore = create<AppState>((set, get) => {
     socket: null,
     connected: false,
     connectionError: false,
+    clientUpdate: null,
+    deferUpdate: () => set({ clientUpdate: 'deferred' }),
 
     connect: () => {
       const existing = get().socket
@@ -131,6 +135,13 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       bind(socket)
       bindTransferInbox(socket, get, set)
+      socket.on('client_build', buildTime => {
+        if (get().socket !== socket) return
+        set({
+          clientUpdate:
+            buildTime === window.getAppVersion().buildTime ? null : 'available',
+        })
+      })
       const joined = () =>
         get().socket === socket &&
         socket.connected &&

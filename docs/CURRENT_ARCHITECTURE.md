@@ -93,6 +93,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 服务端先由 TypeScript 检查生产代码，再由 [esbuild](../packages/server/build.mjs) 从 `src/app.ts` 将业务代码、shared 和第三方运行依赖打成 `dist/app.cjs`。lint 同时类型检查单元测试。[生产镜像](../Dockerfile)只复制这个文件和 Vite 的静态产物。一个 Node 进程负责 `/local-party/` 页面、房间深链接和 `/socket.io/`，前端自带 Socket.IO 客户端。入口 HTML 每次重新验证，带哈希的 assets 缓存一年。开发环境由 Vite 提供页面并代理 Socket 和管理请求。生产环境用同一份 `app.cjs` 启动 Node 内置 SQLite Worker，独占挂载目录中的数据库。
 
+[Vite](../packages/client/vite.config.ts) 将同一个 `buildTime` 写入入口脚本和 `dist/build-time.txt`。同一提交重新构建时，脚本中的构建时间和资源文件名也可能变化。[服务端](../packages/server/src/application.ts) 启动时从实际托管的目录读取一次，随 [Socket 连接](COMMUNICATION_PROTOCOL.md#页面版本)告知页面。发现版本不一致时提示用户自行刷新，选择「稍后提醒」后本次连接内不再提示。管理页独立使用 HTTP，不为检查版本建立观影连接。房间页、管理页或 YouTube 播放器分包加载失败时，[错误页](../packages/client/src/components/ui/ErrorBoundary.tsx) 提供整页刷新入口。只有已确认版本不一致时才提示网站已更新。
+
 ## 视觉主题
 
 [放映室设计规范](../DESIGN.md)定义暖白日场、炭黑夜场、候场静帧和播放界面的操作归属。日场与夜场共享语义变量（页面、面板、提升表面、文本、强调、状态和焦点），局部交互原语由 `CinemaUI` 提供。主题选择保存于设备的 `lp_theme`，自动模式响应系统变化。候场背景通过 `sessionStorage` 的 `lp_lobby_scene` 跟随当前标签，存储不可用时仍能在内存中切换。视频舞台始终使用暗色，切换主题不重挂载播放器、聊天或传输。多人分享面板按成员匹配情况选择一至两位接收者。

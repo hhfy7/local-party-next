@@ -631,6 +631,19 @@ button:not(:disabled) {
 .appearance-panel button:hover {
   color: var(--ready);
 }
+.update-notice {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  padding-top: env(safe-area-inset-top);
+  height: calc(52px + env(safe-area-inset-top));
+}
+.update-notice .cinema-button {
+  padding-inline: 12px;
+}
+.update-notice ~ :is(.cinema-home, .room-layout) {
+  padding-top: calc(52px + env(safe-area-inset-top));
+}
 .cinema-home {
   max-width: 1680px;
   min-height: 100dvh;

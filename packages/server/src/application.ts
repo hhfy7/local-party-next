@@ -1,5 +1,6 @@
 import compression from 'compression'
 import express from 'express'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { resolve, sep } from 'node:path'
 import { Server } from 'socket.io'
@@ -42,6 +43,9 @@ export async function createPartyServer(
     resolve(file).startsWith(resolve(clientDir) + sep)
   )
     throw Error('数据库必须存放在前端静态目录以外')
+  const clientBuild = clientDir
+    ? readFileSync(resolve(clientDir, 'build-time.txt'), 'utf8')
+    : null
   await openJournal(file)
   roomStore.setDraining(false)
   const app = express()
@@ -82,7 +86,10 @@ export async function createPartyServer(
       serveClient: false,
     },
   )
-  io.on('connection', socket => registerRoomHandlers(io, socket))
+  io.on('connection', socket => {
+    if (clientBuild !== null) socket.emit('client_build', clientBuild)
+    registerRoomHandlers(io, socket)
+  })
 
   app.use('/api/admin', adminRouter(io, hash))
   const timer = setInterval(tick, 1000)
