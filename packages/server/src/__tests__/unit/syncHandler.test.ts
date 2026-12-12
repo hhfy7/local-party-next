@@ -17,6 +17,8 @@ import {
 
 const film = { fileName: 'film.mp4', fileSize: 8, fileHash: 'a'.repeat(64) }
 afterEach(() => {
+  for (const transfer of activeTransfers.values())
+    clearTimeout(transfer.invitationTimer)
   activeTransfers.clear()
   for (const id of Object.keys(roomStore.getAllRooms()))
     roomStore.deleteRoom(id)
@@ -51,18 +53,152 @@ function setupRoom() {
     registerP2PHandlers(io, client)
     return Object.fromEntries(socket.on.mock.calls) as ClientToServerEvents
   }
+  const owner = connection(host.id)
+  function offer(id: string, receiverId: string) {
+    const ack = vi.fn()
+    owner.send_transfer_offer(
+      {
+        name: film.fileName,
+        size: film.fileSize,
+        type: 'video/mp4',
+        sha256: film.fileHash,
+      },
+      room.media.revision,
+      [{ id, receiverId }],
+      ack,
+    )
+    expect(ack).toHaveBeenCalledExactlyOnceWith({ success: true })
+  }
   return {
     host,
     guest,
     room,
     notify,
     connection,
-    owner: connection(host.id),
+    owner,
+    offer,
     member: connection(guest.id),
   }
 }
 
 describe('媒体协议服务端权限', () => {
+  it('无效文件和同片改名不打断直传，房主撤片时取消直传且只清空一次', () => {
+    const { guest, owner, member, room, offer, notify } = setupRoom()
+    const requestId = 'current'
+    owner.publish_file({ requestId, file: film, revision: 0 })
+    const { revision } = room.media
+    offer('active', guest.id)
+    member.accept_transfer('active')
+    notify.mockClear()
+    for (const file of [
+      { ...film, fileSize: 0 },
+      { ...film, fileHash: 'abc' },
+      { ...film, fileName: 'renamed.mp4' },
+    ])
+      owner.publish_file({ requestId, file, revision })
+    expect(notify).not.toHaveBeenCalled()
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
+    expect(activeTransfers.get('active')?.phase).toBe('active')
+
+    owner.publish_file({ requestId, file: null, revision })
+    expect(activeTransfers.size).toBe(0)
+    expect(room.messages).toMatchObject([{ state: { status: 'cancelled' } }])
+    expect(notify).toHaveBeenCalledWith('media_updated', {
+      revision: revision + 1,
+      source: null,
+      playback: null,
+      subtitle: null,
+    })
+    notify.mockClear()
+    owner.publish_file({ requestId, file: null, revision: revision + 1 })
+    expect(notify).not.toHaveBeenCalled()
+    expect(room.media.revision).toBe(revision + 1)
+  })
+
+  it('无效片长不广播就绪，成员失败不暂停，房主失败只广播一次等待', () => {
+    const { guest, owner, member, room, notify } = setupRoom()
+    owner.publish_file({ requestId: 'current', file: film, revision: 0 })
+    const { revision } = room.media
+    notify.mockClear()
+    for (const duration of [0, -1, Infinity, NaN])
+      member.report_file_match({
+        revision,
+        matched: true,
+        status: 'ready',
+        duration,
+      })
+    expect(guest.matchedRevision).toBeUndefined()
+    expect(notify).not.toHaveBeenCalled()
+
+    const playing = {
+      revision,
+      timestamp: 4,
+      rate: 1,
+      state: 'playing',
+    } as const
+    owner.playback_command({ ...playing, kind: 'play' })
+    notify.mockClear()
+    owner.playback_command({ ...playing, kind: 'heartbeat', afterSequence: 1 })
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'playback_updated',
+      expect.objectContaining({ sequence: 2, state: 'playing' }),
+    )
+    notify.mockClear()
+    const failure = { revision, matched: true, status: 'failed' } as const
+    member.report_file_match(failure)
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'user_updated',
+      expect.objectContaining({ id: guest.id, playbackStatus: 'failed' }),
+    )
+    owner.report_file_match(failure)
+    owner.report_file_match(failure)
+    owner.playback_command({ ...playing, kind: 'heartbeat', afterSequence: 3 })
+    expect(
+      notify.mock.calls.filter(([event]) => event === 'playback_updated'),
+    ).toEqual([
+      [
+        'playback_updated',
+        expect.objectContaining({ sequence: 3, state: 'waiting' }),
+      ],
+    ])
+    expect(room.messages).toMatchObject([{ type: 'system', kind: 'playback' }])
+  })
+
+  it('只有当前版本的房主可以移除字幕，拒绝请求不留消息或广播', () => {
+    const { owner, member, room, notify } = setupRoom()
+    owner.publish_file({ requestId: 'current', file: film, revision: 0 })
+    const { revision } = room.media
+    const subtitle = {
+      name: '中文字幕.vtt',
+      content: 'WEBVTT\n\n00:01.000 --> 00:03.000\n你好',
+    }
+    const ack = vi.fn()
+    owner.sync_subtitle({ revision, subtitle }, ack)
+    expect(ack).toHaveBeenCalledExactlyOnceWith({ success: true })
+    notify.mockClear()
+    ack.mockClear()
+    member.sync_subtitle({ revision, subtitle: null }, ack)
+    owner.sync_subtitle({ revision: revision - 1, subtitle: null }, ack)
+    const denied = expect.objectContaining({
+      success: false,
+      code: 'invalid_media',
+    })
+    expect(ack.mock.calls).toEqual([[denied], [denied]])
+    expect(room.media.subtitle).toEqual(subtitle)
+    expect(notify).not.toHaveBeenCalled()
+
+    owner.sync_subtitle({ revision, subtitle: null }, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(notify).toHaveBeenCalledWith(
+      'media_updated',
+      expect.objectContaining({ revision, subtitle: null }),
+    )
+    expect(room.messages).toMatchObject([
+      { kind: 'subtitle' },
+      { kind: 'subtitle', content: '房主已移除字幕' },
+    ])
+  })
+
   it('P1-01 / P1-02 只有房主能发布，成员仅上报匹配，广播丢弃多余字段', () => {
     const { guest, room, notify, owner, member } = setupRoom()
     owner.publish_file({ requestId: 'expired', file: film, revision: 0 })
@@ -137,6 +273,30 @@ describe('媒体协议服务端权限', () => {
 })
 
 describe('聊天确认和历史', () => {
+  it('空白和无效 ID 不占用确认记录，修正后可重发并在去空白后限长', () => {
+    const { member, room, notify } = setupRoom()
+    const ack = vi.fn()
+    const id = 'x'.repeat(128)
+    for (const message of [
+      { id, content: ' \n\t ' },
+      { id: id + 'x', content: '过长' },
+      { id: 'a:b', content: '分隔符' },
+    ]) {
+      ack.mockClear()
+      member.send_message(message, ack)
+      expect(ack).toHaveBeenCalledExactlyOnceWith({ success: false })
+    }
+    expect(notify).not.toHaveBeenCalled()
+    const content = '好'.repeat(200)
+    member.send_message({ id, content: '  ' + content + '多余' }, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(room.messages).toMatchObject([{ type: 'text', content }])
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'receive_message',
+      room.messages[0],
+    )
+  })
+
   it('不同成员可用相同请求 ID，同一成员重连后重试不再广播', () => {
     const { host, guest, room, notify, owner, member, connection } = setupRoom()
     const message = { id: 'retry', content: '你好' }
@@ -210,24 +370,13 @@ describe('聊天确认和历史', () => {
   })
 
   it('仅房主可清聊，待接受和传输中的分享保留至结束', () => {
-    const { room, owner, guest, member, notify, connection } = setupRoom()
+    const { room, owner, guest, member, notify, connection, offer } =
+      setupRoom()
     const other = buildMockUser({ id: 'other' })
     roomStore.addMember(room, other)
     const second = connection(other.id)
     owner.publish_file({ requestId: 'current', file: film, revision: 0 })
     owner.send_message({ id: 'hello', content: '一起看' }, vi.fn())
-    const offer = (id: string, receiverId: string) =>
-      owner.send_transfer_offer(
-        {
-          name: film.fileName,
-          size: film.fileSize,
-          type: 'video/mp4',
-          sha256: film.fileHash,
-        },
-        room.media.revision,
-        [{ id, receiverId }],
-        vi.fn(),
-      )
     offer('old', guest.id)
     member.end_transfer('old', { status: 'rejected' })
     offer('active', guest.id)

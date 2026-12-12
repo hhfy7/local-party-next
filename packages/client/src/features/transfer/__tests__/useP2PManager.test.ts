@@ -7,6 +7,7 @@ import {
   type ServerToClientEvents,
 } from '@local-party/shared'
 import { useP2PManager } from '../useP2PManager'
+import { FileReceiver } from '../FileReceiver'
 
 const { socket, listeners } = vi.hoisted(() => {
   type Listener = (...args: never[]) => void
@@ -36,7 +37,7 @@ const file = {
   name: 'movie.mp4',
   size: 5,
   type: 'video/mp4',
-  sha256: 'a'.repeat(64),
+  sha256: '5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5',
 }
 const user = {
   id: socket.id,
@@ -68,9 +69,8 @@ function event<Key extends keyof ServerToClientEvents>(
   })
 }
 
-function mount() {
-  const counter = () => 1
-  return renderHook(() => useP2PManager(vi.fn(), null, counter), {
+function mount(onReceived = vi.fn(), counter = () => 1) {
+  return renderHook(() => useP2PManager(onReceived, null, counter), {
     reactStrictMode: true,
   })
 }
@@ -99,6 +99,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it('P1-03 先收到定向邀请，清聊后挂载，重复事件仍只产生一次操作权', async () => {
@@ -173,6 +175,9 @@ it('P1-03 在实时卡片之后接受邀请，断线时只终止一次且不缓�
 
 it('P1-03 同次渲染里先换片再邀请，只取消旧版并保留刚到的新邀请', async () => {
   const hook = mount()
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  expect(hook.result.current.actions.hasActive()).toBe(true)
   const next = { ...message, id: 'card2', transferId: 't2', revision: 4 }
   const media = { ...useAppStore.getState().media, revision: 4 }
   act(() => {
@@ -181,16 +186,101 @@ it('P1-03 同次渲染里先换片再邀请，只取消旧版并保留刚到的�
     event('receive_transfer_offer', 't2', file, 4)
   })
   const p2p = hook.result.current
-  await vi.waitFor(() => expect(p2p.actions.hasActive()).toBe(true))
-  expect(socket.emit).not.toHaveBeenCalledWith(
-    'end_transfer',
-    't2',
-    expect.anything(),
-  )
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith('end_transfer', 't1', {
+    status: 'cancelled',
+  })
+  event('transfer_ended', 't1', { status: 'cancelled' })
+  await p2p.actions.acceptTransfer('t1')
+  expect(socket.emit).toHaveBeenCalledOnce()
+  await p2p.actions.acceptTransfer('t2')
+  expect(socket.emit).toHaveBeenLastCalledWith('accept_transfer', 't2')
   event('transfer_ended', 't2', { status: 'cancelled' })
   expect(p2p.actions.hasActive()).toBe(false)
   hook.unmount()
 })
+
+it('两分钟无人接受时邀请失效，迟到的接受、排队和建连事件不能恢复它', async () => {
+  vi.useFakeTimers()
+  const hook = mount()
+  const { actions, viewStore } = hook.result.current
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  vi.advanceTimersByTime(119_999)
+  expect(viewStore.getState().views[0].phase).toBe('invited')
+  expect(socket.emit).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  await actions.acceptTransfer('t1')
+  event('transfer_queued', 't1')
+  event('transfer_accepted', 't1')
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+    'end_transfer',
+    't1',
+    expect.objectContaining({ status: 'failed', reason: '分享邀请已超时' }),
+  )
+  const failed = { status: 'failed' as const, reason: '邀请过期' }
+  event('transfer_ended', 't1', failed)
+  expect(actions.hasActive()).toBe(false)
+  expect(viewStore.getState().views[0].phase).toBe('failed')
+  event('receive_message', { ...message, state: failed })
+  expect(viewStore.getState().views).toEqual([])
+  hook.unmount()
+})
+
+it.each(['原片', '已换片'])(
+  '房间确认时本地为%s，仅当前播放器接管文件，失效结果立即释放',
+  async source => {
+    class Channel {
+      readyState = 'open'
+      close = vi.fn()
+      onmessage?: (event: { data: ArrayBuffer }) => void
+    }
+    class Peer {
+      close = vi.fn()
+      ondatachannel?: (event: { channel: Channel }) => void
+    }
+    const peer = new Peer()
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      vi.fn(function () {
+        return peer
+      }),
+    )
+    const append = vi.spyOn(FileReceiver.prototype, 'append')
+    let generation = 1
+    const received = vi.fn()
+    const hook = mount(received, () => generation)
+    const { actions } = hook.result.current
+    event('receive_message', message)
+    event('receive_transfer_offer', 't1', file, 3)
+    await actions.acceptTransfer('t1')
+    event('transfer_queued', 't1')
+    event('transfer_accepted', 't1')
+    const channel = new Channel()
+    peer.ondatachannel?.({ channel })
+    channel.onmessage?.({ data: Uint8Array.of(49, 50, 51, 52, 53).buffer })
+    await vi.waitFor(() =>
+      expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
+        status: 'completed',
+      }),
+    )
+    expect(received).not.toHaveBeenCalled()
+    const video = await append.mock.results[0].value
+    const release = vi.spyOn(video, 'release')
+    if (source === '已换片') generation++
+    event('transfer_ended', 't1', { status: 'completed' })
+    event('transfer_ended', 't1', { status: 'completed' })
+    expect(actions.hasActive()).toBe(false)
+    if (source === '已换片') {
+      expect(received).not.toHaveBeenCalled()
+      expect(release).toHaveBeenCalledOnce()
+    } else {
+      expect(received).toHaveBeenCalledExactlyOnceWith(video)
+      expect(release).not.toHaveBeenCalled()
+      await video.release()
+    }
+    hook.unmount()
+  },
+)
 
 it('A4 房主按成员匹配状态独立分批，重复邀请和旧批次回执不影响其他会话', () => {
   const peers = ['a', 'b', 'c', 'd'].map(id => ({

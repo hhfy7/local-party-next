@@ -541,7 +541,7 @@ export class TransferSession {
   private finish(result: TransferResult) {
     const received = this.receivedFile
     this.receivedFile = undefined
-    if (this.receiver?.committed && result.status !== 'completed') {
+    if (this.receiver?.savedToDevice && result.status !== 'completed') {
       this.update({
         phase: 'saved',
         reason: '本机已保存，房间未确认接收。可自行打开已保存的文件。',
