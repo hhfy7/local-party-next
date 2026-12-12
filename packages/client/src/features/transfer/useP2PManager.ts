@@ -7,6 +7,7 @@ import {
   sameFile,
   MAX_SHARE_RECIPIENTS,
   isActiveShare,
+  isMatched,
 } from '@local-party/shared'
 import { cleanTemporaryTransfers, type ReceivedVideo } from './FileReceiver'
 import type {
@@ -15,6 +16,7 @@ import type {
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { createRandomId } from '@/utils/randomId'
+import { pendingOffer, type TransferOffer } from './transferInbox'
 import { TransferSession, type TransferView } from './TransferSession'
 
 export const useP2PManager = (
@@ -37,6 +39,7 @@ export const useP2PManager = (
         'rejected',
         'failed',
       ].includes(view.phase)
+      if (view.phase === 'saved') toast(view.reason ?? '本机已保存')
       if (terminal) {
         const card = useAppStore
           .getState()
@@ -69,8 +72,11 @@ export const useP2PManager = (
       previous.current.videoUrl !== videoUrl ||
       previous.current.revision !== revision
     ) {
+      const changedRevision = previous.current.revision !== revision
       previous.current = { videoUrl, revision }
       for (const transfer of active.current.values()) {
+        // A new invitation can arrive before React flushes the media change.
+        if (changedRevision && transfer.view.revision === revision) continue
         transfer.requestEnd({ status: 'cancelled' })
         transfer.settle({ status: 'cancelled' })
       }
@@ -83,15 +89,20 @@ export const useP2PManager = (
   useEffect(() => {
     if (!socket || !roomId) return
     const sessions = active.current
-    const offer: ServerToClientEvents['receive_transfer_offer'] = (
-      id,
-      file,
-      revision,
-    ) => {
-      if (sessions.size || revision !== useAppStore.getState().media.revision) {
-        socket.emit('end_transfer', id, { status: 'rejected' })
+    let mounted = true
+    let claimed: TransferOffer | null = null
+    const claimOffer = () => {
+      const state = useAppStore.getState()
+      const pending = pendingOffer(state)
+      if (
+        !pending ||
+        pending === claimed ||
+        sessions.size ||
+        state.roomId !== roomId
+      )
         return
-      }
+      claimed = pending
+      const { id, file, revision } = pending
       const sourceGeneration = getGeneration()
       const next: TransferView = {
         id,
@@ -111,13 +122,19 @@ export const useP2PManager = (
           if (
             getGeneration() === sourceGeneration &&
             state.roomId === roomId &&
+            state.currentUser?.id === pending.receiverId &&
+            socket.connected &&
+            socket.id === pending.receiverId &&
             state.media.revision === revision &&
             sameFile(video.identity, roomFile(state.media))
           )
             receivedCallback.current(video)
           else void video.release()
         },
-        () => sessions.delete(id),
+        () => {
+          sessions.delete(id)
+          if (mounted) claimOffer()
+        },
       )
       sessions.set(id, session)
       setView(next)
@@ -148,7 +165,16 @@ export const useP2PManager = (
           reason: '房间连接已断开，请重新分享',
         })
     }
+    // Initial claim waits for React's mount cleanup, e.g. Strict Mode replay.
+    queueMicrotask(() => {
+      if (mounted) claimOffer()
+    })
     const unsubscribe = useAppStore.subscribe((state, previous) => {
+      if (
+        state.transferOffer !== previous.transferOffer ||
+        state.messages !== previous.messages
+      )
+        claimOffer()
       if (state.messages === previous.messages) return
       const { views } = viewStore.getState()
       const keep = views.filter(
@@ -158,12 +184,11 @@ export const useP2PManager = (
             item =>
               item.type === 'share' &&
               item.transferId === view.id &&
-              isActiveShare(item),
+              (view.phase === 'saved' || isActiveShare(item)),
           ),
       )
       if (keep.length !== views.length) viewStore.setState({ views: keep })
     })
-    socket.on('receive_transfer_offer', offer)
     socket.on('transfer_queued', queued)
     socket.on('transfer_accepted', accepted)
     socket.on('transfer_description', description)
@@ -171,8 +196,8 @@ export const useP2PManager = (
     socket.on('transfer_ended', ended)
     socket.on('disconnect', disconnected)
     return () => {
+      mounted = false
       unsubscribe()
-      socket.off('receive_transfer_offer', offer)
       socket.off('transfer_queued', queued)
       socket.off('transfer_accepted', accepted)
       socket.off('transfer_description', description)
@@ -189,17 +214,19 @@ export const useP2PManager = (
   const shareFile = useCallback(
     (share: File | null, targets: string[]) => {
       if (!share?.size || share.size > MAX_TRANSFER_BYTES)
-        return toast.error('请选择不超过 8 GiB 的非空视频文件')
+        return void toast.error('请选择不超过 8 GiB 的非空视频文件')
       const { currentUser, hostId, users, media } = useAppStore.getState()
-      if (!socket?.connected || !currentUser) return toast.error('房间尚未连接')
-      if (currentUser.id !== hostId) return toast.error('只有房主可以分享视频')
+      if (!socket?.connected || currentUser?.id !== socket.id || !currentUser)
+        return void toast.error('房间尚未连接')
+      if (currentUser.id !== hostId)
+        return void toast.error('只有房主可以分享视频')
       const published = roomFile(media)
       if (!published || published.fileSize !== share.size)
-        return toast.error('请先完成视频验证')
+        return void toast.error('请先完成视频验证')
       if (!targets.length || targets.length > MAX_SHARE_RECIPIENTS)
-        return toast.error('每次请选择一至两位接收成员')
+        return void toast.error('每次请选择一至两位接收成员')
       const file: TransferFileInfo = {
-        name: share.name,
+        name: published.fileName,
         size: share.size,
         type: share.type,
         sha256: published.fileHash,
@@ -208,13 +235,13 @@ export const useP2PManager = (
         user =>
           user.id !== hostId &&
           targets.includes(user.id) &&
-          (user.fileHash !== file.sha256 || user.fileSize !== file.size) &&
+          !isMatched(user, media) &&
           ![...active.current.values()].some(
             session => session.view.peerId === user.id,
           ),
       )
       if (peers.length !== targets.length)
-        return toast.error('可分享成员已变化，请重新选择')
+        return void toast.error('可分享成员已变化，请重新选择')
       const batch = peers.map(peer => {
         const next: TransferView = {
           id: createRandomId(),
@@ -239,7 +266,8 @@ export const useP2PManager = (
         return { id: next.id, receiverId: peer.id }
       })
       socket.emit('send_transfer_offer', file, media.revision, batch, reply => {
-        if (reply.success) return
+        if (reply.success || !batch.some(({ id }) => active.current.has(id)))
+          return
         for (const { id } of batch)
           active.current.get(id)?.settle({ status: 'cancelled' })
         toast.error(reply.error)

@@ -16,7 +16,7 @@ export class StreamRecovery {
   private stableTimer?: ReturnType<typeof setTimeout>
   private status: StreamStatus = null
   private disposed = false
-  private loading = false
+  private loading?: ReturnType<typeof setTimeout>
   private readySocket?: string
 
   constructor(
@@ -34,6 +34,7 @@ export class StreamRecovery {
 
   dispose() {
     this.disposed = true
+    clearTimeout(this.loading)
     clearTimeout(this.stableTimer)
   }
 
@@ -79,7 +80,8 @@ export class StreamRecovery {
     if (this.status === 'refreshing' && !this.loading) return
     clearTimeout(this.stableTimer)
     this.readySocket = undefined
-    this.loading = false
+    clearTimeout(this.loading)
+    this.loading = undefined
     if (this.current())
       this.socket.emit('online_ready', {
         revision: useAppStore.getState().media.revision,
@@ -90,9 +92,10 @@ export class StreamRecovery {
     else void this.retry()
   }
 
-  metadata() {
-    if (!this.loading) return
-    this.loading = false
+  loaded() {
+    if (!this.loading || this.video.readyState < 2) return
+    clearTimeout(this.loading)
+    this.loading = undefined
     this.setStatus(null)
   }
 
@@ -101,6 +104,7 @@ export class StreamRecovery {
     this.automatic = false
     if (!this.current()) return this.setStatus('failed')
     this.setStatus('refreshing')
+    const connection = this.socket.id
     const { revision } = useAppStore.getState().media
     try {
       const result = await this.socket
@@ -109,12 +113,17 @@ export class StreamRecovery {
       if (this.disposed) return
       if (
         !this.current() ||
+        connection !== this.socket.id ||
         !result.success ||
         result.stream.version <= this.version
       )
         return this.setStatus('failed')
       this.version = result.stream.version
-      this.loading = true
+      // Resolving a URL does not guarantee that the CDN will return any data.
+      this.loading = setTimeout(() => {
+        this.loading = undefined
+        this.setStatus('failed')
+      }, 15000)
       this.video.src = result.stream.url
     } catch {
       if (!this.disposed) this.setStatus('failed')

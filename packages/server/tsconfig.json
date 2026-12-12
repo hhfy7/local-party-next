@@ -7,7 +7,9 @@
     "noEmit": true,
     "allowImportingTsExtensions": false,
     "esModuleInterop": true,
-    "types": ["node"]
+    "types": ["node"],
+    "lib": ["ES2024"],
+    "noImplicitReturns": true
   },
   "include": ["src"]
 }

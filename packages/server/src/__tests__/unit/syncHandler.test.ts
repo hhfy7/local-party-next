@@ -14,10 +14,15 @@ afterEach(() => {
     roomStore.deleteRoom(id)
 })
 describe('媒体协议服务端权限', () => {
-  it('仅房主发布房间媒体与播放，成员仅更新自己的文件信息', () => {
+  it('P1-01 / P1-02 只有房主能发布，成员仅上报匹配，广播丢弃多余字段', () => {
     const host = buildMockUser({ id: 'host' })
     const guest = buildMockUser({ id: 'guest' })
     const room = buildMockRoom({ users: [host, guest], hostId: host.id })
+    room.hostMemberId = host.clientId
+    room.resumeTokens.set(host.clientId, {
+      requestId: 'current',
+      token: 'host-only',
+    })
     roomStore.createRoom(room)
     const notify = vi.fn()
     const io = { to: () => ({ emit: notify }) } as unknown as Server<
@@ -40,7 +45,16 @@ describe('媒体协议服务端权限', () => {
     }
     const owner = connection('host'),
       member = connection('guest')
-    owner('update_media', { file: film, duration: 30 })
+    owner('publish_file', { requestId: 'expired', file: film, revision: 0 })
+    expect(room.media.source).toBeNull()
+    member('publish_file', { requestId: 'current', file: film, revision: 0 })
+    expect(room.media.source).toBeNull()
+    owner('publish_file', {
+      requestId: 'current',
+      file: { ...film, private: 'secret' },
+      revision: 0,
+    })
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
     const revision = room.media.revision
     const command = {
       revision,
@@ -53,10 +67,44 @@ describe('媒体协议服务端权限', () => {
     expect(room.media.playback?.timestamp).toBe(0)
     owner('playback_command', command)
     expect(room.media.playback?.timestamp).toBe(4)
-    member('update_media', {
-      file: { ...film, fileHash: 'b'.repeat(64) },
+    Object.assign(guest, {
+      private: 'secret',
+      fileName: 'wrong.mp4',
+      fileHash: 'b'.repeat(64),
+      fileSize: 55,
+      videoDuration: 55,
+    })
+    member('report_file_match', {
+      revision,
+      matched: false,
+      duration: 55,
+      file: film,
+    })
+    expect(notify).toHaveBeenLastCalledWith('user_updated', {
+      id: guest.id,
+      clientId: guest.clientId,
+      roomId: guest.roomId,
+      username: guest.username,
+    })
+    expect(JSON.stringify(notify.mock.calls)).not.toContain('secret')
+    member('report_file_match', {
+      revision,
+      matched: true,
+      status: 'ready',
       duration: 30,
     })
+    expect(guest).toMatchObject({
+      matchedRevision: revision,
+      playbackStatus: 'ready',
+    })
+    member('report_file_match', { revision: revision - 1, matched: false })
+    expect(guest.matchedRevision).toBe(revision)
+    owner('publish_file', {
+      requestId: 'current',
+      file: null,
+      revision: revision - 1,
+    })
+    member('publish_file', { requestId: 'current', file: null, revision })
     expect(room.media.source).toEqual({ kind: 'file', file: film })
     expect(room.media.revision).toBe(revision)
     expect(notify).toHaveBeenCalledWith(

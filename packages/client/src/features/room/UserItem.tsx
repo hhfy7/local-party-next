@@ -1,60 +1,39 @@
+import { useShallow } from 'zustand/react/shallow'
 import { useState } from 'react'
 import { KickConfirmModal } from '@/features/room/KickConfirmModal'
-import { formatDuration, type User } from '@local-party/shared'
+import {
+  type RoomMedia,
+  type User,
+  isMatched,
+  canPlay,
+} from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { EditNameButton } from './NameEditor'
 import { KickIcon } from '@/components/icons'
 
-function status(
-  user: User,
-  isHost: boolean,
-  onlineRevision?: number,
-  host?: User,
-  youtube = false,
-) {
-  if (onlineRevision !== undefined) {
-    if (user.onlinePlayback?.revision !== onlineRevision)
-      return {
-        color: 'bg-attention',
-        text:
-          !isHost && user.followState === 'blocked'
-            ? '等待手动播放'
-            : youtube
-              ? '等待首播'
-              : '加载中',
-      }
-    if (user.onlinePlayback.status === 'failed')
-      return { color: 'bg-attention', text: '加载异常' }
-  } else if (!user.fileHash)
-    return {
-      color: 'bg-disabled',
-      text: isHost
-        ? '正在选片'
-        : host?.fileHash
-          ? '需要同一文件'
-          : '等待房主选片',
-    }
-  if (
-    !isHost &&
-    host?.fileHash &&
-    (user.fileHash !== host.fileHash || user.fileSize !== host.fileSize)
-  )
-    return { color: 'bg-attention', text: '视频不匹配' }
-  if (!isHost && user.followState === 'local')
-    return { color: 'bg-attention', text: '本地观看' }
+function status(user: User, isHost: boolean, media: RoomMedia) {
+  if (!media.source)
+    return { color: 'bg-disabled', text: isHost ? '正在选片' : '等待房主选片' }
+  if (media.source.kind === 'file' && !isMatched(user, media))
+    return { color: 'bg-disabled', text: '需要同一文件' }
+  if (user.playbackStatus === 'failed')
+    return { color: 'bg-attention', text: '加载异常' }
   if (!isHost && user.followState === 'blocked')
     return { color: 'bg-attention', text: '等待手动播放' }
+  if (!canPlay(user, media))
+    return {
+      color: 'bg-attention',
+      text:
+        media.source.kind === 'online' && media.source.player === 'youtube'
+          ? '等待首播'
+          : '加载中',
+    }
+  if (!isHost && user.followState === 'local')
+    return { color: 'bg-attention', text: '本地观看' }
   if (!isHost && user.followState === 'waiting')
     return { color: 'bg-attention', text: '缓冲等待' }
-  return {
-    color: 'bg-ready',
-    text: isHost
-      ? '已选片'
-      : host?.fileHash || onlineRevision !== undefined
-        ? '已就绪'
-        : '已选择本地视频',
-  }
+  return { color: 'bg-ready', text: isHost ? '已选片' : '可播放' }
 }
 
 interface Props {
@@ -63,30 +42,15 @@ interface Props {
   isHost: boolean
   isMe: boolean
   amIHost: boolean
-  host?: User
 }
 
-export function UserItem({
-  user,
-  isHost,
-  isMe,
-  amIHost,
-  host,
-  editName,
-}: Props) {
+export function UserItem({ user, isHost, isMe, amIHost, editName }: Props) {
   const socket = useAppStore(s => s.socket)
   const [confirm, setConfirm] = useState(false)
   const [pending, setPending] = useState(false)
-  const onlineRevision = useAppStore(s =>
-    s.media.source?.kind === 'online' ? s.media.revision : undefined,
+  const { text: info, color } = useAppStore(
+    useShallow(s => status(user, isHost, s.media)),
   )
-  const youtube = useAppStore(
-    s =>
-      s.media.source?.kind === 'online' && s.media.source.player === 'youtube',
-  )
-  const info = status(user, isHost, onlineRevision, host, youtube)
-  const duration =
-    user.videoDuration === undefined ? '' : formatDuration(user.videoDuration)
   const kick = async () => {
     if (!socket?.connected || pending) return
     setPending(true)
@@ -107,10 +71,10 @@ export function UserItem({
     <article
       aria-label={user.username}
       className="member-card group flex min-w-0 items-center justify-between gap-2 rounded-xl p-2 md:shrink-0"
-      title={[info.text, user.fileName, duration].filter(Boolean).join(' · ')}
+      title={info}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <span className={`member-avatar ${info.color}`} aria-label={info.text}>
+        <span className={`member-avatar ${color}`} aria-hidden="true">
           {user.username.slice(0, 1)}
         </span>
         <div className="min-w-0">
@@ -127,10 +91,7 @@ export function UserItem({
               <span className="text-accent shrink-0 text-[10px]">我</span>
             )}
           </div>
-          <p className="text-muted mt-1 text-xs">
-            {info.text}
-            {duration && ` · ${duration}`}
-          </p>
+          <p className="text-muted mt-1 text-xs">{info}</p>
         </div>
       </div>
       {isMe && editName && <EditNameButton onClick={editName} />}

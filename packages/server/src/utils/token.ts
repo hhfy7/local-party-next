@@ -6,12 +6,12 @@ const TOKEN_VALIDITY_MS = 3 * 60 * 1000 // 3 minutes
 
 /**
  * Generates a short invite token
- * Format: Base64(timestamp|signature)
- * We don't need to embed roomId if we verify it against the room context
+ * Format: Base64(timestamp:signature). Sign the unique room instance so
+ * reusing a room number does not revive its previous invitations.
  */
-export const generateToken = (roomId: string): string => {
+export const generateToken = (instanceId: string): string => {
   const timestamp = Date.now().toString()
-  const data = `${roomId}:${timestamp}`
+  const data = `${instanceId}:${timestamp}`
   const signature = crypto
     .createHmac('sha256', SECRET)
     .update(data)
@@ -26,7 +26,7 @@ export const generateToken = (roomId: string): string => {
 /**
  * Verifies the invite token
  */
-export const verifyToken = (token: string, roomId: string): boolean => {
+export const verifyToken = (token: string, instanceId: string): boolean => {
   try {
     const decoded = Buffer.from(token, 'base64').toString('utf-8')
     const [timestampStr, signature] = decoded.split(':')
@@ -40,7 +40,7 @@ export const verifyToken = (token: string, roomId: string): boolean => {
     }
 
     // 2. Verify signature
-    const data = `${roomId}:${timestampStr}`
+    const data = `${instanceId}:${timestampStr}`
     const expectedSignature = crypto
       .createHmac('sha256', SECRET)
       .update(data)

@@ -238,3 +238,71 @@ Dialogue: 0,0:00:05.12,0:00:09.50,Default,,0,0,0,,{\an8}你好, 世界\NHello, w
     await guest.close()
   }
 })
+
+test('P2-02 SRT 双空格箭头的两句都能显示，混入损坏时段时两端保留原轨', async ({
+  page,
+  browser,
+}) => {
+  const member = await browser.newPage()
+  try {
+    const host = new RoomHelper(page)
+    const { url } = await host.createRoom('字幕房主')
+    const guest = new RoomHelper(member)
+    await guest.joinRoom(url, '成员', true)
+    for (const viewer of [host, guest])
+      await viewer.injectVideoFile('e2e/test-assets/small-video.mp4')
+    const upload = async (name: string, timing: string) =>
+      page.getByLabel('选择字幕文件').setInputFiles({
+        name,
+        mimeType: 'application/x-subrip',
+        buffer: Buffer.from(
+          [
+            '\uFEFF1',
+            '00:00:01,000 --> 00:00:03,000',
+            '第一句',
+            '',
+            '2',
+            timing,
+            '第二句',
+          ].join('\r\n'),
+        ),
+      })
+    await upload('完整.srt', '00:00:04,000  -->  00:00:07,000')
+    const tracks = [page, member].map(p => p.locator('video track'))
+    for (const track of tracks) {
+      await expect(track).toHaveAttribute('label', '完整.srt')
+      await expect
+        .poll(() =>
+          track.evaluate((el: HTMLTrackElement) => el.track.cues?.length),
+        )
+        .toBe(2)
+    }
+    const before = await Promise.all(
+      tracks.map(track => track.getAttribute('src')),
+    )
+    await upload('损坏.srt', '00:00:04,000  -->  bad')
+    await expect(page.getByText(/字幕第 6 行的时间无效/)).toBeVisible()
+    expect(
+      await Promise.all(tracks.map(track => track.getAttribute('src'))),
+    ).toEqual(before)
+    for (const [time, text] of [
+      [2, '第一句'],
+      [5, '第二句'],
+    ] as const) {
+      await page.locator('video').evaluate((video: HTMLVideoElement, time) => {
+        video.currentTime = time
+      }, time)
+      for (const track of tracks)
+        await expect
+          .poll(() =>
+            track.evaluate(
+              (el: HTMLTrackElement) =>
+                (el.track.activeCues?.[0] as VTTCue | undefined)?.text,
+            ),
+          )
+          .toEqual(text)
+    }
+  } finally {
+    await member.close()
+  }
+})

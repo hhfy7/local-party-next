@@ -6,7 +6,9 @@
       "@/*": ["./src/*"]
     },
     "incremental": true,
-    "tsBuildInfoFile": "./node_modules/.cache/client.tsbuildinfo"
+    "tsBuildInfoFile": "./node_modules/.cache/client.tsbuildinfo",
+    "types": ["vite/client"],
+    "noImplicitReturns": true
   },
   "include": ["src"],
   "references": [

@@ -21,16 +21,21 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 ## 房间、身份与媒体
 
+- [roomRequests](../packages/client/src/features/room/roomRequests.ts) 在 Zustand 内管理进入意图、连接、请求和恢复。页面只注册访问和消费结果。同一房号的不同场次以 instanceId 隔离。成功回执是唯一的快照提交入口，离开立即撤销自动恢复。[roomAdmission](../packages/server/src/state/roomAdmission.ts) 负责身份、席位、快照，[publicUser](../packages/server/src/state/publicUser.ts) 统一筛选公开字段。服务端在分配前预确认，最终确认未到会回收席位。断线前已写入的新凭据可用于恢复空缺的本人席位，不能替代已确认的新连接。
+- [localMedia](../packages/client/src/features/player/localMedia.ts) 把房主主动选片时的权限绑定到该次选择。验证后复核连接、发起人、场次、角色和版本。成员文件只在本机比较，不传名称、大小或摘要。匹配决定邀请资格，当前版本匹配并可解码才计入“可播放”和优先移交。跟随、手动授权、本地观看与缓冲独立表达。
+
 - 房间含房主容量为 7 人，房主可单独候场。浏览器标识 `clientId` 是稳定成员身份；当前 `User.id` 对应 Socket 连接，重连会改变。恢复凭据验证通过才能替换同一成员的连接。聊天作者使用稳定成员标识，而非连接 ID；历史昵称保留发送时的值。建房、加入、改名都先去首尾空白，按同一长度上限规范化昵称。超长输入保留前 12 个 UTF-16 码元，避免截断代理对；空名拒绝。
-- 服务端用连接→房间索引定位成员。房主短断后保留 5 秒恢复期，主动退出立即移交；优先选已匹配影片的在线成员，保留影片与字幕并开启新 revision，否则等待新房主选片，空房间保留 5 分钟。后端重启会结束所有房间。
+- 服务端用连接→房间索引定位成员。房主短断后保留 5 秒恢复期，主动退出立即移交；优先选当前片匹配且设备可播的在线成员，保留影片与字幕并开启新 revision，否则等待新房主选片，空房间保留 5 分钟。后端重启会结束所有房间。
 - 房间媒体快照包含本地或在线影片身份、递增媒体 revision、当前播放快照及字幕。每个有效播放更新由服务端分配递增 sequence。换片清除字幕、从零秒暂停；不同 revision 或旧序号的指令不改变当前电影。
-- 文件选择后立即创建本地预览；Worker 增量计算完整文件 SHA-256。只有身份验证完成且房主文件一致后才参与房间同步、分享或字幕提交。取消/替换文件终止旧 Worker，禁止旧结果回写。成员匹配错误时显示所需文件，旧视频暂停。
+- 文件选择后立即创建本地预览；Worker 增量计算完整文件 SHA-256。只有身份验证完成且房主文件一致后才参与房间同步、分享或字幕提交。取消/替换文件终止旧 Worker，禁止旧结果回写。成员匹配错误时显示所需文件，旧视频暂停。首次定位可能与首帧事件重叠，定位完成及可播放事件也会核对解码状态。已有首帧的影片在定位或短暂缓冲时保留可播资格，解码错误则撤销。
 - 播放控制走原生媒体事件。成员根据单调时钟和连接往返时间估算目标，微小漂移保持原速度，小漂移轻微调速，大漂移跳转；离散 seek 立即发送。点按时间轴直接定位；拖动只预览时间，松手时双方立即定位同一目标，保留播放或暂停状态。成员解码目标帧期间心跳不重复定位。房主跳转后连续一个同步周期仍缺少数据，房间才进入缓冲等待。画面单击播放或暂停，中央双击或 F 切换全屏，两侧双击和控制栏按钮前后跳 10 秒，方向键每步预览 5 秒，长按和拖动都在松开时提交一次；Esc 或失焦取消预览。远程播放与暂停事件分别按队列计数识别；异步播放请求在新暂停或会话切换后失效，浏览器的暂时中止不误报为播放权限不足。成员主动暂停、拖动或调速进入本地观看，任何房主命令不覆盖此状态；主动追赶使用最新快照。基础倍速、等待、结束、掉线恢复及成员跟随状态独立表达。
-- 支持 WebVTT、SRT 和 ASS。上传方读取 UTF-8 或带 BOM 的 UTF-16。ASS 导入对白、时间、硬换行及基本对齐，忽略字体、绘图、定位动画及卡拉 OK 特效。SRT 和 ASS 在上传方转换为浏览器原生 WebVTT。显示字幕时，控制栏为原生字幕预留独立空间，控制栏隐藏后恢复完整画面。字幕作为媒体快照的一部分同步，包括晚加入和重连。只在匹配影片上创建字幕 track，换片及卸载释放旧 URL。
+- 支持 WebVTT、SRT 和 ASS。上传方读取 UTF-8 或带 BOM 的 UTF-16。ASS 导入对白、时间、硬换行及基本对齐，忽略字体、绘图、定位动画及卡拉 OK 特效。SRT 和 ASS 在上传方转换为浏览器原生 WebVTT。提交前逐段校验时间、UTF-8 字节数和原生解析条数，损坏时保留旧轨，时间行错误显示行号。显示字幕时，控制栏为原生字幕预留独立空间，控制栏隐藏后恢复完整画面。字幕作为媒体快照的一部分同步，包括晚加入和重连。只在匹配影片上创建字幕 track，换片及卸载释放旧 URL。
 
 ## 播放器和会话身份
 
-- [PlaybackController](../packages/client/src/features/player/playback/PlaybackController.ts) 负责订阅和卸载、测量延迟、发送心跳、判断缓冲并分派原生媒体事件。[HostPlayback](../packages/client/src/features/player/playback/HostPlayback.ts) 区分首次进入、房主重连和成员接任。接任期间等待新 revision，恢复定位和播放完成后只发一次状态。[FollowerPlayback](../packages/client/src/features/player/playback/FollowerPlayback.ts) 处理命令去重、漂移修正与本地脱离，区分同步命令触发的浏览器事件和成员操作。两个角色模块均不访问 Socket 或全局状态。
+- 两种播放器共用 [FollowPolicy](../packages/client/src/features/player/playback/syncPolicy.ts) 解释过期快照、应用与纠偏、脱离、等待和追赶。[PlaybackClock](../packages/client/src/features/player/playback/PlaybackClock.ts) 用低延迟样本估算上下行时间，心跳绑定最新序号。原生播放器起播时相差不超过 250 毫秒可用原帧起播，按一个心跳周期调速，最多偏离基础速度 4%。常规播放相差不足 200 毫秒不会触发调速，已开始的调速在差距缩至 50 毫秒以内时结束。显式跳转单独执行。YouTube 层依据缓冲期间实际媒体位移和平台倍速处理，避免把停顿当成手动跳转。
+
+- [PlaybackController](../packages/client/src/features/player/playback/PlaybackController.ts) 负责订阅和卸载、发送心跳、判断缓冲并分派原生媒体事件。[HostPlayback](../packages/client/src/features/player/playback/HostPlayback.ts) 区分首次进入、房主重连和成员接任。接任期间等待新 revision，恢复定位和播放完成后只发一次状态。[FollowerPlayback](../packages/client/src/features/player/playback/FollowerPlayback.ts) 处理命令去重、漂移修正与本地脱离，区分同步命令触发的浏览器事件和成员操作。两个角色模块均不访问 Socket 或全局状态。
 - [在线会话标识](../packages/shared/src/types.ts) 由房间内的 revision、平台 ID、视频 ID 和分集 ID 共同确定。播放器挂载、字幕、资源清理和异步换址使用同一标识。相同会话收到新的快照对象时，更新标题和字幕，保留本机可用地址。即使重放相同分集，新 revision 也会让上一次播放的事件和换址结果失效。
 - [YouTubePlayer](../packages/client/src/features/player/youtube/YouTubePlayer.tsx) 只在确认 YouTube 影片后挂载。加载官方脚本前清除地址栏的邀请令牌。组件按会话标识和本机重试次数重建，切换时释放计时器、订阅和 iframe。房主用平台控件操作，成员在本次进房首次跟随时主动开启。脚本启动播放前检查页面可见且播放器露出超过一半。错误只影响当前设备，房主播放中失败会冻结房间进度。
 - [YouTubePlayback](../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。成员通过共用的 [targetTime](../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员独立操作后可再次追赶。
@@ -38,13 +43,15 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 ## 在线选片和地址恢复
 
 - 新增可直连的点播平台时，在[共享链接规则](../packages/shared/src/videoLinks.ts)中声明平台 ID、名称、精确域名和要保留的查询参数。在服务端实现 [VideoResolver](../packages/server/src/sources/types.ts)，返回视频信息、分集及每集的取址函数，并加入[解析器表](../packages/server/src/sources/registry.ts)。TypeScript 检查每个平台都有解析器。每个解析器自行验证路径、接口响应和 CDN 地址，分集取址函数同时用于首播与刷新。
-- 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../packages/client/src/features/player/useSourcePicker.ts) 将选片草稿限定在当前房主与影片版本，处理非编辑区域的粘贴。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 对每条连接按平台独立限制识别与确认次数，暂存当前候选，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
+- 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../packages/client/src/features/player/useSourcePicker.ts) 将选片草稿限定在当前房主与影片版本，处理非编辑区域的粘贴。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 对每条连接按平台独立限制识别与确认次数，将候选绑定到本次入房成员，五分钟过期、离房或换片时释放，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
 - [哔哩哔哩解析器](../packages/server/src/sources/bilibili.ts) 只从哔哩哔哩视频详情页链接提取编号和分 P，由固定的 `view` 接口获得片名、分集、aid 和 CID。确认时才请求 `playurl`，只接受单段 MP4（含 `mp4720` 等带分辨率的格式标记）和受信 CDN 的 HTTPS 地址。房间持有本集解析函数，刷新无需反复获取分集。无账号凭据、视频代理、转码或定时续签。
 - [YouTube 解析器](../packages/server/src/sources/youtube.ts) 仅在识别 YouTube 链接时读取服务端密钥，未配置则立即返回「暂不支持 YouTube 播放」，不发起外部请求。密钥无效或配额用尽也只向房主返回同一提示。配置后按规范化的视频 ID 查询 [videos.list](https://developers.google.com/youtube/data/reference/rest/v3/videos/list)。核对公开性、嵌入许可、直播状态、年龄标记、[儿童向标记](https://developers.google.com/youtube/data/guides/made_for_kids_status)和时长。每片只有一个分集 `main`。服务端只传视频身份和元数据，官方播放器自行处理媒体、广告和字幕。平台仍可能在某个地区或设备上拒绝播放。
 - 原生播放器解码首帧后、YouTube 进入播放且取得有效时长后，按 revision 报告就绪，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令和成员追赶复用本地片的协议。仅原生播放器支持外部字幕。在线片不进入 WebRTC 分享。
-- [StreamRecovery](../packages/client/src/features/player/playback/StreamRecovery.ts) 单独管理临时地址版本。服务端合并同一房间、同一 revision 和同一失败版本的刷新，已有更新版本时直接返回。只有失败端替换 `src`，其他端保留可用地址。换址期间屏蔽浏览器产生的暂停、跳转和倍速事件。元数据就绪后，跟随成员应用最新快照，已脱离成员恢复个人状态，房主从等待位置恢复原播放意图。新地址连续出错时停止自动请求并提供重试。签名 URL 不进入聊天记录、本地存储或诊断日志。
+- [StreamRecovery](../packages/client/src/features/player/playback/StreamRecovery.ts) 单独管理临时地址版本。服务端合并同一房间、同一 revision 和同一失败版本的刷新，已有更新版本时直接返回。只有失败端替换 `src`，其他端保留可用地址。取址最多 12 秒，新地址等待首帧另计 15 秒。换址期间屏蔽浏览器产生的暂停、跳转和倍速事件。首帧就绪后，跟随成员应用最新快照，已脱离成员恢复个人状态，房主从等待位置恢复原播放意图。新地址连续出错时停止自动请求并提供重试。签名 URL 不进入聊天记录、本地存储或诊断日志。
 
 ## 文件传输与资源生命周期
+
+[transferInbox](../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。经确认交付后，[useFileHandler](../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
 
 房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端通过 STUN 尝试直接 ICE 路径；没有 TURN 中继、服务端视频上传或断点续传。受限 UDP、代理、NAT 或网络切换失败时，可重试分享或各自打开同一文件。
 
@@ -55,9 +62,9 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 ## 存储与界面
 
-- 浏览器 localStorage 保存昵称（7 天）、最近访问房间、稳定客户端标识与各房间恢复凭据。
-- 支持且获授权的本地文件句柄在 IndexedDB 按房间缓存 24 小时。普通文件输入没有持久句柄；刷新后需要重新选择。视频内容不写入句柄缓存。
-- [RoomEntry](../packages/client/src/features/room/RoomEntry.tsx) 提供首页和邀请页表单，首页接受五位房间号或同源、同部署路径的邀请链接。邀请页继续由 `useRoomLogic` 处理自动恢复与手动加入。
+- 浏览器 localStorage 保存昵称（7 天）、最近访问房间、稳定客户端标识与各场次恢复凭据。存储受限时提示限制并保留本标签会话，旧标签不能清除较新凭据。
+- 支持且获授权的本地文件句柄在 IndexedDB 按场次缓存 24 小时，无法判断场次的旧记录隔离保留。普通文件输入没有持久句柄；刷新后需要重新选择。视频内容不写入句柄缓存。
+- [RoomEntry](../packages/client/src/features/room/RoomEntry.tsx) 提供首页和邀请页表单，首页接受五位房间号或同源、同部署路径的邀请链接。邀请页由 `useRoomLogic` 展示恢复结果并提交手动操作。
 - 桌面侧栏、平板双栏和手机标签共用一个房间面板。切换布局不重新创建聊天或播放器。媒体操作归属画面下方，分享须由房主确认接收名单。邀请、接受、拒绝、取消和完成状态都保存在同一张聊天卡片上。两端的圆环读取各自已写入或已确认的字节数，完整校验并得到房间确认后显示勾。当前影片上的分享标记可展开聊天并聚焦卡片。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
 
 事件参数、授权和顺序见 [通信协议](COMMUNICATION_PROTOCOL.md)。验证和性能测量见 [测试](TESTING.md) 与 [性能规范](PERFORMANCE.md)。

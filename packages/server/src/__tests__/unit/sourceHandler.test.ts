@@ -34,10 +34,15 @@ const json = (data: unknown) => Response.json({ code: 0, data })
 const film = { fileName: 'local.mp4', fileSize: 10, fileHash: 'a'.repeat(64) }
 
 function setup() {
-  const host = buildMockUser({ id: 'host', ...film })
+  const host = buildMockUser({ id: 'host' })
   const guest = buildMockUser({ id: 'guest' })
   const room = buildMockRoom({ hostId: host.id, users: [host, guest] })
   resetMedia(room, { kind: 'file', file: film })
+  room.hostMemberId = host.clientId
+  room.resumeTokens.set(host.clientId, {
+    requestId: 'current',
+    token: 'host-only',
+  })
   roomStore.createRoom(room)
   const emit = vi.fn()
   const io = { to: () => ({ emit }) } as unknown as Server<
@@ -215,12 +220,24 @@ describe('在线选片权限与版本', () => {
         code: 'unsupported_source',
       })
     }
+    expect(room.users[0].candidate).toBeDefined()
     vi.advanceTimersByTime(300_000)
+    expect(room.users[0].candidate).toBeUndefined()
     expect(await owner.request('select_video', choice)).toMatchObject({
       code: 'invalid_media',
     })
     expect(room.media.source).toEqual({ kind: 'file', file: film })
     expect(emit).not.toHaveBeenCalled()
+  })
+  it('离房释放候选，同一连接重新加入也不能使用上一次识别结果', async () => {
+    const { owner, room, identify } = setup()
+    const choice = await identify()
+    const member = roomStore.removeMember(room, room.hostId)
+    expect(member?.candidate).toBeUndefined()
+    roomStore.addMember(room, buildMockUser({ id: room.hostId }))
+    expect(await owner.request('select_video', choice)).toMatchObject({
+      code: 'invalid_media',
+    })
   })
   it('接受平台返回的单段 mp4720 视频', async () => {
     const { owner, fetch, identify } = setup()
@@ -240,18 +257,32 @@ describe('在线选片权限与版本', () => {
       'https://api.bilibili.com/x/web-interface/view?bvid=' + id,
       'https://api.bilibili.com/x/player/playurl?avid=98647868&cid=456&qn=80&platform=html5&high_quality=1&fnval=1',
     ])
-    expect(host.fileHash).toBeUndefined()
+    expect(host.playbackStatus).toBe('loading')
     const revision = room.media.revision
-    owner.send('update_media', { file: null, revision: choice.revision })
-    owner.send('update_media', { file: film, duration: 20 })
-    member.send('update_media', { file: null, revision })
+    owner.send('publish_file', {
+      requestId: 'current',
+      file: null,
+      revision: choice.revision,
+    })
+    owner.send('publish_file', {
+      requestId: 'current',
+      file: film,
+      revision: choice.revision,
+    })
+    member.send('publish_file', { requestId: 'current', file: null, revision })
     member.send('online_ready', { revision: choice.revision, duration: 20 })
-    expect(guest.onlinePlayback).toBeUndefined()
+    expect(guest.playbackStatus).toBe('loading')
     member.send('online_ready', { revision, duration: 20 })
-    expect(guest.onlinePlayback).toEqual({ revision, status: 'ready' })
+    expect(guest).toMatchObject({
+      matchedRevision: revision,
+      playbackStatus: 'ready',
+    })
     member.send('online_ready', { revision, duration: null })
-    expect(guest.onlinePlayback).toEqual({ revision, status: 'failed' })
-    expect(guest.videoDuration).toBeUndefined()
+    expect(guest).toMatchObject({
+      matchedRevision: revision,
+      playbackStatus: 'failed',
+    })
+    expect(room.users[1].videoDuration).toBeUndefined()
     expect(room.media.source).toMatchObject({
       kind: 'online',
       videoId: id,
@@ -523,4 +554,75 @@ describe('YouTube 官方播放器', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(JSON.stringify([result, emit.mock.calls])).not.toContain(secret)
   })
+})
+
+it('P2-02 字幕上限按 UTF-8 字节计算，拒绝超限后保留旧轨', async () => {
+  const { owner, room } = setup()
+  const header = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n'
+  const content =
+    header + '字'.repeat(160000) + 'a'.repeat(20000 - header.length)
+  const subtitle = { name: '短片.vtt', content }
+  expect(Buffer.byteLength(content)).toBe(500000)
+  const revision = room.media.revision
+  expect(
+    await owner.request('sync_subtitle', {
+      revision,
+      subtitle: { ...subtitle, secret: 'private' },
+    }),
+  ).toEqual({ success: true })
+  expect(
+    await owner.request('sync_subtitle', {
+      revision,
+      subtitle: { ...subtitle, content: content + 'a' },
+    }),
+  ).toMatchObject({ success: false, code: 'invalid_media' })
+  expect(room.media.subtitle).toEqual(subtitle)
+})
+
+it('A5 迟到的跟随状态和旧序号心跳不改变当前版本', () => {
+  const { owner, member, room, guest } = setup()
+  const revision = room.media.revision
+  member.send('update_follow_state', { revision, status: 'following' })
+  member.send('update_follow_state', {
+    revision: revision - 1,
+    status: 'local',
+  })
+  expect(guest.followState).toBe('following')
+  const command = { revision, state: 'playing', rate: 2, timestamp: 4 }
+  owner.send('playback_command', { ...command, kind: 'play' })
+  owner.send('playback_command', { ...command, kind: 'pause', state: 'paused' })
+  for (const afterSequence of [undefined, 1, 3]) {
+    owner.send('playback_command', {
+      ...command,
+      kind: 'heartbeat',
+      afterSequence,
+    })
+    expect(room.media.playback).toMatchObject({ sequence: 2, state: 'paused' })
+  }
+})
+
+it('P1-08 在线房主故障只冻结一次，单个成员失败不影响放映', async () => {
+  const { owner, member, room, identify, emit } = setup()
+  await owner.request('select_video', await identify())
+  const { revision } = room.media
+  const failure = { revision, duration: null }
+  owner.send('online_ready', { revision, duration: 30 })
+  owner.send('playback_command', {
+    revision,
+    kind: 'play',
+    state: 'playing',
+    timestamp: 5,
+    rate: 2,
+  })
+  room.playbackAt = performance.now() - 1000
+  emit.mockClear()
+  member.send('online_ready', failure)
+  expect(room.media.playback?.state).toBe('playing')
+  owner.send('online_ready', failure)
+  owner.send('online_ready', failure)
+  expect(room.media.playback?.timestamp).toBeGreaterThanOrEqual(7)
+  expect(room.media.playback?.state).toBe('waiting')
+  expect(
+    emit.mock.calls.filter(([event]) => event === 'playback_updated'),
+  ).toHaveLength(1)
 })

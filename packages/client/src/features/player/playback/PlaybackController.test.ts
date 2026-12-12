@@ -279,10 +279,15 @@ describe('播放快照和媒体控制', () => {
       currentUser: { ...self, id: socket.id },
       hostId: socket.id,
     })
-    expect(socket.emit).toHaveBeenCalledWith('update_media', {
-      file,
-      duration: 100,
-    })
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'publish_file',
+      expect.anything(),
+    )
+    expect(
+      socket.emit.mock.calls
+        .flat()
+        .some(arg => typeof arg === 'object' && arg?.file),
+    ).toBe(false)
     expect(socket.emit).toHaveBeenCalledWith(
       'playback_command',
       expect.objectContaining({ kind: 'restore', timestamp: 22 }),
@@ -460,6 +465,8 @@ describe('在线影片换址', () => {
     await Promise.resolve()
     expect(video.src).toBe(replacement.stream.url)
     video.dispatchEvent(new Event('loadedmetadata'))
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
     expect(video.currentTime).toBe(40)
     expect(manual).toHaveBeenLastCalledWith('following')
   })
@@ -522,6 +529,8 @@ describe('在线影片换址', () => {
     update(snapshot(2, 'seek', 52, true))
     expect(video.currentTime).toBe(0)
     video.dispatchEvent(new Event('loadedmetadata'))
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
     expect(video.currentTime).toBe(52)
     expect(manual).toHaveBeenLastCalledWith('following')
     video.dispatchEvent(new Event('error'))
@@ -532,7 +541,7 @@ describe('在线影片换址', () => {
       ),
     ).toHaveLength(1)
     expect(socket.emit).not.toHaveBeenCalledWith(
-      'update_media',
+      'publish_file',
       expect.anything(),
     )
   })
@@ -561,6 +570,8 @@ describe('在线影片换址', () => {
       }),
     )
     video.dispatchEvent(new Event('loadedmetadata'))
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
     video.dispatchEvent(new Event('seeked'))
     await Promise.resolve()
     expect(socket.emit).toHaveBeenLastCalledWith(
@@ -588,6 +599,8 @@ describe('在线影片换址', () => {
     video.playbackRate = 1
     update(snapshot(2, 'play', 40, false))
     video.dispatchEvent(new Event('loadedmetadata'))
+    video.readyState = 2
+    video.dispatchEvent(new Event('loadeddata'))
     expect(video).toMatchObject({
       currentTime: 24,
       playbackRate: 0.75,
@@ -620,4 +633,133 @@ describe('在线影片换址', () => {
     await Promise.resolve()
     expect(video.src).toBe('')
   })
+})
+
+it('P2-01 换址仅收到 stalled 时退出等待，重试只请求新版本，迟到元数据不复活失败状态', async () => {
+  const { video, socket, controller, streamStatus } = setup(false, online)
+  const reply = (version: number) => ({
+    success: true,
+    stream: { version, url: 'https://test.bilivideo.com/' + version },
+  })
+  socket.emitWithAck.mockResolvedValueOnce(reply(2))
+  video.dispatchEvent(new Event('error'))
+  await Promise.resolve()
+  expect(socket.timeout).toHaveBeenCalledWith(12000)
+  video.dispatchEvent(new Event('stalled'))
+  expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+  vi.advanceTimersByTime(120000)
+  video.dispatchEvent(new Event('loadedmetadata'))
+  expect(streamStatus).toHaveBeenLastCalledWith('failed')
+  socket.emitWithAck.mockResolvedValueOnce(reply(3))
+  await controller.retryStream()
+  expect(socket.emitWithAck).toHaveBeenLastCalledWith('refresh_stream', {
+    revision: 1,
+    version: 2,
+  })
+  expect(video.src).toBe(reply(3).stream.url)
+  video.dispatchEvent(new Event('loadedmetadata'))
+  video.readyState = 2
+  video.dispatchEvent(new Event('loadeddata'))
+  vi.advanceTimersByTime(120000)
+  expect(streamStatus).toHaveBeenLastCalledWith(null)
+})
+
+it('P2-01 新地址只有元数据但始终没有画面，不能解除等待或丢失重试入口', async () => {
+  const { video, socket, streamStatus } = setup(false, online)
+  socket.emitWithAck.mockResolvedValueOnce({
+    success: true,
+    stream: { version: 2, url: 'https://test.bilivideo.com/metadata-only' },
+  })
+  video.dispatchEvent(new Event('error'))
+  await Promise.resolve()
+  video.dispatchEvent(new Event('loadedmetadata'))
+  video.dispatchEvent(new Event('stalled'))
+  vi.advanceTimersByTime(14999)
+  expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+  vi.advanceTimersByTime(1)
+  expect(streamStatus).toHaveBeenLastCalledWith('failed')
+  video.readyState = 2
+  video.dispatchEvent(new Event('loadeddata'))
+  expect(streamStatus).toHaveBeenLastCalledWith('failed')
+})
+
+it('P2-01 取址请求失败后可重试，卸载会取消媒体等待', async () => {
+  const { video, socket, controller, streamStatus } = setup(false, online)
+  socket.emitWithAck.mockRejectedValueOnce(new Error('timeout'))
+  video.dispatchEvent(new Event('error'))
+  await Promise.resolve()
+  expect(streamStatus).toHaveBeenLastCalledWith('failed')
+  socket.emitWithAck.mockResolvedValueOnce({
+    success: true,
+    stream: { version: 2, url: 'https://test.bilivideo.com/retry' },
+  })
+  await controller.retryStream()
+  controller.dispose()
+  vi.advanceTimersByTime(120000)
+  expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+})
+
+it('P1-08 本地房主解码故障后停发心跳，避免后台恢复重启房间', () => {
+  const { video, socket } = setup(true)
+  video.paused = false
+  Object.defineProperty(video, 'error', { value: { code: 3 } })
+  video.dispatchEvent(new Event('error'))
+  socket.emit.mockClear()
+  vi.advanceTimersByTime(2100)
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'playback_command',
+    expect.anything(),
+  )
+})
+it('P2-01 重连后忽略旧连接的取址结果，允许本机重试', async () => {
+  const { video, socket, streamStatus } = setup(false, online)
+  socket.emitWithAck.mockResolvedValueOnce({
+    success: true,
+    stream: { version: 2, url: 'https://test.bilivideo.com/stale' },
+  })
+  video.dispatchEvent(new Event('error'))
+  socket.id = 'new-connection'
+  useAppStore.setState({ currentUser: { ...self, id: socket.id } })
+  await Promise.resolve()
+  expect(video.src).toBe('')
+  expect(streamStatus).toHaveBeenLastCalledWith('failed')
+})
+
+it('A2 首次定位的 seeking 迟到时按实际播放时间判断，之后用户拖动仍能脱离', () => {
+  const { video, update, manual } = setup()
+  update({ ...snapshot(1, 'play', 4, false), rate: 2 })
+  vi.advanceTimersByTime(80)
+  video.currentTime = 4.14
+  video.dispatchEvent(new Event('seeking'))
+  video.dispatchEvent(new Event('seeked'))
+  expect(manual).toHaveBeenLastCalledWith('following')
+  update(snapshot(2, 'seek', 20, false))
+  expect(video.currentTime).toBeCloseTo(20, 1)
+  video.currentTime = 9
+  video.dispatchEvent(new Event('seeking'))
+  expect(manual).toHaveBeenLastCalledWith('local')
+  update(snapshot(3, 'seek', 25, false))
+  expect(video.currentTime).toBe(9)
+})
+
+it('P1-10 开播仅落后一个心跳内可追回的距离，暂时调速并避免重新解码', () => {
+  const { video, update, manual } = setup()
+  video.currentTime = 2
+  update({ ...snapshot(1, 'play', 2.15, false), rate: 2 })
+  expect(video.currentTime).toBe(2)
+  expect(video.playbackRate).toBeCloseTo(2.075)
+  video.dispatchEvent(new Event('ratechange'))
+  expect(manual).toHaveBeenLastCalledWith('following')
+  // The first periodic heartbeat can arrive well before two seconds.
+  video.currentTime = 3.9
+  update({ ...snapshot(2, 'heartbeat', 4, false), rate: 2 })
+  expect(video.playbackRate).toBeCloseTo(2.05)
+  video.currentTime = 6.15
+  update({ ...snapshot(3, 'heartbeat', 6.18, false), rate: 2 })
+  expect(video.playbackRate).toBe(2)
+  update({ ...snapshot(4, 'pause', 6.15, true), rate: 2 })
+  expect(video.paused).toBe(true)
+  update({ ...snapshot(5, 'seek', 7, true), rate: 2 })
+  expect(video.currentTime).toBe(7)
 })

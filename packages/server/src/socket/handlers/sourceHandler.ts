@@ -1,3 +1,4 @@
+import { publicUser } from '../../state/publicUser'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -11,10 +12,10 @@ import {
   type VideoSiteId,
 } from '@local-party/shared/videoLinks'
 import { identifyVideo } from '../../sources/registry'
-import { SourceError, type IdentifiedVideo } from '../../sources/types'
+import { SourceError } from '../../sources/types'
 import { roomStore } from '../../state/roomStore'
-import type { RoomState } from '../../state/RoomState'
-import { resetMedia } from '../../state/media'
+import { discardCandidate } from '../../state/RoomState'
+import { resetMedia, updateDevice } from '../../state/media'
 import { invalidateTransfers } from '../../state/transferState'
 
 const stale: Failure = {
@@ -51,20 +52,13 @@ function allow(attempts: number[]) {
   return true
 }
 
-interface Candidate {
-  id: string
-  room: RoomState
-  revision: number
-  expires: number
-  video: IdentifiedVideo
-}
+const CANDIDATE_TTL = 5 * 60_000
 
 export function registerSourceHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) {
   const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
-  let candidate: Candidate | undefined
   let request = 0
   let selecting = false
   // A failing provider must not exhaust another provider's selection budget.
@@ -80,9 +74,11 @@ export function registerSourceHandlers(
     const room = currentRoom()
     if (!room || room.hostId !== socket.id) return reply(forbidden)
     if (selecting) return reply(busy)
+    const host = room.users.find(user => user.id === socket.id)
+    if (!host) return reply(forbidden)
     const generation = ++request
     const revision = room.media.revision
-    candidate = undefined
+    discardCandidate(host)
     const link = parseVideoLink(input)
     if (!link.success) return reply(link)
     if (!allowSite(link.provider.id)) return reply(busy)
@@ -90,22 +86,23 @@ export function registerSourceHandlers(
       const video = await identifyVideo(link)
       if (
         generation !== request ||
+        !room.users.includes(host) ||
         currentRoom() !== room ||
         room.hostId !== socket.id ||
         room.media.revision !== revision
       )
         return reply(stale)
-      candidate = {
+      host.candidate = {
         id: randomUUID(),
-        room,
         revision,
-        expires: Date.now() + 5 * 60_000,
+        expires: Date.now() + CANDIDATE_TTL,
+        timer: setTimeout(() => discardCandidate(host), CANDIDATE_TTL).unref(),
         video,
       }
       reply({
         success: true,
         candidate: {
-          candidateId: candidate.id,
+          candidateId: host.candidate.id,
           coverUrl: video.coverUrl,
           provider: video.provider,
           title: video.title,
@@ -123,10 +120,11 @@ export function registerSourceHandlers(
     if (typeof reply !== 'function') return
     const room = currentRoom()
     if (!room || room.hostId !== socket.id) return reply(forbidden)
-    const choice = candidate
+    const host = room.users.find(user => user.id === socket.id)
+    const choice = host?.candidate
     if (
       !choice ||
-      choice.room !== room ||
+      !host ||
       choice.id !== data?.candidateId ||
       choice.expires <= Date.now() ||
       choice.revision !== data.revision ||
@@ -156,10 +154,10 @@ export function registerSourceHandlers(
         room.hostId !== socket.id ||
         room.media.revision !== choice.revision ||
         choice.expires <= Date.now() ||
-        candidate !== choice
+        host.candidate !== choice
       )
         return reply(stale)
-      candidate = undefined
+      discardCandidate(host)
       invalidateTransfers(io, room.id)
       resetMedia(room, {
         kind: 'online',
@@ -172,7 +170,8 @@ export function registerSourceHandlers(
       if (selected.player === 'native')
         room.stream = { resolve: selected.resolve, attempts: [] }
       io.to(room.id).emit('media_updated', room.media)
-      for (const user of room.users) io.to(room.id).emit('user_updated', user)
+      for (const user of room.users)
+        io.to(room.id).emit('user_updated', publicUser(user))
       reply({ success: true })
     } catch (error) {
       reply(failure(error))
@@ -191,15 +190,18 @@ export function registerSourceHandlers(
       data?.revision !== room.media.revision
     )
       return
-    if (data.duration === null) {
-      user.onlinePlayback = { revision: data.revision, status: 'failed' }
-      delete user.videoDuration
-    } else {
-      if (!Number.isFinite(data.duration) || data.duration <= 0) return
-      user.onlinePlayback = { revision: data.revision, status: 'ready' }
-      user.videoDuration = data.duration
-    }
-    io.to(room.id).emit('user_updated', user)
+    const { revision, duration } = data
+    if (duration !== null && (!Number.isFinite(duration) || duration <= 0))
+      return
+    const frozen = updateDevice(
+      room,
+      user,
+      duration === null
+        ? { matched: true, revision, status: 'failed' }
+        : { matched: true, revision, status: 'ready', duration },
+    )
+    if (frozen) io.to(room.id).emit('playback_updated', frozen)
+    io.to(room.id).emit('user_updated', publicUser(user))
   })
 
   socket.on('refresh_stream', async (data, reply) => {

@@ -85,9 +85,9 @@ export function PlayerControls({
         .watchAvailability(available => {
           if (active) setCanCast(available)
         })
-        .then(id => {
+        .then(async id => {
           if (active) watch = id
-          else return remote.cancelWatchAvailability(id)
+          else await remote.cancelWatchAvailability(id)
         })
         .catch(() => {})
     return () => {

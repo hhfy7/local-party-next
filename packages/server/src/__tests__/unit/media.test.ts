@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { resetMedia, recordPlayback, snapshotMedia } from '../../state/media'
+import { canPlay, isMatched } from '@local-party/shared'
+import { leaveRoom } from '../../state/roomMembership'
+import { createMockSocket, createMockServer } from '../utils/testUtils'
+import {
+  resetMedia,
+  updateDevice,
+  recordPlayback,
+  snapshotMedia,
+} from '../../state/media'
 import { buildMockRoom, buildMockUser } from '../utils/testUtils'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
@@ -58,9 +66,10 @@ describe('房间领域状态', () => {
     ).toBeNull()
   })
   it('播放快照按单调时钟前进，但不超出视频长度', () => {
-    const user = buildMockUser({ id: 'host', videoDuration: 15 })
+    const user = buildMockUser({ id: 'host' })
     const room = buildMockRoom({ users: [user], hostId: user.id })
     resetMedia(room, { kind: 'file', file })
+    room.users[0].videoDuration = 15
     recordPlayback(room, {
       revision: room.media.revision,
       kind: 'play',
@@ -124,4 +133,142 @@ it.each([1, 1.25, 1.75, 2])('按基础倍速 %s 外推且缓冲不外推', rate 
   })
   room.playbackAt = performance.now() - 5000
   expect(snapshotMedia(room).playback?.timestamp).toBe(20)
+})
+
+it('P1-10 只补偿播放中的有效采样，忽略迟到心跳和上行私有字段', () => {
+  const room = buildMockRoom()
+  resetMedia(room, { kind: 'file', file })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+  try {
+    const command = {
+      revision: room.media.revision,
+      kind: 'play' as const,
+      state: 'playing' as const,
+      rate: 2,
+      timestamp: 3,
+      capturedAt: 9850,
+      secret: '敏感字段',
+    }
+    const first = recordPlayback(room, command)
+    expect(first?.timestamp).toBeCloseTo(3.3)
+    expect(first).not.toHaveProperty('secret')
+    expect(first).not.toHaveProperty('capturedAt')
+    const heartbeat = {
+      ...command,
+      kind: 'heartbeat' as const,
+      afterSequence: 1,
+    }
+    expect(recordPlayback(room, heartbeat)?.sequence).toBe(2)
+    for (const state of ['paused', 'waiting', 'ended'] as const)
+      expect(recordPlayback(room, { ...command, state })?.timestamp).toBe(3)
+    expect(recordPlayback(room, heartbeat)).toBeNull()
+    for (const capturedAt of [1, 11000, NaN])
+      expect(recordPlayback(room, { ...command, capturedAt })?.timestamp).toBe(
+        3,
+      )
+  } finally {
+    now.mockRestore()
+  }
+})
+
+it('P1-08 同片不保证可播，本地观看仍匹配；仅房主失败冻结进度，后续心跳不能解冻', () => {
+  const room = buildMockRoom({
+    hostId: 'a',
+    users: [buildMockUser({ id: 'a' }), buildMockUser({ id: 'b' })],
+  })
+  resetMedia(room, { kind: 'file', file })
+  const [host, guest] = room.users
+  const revision = room.media.revision
+  const ready = {
+    matched: true,
+    revision,
+    status: 'ready',
+    duration: 30,
+  } as const
+  const failed = { matched: true, revision, status: 'failed' } as const
+  const command = {
+    revision,
+    kind: 'play',
+    state: 'playing',
+    timestamp: 3,
+    rate: 2,
+  } as const
+  updateDevice(room, host, ready)
+  updateDevice(room, guest, { matched: true, revision, status: 'loading' })
+  expect(canPlay(guest, room.media)).toBe(false)
+  guest.followState = 'local'
+  updateDevice(room, guest, ready)
+  expect(canPlay(guest, room.media)).toBe(true)
+  recordPlayback(room, command)
+  expect(updateDevice(room, guest, failed)).toBeNull()
+  expect(isMatched(guest, room.media)).toBe(true)
+  expect(guest.followState).toBe('local')
+  expect(room.media.playback?.state).toBe('playing')
+  expect(updateDevice(room, host, failed)?.state).toBe('waiting')
+  const frozen = snapshotMedia(room)
+  expect(
+    recordPlayback(room, {
+      ...command,
+      kind: 'heartbeat',
+      afterSequence: frozen.playback?.sequence,
+    }),
+  ).toBeNull()
+  expect(snapshotMedia(room)).toEqual(frozen)
+  updateDevice(room, host, ready)
+  expect(recordPlayback(room, command)?.state).toBe('playing')
+})
+
+it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%s', healthy => {
+  vi.useFakeTimers()
+  const room = buildMockRoom({
+    hostId: 'a',
+    users: ['a', 'b', 'c'].map(id => buildMockUser({ id })),
+  })
+  try {
+    roomStore.createRoom(room)
+    resetMedia(room, { kind: 'file', file })
+    const revision = room.media.revision
+    room.media.subtitle = { name: 'old.vtt', content: 'WEBVTT' }
+    updateDevice(room, room.users[1], {
+      matched: true,
+      revision,
+      status: 'failed',
+    })
+    if (healthy)
+      updateDevice(room, room.users[2], {
+        matched: true,
+        revision,
+        status: 'ready',
+        duration: 30,
+      })
+    recordPlayback(room, {
+      revision,
+      kind: 'pause',
+      state: 'paused',
+      timestamp: 8,
+      rate: 1,
+    })
+    leaveRoom(
+      createMockServer() as unknown as Parameters<typeof leaveRoom>[0],
+      createMockSocket({ id: 'a' }) as unknown as Parameters<
+        typeof leaveRoom
+      >[1],
+      true,
+    )
+    vi.advanceTimersByTime(1)
+    expect(room.hostId).toBe(healthy ? 'c' : 'b')
+    expect(room.media.revision).toBe(revision + 1)
+    if (healthy) {
+      expect(room.media.subtitle?.name).toBe('old.vtt')
+      expect(room.media.playback).toMatchObject({
+        timestamp: 8,
+        state: 'paused',
+        sequence: 0,
+      })
+      expect(canPlay(room.users[1], room.media)).toBe(true)
+    } else expect(room.media.source).toBeNull()
+  } finally {
+    roomStore.deleteRoom(room.id)
+    vi.useRealTimers()
+  }
 })

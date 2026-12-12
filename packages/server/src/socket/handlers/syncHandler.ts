@@ -1,3 +1,4 @@
+import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -8,9 +9,15 @@ import type {
 import { invalidateTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
-import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
+import {
+  recordPlayback,
+  updateDevice,
+  resetMedia,
+  snapshotMedia,
+} from '../../state/media'
 import {
   MAX_CONTENT_LEN,
+  MAX_SUBTITLE_BYTES,
   roomFile,
   sameFile,
   formatDuration,
@@ -57,56 +64,63 @@ export function registerSyncHandlers(
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) {
   const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
-  socket.on('update_media', data => {
+  socket.on('publish_file', data => {
+    const room = currentRoom()
     if (
-      !data ||
-      (data.file !== null &&
-        (!validIdentity(data.file) ||
-          !Number.isFinite(data.duration) ||
-          data.duration < 0))
+      !room ||
+      room.hostId !== socket.id ||
+      data?.revision !== room.media.revision ||
+      !data.requestId ||
+      room.resumeTokens.get(room.hostMemberId)?.requestId !== data.requestId
     )
       return
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
-    if (!room || !user) return
-    if (data.file === null && data.revision !== room.media.revision) return
-    // Only the host explicitly opening a local file may exit an online session.
-    const online = room.media.source?.kind === 'online'
-    if (online && (data.file || room.hostId !== socket.id)) return
+    if (data.file !== null && !validIdentity(data.file)) return
+    const old = roomFile(room.media)
+    if (!data.file && !room.media.source) return
+    if (data.file && sameFile(data.file, old)) return
     const file = data.file && {
       fileName: data.file.fileName,
       fileSize: data.file.fileSize,
       fileHash: data.file.fileHash,
     }
-    if (data.file) Object.assign(user, file, { videoDuration: data.duration })
-    else {
-      delete user.fileName
-      delete user.fileSize
-      delete user.fileHash
-      delete user.videoDuration
-    }
-    if (room.hostId === socket.id) {
-      const old = roomFile(room.media)
-      if (online || (file ? !sameFile(file, old) : !!old)) {
-        invalidateTransfers(io, room.id)
-        resetMedia(room, file && { kind: 'file', file })
-        if (online)
-          for (const member of room.users)
-            if (member !== user) io.to(room.id).emit('user_updated', member)
-        io.to(room.id).emit('media_updated', snapshotMedia(room))
-      } else if (old && file && old.fileName !== file.fileName) {
-        room.media.source = { kind: 'file', file }
-        io.to(room.id).emit('media_updated', snapshotMedia(room))
-      }
-    }
-    io.to(room.id).emit('user_updated', user)
+    invalidateTransfers(io, room.id)
+    resetMedia(room, file && { kind: 'file', file })
+    io.to(room.id).emit('media_updated', snapshotMedia(room))
+    for (const member of room.users)
+      io.to(room.id).emit('user_updated', publicUser(member))
   })
 
-  socket.on('update_follow_state', status => {
+  socket.on('report_file_match', data => {
     const room = currentRoom()
     const user = room?.users.find(member => member.id === socket.id)
     if (
       !room ||
+      !user ||
+      !roomFile(room.media) ||
+      data?.revision !== room.media.revision ||
+      typeof data.matched !== 'boolean'
+    )
+      return
+    if (data.matched) {
+      if (!['ready', 'failed', 'loading'].includes(data.status)) return
+      if (
+        data.status === 'ready' &&
+        (!Number.isFinite(data.duration) || data.duration <= 0)
+      )
+        return
+    }
+    const frozen = updateDevice(room, user, data)
+    if (frozen) io.to(room.id).emit('playback_updated', frozen)
+    io.to(room.id).emit('user_updated', publicUser(user))
+  })
+
+  socket.on('update_follow_state', data => {
+    const status = data?.status
+    const room = currentRoom()
+    const user = room?.users.find(member => member.id === socket.id)
+    if (
+      !room ||
+      data?.revision !== room.media.revision ||
       !user ||
       room.hostId === socket.id ||
       ![
@@ -121,7 +135,7 @@ export function registerSyncHandlers(
     )
       return
     user.followState = status
-    io.to(room.id).emit('user_updated', user)
+    io.to(room.id).emit('user_updated', publicUser(user))
   })
 
   socket.on('playback_command', command => {
@@ -147,7 +161,7 @@ export function registerSyncHandlers(
   })
 
   socket.on('measure_latency', reply => {
-    if (typeof reply === 'function') reply()
+    if (typeof reply === 'function') reply(Date.now())
   })
 
   socket.on('sync_subtitle', (data, reply) => {
@@ -169,7 +183,7 @@ export function registerSyncHandlers(
           typeof subtitle.content !== 'string' ||
           !subtitle.content.startsWith('WEBVTT') ||
           !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(subtitle.content) ||
-          subtitle.content.length > 500_000))
+          Buffer.byteLength(subtitle.content) > MAX_SUBTITLE_BYTES))
     ) {
       reply({
         success: false,
@@ -178,7 +192,10 @@ export function registerSyncHandlers(
       })
       return
     }
-    room.media = { ...room.media, subtitle }
+    room.media = {
+      ...room.media,
+      subtitle: subtitle && { name: subtitle.name, content: subtitle.content },
+    }
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     appendMessage(io, room, {
       type: 'system',

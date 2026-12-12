@@ -1,12 +1,12 @@
 # 测试与验收
 
-在根目录执行 `pnpm verify` 复现完整门禁。移动视口与触屏输入由 Chromium 模拟；iOS WebKit、Android 实机、后台回收和不同运营商之间的连接需要相应设备另行验证。
+使用 .nvmrc 的 Node 和 package.json 指定的 pnpm，在根目录先执行 `pnpm install --frozen-lockfile`。首次执行 `pnpm test:install` 后运行 `pnpm verify`。移动视口与触屏输入由 Chromium 模拟；iOS WebKit、Android 实机、后台回收和不同运营商之间的连接需要相应设备另行验证。
 
-首次运行浏览器测试前执行 `pnpm test:install`。测试使用项目固定版本的 Chromium；所有浏览器 E2E 使用项目固定的完整 Chromium 无头模式。默认单 worker，避免并行的多人解码与性能测试互相影响稳定播放采样。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
+测试使用项目固定版本的 Chromium；所有浏览器 E2E 使用项目固定的完整 Chromium 无头模式。默认单 worker，避免并行的多人解码与性能测试互相影响稳定播放采样。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
 
 | 命令                               | 验证                                                                                   |
 | ---------------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm lint`                        | 项目文档的相对链接、各包 ESLint、客户端／服务端／E2E TypeScript 检查                   |
+| `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、ESLint、TypeScript、Shell 语法                   |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                 |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                     |
 | `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                      |
@@ -15,6 +15,16 @@
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                            |
 
 CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、生产 smoke、P2P E2E、容器构建及容器 smoke；只有 master 完整验证后可进入部署。失败保存 trace 和截图。移动布局测试以可触达、焦点、视口几何与功能断言为准；附加截图用于诊断，不用不同操作系统字体和光栅化结果当作功能失败。
+
+## 工程回归
+
+- [会话](../e2e/specs/room-session.spec.ts) 在 WebSocket 升级后分别推迟预确认、最终回执 8.45 秒，核对首页缓存、重试和对端人数。另在落盘后截断最终确认，检查恢复后只保留一个席位。还覆盖两轮主动离开、存储不可读／不可写／不可删除、配额耗尽。密码房邀请只在 fragment 携带凭据。
+- [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。播放精度的固定采样与性能分布见[性能规范](PERFORMANCE.md)。
+- [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
+- 若同机标准 Chromium 与原生 DataChannel 对照都无法建立直连，可对隔离的本地测试使用 `P2P_ALL_INTERFACES=1 pnpm verify`。这会在测试浏览器里启用虚拟媒体设备与相应许可，允许 ICE 选用其他本机网络接口。应用不请求麦克风或摄像头，数据通道、写入和完整校验仍为真实过程。该开关也适用于大文件、组合负载和开场专项，不用于正常浏览器或部署。
+- 独立运行 `pnpm --filter @local-party/client test:coverage` 和 `pnpm --filter @local-party/server test:coverage`，可加 `--coverage.reportsDirectory="$WORK/client"` 等参数指定报告目录。四项门槛均为 70%。`pnpm verify` 不执行覆盖率或容器冒烟。
+- `node --test scripts/check-contracts.test.mjs` 用故意缺失的事件和锚点验证检查器能失败。检查静态事件名，发送和监听使用字符串字面量。隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，分别验证拉取失败、有改动、提交不符及活动房间。未实际切换服务。
+- 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
 
 ## 场景验收
 
@@ -46,7 +56,7 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 真实平台验收需[配置服务端密钥](DEPLOYMENT_GUIDE.md#youtube-点播)，用 `pnpm dev` 或目标 HTTPS 部署打开两个独立浏览器会话。此项会调用平台并消耗配额，未纳入 `pnpm verify`。
 
 1. 房主先选本地影片，尝试识别已删除、禁止嵌入或直播链接，确认失败保留原片。再粘贴一条有权共同观看、至少两分钟的公开 YouTube 点播链接，核对封面、标题与时长，确认换片。
-2. 成员开启跟随，房主在官方播放器点播放，确认两端实际播放后为 2/2 就绪。遇到自动播放限制时用成员端追赶入口。分别在播放和暂停时由房主前跳至约 90 秒、退回约 10 秒，再切换两端均支持的倍速。记录两端实际时间差、缓冲及广告影响。
+2. 成员开启跟随，房主在官方播放器点播放，确认两端实际播放后为 2/2 可播放。遇到自动播放限制时用成员端追赶入口。分别在播放和暂停时由房主前跳至约 90 秒、退回约 10 秒，再切换两端均支持的倍速。记录两端实际时间差、缓冲及广告影响。
 3. 成员自行暂停，确认房主继续播放。成员追赶、刷新后再次跟随。检查换片后旧播放器停止，手机横竖屏、全屏和侧栏切换不遮挡控件。单端网络故障应能重试。记录浏览器与网络环境，不记录密钥、邀请令牌或媒体地址。
 
 2026-12-12 合并后在生产构建做了三项复测。

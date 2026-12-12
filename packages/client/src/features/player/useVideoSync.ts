@@ -1,3 +1,4 @@
+import { observeLocalFile, type Publication } from './localMedia'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
@@ -7,7 +8,7 @@ import type { StreamStatus } from './playback/StreamRecovery'
 
 export function useVideoSync(
   videoRef: RefObject<HTMLVideoElement | null>,
-  localUrl: string | null,
+  publication: Publication,
   identity: PlaybackIdentity | null,
 ) {
   const socket = useAppStore(s => s.socket)
@@ -17,21 +18,15 @@ export function useVideoSync(
     status: StreamStatus
   } | null>(null)
   const current = useRef<PlaybackController | null>(null)
-  const previousUrl = useRef<string | null>(null)
 
-  // Only an explicit local replacement withdraws published media. Switching
-  // to online retires the Blob, and refreshing a stream never touches it.
   useEffect(() => {
-    if (previousUrl.current === localUrl) return
-    const { media, currentUser, hostId } = useAppStore.getState()
-    const online = media.source?.kind === 'online'
-    const replacing = online
-      ? localUrl && hostId === socket?.id
-      : previousUrl.current
-    if (replacing && socket?.connected && currentUser?.id === socket.id)
-      socket.emit('update_media', { file: null, revision: media.revision })
-    previousUrl.current = localUrl
-  }, [localUrl, socket])
+    if (identity?.kind === 'online') return
+    return observeLocalFile(
+      videoRef.current,
+      identity?.file ?? null,
+      publication,
+    )
+  }, [identity, videoRef, publication])
 
   useEffect(() => {
     const video = videoRef.current

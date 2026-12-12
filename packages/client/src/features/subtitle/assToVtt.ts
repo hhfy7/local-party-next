@@ -1,3 +1,5 @@
+import { SubtitleError } from './SubtitleError'
+
 // ASS v4+ stores dialogue and styles in comma-separated fields. Text is always
 // the final dialogue field and may itself contain commas.
 function fields(line: string, format: string[]) {
@@ -56,7 +58,7 @@ export function assToVtt(source: string): string {
   let styleFormat: string[] = []
   const styles = new Map<string, Record<string, string>>()
   const cues: string[] = ['WEBVTT']
-  for (const raw of source.split(/\r\n?|\n/)) {
+  for (const [index, raw] of source.split(/\r\n?|\n/).entries()) {
     const line = raw.trim()
     if (line.startsWith('[')) {
       section = line.toLowerCase()
@@ -77,16 +79,15 @@ export function assToVtt(source: string): string {
     } else if (section === '[v4+ styles]' && key === 'style') {
       const style = fields(value, styleFormat)
       if (style?.name) styles.set(style.name, style)
-    } else if (
-      section === '[events]' &&
-      key === 'dialogue' &&
-      eventFormat[eventFormat.length - 1] === 'text'
-    ) {
+    } else if (section === '[events]' && key === 'dialogue') {
       const row = fields(value, eventFormat)
-      if (!row?.text) continue
+      if (!row || eventFormat[eventFormat.length - 1] !== 'text')
+        throw new SubtitleError('字幕第 ' + (index + 1) + ' 行的对白字段不完整')
+      if (!row.text) continue
       const start = timestamp(row.start)
       const end = timestamp(row.end)
-      if (!start || !end || end.value <= start.value) continue
+      if (!start || !end || end.value <= start.value)
+        throw new SubtitleError('字幕第 ' + (index + 1) + ' 行的时间无效')
       const { text, settings } = cueText(row.text, styles.get(row.style))
       if (text)
         cues.push(start.stamp + ' --> ' + end.stamp + settings + '\n' + text)

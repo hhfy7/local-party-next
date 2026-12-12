@@ -5,7 +5,8 @@ import {
   type PlaybackSnapshot,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import { targetTime } from '../playback/syncPolicy'
+import { FollowPolicy, HEARTBEAT_MS } from '../playback/syncPolicy'
+import { PlaybackClock } from '../playback/PlaybackClock'
 import type { Player } from './api'
 
 const ENDED = 0,
@@ -13,15 +14,18 @@ const ENDED = 0,
   PAUSED = 2,
   BUFFERING = 3
 const POLL_MS = 250
-const HEARTBEAT_MS = 2000
 type Sample = { state: number; time: number; rate: number; at: number }
 export type PlayerStatus = FollowState | 'permission' | 'unsupportedRate'
 
-function jumped(previous: Sample, next: Sample) {
+function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
   if (previous.state === PAUSED && next.state === PAUSED)
     return Math.abs(next.time - previous.time) > 0.05
+  // No frames should be assumed to have advanced while the iframe was
+  // buffering. A real change to its media clock still signals a user seek.
   const elapsed =
-    previous.state === PLAYING ? (next.at - previous.at) / 1000 : 0
+    previous.state === PLAYING
+      ? ((bufferingSince ?? next.at) - previous.at) / 1000
+      : 0
   return Math.abs(next.time - previous.time - elapsed * previous.rate) > 0.65
 }
 
@@ -34,13 +38,14 @@ export class YouTubePlayback {
   private socketId?: string
   private host = false
   private ready = false
-  private latency = 0
+  private readonly clock = new PlaybackClock()
+  private readonly policy = new FollowPolicy()
   private published?: PlayerStatus
   private lastSent = 0
   private bufferingSince?: number
   private waiting = false
   private lastSeek = -Infinity
-  private mode: PlayerStatus = 'following'
+  private notice?: 'permission' | 'unsupportedRate'
   private pendingUntil = 0
   private disposed = false
 
@@ -64,6 +69,7 @@ export class YouTubePlayback {
       )
         this.refresh()
     })
+    document.addEventListener('visibilitychange', this.onVisibility)
     this.timer = setInterval(this.sample, POLL_MS)
     this.refresh()
   }
@@ -71,7 +77,21 @@ export class YouTubePlayback {
   dispose() {
     this.disposed = true
     clearInterval(this.timer)
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    this.clock.stop()
     this.unsubscribe?.()
+  }
+
+  private onVisibility = () => {
+    this.clock.stop()
+    const room = this.room()
+    if (document.hidden || !room) return
+    this.clock.start(room.socket)
+    this.bufferingSince = undefined
+    if (this.host) return this.sample(true)
+    this.previous = undefined
+    if (this.policy.state === 'following')
+      this.apply(room.snapshot, room.received)
   }
 
   private room() {
@@ -99,19 +119,19 @@ export class YouTubePlayback {
     this.status(mode)
     const room = this.room()
     if (room && !room.host)
-      room.socket.emit(
-        'update_follow_state',
-        mode === 'permission'
-          ? 'blocked'
-          : mode === 'unsupportedRate'
-            ? 'local'
+      room.socket.emit('update_follow_state', {
+        revision: room.snapshot.revision,
+        status:
+          mode === 'permission' || mode === 'unsupportedRate'
+            ? this.policy.state
             : mode,
-      )
+      })
   }
 
   private refresh() {
     const room = this.room()
     if (!room) {
+      this.clock.stop()
       this.socketId = undefined
       if (!this.disposed) this.display('offline')
       return
@@ -127,19 +147,13 @@ export class YouTubePlayback {
           socket.emit('online_ready', { revision: snapshot.revision, duration })
       }
       this.published = undefined
-      const start = performance.now()
-      void socket
-        .timeout(2000)
-        .emitWithAck('measure_latency')
-        .then(
-          () => {
-            if (this.socketId === socket.id)
-              this.latency = Math.min((performance.now() - start) / 2, 1000)
-          },
-          () => {},
-        )
+      this.clock.start(socket)
+      this.policy.resetCursor()
       if (first) {
-        if (!host && !this.consent.current) this.mode = 'permission'
+        if (!host && !this.consent.current) {
+          this.policy.block()
+          this.notice = 'permission'
+        }
         if (host) {
           if (snapshot.timestamp > 0)
             this.player.cueVideoById(this.videoId, snapshot.timestamp)
@@ -154,50 +168,54 @@ export class YouTubePlayback {
             })
         }
       }
-      this.display(this.mode)
+      this.display(this.notice ?? this.policy.state)
       if (host && !first) this.previous = undefined
     }
     // host_updated precedes the new revision on promotion. The new component
     // will adopt the position, never let a former follower publish its clock.
-    if (this.host !== host || host || this.mode !== 'following') return
-    this.apply(snapshot, room.received)
+    if (this.host !== host || host) return
+    const decision = this.policy.next(snapshot)
+    if (decision) this.apply(snapshot, room.received, decision === 'correct')
   }
 
   catchUp = () => {
     const room = this.room()
     if (!room || room.host) return
     this.consent.current = true
-    this.mode = 'following'
+    this.notice = undefined
+    this.policy.catchUp()
     this.pendingUntil = 0
-    this.apply(room.snapshot, room.received, true)
+    this.apply(room.snapshot, room.received)
   }
 
   blocked = () => {
     if (
       this.room()?.snapshot.state !== 'playing' ||
       this.host ||
-      this.mode !== 'following'
+      this.policy.state !== 'following'
     )
       return
-    this.mode = 'blocked'
+    this.policy.block()
     this.pendingUntil = 0
-    this.display(this.mode)
+    this.display('blocked')
   }
 
-  private apply(snapshot: PlaybackSnapshot, received: number, force = false) {
+  private apply(snapshot: PlaybackSnapshot, received: number, correct = false) {
     const p = this.player
     const now = performance.now()
     const state = p.getPlayerState()
     const playing = snapshot.state === 'playing'
-    const target = targetTime(
+    const target = this.clock.target(
       snapshot,
       received,
-      now,
-      this.latency,
       p.getDuration() || Infinity,
     )
-    const heartbeat = !force && playing && snapshot.kind === 'heartbeat'
-    if (heartbeat && (this.pendingUntil > now || state === BUFFERING)) return
+    if (
+      correct &&
+      snapshot.kind === 'heartbeat' &&
+      (this.pendingUntil > now || state === BUFFERING)
+    )
+      return
     if (playing && state !== PLAYING && !this.visible()) return this.blocked()
     const rates = p.getAvailablePlaybackRates()
     if (
@@ -205,11 +223,9 @@ export class YouTubePlayback {
       !rates.includes(snapshot.rate) &&
       (state === PLAYING || state === PAUSED)
     ) {
-      this.mode = 'unsupportedRate'
-      this.display(this.mode)
-      return
+      return this.detach('unsupportedRate')
     }
-    this.display(snapshot.state === 'waiting' ? 'waiting' : 'following')
+    this.display(this.policy.status(snapshot.state === 'waiting'))
     // seekTo on an unstarted/cued YouTube player implicitly plays it.
     // Preserve the room's paused state, even before the first user gesture.
     if (
@@ -230,7 +246,7 @@ export class YouTubePlayback {
       return
     }
     const drift = Math.abs((p.getCurrentTime() || 0) - target)
-    const seek = heartbeat
+    const seek = correct
       ? drift > 1.5 && now - this.lastSeek > 4000
       : drift > 0.15 || snapshot.kind === 'seek'
     const rateChange = p.getPlaybackRate() !== snapshot.rate
@@ -257,25 +273,29 @@ export class YouTubePlayback {
     const room = this.room()
     if (!room?.host || !this.host || room.socket.id !== this.socketId) return
     this.lastSent = current.at
-    room.socket.emit('playback_command', {
-      revision: room.snapshot.revision,
-      kind,
-      timestamp: current.time,
-      rate: current.rate,
-      state:
-        kind === 'waiting'
-          ? 'waiting'
-          : current.state === PLAYING
-            ? 'playing'
-            : current.state === ENDED
-              ? 'ended'
-              : 'paused',
-    })
+    const state =
+      kind === 'waiting'
+        ? 'waiting'
+        : current.state === PLAYING
+          ? 'playing'
+          : current.state === ENDED
+            ? 'ended'
+            : 'paused'
+    room.socket.emit(
+      'playback_command',
+      this.clock.command(
+        room.snapshot,
+        kind,
+        state,
+        current.time,
+        current.rate,
+      ),
+    )
   }
 
   // Events cover play/pause/rate changes. The IFrame API exposes no seek
   // event, so also sample its clock while paused and while playing.
-  sample = () => {
+  sample = (restoring = false) => {
     const room = this.room()
     if (!room || room.host !== this.host || room.socket.id !== this.socketId)
       return
@@ -294,7 +314,7 @@ export class YouTubePlayback {
       if (at - this.bufferingSince >= HEARTBEAT_MS && !this.waiting && prev) {
         this.waiting = true
         if (this.host) this.send('waiting', { ...prev, at })
-        if (this.mode === 'following') this.display('waiting')
+        if (this.policy.state === 'following') this.display('waiting')
       }
       return
     }
@@ -310,7 +330,7 @@ export class YouTubePlayback {
         this.videoId
     )
       return this.error('当前播放的内容已改变，请重新载入房间影片')
-    const buffered = this.bufferingSince !== undefined
+    const buffered = this.bufferingSince
     this.bufferingSince = undefined
     const wasWaiting = this.waiting
     this.waiting = false
@@ -329,7 +349,7 @@ export class YouTubePlayback {
       })
     }
     if (this.host) {
-      if (wasWaiting) {
+      if (wasWaiting || restoring) {
         this.display('following')
         this.send('restore', current)
       } else if (prev?.state !== state)
@@ -338,40 +358,39 @@ export class YouTubePlayback {
           current,
         )
       else if (prev.rate !== rate) this.send('rate', current)
-      else if (jumped(prev, current)) this.send('seek', current)
+      else if (jumped(prev, current, buffered)) this.send('seek', current)
       else if (state === PLAYING && at - this.lastSent >= HEARTBEAT_MS)
         this.send('heartbeat', current)
       return
     }
-    if (this.mode === 'blocked' || this.mode === 'permission') {
+    if (this.policy.state === 'blocked') {
       if (state === PLAYING && prev?.state !== PLAYING) {
         if (snapshot.state === 'playing') this.catchUp()
         else this.detach()
       }
       return
     }
-    if (this.mode !== 'following') return
-    const target = targetTime(
+    if (this.policy.state !== 'following') return
+    const target = this.clock.target(
       snapshot,
       room.received,
-      at,
-      this.latency,
       duration || Infinity,
     )
     const mismatch = (state === PLAYING) !== (snapshot.state === 'playing')
     if (wasWaiting)
-      this.display(snapshot.state === 'waiting' ? 'waiting' : 'following')
+      this.display(this.policy.status(snapshot.state === 'waiting'))
     // A stalled decoder has not made a local seek. On resume use the newest
     // authoritative position, even if all heartbeats arrived while buffering.
     if (
-      buffered &&
+      buffered !== undefined &&
       prev &&
       !mismatch &&
+      rate === snapshot.rate &&
       state === PLAYING &&
-      Math.abs(time - prev.time) < 0.65 &&
+      !jumped(prev, current, buffered) &&
       Math.abs(time - target) > 1.5
     ) {
-      this.apply(snapshot, room.received, true)
+      this.apply(snapshot, room.received)
       return
     }
     if (state === ENDED && duration > 0 && target >= duration - 1.5) return
@@ -386,8 +405,7 @@ export class YouTubePlayback {
         this.pendingUntil = 0
         if (mismatch && snapshot.state === 'playing') this.blocked()
         else if (rate !== snapshot.rate) {
-          this.mode = 'unsupportedRate'
-          this.display(this.mode)
+          this.detach('unsupportedRate')
         } else if (mismatch || state === PAUSED) this.detach()
       }
       return
@@ -396,14 +414,15 @@ export class YouTubePlayback {
       mismatch ||
       rate !== snapshot.rate ||
       (prev &&
-        jumped(prev, current) &&
+        jumped(prev, current, buffered) &&
         Math.abs(time - target) > (state === PAUSED ? 0.15 : 0.65))
     )
       this.detach()
   }
 
-  private detach() {
-    this.mode = 'local'
-    this.display(this.mode)
+  private detach(notice?: 'unsupportedRate') {
+    this.notice = notice
+    this.policy.detach()
+    this.display(notice ?? this.policy.state)
   }
 }

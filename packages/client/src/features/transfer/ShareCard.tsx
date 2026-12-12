@@ -2,7 +2,7 @@ import './share-card.css'
 import { memo, useContext, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import {
-  roomFile,
+  isMatched,
   formatDuration,
   isActiveShare,
   type ShareMessage,
@@ -64,12 +64,27 @@ export const ShareCard = memo(function ShareCard({
       user =>
         user.clientId === message.recipientClientId &&
         user.id !== s.hostId &&
-        (user.fileHash !== roomFile(s.media)?.fileHash ||
-          user.fileSize !== message.size),
+        !isMatched(user, s.media),
     )?.id
   })
+  const order = useAppStore(s => {
+    let number = 1
+    for (const item of s.messages) {
+      if (item.id === message.id) break
+      if (
+        item.type === 'share' &&
+        item.recipient === message.recipient &&
+        Math.floor(item.timestamp / 1000) ===
+          Math.floor(message.timestamp / 1000)
+      )
+        number++
+    }
+    return number
+  })
   const phase =
-    isActiveShare(message) && view ? view.phase : message.state.status
+    view && (isActiveShare(message) || view.phase === 'saved')
+      ? view.phase
+      : message.state.status
   const label = {
     offered: '等待回应',
     invited: '收到视频分享',
@@ -81,6 +96,7 @@ export const ShareCard = memo(function ShareCard({
     transferring: view?.direction === 'send' ? '正在发送' : '正在接收',
     confirming: '正在校验文件',
     settling: '正在确认结果',
+    saved: '本机已保存',
     completed: '视频传输完成',
     rejected: '分享已被拒绝',
     cancelled: '分享已取消',
@@ -103,6 +119,7 @@ export const ShareCard = memo(function ShareCard({
     ![
       'invited',
       'settling',
+      'saved',
       'failed',
       'cancelled',
       'rejected',
@@ -114,7 +131,7 @@ export const ShareCard = memo(function ShareCard({
       data-message-id={message.id}
       data-phase={phase}
       tabIndex={-1}
-      aria-label="文件传输"
+      aria-label={`文件传输，分享给 ${message.recipient}，${time}${order > 1 ? '，第 ' + order + ' 笔' : ''}`}
       className="share-card"
     >
       <div className="share-byline">
@@ -230,6 +247,7 @@ export const ShareCard = memo(function ShareCard({
           </button>
         </div>
       )}
+      {phase === 'saved' && <p>{view?.reason}</p>}
       {phase === 'failed' && (
         <div className="share-failure">
           {reason && <p>{reason}</p>}
