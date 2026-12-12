@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import toast from 'react-hot-toast'
+import { ROOM_CAPACITY } from '@local-party/shared'
 import {
-  ROOM_CAPACITY,
   historyPageSize,
   closeReasons,
   type RoomEvent,
@@ -11,7 +11,7 @@ import {
   type CloseRecord,
   type LiveTask,
   type TaskRecord,
-} from '@local-party/shared'
+} from '@local-party/shared/admin'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
 import { createRandomId } from '@/utils/randomId'

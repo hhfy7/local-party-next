@@ -8,6 +8,7 @@
   },
   "exports": {
     ".": "./src/types.ts",
-    "./videoLinks": "./src/videoLinks.ts"
+    "./videoLinks": "./src/videoLinks.ts",
+    "./admin": "./src/admin.ts"
   }
 }

@@ -2,7 +2,7 @@ import {
   historyPageSize,
   problems,
   type HistoryPage,
-} from '@local-party/shared'
+} from '@local-party/shared/admin'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { labels, date } from './labels'
 import { selectSession } from './historyQuery'

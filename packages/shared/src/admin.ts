@@ -1,14 +1,23 @@
+import { playbackIssues } from './types'
 import type { VideoSiteId } from './videoLinks'
 import type {
   FailureKind,
   FollowState,
   PlaybackCommand,
   PlaybackIssue,
-  Problem,
   StreamError,
   TransferResult,
   TransferStep,
 } from './types'
+
+export const problems = [
+  ...playbackIssues,
+  'stalled',
+  'failed',
+  'missing',
+  'sourceFailed',
+] as const
+export type Problem = (typeof problems)[number]
 
 export const closeReasons = ['abuse', 'support', 'maintenance'] as const
 export type CloseReason = (typeof closeReasons)[number]

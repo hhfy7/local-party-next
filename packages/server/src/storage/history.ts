@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { historyPageSize, problems } from '@local-party/shared'
+import { historyPageSize, problems } from '@local-party/shared/admin'
 import type { Filters } from './messages'
 
 const columns = 'sessionId,started,lastActive,ended,reason,peak,together,gap'
