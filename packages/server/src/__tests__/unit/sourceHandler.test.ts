@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
+  PlaybackCommand,
   ServerToClientEvents,
   Reply,
   VideoCandidate,
@@ -579,6 +580,36 @@ it('P2-02 字幕上限按 UTF-8 字节计算，拒绝超限后保留旧轨', asy
   expect(room.media.subtitle).toEqual(subtitle)
 })
 
+it('房主可用 0.25 至 4 倍速，非法倍速或进度不广播、不推进序号', () => {
+  const { owner, room, emit } = setup()
+  const command: PlaybackCommand = {
+    revision: room.media.revision,
+    kind: 'play',
+    state: 'playing',
+    timestamp: 0,
+    rate: 1,
+  }
+  for (const rate of [0.24, 4.01, NaN, Infinity])
+    owner.send('playback_command', { ...command, rate })
+  for (const timestamp of [-1, NaN, Infinity])
+    owner.send('playback_command', { ...command, timestamp })
+  expect(room.media.playback?.sequence).toBe(0)
+  expect(room.messages).toEqual([])
+  expect(emit).not.toHaveBeenCalled()
+
+  for (const [rate, sequence] of [
+    [0.25, 1],
+    [4, 2],
+  ]) {
+    owner.send('playback_command', { ...command, rate })
+    expect(room.media.playback).toMatchObject({ rate, sequence })
+    expect(emit).toHaveBeenCalledWith(
+      'playback_updated',
+      expect.objectContaining({ rate, sequence }),
+    )
+  }
+})
+
 it('A5 迟到的跟随状态和旧序号心跳不改变当前版本', () => {
   const { owner, member, room, guest } = setup()
   const revision = room.media.revision
@@ -599,6 +630,28 @@ it('A5 迟到的跟随状态和旧序号心跳不改变当前版本', () => {
     })
     expect(room.media.playback).toMatchObject({ sequence: 2, state: 'paused' })
   }
+})
+
+it('在线首帧时长为零或无效时继续等待，收到有效时长后才广播可播', async () => {
+  const { owner, member, room, guest, identify, emit } = setup()
+  await owner.request('select_video', await identify())
+  const { revision } = room.media
+  emit.mockClear()
+  for (const duration of [0, -1, NaN, Infinity])
+    member.send('online_ready', { revision, duration })
+  expect(guest.playbackStatus).toBe('loading')
+  expect(emit).not.toHaveBeenCalled()
+
+  member.send('online_ready', { revision, duration: 21 })
+  expect(guest.playbackStatus).toBe('ready')
+  expect(emit).toHaveBeenCalledExactlyOnceWith('user_updated', {
+    id: guest.id,
+    clientId: guest.clientId,
+    username: guest.username,
+    roomId: room.id,
+    matchedRevision: revision,
+    playbackStatus: 'ready',
+  })
 })
 
 it('P1-08 在线房主故障只冻结一次，单个成员失败不影响放映', async () => {

@@ -51,6 +51,19 @@ describe('P1-10 播放采样时钟', () => {
       )
     }
   })
+  it('下行延迟恰好一秒仍补偿，过期或未来的快照只计本地经过的时间', async () => {
+    probe(0, 10_000)
+    await vi.advanceTimersByTimeAsync(0)
+    const received = performance.now()
+    vi.advanceTimersByTime(250)
+    const target = (sampledAt: number) =>
+      clock.target({ ...snapshot, sampledAt }, received, 30)
+    // 从第 2 秒以 2 倍速播放，收到快照后本地又经过 250 ms。
+    expect(target(9_000)).toBe(4.5)
+    expect(target(8_999)).toBe(2.5)
+    expect(target(10_000)).toBe(2.5)
+    expect(target(10_001)).toBe(2.5)
+  })
   it('晚到的旧请求和旧连接不能覆盖新采样', async () => {
     probe(500, 20000)
     probe(20, 30000)
