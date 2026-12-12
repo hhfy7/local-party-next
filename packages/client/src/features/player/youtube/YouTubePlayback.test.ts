@@ -193,9 +193,16 @@ describe('YouTube 房间控制', () => {
     const { sync, player, commands, error } = setup(true, {
       state: 'waiting',
       timestamp: 20,
+      rate: 1.5,
     })
     expect(player.cueVideoById).toHaveBeenCalledWith(id, 20)
-    expect(commands()[0]).toMatchObject({ kind: 'restore', state: 'paused' })
+    expect(player.rate).toBe(1.5)
+    expect(commands()[0]).toMatchObject({
+      kind: 'restore',
+      state: 'paused',
+      timestamp: 20,
+      rate: 1.5,
+    })
     player.url = 'https://www.youtube.com/watch?v=abcdefghijk'
     player.state = 1
     sync.sample()
@@ -225,6 +232,119 @@ describe('YouTube 房间控制', () => {
     update({ kind: 'play', timestamp: 0 })
     expect(player.time).toBe(0)
     expect(player.state).toBe(1)
+  })
+})
+
+describe('YouTube 心跳纠偏和指令确认', () => {
+  it('偏差超过 1.5 秒才纠偏，2 秒后的心跳不重复跳转，4 秒后可再次纠偏', () => {
+    const { player, sync, update } = setup(false, { state: 'playing' })
+    sync.catchUp()
+    sync.sample()
+    update({ kind: 'heartbeat', timestamp: 1.5 })
+    expect(player.seekTo).not.toHaveBeenCalled()
+    update({ kind: 'heartbeat', timestamp: 3 })
+    expect(player.seekTo).toHaveBeenCalledExactlyOnceWith(3, true)
+    sync.sample()
+    vi.advanceTimersByTime(2000)
+    update({ kind: 'heartbeat', timestamp: 5 })
+    expect(player.seekTo).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(2001)
+    update({ kind: 'heartbeat', timestamp: 7 })
+    expect(player.seekTo).toHaveBeenCalledTimes(2)
+    expect(player.time).toBe(7)
+  })
+
+  it('开播未确认时忽略心跳，片长未知也立即执行房主的连续跳转', () => {
+    const { player, sync, update, commands } = setup(false, {
+      state: 'playing',
+    })
+    player.duration = 0
+    sync.catchUp()
+    update({ kind: 'heartbeat', timestamp: 30 })
+    update({ kind: 'seek', timestamp: 20 })
+    update({ kind: 'seek', timestamp: 20.1 })
+    sync.sample()
+    expect(player.seekTo.mock.calls).toEqual([
+      [20, true],
+      [20.1, true],
+    ])
+    expect(commands()).toEqual([])
+  })
+
+  it('暂停时收到不支持的倍速，房主重新开播仍保持暂停，改用可用倍速才追赶', () => {
+    const { player, sync, socket, update } = setup()
+    player.state = 2
+    sync.catchUp()
+    update({ kind: 'rate', rate: 3 })
+    expect(socket.emit).toHaveBeenLastCalledWith('update_follow_state', {
+      revision: 1,
+      status: 'unsupportedRate',
+    })
+    update({ kind: 'play', state: 'playing', timestamp: 8 })
+    expect(player.playVideo).not.toHaveBeenCalled()
+    update({ kind: 'rate', rate: 1.5, timestamp: 12 })
+    expect(player).toMatchObject({ state: 1, rate: 1.5, time: 12 })
+    expect(socket.emit).toHaveBeenLastCalledWith('update_follow_state', {
+      revision: 1,
+      status: 'following',
+    })
+  })
+
+  it('播放器声明支持倍速却未生效，等待 3 秒再暂停并提示成员', () => {
+    const { player, sync, status, update, commands } = setup(false, {
+      state: 'playing',
+    })
+    sync.catchUp()
+    sync.sample()
+    player.setPlaybackRate.mockImplementationOnce(() => {})
+    update({ kind: 'rate', rate: 1.5 })
+    vi.advanceTimersByTime(2999)
+    sync.sample()
+    expect(status).toHaveBeenLastCalledWith('following')
+    expect(player.pauseVideo).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(status).toHaveBeenLastCalledWith('unsupportedRate')
+    expect(player.state).toBe(2)
+    expect(commands()).toEqual([])
+  })
+
+  it.each([
+    { state: 5, label: '预载' },
+    { state: 2, label: '暂停' },
+  ])(
+    '点击后仍处于「$label」状态，超时提示受限，使用内嵌播放键可追上最新心跳',
+    ({ state }) => {
+      const { player, sync, status, update, commands } = setup(false, {
+        state: 'playing',
+      })
+      player.state = state
+      player.playVideo.mockImplementationOnce(() => {})
+      sync.catchUp()
+      vi.advanceTimersByTime(3000)
+      expect(status).toHaveBeenLastCalledWith('blocked')
+      update({ kind: 'heartbeat', timestamp: 13 })
+      expect(player.playVideo).toHaveBeenCalledOnce()
+      player.state = 1
+      sync.sample()
+      expect(player.time).toBe(13)
+      expect(status).toHaveBeenLastCalledWith('following')
+      expect(commands()).toEqual([])
+    },
+  )
+
+  it('暂停时跳转未生效，超时后重新定位并保持暂停', () => {
+    const { player, sync, update } = setup()
+    player.state = 2
+    sync.catchUp()
+    player.seekTo.mockImplementationOnce(() => {})
+    update({ kind: 'seek', timestamp: 18 })
+    vi.advanceTimersByTime(2999)
+    sync.sample()
+    expect(player.seekTo).toHaveBeenCalledExactlyOnceWith(18, true)
+    vi.advanceTimersByTime(1)
+    expect(player.seekTo).toHaveBeenCalledTimes(2)
+    expect(player.time).toBe(18)
+    expect(player.playVideo).not.toHaveBeenCalled()
   })
 })
 

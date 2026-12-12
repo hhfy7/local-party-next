@@ -7,8 +7,9 @@ import {
   within,
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { emptyMedia, type User } from '@local-party/shared'
+import toast from 'react-hot-toast'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
+import { emptyMedia, type ShareMessage, type User } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { RoomPage } from './RoomPage'
 
@@ -19,12 +20,27 @@ const media = {
   ...emptyMedia(2),
   source: { kind: 'file' as const, file: film },
 }
+const invitation: ShareMessage = {
+  type: 'share',
+  id: 'message',
+  transferId: 'direct',
+  timestamp: 1,
+  sender: host.username,
+  recipient: member.username,
+  recipientClientId: member.clientId,
+  content: film.fileName,
+  size: film.fileSize,
+  revision: media.revision,
+  position: 12,
+  state: { status: 'offered' },
+}
 const emit = vi.fn()
 vi.mock('@/features/player/videoIdentity', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/player/videoIdentity')>()),
   readVideoIdentity: vi.fn(async (file: File) => ({
     ...film,
     fileName: file.name,
+    fileSize: file.size,
   })),
 }))
 vi.mock('@/utils/storage', async importOriginal => ({
@@ -70,6 +86,66 @@ function enter(user: User = host, path = '/room/ABCDE') {
   )
 }
 
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const fileInput = () =>
+  document.querySelector<HTMLInputElement>('#hidden-file-input')!
+const sent = (name: string) =>
+  emit.mock.calls.filter(([event]) => event === name)
+
+function cancelDialog() {
+  fireEvent(
+    screen.getByRole('dialog'),
+    new Event('cancel', { cancelable: true }),
+  )
+}
+
+async function drop(name: string, contents = '1') {
+  await act(async () => {
+    fireEvent.drop(document.querySelector('.stage-frame')!, {
+      dataTransfer: { files: [new File([contents], name)] },
+    })
+  })
+}
+
+function showFrame() {
+  const video = document.querySelector('video')!
+  Object.defineProperty(video, 'readyState', { configurable: true, value: 2 })
+  fireEvent.loadedData(video)
+}
+
+function openMatchingPicker() {
+  const input = fileInput()
+  const pick = vi.spyOn(input, 'click')
+  fireEvent.click(button('打开同一文件'))
+  expect(pick).toHaveBeenCalledOnce()
+  return async (name: string) => {
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['1'], name)] } })
+    })
+  }
+}
+
+async function openFilm() {
+  useAppStore.setState({ media })
+  enter()
+  await drop(film.fileName)
+}
+
+function browserFeature(target: object, key: string, value: unknown) {
+  const original = Object.getOwnPropertyDescriptor(target, key)
+  Object.defineProperty(target, key, { configurable: true, value })
+  onTestFinished(() => {
+    if (original) Object.defineProperty(target, key, original)
+    else Reflect.deleteProperty(target, key)
+  })
+}
+
+async function confirmReplacement() {
+  await act(async () => {
+    fireEvent.click(button('确认更换'))
+  })
+}
+
 beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'textTracks', 'get').mockReturnValue(
     Object.assign(new EventTarget(), { length: 0 }) as TextTrackList,
@@ -85,21 +161,27 @@ beforeEach(() => {
     blob => 'blob:' + (blob as File).name,
   )
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
+  browserFeature(
+    HTMLDialogElement.prototype,
+    'showModal',
+    function (this: HTMLDialogElement) {
       this.open = true
     },
-    close(this: HTMLDialogElement) {
+  )
+  browserFeature(
+    HTMLDialogElement.prototype,
+    'close',
+    function (this: HTMLDialogElement) {
       this.open = false
     },
-  })
+  )
 })
 afterEach(() => {
   cleanup()
   useAppStore.setState(useAppStore.getInitialState(), true)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  emit.mockClear()
+  vi.clearAllMocks()
 })
 
 it('P1-05 小写邀请入房去除令牌，收起侧栏再退出只发送本次离开', async () => {
@@ -157,36 +239,25 @@ it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放�
 
 it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单，确认离开才结束邀请', async () => {
   const { container } = enter()
-  const drop = (name: string) =>
-    fireEvent.drop(container.querySelector('.stage-frame')!, {
-      dataTransfer: { files: [new File(['1'], name)] },
-    })
-  await act(async () => {
-    drop('movie.mp4')
-  })
+  await drop(film.fileName)
   const video = container.querySelector('video')!
   expect(video).toHaveAttribute('src', 'blob:movie.mp4')
-  expect(emit).not.toHaveBeenCalledWith('publish_file', expect.anything())
-  Object.defineProperty(video, 'readyState', { value: 2 })
-  fireEvent.loadedData(video)
+  expect(sent('publish_file')).toHaveLength(0)
+  showFrame()
   expect(emit).toHaveBeenCalledWith('publish_file', {
     requestId: 'entered',
     file: film,
     revision: 0,
   })
   act(() => useAppStore.setState({ media }))
-  drop('next.mp4')
-  fireEvent.click(screen.getByRole('button', { name: '返回' }))
+  await drop('next.mp4')
+  fireEvent.click(button('返回'))
   expect(video).toHaveAttribute('src', 'blob:movie.mp4')
-  fireEvent.click(screen.getByRole('button', { name: /分享影片/ }))
+  fireEvent.click(button(/分享影片/))
   expect(screen.getByLabelText('邀请 乙')).toBeChecked()
-  expect(
-    emit.mock.calls.some(([event]) => event === 'send_transfer_offer'),
-  ).toBe(false)
+  expect(sent('send_transfer_offer')).toHaveLength(0)
   fireEvent.click(screen.getByText('邀请 1 位成员'))
-  expect(
-    emit.mock.calls.filter(([event]) => event === 'send_transfer_offer'),
-  ).toHaveLength(1)
+  expect(sent('send_transfer_offer')).toHaveLength(1)
   fireEvent.click(screen.getByLabelText('离开房间'))
   expect(screen.getByRole('dialog')).toHaveTextContent('取消正在进行的传输')
   fireEvent.click(screen.getByText('返回'))
@@ -195,4 +266,288 @@ it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单�
   fireEvent.click(screen.getByText('确认离开'))
   expect(await screen.findByText('首页')).toBeVisible()
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:movie.mp4')
+})
+
+it('房主确认拖入的新片后撤回原片，等新版本的首帧就绪再发布', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  expect(screen.getByRole('dialog')).toHaveTextContent('new.mp4')
+  expect(sent('publish_file')).toHaveLength(0)
+  await confirmReplacement()
+  expect(emit).toHaveBeenCalledWith('publish_file', {
+    requestId: 'entered',
+    revision: 2,
+    file: null,
+  })
+  act(() => useAppStore.setState({ media: emptyMedia(3) }))
+  expect(sent('publish_file')).toHaveLength(1)
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(2)
+  expect(emit).toHaveBeenCalledWith('publish_file', {
+    requestId: 'entered',
+    revision: 3,
+    file: { ...film, fileName: 'new.mp4', fileSize: 2 },
+  })
+})
+
+it('拖入后房间已换片，旧确认不能撤回新片，首帧就绪也不能覆盖新片', async () => {
+  await openFilm()
+  await drop('stale.mp4', '22')
+  expect(screen.getByRole('dialog')).toHaveTextContent('stale.mp4')
+  act(() =>
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(3),
+        source: {
+          kind: 'file',
+          file: { ...film, fileName: 'latest.mp4', fileHash: 'b'.repeat(64) },
+        },
+      },
+    }),
+  )
+  emit.mockClear()
+  await confirmReplacement()
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(emit).toHaveBeenCalledWith('report_file_match', {
+    revision: 3,
+    matched: false,
+  })
+})
+
+it('取消拖入后用选片菜单更换，确认只打开本地选择器，未选文件前保留原片', async () => {
+  await openFilm()
+  const pick = vi.spyOn(fileInput(), 'click')
+  await drop('abandoned.mp4')
+  cancelDialog()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  fireEvent.click(button('换片'))
+  fireEvent.click(screen.getByText('打开本地视频'))
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('abandoned.mp4')
+  expect(pick).not.toHaveBeenCalled()
+  await confirmReplacement()
+  expect(pick).toHaveBeenCalledOnce()
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
+it('选片期间交出房主权限后，收起选片和分享入口，成员拖入字幕也无法同步', async () => {
+  await openFilm()
+  fireEvent.click(button('换片'))
+  expect(screen.getByLabelText('选片')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      hostId: member.id,
+      media: { ...media, revision: 3 },
+    }),
+  )
+  expect(screen.queryByLabelText('选片')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: /分享影片/ }),
+  ).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('选择字幕文件')).not.toBeInTheDocument()
+  await drop('mine.VTT', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n对白')
+  expect(toast.error).toHaveBeenCalledWith('请先完成当前视频的验证')
+  expect(useAppStore.getState().socket?.emitWithAck).not.toHaveBeenCalledWith(
+    'sync_subtitle',
+    expect.anything(),
+  )
+})
+
+it('成员打开错片后可从匹配入口重选，改名的同片只汇报就绪，不发布文件', async () => {
+  useAppStore.setState({ media })
+  enter(member)
+  await drop('wrong.mp4', '22')
+  expect(screen.getByText('与房主匹配影片')).toBeVisible()
+  expect(emit).toHaveBeenCalledWith('report_file_match', {
+    revision: 2,
+    matched: false,
+  })
+  const select = openMatchingPicker()
+  await select('copy.mp4')
+  showFrame()
+  expect(screen.queryByText('与房主匹配影片')).not.toBeInTheDocument()
+  expect(emit).toHaveBeenCalledWith('report_file_match', {
+    revision: 2,
+    matched: true,
+    status: 'ready',
+    duration: 100,
+  })
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
+it('成员打开同片选择器后接任房主，迟到的文件选择不能自动发布', async () => {
+  useAppStore.setState({ media })
+  await act(async () => {
+    enter(member)
+  })
+  const select = openMatchingPicker()
+  act(() =>
+    useAppStore.setState({
+      hostId: member.id,
+      users: [member],
+      media: emptyMedia(3),
+    }),
+  )
+  await select('late.mp4')
+  showFrame()
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:late.mp4',
+  )
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
+it('在线片只允许房主换片，成员拖入本地视频不能替换播放源', async () => {
+  const url = 'https://test.bilivideo.com/video.mp4'
+  useAppStore.setState({
+    media: {
+      ...emptyMedia(3),
+      source: {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'bilibili', name: '哔哩哔哩' },
+        videoId: 'BV1WJyFzvEzD',
+        title: '影片',
+        part: { id: 'p1', label: 'P1', durationSeconds: 100 },
+        stream: { version: 1, url },
+      },
+    },
+  })
+  enter(member)
+  expect(screen.queryByRole('button', { name: '换片' })).not.toBeInTheDocument()
+  expect(fileInput()).toBeDisabled()
+  await drop('mine.mp4')
+  expect(toast.error).toHaveBeenCalledWith('只有房主可以更换在线影片')
+  expect(document.querySelector('video')).toHaveAttribute('src', url)
+  expect(URL.createObjectURL).not.toHaveBeenCalled()
+})
+
+it('房主拖入损坏的字幕时显示行号，保留原片和原字幕', async () => {
+  await openFilm()
+  browserFeature(HTMLTrackElement.prototype, 'track', { mode: 'hidden' })
+  act(() =>
+    useAppStore.setState({
+      media: { ...media, subtitle: { name: '原轨.srt', content: 'WEBVTT' } },
+    }),
+  )
+  await drop('损坏.VTT', 'WEBVTT\n00:00:xx.000 --> 00:00:03.000\n坏')
+  await vi.waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith('字幕第 2 行前缺少空行'),
+  )
+  expect(screen.getByLabelText('更换字幕 · 原轨.srt')).toBeVisible()
+  expect(document.querySelector('video track')).toHaveAttribute(
+    'label',
+    '原轨.srt',
+  )
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+  expect(useAppStore.getState().socket?.emitWithAck).not.toHaveBeenCalledWith(
+    'sync_subtitle',
+    expect.anything(),
+  )
+})
+
+it('房主已勾选的成员在确认前匹配成功，邀请名单立即剔除该成员', async () => {
+  await openFilm()
+  fireEvent.click(button(/分享影片/))
+  const picker = within(screen.getByRole('dialog'))
+  expect(picker.getByLabelText('邀请 乙')).toBeChecked()
+  act(() =>
+    useAppStore.setState({ users: [host, { ...member, matchedRevision: 2 }] }),
+  )
+  expect(picker.getByText('已匹配')).toBeVisible()
+  const send = picker.getByRole('button', { name: '邀请 0 位成员' })
+  expect(send).toBeDisabled()
+  fireEvent.click(send)
+  cancelDialog()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: /分享影片/ }),
+  ).not.toBeInTheDocument()
+  expect(sent('send_transfer_offer')).toHaveLength(0)
+})
+
+it('公开分享卡不会打断成员，私有邀请到达才自动展开聊天并允许拒绝', async () => {
+  await act(async () => {
+    enter(member)
+  })
+  const panel = screen.getByLabelText('房间面板')
+  fireEvent.click(button('成员 · 2'))
+  fireEvent.click(screen.getByLabelText('收起房间侧栏'))
+  act(() => useAppStore.setState({ media, messages: [invitation] }))
+  expect(panel).toHaveAttribute('data-open', 'false')
+  expect(panel).toHaveAttribute('data-tab', 'users')
+  expect(screen.queryByRole('button', { name: '拒绝' })).not.toBeInTheDocument()
+  act(() =>
+    useAppStore.setState({
+      transferOffer: {
+        id: invitation.transferId,
+        receiverId: member.id,
+        file: {
+          name: film.fileName,
+          size: film.fileSize,
+          type: 'video/mp4',
+          sha256: film.fileHash,
+        },
+        revision: media.revision,
+      },
+    }),
+  )
+  expect(panel).toHaveAttribute('data-open', 'true')
+  expect(panel).toHaveAttribute('data-tab', 'chat')
+  fireEvent.click(button('拒绝'))
+  expect(emit).toHaveBeenCalledWith('end_transfer', invitation.transferId, {
+    status: 'rejected',
+  })
+})
+
+it('成员从匹配画面查看分享，展开聊天并聚焦自己的那张邀请卡', async () => {
+  const other = {
+    ...invitation,
+    id: 'another',
+    transferId: 'another-transfer',
+    recipient: '丙',
+    recipientClientId: 'c',
+  }
+  useAppStore.setState({ media, messages: [other, invitation] })
+  await act(async () => {
+    enter(member)
+  })
+  fireEvent.click(button('成员 · 2'))
+  fireEvent.click(screen.getByLabelText('收起房间侧栏'))
+  fireEvent.click(button('查看影片邀请'))
+  const panel = screen.getByLabelText('房间面板')
+  expect(panel).toHaveAttribute('data-open', 'true')
+  expect(panel).toHaveAttribute('data-tab', 'chat')
+  expect(screen.getByLabelText(/文件传输，分享给 乙/)).toHaveFocus()
+})
+
+it('全屏退出受阻时查看邀请，保留收起的侧栏并提示先退出全屏', async () => {
+  useAppStore.setState({ media, messages: [invitation] })
+  await act(async () => {
+    enter(member)
+  })
+  fireEvent.click(screen.getByLabelText('收起房间侧栏'))
+  browserFeature(document, 'fullscreenElement', screen.getByRole('main'))
+  browserFeature(
+    document,
+    'exitFullscreen',
+    vi.fn().mockRejectedValue(new Error('blocked')),
+  )
+  await act(async () => {
+    fireEvent.click(button('查看影片邀请'))
+  })
+  expect(toast.error).toHaveBeenCalledWith('请先退出全屏查看分享')
+  expect(screen.getByLabelText('房间面板')).toHaveAttribute(
+    'data-open',
+    'false',
+  )
+  expect(screen.getByLabelText(/文件传输，分享给 乙/)).not.toHaveFocus()
 })
