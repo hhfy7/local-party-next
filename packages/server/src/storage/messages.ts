@@ -8,6 +8,9 @@ export interface Filters {
   to: number
   problem?: Problem
   offset: number
+  eventOffset?: number
+  taskOffset?: number
+  summaryOnly?: boolean
 }
 export type Request =
   | { kind: 'start' | 'stop' | 'probe' | 'cleanup' }

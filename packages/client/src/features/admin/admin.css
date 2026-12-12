@@ -167,6 +167,10 @@
   align-items: center;
   padding: 10px 0;
 }
+.adm-between:has(> .adm-log) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
 .adm-log {
   display: inline-flex;
   align-items: center;

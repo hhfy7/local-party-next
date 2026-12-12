@@ -77,6 +77,8 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 | `POST close`                | 提交 `{sessionId, impact, operation, reason}`。同一操作返回已有状态，同场并发只执行一次。影响对象有变返回 409，需重新确认。                                                              |
 | `GET operations/:operation` | 按操作编号核实关房结果，回执丢失时只读查询。`pending` 为待确认，`changed` 为未执行，`closed` 为已关闭，`unknown` 为重启后无法确认。                                                      |
 
+`GET history` 详情默认从最近一页开始。`eventOffset` 和 `taskOffset` 分别跳过较新的事件和分享，均为非负安全整数。事件按写入序号、分享按开始时间与任务编号分页，每页最多 200 条事件和 50 笔分享，页内按先后顺序返回。`moreEvents` 和 `moreTasks` 标识还有更早的记录。`playback` 汇总全场选片、片源请求、在线加载与缓冲，选片顺序只列最近 10 次。`summaryOnly=1` 只取列表、选中场次摘要和操作，不取事件、任务与播放概况。
+
 建房先创建场次，房主也要收到 `room_received` 才计入在线峰值。成员完成确认后记录 `joined` 或 `returned`。`online` 为已确认人数，`members` 包含暂时占座的人，`confirmed` 标记是否已确认。释放未确认席位只记录 `unconfirmed`。离场事件的 `departure` 区分主动退出、切换房间、超时、被替换、被移出和断线。
 
 [管理数据类型](../packages/shared/src/admin.ts)中的 `roomLogRef`、`transferLogRef` 仅随授权的实时数据及历史详情返回，分别对应结构化日志的 `room`、`transfer`。两者均为 12 位随机十六进制字符串，旧数据为 null。观影 Socket 不包含这些引用。

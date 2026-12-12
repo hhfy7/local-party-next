@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import toast from 'react-hot-toast'
 import {
   ROOM_CAPACITY,
+  historyPageSize,
   closeReasons,
   type RoomEvent,
   type LiveRoom,
@@ -82,10 +84,17 @@ function LogReference({
   )
 }
 
-function Timeline({ events }: { events: RoomEvent[] }) {
+function Timeline({
+  events,
+  pager,
+}: {
+  events: RoomEvent[]
+  pager?: ReactNode
+}) {
   return (
     <section className="adm-section">
       <h3>事件时间线</h3>
+      {pager}
       <ol className="adm-timeline">
         {[...events].reverse().map((e, i) => (
           <li key={i}>
@@ -374,8 +383,53 @@ export function RoomDetails({
   )
 }
 
-export function HistoryDetails({ page }: { page: HistoryPage }) {
+export function HistoryDetails({
+  page,
+  loading,
+}: {
+  page: HistoryPage
+  loading: boolean
+}) {
   const s = page.selected
+  const [params, setParams] = useSearchParams()
+  function pager(kind: 'tasks' | 'events') {
+    const tasks = kind === 'tasks'
+    const key = tasks ? 'taskOffset' : 'eventOffset'
+    const label = tasks ? '分享' : '事件'
+    const offset = Number(params.get(key) ?? 0)
+    const more = tasks ? page.moreTasks : page.moreEvents
+    if (!offset && !more && !loading) return null
+    const size = historyPageSize[kind]
+    const turn = (amount: number) => {
+      const next = new URLSearchParams(params)
+      if (offset + amount > 0) next.set(key, String(offset + amount))
+      else next.delete(key)
+      setParams(next, { replace: true })
+    }
+    return (
+      <div className="adm-between">
+        <Button
+          variant="quiet"
+          disabled={loading || !offset}
+          onClick={() => turn(-size)}
+        >
+          较新{label}
+        </Button>
+        <small role="status">
+          {loading
+            ? '读取中…'
+            : '第 ' + (Math.floor(offset / size) + 1) + ' 页'}
+        </small>
+        <Button
+          variant="quiet"
+          disabled={loading || !more}
+          onClick={() => turn(size)}
+        >
+          较早{label}
+        </Button>
+      </div>
+    )
+  }
   return (
     <>
       {s ? (
@@ -402,7 +456,7 @@ export function HistoryDetails({ page }: { page: HistoryPage }) {
       ) : (
         <p className="adm-section text-muted">暂无该场次明细</p>
       )}
-      {s && <PlaybackHistory events={page.events} />}
+      {s && page.playback && <PlaybackHistory summary={page.playback} />}
       {!!page.operations.length && (
         <section className="adm-section">
           <h3>关房操作</h3>
@@ -421,9 +475,10 @@ export function HistoryDetails({ page }: { page: HistoryPage }) {
           ))}
         </section>
       )}
-      {!!page.tasks.length && (
+      {s && (page.tasks.length > 0 || params.has('taskOffset')) && (
         <section className="adm-section">
           <h3>影片分享</h3>
+          {pager('tasks')}
           {page.tasks.map(t => (
             <div className="adm-history-task" key={t.taskId}>
               <time>
@@ -434,7 +489,9 @@ export function HistoryDetails({ page }: { page: HistoryPage }) {
           ))}
         </section>
       )}
-      {!!page.events.length && <Timeline events={page.events} />}
+      {s && (page.events.length > 0 || params.has('eventOffset')) && (
+        <Timeline events={page.events} pager={pager('events')} />
+      )}
     </>
   )
 }

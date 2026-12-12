@@ -88,13 +88,19 @@ export function adminRouter(
     const { sessionId, problem, selected } = req.query
     const from = Number(req.query.from ?? 0),
       to = Number(req.query.to ?? 8640000000000000),
-      offset = Number(req.query.offset ?? 0)
+      offset = Number(req.query.offset ?? 0),
+      eventOffset = Number(req.query.eventOffset ?? 0),
+      taskOffset = Number(req.query.taskOffset ?? 0)
+    const { summaryOnly } = req.query
     if (
       (sessionId !== undefined && !isId(sessionId)) ||
       (selected !== undefined && !isId(selected)) ||
       (problem !== undefined && !problems.includes(problem as Problem)) ||
-      ![from, to, offset].every(Number.isSafeInteger) ||
-      offset < 0 ||
+      (summaryOnly !== undefined && summaryOnly !== '1') ||
+      ![from, to].every(Number.isSafeInteger) ||
+      ![offset, eventOffset, taskOffset].every(
+        value => Number.isSafeInteger(value) && value >= 0,
+      ) ||
       from >= to
     )
       return res.sendStatus(400)
@@ -105,6 +111,9 @@ export function adminRouter(
         from,
         to,
         offset,
+        eventOffset,
+        taskOffset,
+        summaryOnly: summaryOnly === '1',
         problem: problem as Problem | undefined,
       }),
     )

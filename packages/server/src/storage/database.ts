@@ -2,13 +2,12 @@ import { migrate, schemaVersion } from './migrations'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, chmodSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Filters, Request } from './messages'
+import type { Request } from './messages'
 import { terminalTasks, type Change } from '../sessions/records'
-import { problems } from '@local-party/shared'
-import type { CloseRecord, HistoryRow, Problem } from '@local-party/shared'
+import { history } from './history'
+import type { CloseRecord } from '@local-party/shared'
 
 const day = 86400000
-const columns = 'sessionId,started,lastActive,ended,reason,peak,together,gap'
 const terminal = "('" + terminalTasks.join("','") + "')"
 
 export function database(file: string) {
@@ -110,70 +109,6 @@ export function database(file: string) {
         "UPDATE operations SET result=? WHERE operation=? AND sessionId=? AND result='pending'",
       ).run(o.result, o.operation, s.sessionId)
   }
-  function history(f: Filters) {
-    const rows = db
-      .prepare(
-        `SELECT ${columns},
-      (SELECT group_concat(DISTINCT kind) FROM events WHERE sessionId=s.sessionId AND kind IN (${problems.map(() => '?').join(',')})) issues,
-      (SELECT group_concat(DISTINCT source) FROM events WHERE sessionId=s.sessionId AND kind='media') sources,
-      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='media') selections,
-      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source IN ('bilibili','youtube') AND outcome='started') loadFailures,
-      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source IN ('bilibili','youtube') AND outcome='recovered') loadRecovered,
-      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='sourceFailed') sourceFailures,
-      (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId) total,
-      (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId AND status='completed') completed
-      FROM sessions s WHERE reason IS NOT NULL AND COALESCE(ended,discovered)>=? AND COALESCE(ended,discovered)<?
-      AND (? IS NULL OR sessionId=?)
-      AND (? IS NULL OR EXISTS(SELECT 1 FROM events WHERE sessionId=s.sessionId AND kind=?))
-      ORDER BY COALESCE(ended,discovered) DESC,sessionId LIMIT 51 OFFSET ?`,
-      )
-      .all(
-        ...problems,
-        f.from,
-        f.to,
-        f.sessionId ?? null,
-        f.sessionId ?? null,
-        f.problem ?? null,
-        f.problem ?? null,
-        f.offset,
-      )
-    const id = f.selected ?? f.sessionId ?? ''
-    const selected =
-      db
-        .prepare(
-          `SELECT ${columns},roomLogRef FROM sessions WHERE sessionId=? AND reason IS NOT NULL`,
-        )
-        .get(id) ?? null
-    return {
-      rows: rows.slice(0, 50).map(
-        ({ issues, sources, ...row }) =>
-          ({
-            ...row,
-            sources: sources ? String(sources).split(',') : [],
-            problems: issues ? (String(issues).split(',') as Problem[]) : [],
-          }) as HistoryRow,
-      ),
-      more: rows.length > 50,
-      selected,
-      events: !selected
-        ? []
-        : db
-            .prepare(
-              'SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure FROM events WHERE sessionId=? ORDER BY seq',
-            )
-            .all(id),
-      tasks: !selected
-        ? []
-        : db
-            .prepare(
-              'SELECT taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef FROM tasks WHERE sessionId=? ORDER BY started',
-            )
-            .all(id),
-      operations: db
-        .prepare('SELECT * FROM operations WHERE sessionId=? ORDER BY at')
-        .all(id),
-    }
-  }
   function lookup(operation: string) {
     return db
       .prepare('SELECT * FROM operations WHERE operation=?')
@@ -220,7 +155,7 @@ export function database(file: string) {
           return undefined
         })
       case 'history':
-        return history(request.filters)
+        return history(db, request.filters)
     }
   }
 }

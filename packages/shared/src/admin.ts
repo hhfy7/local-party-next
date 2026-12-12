@@ -177,7 +177,22 @@ export interface HistoryRow extends Omit<SessionSummary, 'roomLogRef'> {
   total: number
   completed: number
 }
+export const historyPageSize = { rooms: 50, events: 200, tasks: 50 } as const
+export interface PlaybackSummary {
+  selections: number
+  recentSources: (SourceKind | null)[]
+  requests: { phase: SourcePhase; total: number; failed: number }[]
+  loadFailures: number
+  loadRecovered: number
+  affected: number
+  buffering: number
+  bufferRecovered: number
+  bufferMs: number | null
+}
 export interface HistoryPage {
+  moreEvents: boolean
+  moreTasks: boolean
+  playback?: PlaybackSummary
   rows: HistoryRow[]
   more: boolean
   selected: SessionSummary | null

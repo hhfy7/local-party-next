@@ -264,3 +264,79 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
     await cleanup()
   }
 })
+
+test('窄屏长场次中事件与分享独立翻页，重载保留位置，概况不随分页改变', async ({
+  page,
+}) => {
+  await loginAdmin(page)
+  await page.setViewportSize({ width: 375, height: 700 })
+  const sessionId = 'a'.repeat(20)
+  const at = Date.now()
+  // Exercise the paged UI without manufacturing hundreds of real peer transfers.
+  await page.route('**/api/admin/history?**', async route => {
+    const params = new URL(route.request().url()).searchParams
+    const earlyEvents = params.get('eventOffset') === '200'
+    const earlyTasks = params.get('taskOffset') === '50'
+    const tasks = Array.from({ length: earlyTasks ? 1 : 50 }, (_, i) => ({
+      taskId: String(i),
+      started: at,
+      updated: at,
+      sender: 'A',
+      receiver: 'B',
+      status: earlyTasks ? 'rejected' : 'completed',
+      transferLogRef: null,
+    }))
+    const events = [{ at, kind: earlyEvents ? 'created' : 'together' }]
+    await route.fulfill({
+      json: {
+        rows: [],
+        more: false,
+        selected: {
+          sessionId,
+          started: at,
+          ended: at,
+          peak: 2,
+          reason: 'empty',
+        },
+        tasks,
+        events,
+        moreEvents: !earlyEvents,
+        moreTasks: !earlyTasks,
+        operations: [],
+        playback: {
+          selections: 3,
+          recentSources: ['file', 'youtube', 'file'],
+          requests: [],
+          loadFailures: 1,
+          loadRecovered: 1,
+          affected: 1,
+          buffering: 0,
+        },
+      },
+    })
+  })
+  await page.goto('/admin?view=history&selected=' + sessionId)
+  const detail = page.getByRole('article')
+  const button = (name: string) => detail.getByRole('button', { name })
+  await expect(detail).toContainText('首次共同开播')
+  await expect(button('较新事件')).toBeDisabled()
+  await button('较早事件').click()
+  await expect(detail).toContainText('创建房间')
+  await expect(button('较新事件')).toBeInViewport()
+  await expect(detail).toContainText('已完成')
+  await button('较早分享').click()
+  await expect(detail).toContainText('已拒绝')
+  await page.reload()
+  await expect(detail).toContainText('已拒绝')
+  await expect(detail).toContainText('创建房间')
+  await button('较新事件').click()
+  await expect(detail).toContainText('首次共同开播')
+  await expect(detail).toContainText('已拒绝')
+  await expect(detail).toContainText(
+    '选片 3 次 · 本地文件 → YouTube → 本地文件',
+  )
+  await expect(detail).toContainText(
+    '在线加载失败 1 次 · 涉及 1 人 · 首帧恢复 1 次',
+  )
+  expect(await detail.evaluate(e => e.scrollWidth - e.clientWidth)).toBe(0)
+})

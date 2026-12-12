@@ -1,0 +1,118 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { historyPageSize, problems } from '@local-party/shared'
+import type { Filters } from './messages'
+
+const columns = 'sessionId,started,lastActive,ended,reason,peak,together,gap'
+const onlineError = "kind='playError' AND source IN ('bilibili','youtube')"
+
+// Aggregate across the complete session, even if the visible page is all
+// recent activity. Only the last few source names need to cross the Worker.
+function playbackSummary(db: DatabaseSync, id: string) {
+  const counts = db
+    .prepare(
+      `SELECT
+    count(*) FILTER (WHERE kind='media') selections,
+    count(*) FILTER (WHERE ${onlineError} AND outcome='started') loadFailures,
+    count(*) FILTER (WHERE ${onlineError} AND outcome='recovered') loadRecovered,
+    count(DISTINCT member) FILTER (WHERE ${onlineError} AND outcome='started') affected,
+    count(*) FILTER (WHERE kind='buffering' AND outcome='started') buffering,
+    count(*) FILTER (WHERE kind='buffering' AND outcome='recovered') bufferRecovered,
+    sum(elapsed) FILTER (WHERE kind='buffering' AND outcome='recovered') bufferMs
+    FROM events WHERE sessionId=?`,
+    )
+    .get(id)
+  const recentSources = db
+    .prepare(
+      "SELECT source FROM events WHERE sessionId=? AND kind='media' ORDER BY seq DESC LIMIT 10",
+    )
+    .all(id)
+    .map(row => row.source)
+    .reverse()
+  const requests = db
+    .prepare(
+      `SELECT phase,count(*) total,count(*) FILTER (WHERE kind='sourceFailed') failed
+    FROM events WHERE sessionId=? AND phase IS NOT NULL GROUP BY phase ORDER BY min(seq)`,
+    )
+    .all(id)
+  return { ...counts, recentSources, requests }
+}
+
+export function history(db: DatabaseSync, f: Filters) {
+  // Page sessions before fetching the per-session statistics.
+  const rows = db
+    .prepare(
+      `WITH page AS MATERIALIZED (
+      SELECT ${columns},COALESCE(ended,discovered) AS recent
+      FROM sessions s WHERE reason IS NOT NULL AND COALESCE(ended,discovered)>=? AND COALESCE(ended,discovered)<?
+      AND (? IS NULL OR sessionId=?)
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM events WHERE sessionId=s.sessionId AND kind=?))
+      ORDER BY recent DESC,sessionId LIMIT ? OFFSET ?
+      )
+      SELECT ${columns},
+      (SELECT group_concat(DISTINCT kind) FROM events WHERE sessionId=s.sessionId AND kind IN (${problems.map(() => '?').join(',')})) issues,
+      (SELECT group_concat(DISTINCT source) FROM events WHERE sessionId=s.sessionId AND kind='media') sources,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='media') selections,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND ${onlineError} AND outcome='started') loadFailures,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND ${onlineError} AND outcome='recovered') loadRecovered,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='sourceFailed') sourceFailures,
+      (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId) total,
+      (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId AND status='completed') completed
+      FROM page s ORDER BY recent DESC,sessionId`,
+    )
+    .all(
+      f.from,
+      f.to,
+      f.sessionId ?? null,
+      f.sessionId ?? null,
+      f.problem ?? null,
+      f.problem ?? null,
+      historyPageSize.rooms + 1,
+      f.offset,
+      ...problems,
+    )
+  const id = f.selected ?? f.sessionId ?? ''
+  const selected =
+    db
+      .prepare(
+        `SELECT ${columns},roomLogRef FROM sessions WHERE sessionId=? AND reason IS NOT NULL`,
+      )
+      .get(id) ?? null
+  // Ended sessions are immutable. Newest page first, chronological order
+  // inside a page. seq and taskId disambiguate equal millisecond timestamps.
+  const detail = selected && !f.summaryOnly
+  const events = detail
+    ? db
+        .prepare(
+          `SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure
+      FROM events WHERE sessionId=? ORDER BY seq DESC LIMIT ? OFFSET ?`,
+        )
+        .all(id, historyPageSize.events + 1, f.eventOffset ?? 0)
+    : []
+  const tasks = detail
+    ? db
+        .prepare(
+          `SELECT taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef
+      FROM tasks WHERE sessionId=? ORDER BY started DESC, taskId DESC LIMIT ? OFFSET ?`,
+        )
+        .all(id, historyPageSize.tasks + 1, f.taskOffset ?? 0)
+    : []
+  return {
+    rows: rows
+      .slice(0, historyPageSize.rooms)
+      .map(({ issues, sources, ...row }) => ({
+        ...row,
+        sources: sources ? String(sources).split(',') : [],
+        problems: issues ? String(issues).split(',') : [],
+      })),
+    more: rows.length > historyPageSize.rooms,
+    selected,
+    playback: detail ? playbackSummary(db, id) : undefined,
+    events: events.slice(0, historyPageSize.events).reverse(),
+    moreEvents: events.length > historyPageSize.events,
+    tasks: tasks.slice(0, historyPageSize.tasks).reverse(),
+    moreTasks: tasks.length > historyPageSize.tasks,
+    operations: db
+      .prepare('SELECT * FROM operations WHERE sessionId=? ORDER BY at')
+      .all(id),
+  }
+}
