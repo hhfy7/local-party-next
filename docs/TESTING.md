@@ -22,6 +22,14 @@
 
 只有两项均通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
 
+## 本地后台调试
+
+在有图形桌面的开发机上执行 `pnpm dev:admin`。[启动脚本](../scripts/dev-admin.mjs) 用随机口令和内存 SQLite 启动真实后端，前端从 5174 起选择空闲端口，两端只监听 `127.0.0.1`。脚本通过[浏览器测试共用的登录流程](../e2e/fixtures/auth-helper.ts)提交口令。临时口令不会写入文件或输出到终端。普通开发和生产服务的登录规则不变。
+
+1. 保持日常 `pnpm dev` 运行，另开终端执行 `pnpm dev:admin`。等待独立 Chromium 显示实时看板。用另一个浏览器打开终端中的管理地址，应仍需登录。
+2. 从终端中的观影入口创建房间。确认调试看板能看到新房间，日常开发服务不受影响。修改前端样式，确认页面热更新且房间保留。
+3. 修改后端源码，确认新窗口自动登录且旧房间与历史已清空。按 Ctrl+C 退出，确认调试端口释放。主动退出登录后，重新运行命令即可获得新会话。
+
 ## 单测与覆盖率
 
 `pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。

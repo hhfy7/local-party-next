@@ -24,7 +24,7 @@ async function readPassword() {
   }
 }
 
-function hash(password) {
+export function hash(password) {
   const salt = randomBytes(16)
   return (
     salt.toString('hex') + ':' + scryptSync(password, salt, 64).toString('hex')
@@ -72,7 +72,8 @@ async function main() {
   throw Error('用法 node scripts/admin-key.mjs generate | hash | verify')
 }
 
-main().catch(error => {
-  console.error(error.message)
-  process.exitCode = 1
-})
+if (import.meta.main)
+  main().catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })

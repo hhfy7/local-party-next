@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
+    "dev:admin": "cd packages/server && node --watch --watch-kill-signal=SIGINT --import tsx ../../scripts/dev-admin.mjs",
     "build": "pnpm -r run build",
     "lint": "node --test scripts/check-contracts.test.mjs && node scripts/check-doc-links.mjs && pnpm -r run lint && eslint e2e playwright.config.ts scripts packages/server/build.mjs packages/client/scripts && bash -n e2e/smoke/deploy-guards.sh && bash -n e2e/smoke/container.sh && bash -n deploy.sh && tsc -p e2e/tsconfig.json",
     "format": "prettier --write .",

@@ -17,6 +17,12 @@ pnpm dev
 
 同一局域网的手机可访问 Vite 在终端输出的 Network 地址。使用普通 HTTP 或浏览器不支持文件句柄时，通过系统文件选择器打开视频。远程访问时，部署入口应提供可信的 HTTPS。
 
+### 免手填口令调试后台
+
+在根目录运行 `pnpm dev:admin`。首次使用若缺少 Chromium，先运行 `pnpm test:install`。命令会打开独立的 Chromium 窗口，用临时口令自动登录管理页。想查看实时房间，在另一个标签页打开终端打印的观影入口并建房。
+
+可以同时运行 `pnpm dev`。调试环境仅本机可用，不改 `.env`，不读写日常 SQLite 文件。前端支持热更新，修改后端源码会重启并重新登录。重启或按 Ctrl+C 停止时，临时房间和历史记录一起清空。详见[后台调试验收](docs/TESTING.md#本地后台调试)。
+
 ## 单容器部署
 
 首次配置时，在宿主机的项目根目录执行 `cp -n .env.example .env`，将[模板](.env.example)复制为 `.env`。编辑与 `docker-compose.yml` 同级的 `.env`，Compose 启动时会自动读取。用 `LP_DATA_DIR` 指定 SQLite 的存储目录，用 `LP_BIND_ADDRESS` 指定发布 3000 端口的地址。示例和生效方式见[宿主机配置](docs/DEPLOYMENT_GUIDE.md#宿主机配置)。
