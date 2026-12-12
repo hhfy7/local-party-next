@@ -64,15 +64,20 @@ function Attempt({ room }: { room: LiveRoom }) {
       ? labels[a.phase] + '失败 · ' + sourceReason[a.result]
       : '识别成功，尚未放入房间'
   const tip =
-    a.result === 'unsupported'
-      ? '请选择无需登录、支持单段 MP4 的公开视频。'
-      : a.result === 'part'
-        ? '请核对链接中的分 P 序号。'
-        : '请稍后重试，若多场同时失败可查看平台请求统计。'
+    a.source === 'youtube'
+      ? a.result === 'unsupported'
+        ? '请选择允许嵌入播放的公开视频。'
+        : '请核对视频可见性和服务端 YouTube 配置。'
+      : a.result === 'unsupported'
+        ? '请选择无需登录、支持单段 MP4 的公开视频。'
+        : a.result === 'part'
+          ? '请核对链接中的分 P 序号。'
+          : '请稍后重试，若多场同时失败可查看平台请求统计。'
   return (
     <div className={failed ? 'adm-notice' : 'adm-meta'}>
       <b>
-        {room.playback ? '最近换片' : '最近选片'} · {result}
+        {room.playback ? '最近换片' : '最近选片'} · {labels[a.source]} ·{' '}
+        {result}
       </b>
       <div>
         {clock(a.at)}
@@ -101,7 +106,7 @@ export function PlaybackPanel({ room }: { room: LiveRoom }) {
             {labels[p.source]}
             {p.part && ' · P' + p.part}
           </strong>
-          {room.members.length > 0 && <span>{readiness(room)}</span>}
+          {room.online > 0 && <span>{readiness(room)}</span>}
         </div>
         {position !== undefined && (
           <>
@@ -144,7 +149,7 @@ export function PlaybackPanel({ room }: { room: LiveRoom }) {
             </div>
             <div>
               <small>首帧解码</small>
-              <b>{room.members.length ? readiness(room) : '暂无成员'}</b>
+              <b>{room.online ? readiness(room) : '暂无成员'}</b>
             </div>
           </div>
         )}
@@ -158,6 +163,7 @@ export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
   const host = room.members.find(m => m.host)
   const waiting = room.members.filter(
     m =>
+      m.confirmed &&
       !m.host &&
       m.ready &&
       !m.issue &&
@@ -167,7 +173,7 @@ export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
   return (
     <>
       {room.members.map(m => {
-        if (!m.issue && !m.stale) return null
+        if (!m.confirmed || (!m.issue && !m.stale)) return null
         let tip = ''
         if (m.stale) tip = '未收到预期反馈，请核对连接状态。'
         else if (m.recovery === 'retry')

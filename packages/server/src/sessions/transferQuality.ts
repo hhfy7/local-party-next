@@ -1,5 +1,4 @@
 import {
-  failureKinds,
   transferSteps,
   type LiveTask,
   type TaskRecord,
@@ -9,6 +8,7 @@ import {
   type RoomEvent,
   type Diagnostic,
 } from '@local-party/shared'
+import { logRef } from '../logger'
 import { generateRecordId } from '../utils/idGenerator'
 
 interface Task {
@@ -35,11 +35,12 @@ export class TransferQuality {
     this.save = save
   }
 
-  invite(id: string, sender: User, receiver: User, size: number) {
+  invite(transfer: { id: string }, sender: User, receiver: User, size: number) {
     const now = Date.now()
     const task: Task = {
       record: {
         taskId: generateRecordId(),
+        transferLogRef: logRef(transfer),
         started: now,
         updated: now,
         sender: this.alias(sender.clientId),
@@ -54,7 +55,7 @@ export class TransferQuality {
       stalled: false,
       stale: false,
     }
-    this.tasks.set(id, task)
+    this.tasks.set(transfer.id, task)
     this.taskEvent(task, 'task', null)
   }
   private taskEvent(
@@ -80,7 +81,11 @@ export class TransferQuality {
     Object.assign(t.record, { status: step, step, updated: Date.now() })
     this.taskEvent(t, 'task', null)
   }
-  finish(id: string, result: TransferResult, source?: string) {
+  finish(
+    id: string,
+    result: TransferResult | { status: 'interrupted' },
+    side: TaskRecord['side'] = null,
+  ) {
     const t = this.tasks.get(id)
     if (!t) return
     if (t.stale) this.taskEvent(t, 'missing', 'unknown')
@@ -89,16 +94,15 @@ export class TransferQuality {
     r.status = result.status
     r.updated = Date.now()
     if (result.status === 'failed') {
-      r.side = source ? (source === t.receiverId ? 'receiver' : 'sender') : null
-      r.failure =
-        result.failure && failureKinds.includes(result.failure)
-          ? result.failure
-          : 'unknown'
-      if (result.step && transferSteps.includes(result.step))
-        r.step = result.step
+      // The Socket boundary already validated both enums. Keep raw player
+      // messages strictly on the peer-to-peer reply path.
+      r.side = side
+      r.failure = result.failure ?? 'unknown'
+      if (result.step) r.step = result.step
     }
     this.taskEvent(t, r.status === 'failed' ? 'failed' : 'task', null)
     this.tasks.delete(id)
+    return r
   }
   report(user: User, d: Extract<Diagnostic, { kind: 'receive' }>) {
     if (typeof d.transferId !== 'string' || !transferSteps.includes(d.step))

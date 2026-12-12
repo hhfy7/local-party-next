@@ -42,7 +42,10 @@ function duration(value?: string) {
   return days * 86400 + hours * 3600 + minutes * 60 + seconds
 }
 
-export async function identifyYouTube(link: URL): Promise<VideoDetails> {
+export async function identifyYouTube(
+  link: URL,
+  onRequest?: () => void,
+): Promise<VideoDetails> {
   // parseVideoLink canonicalizes watch, embed, Shorts and youtu.be links.
   const videoId = link.searchParams.get('v')!
   const key = process.env.YOUTUBE_API_KEY?.trim()
@@ -56,6 +59,7 @@ export async function identifyYouTube(link: URL): Promise<VideoDetails> {
     fields:
       'items(id,snippet(title,liveBroadcastContent,thumbnails/medium/url),status(privacyStatus,embeddable,madeForKids),contentDetails(duration,contentRating/ytRating))',
   })
+  onRequest?.()
   const response = await fetch(
     'https://youtube.googleapis.com/youtube/v3/videos?' + params,
     {

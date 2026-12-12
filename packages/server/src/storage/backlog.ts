@@ -1,5 +1,4 @@
-import { transferSteps } from '@local-party/shared'
-import type { Change } from '../sessions/records'
+import { isTerminalTask, type Change } from '../sessions/records'
 
 export const capacity = 1024
 export interface Batch {
@@ -9,12 +8,7 @@ export interface Batch {
 
 function priority({ changes }: Batch) {
   if (changes.some(c => c.operation || c.session.reason)) return 2
-  if (
-    changes.some(
-      ({ task }) => task && !transferSteps.some(step => step === task.status),
-    )
-  )
-    return 1
+  if (changes.some(({ task }) => task && isTerminalTask(task.status))) return 1
   return 0
 }
 

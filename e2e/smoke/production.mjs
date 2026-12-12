@@ -4,7 +4,10 @@ import { verifyDelayedOffer } from './delayed-offer.mjs'
 import { chromium, expect } from '@playwright/test'
 import { startProductionServer } from '../fixtures/production-server.mjs'
 
-if (!process.env.SMOKE_BASE_URL) await import('./database.mjs')
+if (!process.env.SMOKE_BASE_URL) {
+  await import('./database.mjs')
+  await import('./session-records.mjs')
+}
 const server = process.env.SMOKE_BASE_URL ? null : await startProductionServer()
 const base = process.env.SMOKE_BASE_URL ?? server.base
 const browser = await chromium.launch({

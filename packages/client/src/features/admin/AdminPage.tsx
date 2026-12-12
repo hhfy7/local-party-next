@@ -8,7 +8,7 @@ import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
 import { useAdminSnapshot } from './useAdminSnapshot'
 import { request, RequestError } from './api'
-import { attention, labels, stage, date, readiness } from './labels'
+import { attention, labels, stage, date, readiness, presence } from './labels'
 import './admin.css'
 
 function Login({ success }: { success: () => void }) {
@@ -105,9 +105,9 @@ function LiveList({
           </StatusBadge>
         </span>
         <span className="adm-meta">
-          {room.code} · {room.members.length} 人在线
+          {room.code} · {presence(room)}
           {room.playback && ' · ' + labels[room.playback.source]}
-          {room.playback && room.members.length > 0 && ' · ' + readiness(room)}
+          {room.playback && room.online > 0 && ' · ' + readiness(room)}
           {room.tasks.length ? ' · ' + room.tasks.length + ' 笔分享' : ''}
         </span>
         {issue && <span className="text-attention block text-sm">{issue}</span>}
@@ -158,7 +158,7 @@ function Stats({ rooms }: { rooms: LiveRoom[] }) {
       </div>
       <div>
         <dt>房内在线</dt>
-        <dd>{rooms.reduce((sum, r) => sum + r.members.length, 0)}</dd>
+        <dd>{rooms.reduce((sum, r) => sum + r.online, 0)}</dd>
       </div>
       <div>
         <dt>在线点播</dt>

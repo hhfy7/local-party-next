@@ -94,6 +94,7 @@ it('独占文件，异常退出后不重放关房，按发现时间清理场次�
         ...change,
         task: {
           taskId: 't',
+          transferLogRef: null,
           sender: 'A',
           receiver: 'B',
           started: now,
@@ -194,7 +195,7 @@ it('只认同场同版本递增的本人反馈，房主等待只算一次，缺�
       revision,
       state,
     })
-    session.playback()
+    session.playback.hostUpdate()
   }
   playback('paused')
   input(report)
@@ -241,7 +242,7 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
     room,
     users: [host, guest, other],
   } = setup()
-  session.transfers.invite('invite', host, guest, 100)
+  session.transfers.invite({ id: 'invite' }, host, guest, 100)
   session.transfers.step('invite', 'queued')
   const data = {
     kind: 'receive' as const,
@@ -276,8 +277,6 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
   await session.create()
   for (const [index, u] of users.slice(1).entries()) {
     const id = 'task' + index
-    session.transfers.invite(id, users[0], u, 1024)
-    session.transfers.step(id, index === 2 ? 'queued' : 'connecting')
     activeTransfers.set(id, {
       id,
       roomId: room.id,
@@ -286,6 +285,8 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
       revision: 0,
       phase: index === 2 ? 'queued' : 'active',
     })
+    session.transfers.invite(activeTransfers.get(id)!, users[0], u, 1024)
+    session.transfers.step(id, index === 2 ? 'queued' : 'connecting')
   }
   const req = request()
   const results = await Promise.all([
@@ -336,10 +337,10 @@ it('意图落盘后即使人数未变，换人也需重新确认，同一人重�
   expect(await closeRoom(io, journal, request())).toMatchObject({
     result: 'changed',
   })
-  session.transfers.invite('first', users[0], users[1], 99)
+  session.transfers.invite({ id: 'first' }, users[0], users[1], 99)
   const original = { ...request(), operation: 'b'.repeat(32) }
   session.transfers.finish('first', { status: 'cancelled' })
-  session.transfers.invite('retry', users[0], users[1], 99)
+  session.transfers.invite({ id: 'retry' }, users[0], users[1], 99)
   expect(await closeRoom(io, journal, original)).toBeNull()
   expect(roomStore.getRoom(room.id)).toBe(room)
 })
@@ -517,7 +518,7 @@ it('空房保留五分钟，保留期不延长最后一次有人在场的时间'
   await session.create()
   for (const user of [...room.users]) {
     roomStore.removeMember(room, user.id)
-    session.leave(user, true)
+    session.leave(user, 'leave')
   }
   const lastActive = Date.now()
   roomStore.scheduleCleanup(room.id)
@@ -533,37 +534,66 @@ it('空房保留五分钟，保留期不延长最后一次有人在场的时间'
   })
 })
 
-it('升级已有场次库时保留事件，写入探测不会改回旧版本', () => {
-  const file = tempFile()
-  const old = new DatabaseSync(file)
-  old.exec(`
+it.each([1, 2])(
+  '升级结构 %i 保留旧事件和分享，补写探测不会降级或伪造日志引用',
+  version => {
+    const file = tempFile()
+    const old = new DatabaseSync(file)
+    old.exec(`
     CREATE TABLE sessions(sessionId TEXT PRIMARY KEY,started INTEGER,lastActive INTEGER,ended INTEGER,reason TEXT,peak INTEGER,together INTEGER,gap INTEGER,discovered INTEGER);
     CREATE TABLE events(seq INTEGER PRIMARY KEY,sessionId TEXT,at INTEGER,member TEXT,kind TEXT,outcome TEXT,taskId TEXT,step TEXT);
     CREATE TABLE tasks(taskId TEXT PRIMARY KEY,sessionId TEXT,sender TEXT,receiver TEXT,started INTEGER,updated INTEGER,status TEXT,step TEXT,side TEXT,failure TEXT);
     CREATE TABLE operations(operation TEXT PRIMARY KEY,sessionId TEXT,at INTEGER,result TEXT);
     PRAGMA user_version=1;
   `)
-  old
-    .prepare("INSERT INTO sessions VALUES('old',1,2,?,'empty',3,NULL,0,NULL)")
-    .run(Date.now())
-  old.exec("INSERT INTO events VALUES(1,'old',2,'A','media',NULL,NULL,NULL)")
-  old.close()
-  const run = database(file)
-  run({ kind: 'start' })
-  run({ kind: 'probe' })
-  const page = run({
-    kind: 'history',
-    filters: { ...filters, selected: 'old' },
-  })
-  expect(page).toMatchObject({
-    rows: [{ sources: [], selections: 1, peak: 3 }],
-    events: [{ kind: 'media', member: 'A', source: null }],
-  })
-  run({ kind: 'stop' })
-  const migrated = new DatabaseSync(file)
-  expect(migrated.prepare('PRAGMA user_version').get()?.user_version).toBe(2)
-  migrated.close()
-})
+    old
+      .prepare("INSERT INTO sessions VALUES('old',1,2,?,'empty',3,NULL,0,NULL)")
+      .run(Date.now())
+    old.exec("INSERT INTO events VALUES(1,'old',2,'A','media',NULL,NULL,NULL)")
+    old.exec(
+      "INSERT INTO tasks VALUES('previous','old','A','B',1,2,'completed','confirming',NULL,NULL)",
+    )
+    if (version === 2)
+      old.exec(`
+    ALTER TABLE events ADD COLUMN source TEXT;
+    ALTER TABLE events ADD COLUMN phase TEXT;
+    ALTER TABLE events ADD COLUMN result TEXT;
+    ALTER TABLE events ADD COLUMN elapsed INTEGER;
+    ALTER TABLE events ADD COLUMN error TEXT;
+    UPDATE events SET source='youtube';
+    PRAGMA user_version=2;
+  `)
+    old.close()
+    const run = database(file)
+    run({ kind: 'start' })
+    run({ kind: 'probe' })
+    const page = run({
+      kind: 'history',
+      filters: { ...filters, selected: 'old' },
+    })
+    expect(page).toMatchObject({
+      rows: [
+        { sources: version === 2 ? ['youtube'] : [], selections: 1, peak: 3 },
+      ],
+      selected: { roomLogRef: null },
+      events: [
+        {
+          kind: 'media',
+          member: 'A',
+          source: version === 2 ? 'youtube' : null,
+          departure: null,
+        },
+      ],
+      tasks: [
+        { taskId: 'previous', status: 'completed', transferLogRef: null },
+      ],
+    })
+    run({ kind: 'stop' })
+    const migrated = new DatabaseSync(file)
+    expect(migrated.prepare('PRAGMA user_version').get()?.user_version).toBe(3)
+    migrated.close()
+  },
+)
 
 it('只读房主快照按倍速推算并在等待、过期及断线时冻结，不暴露本地文件名', () => {
   const {
@@ -588,7 +618,7 @@ it('只读房主快照按倍速推算并在等待、过期及断线时冻结，�
       state,
       revision: room.media.revision,
     })
-    session.playback()
+    session.playback.hostUpdate()
   }
   play('playing')
   vi.advanceTimersByTime(2000)
@@ -669,4 +699,83 @@ it('停服等待正在落库的建房完成，取消尚未公布的房间并写�
   expect(history.rows).toMatchObject([
     { reason: 'empty', ended: expect.any(Number) },
   ])
+})
+
+it('房主快照过期时，即使定时检查还未运行，也不能记录首次共同开播', () => {
+  const {
+    session,
+    room,
+    users: [host, guest],
+  } = setup()
+  resetMedia(room, {
+    kind: 'file',
+    file: { fileName: 'demo', fileHash: 'digest', fileSize: 1 },
+  })
+  const revision = room.media.revision
+  for (const user of [host, guest])
+    Object.assign(user, {
+      matchedRevision: revision,
+      playbackStatus: 'ready',
+      followState: 'following',
+    })
+  const play = () => {
+    recordPlayback(room, {
+      kind: 'heartbeat',
+      afterSequence: room.media.playback!.sequence,
+      revision,
+      state: 'playing',
+      rate: 1,
+      timestamp: 0,
+    })
+    session.playback.hostUpdate()
+  }
+  const report = (seq: number) =>
+    session.report(guest, {
+      seq,
+      sessionId: session.id,
+      revision,
+      kind: 'player',
+      playing: true,
+      issue: null,
+    })
+  play()
+  vi.advanceTimersByTime(8000)
+  report(1)
+  expect(session.summary.together).toBeNull()
+  session.tick(Date.now())
+  report(2)
+  expect(session.live(false).members[0].stale).toBe(true)
+  expect(session.summary.together).toBeNull()
+  play()
+  report(3)
+  report(4)
+  expect(session.events.filter(e => e.kind === 'together')).toHaveLength(1)
+})
+
+it('无分享的关房、重复操作、实时页和历史使用同一个匿名引用，日志不泄露场次和操作 ID', async () => {
+  journal = await openJournal(':memory:')
+  const { io, session, request } = setup()
+  await session.create()
+  const req = request()
+  const live = session.live(false)
+  await closeRoom(io, journal, req)
+  await closeRoom(io, journal, req)
+  const page = await journal.history({ ...filters, selected: req.sessionId })
+  const entries = vi
+    .mocked(console.info)
+    .mock.calls.map(([line]) => JSON.parse(line))
+  expect(live.roomLogRef).toMatch(/^[a-f0-9]{12}$/)
+  expect(page.selected?.roomLogRef).toBe(live.roomLogRef)
+  expect(entries).toMatchObject([
+    {
+      room: live.roomLogRef,
+      event: 'admin.room_closed',
+      reason: 'support',
+      members: 4,
+      tasks: 0,
+      recorded: true,
+    },
+  ])
+  expect(JSON.stringify(entries)).not.toContain(req.sessionId)
+  expect(JSON.stringify(entries)).not.toContain(req.operation)
 })

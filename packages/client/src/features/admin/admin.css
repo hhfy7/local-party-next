@@ -167,6 +167,17 @@
   align-items: center;
   padding: 10px 0;
 }
+.adm-log {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.adm-log .adm-number {
+  font-size: 13px;
+  padding: 6px 0;
+}
 .adm-number:hover {
   text-decoration: underline;
 }

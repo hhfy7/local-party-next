@@ -11,7 +11,7 @@ import { verifyToken } from '../utils/token'
 import { generateRecordId, generateRoomId } from '../utils/idGenerator'
 import { snapshotMedia } from './media'
 import { publicUser } from './publicUser'
-import type { RoomState } from './RoomState'
+import type { RoomState, RoomMember } from './RoomState'
 import { roomStore, hostTransferTimers } from './roomStore'
 
 type Join = Parameters<ClientToServerEvents['join_room']>[0]
@@ -32,7 +32,8 @@ export function prepareRoom(
 ) {
   let id = generateRoomId()
   while (roomStore.getRoom(id) || creating.has(id)) id = generateRoomId()
-  const host: User = {
+  const host: RoomMember = {
+    awaitingReceipt: true,
     id: socketId,
     roomId: id,
     username: input.username,

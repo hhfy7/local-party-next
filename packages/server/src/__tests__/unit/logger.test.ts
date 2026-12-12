@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ClientToServerEvents } from '@local-party/shared'
 import { log } from '../../logger'
+import { screening } from '../../sessions/screening'
 import { registerRoomHandlers } from '../../socket/roomHandler'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
@@ -160,7 +161,19 @@ it('建房、拒绝加入、短断恢复、交接和回收使用同一匿名房�
 it('未收到最终确认时记录席位超时，不报告加入成功', () => {
   const { guest, member } = setup()
   guest.send('join_room', { ...member, password: '8371' }, vi.fn())
+  const session = screening(roomStore.getRoom(member.roomId)!)
+  expect(session.live(false)).toMatchObject({
+    peak: 1,
+    online: 1,
+    members: [{ confirmed: true }, { confirmed: false }],
+  })
   vi.advanceTimersByTime(10_000)
+  expect(session.events.map(e => e.kind)).toEqual(['created', 'unconfirmed'])
+  expect(session.events.at(-1)).toMatchObject({
+    member: 'B',
+    departure: 'timeout',
+  })
+  expect(session.summary.peak).toBe(1)
   expect(records()).toMatchObject([
     { event: 'room.created' },
     { event: 'room.left', member: 2, reason: 'timeout' },

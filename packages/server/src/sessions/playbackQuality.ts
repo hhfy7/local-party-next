@@ -1,0 +1,355 @@
+import { canPlay, playbackIssues } from '@local-party/shared'
+import type {
+  Diagnostic,
+  LiveMember,
+  PlaybackIssue,
+  RoomEvent,
+  User,
+} from '@local-party/shared'
+import type { RoomState } from '../state/RoomState'
+import { log, logRef, memberNumber } from '../logger'
+import { platform } from './sourceQuality'
+
+const hostTimeout = 8000
+const memberTimeout = 90000
+
+interface Feedback {
+  issueSince?: number
+  recovery?: LiveMember['recovery']
+  error?: LiveMember['error']
+  resumeFrom?: number
+  playing: boolean
+  at?: number
+  issue?: PlaybackIssue
+  stale?: boolean
+}
+
+export class PlaybackQuality {
+  private feedback = new Map<string, Feedback>()
+  private waitingAt?: number
+  private playingSince?: number
+  constructor(
+    private room: RoomState,
+    private alias: (clientId: string) => string,
+    private event: (
+      kind: RoomEvent['kind'],
+      clientId: string,
+      outcome?: RoomEvent['outcome'],
+      detail?: Pick<RoomEvent, 'source' | 'elapsed' | 'error'>,
+    ) => void,
+  ) {}
+
+  private hostExpired(now: number) {
+    const playback = this.room.media.playback
+    return (
+      !!playback &&
+      (playback.state === 'playing' || playback.state === 'waiting') &&
+      now - playback.sampledAt >= hostTimeout
+    )
+  }
+
+  private hostPlaying(now: number) {
+    const room = this.room
+    const host = room.users.find(m => m.id === room.hostId)
+    const playback = room.media.playback
+    if (
+      !host ||
+      host.awaitingReceipt ||
+      host.playbackStatus === 'failed' ||
+      playback?.state !== 'playing' ||
+      playback.revision !== room.media.revision ||
+      this.playingSince === undefined ||
+      this.hostExpired(now)
+    )
+      return false
+    const feedback = this.feedback.get(host.id)
+    return !feedback?.issue && !feedback?.stale
+  }
+
+  clear(user: User) {
+    const prev = this.feedback.get(user.id)
+    if (prev?.stale) this.event('missing', user.clientId, 'unknown')
+    if (prev?.issue) this.event(prev.issue, user.clientId, 'unknown')
+    this.feedback.delete(user.id)
+  }
+  reset() {
+    for (const user of this.room.users) {
+      // A host reconnect does not fix a viewer's failed stream.
+      if (user.playbackStatus === 'failed') continue
+      this.clear(user)
+    }
+    this.waitingAt = undefined
+    this.playingSince = undefined
+  }
+  onlineReady(user: User) {
+    const media = this.room.media.source
+    if (media?.kind !== 'online') return
+    const source = media.provider.id
+    const ready = canPlay(user, this.room.media)
+    const prev = this.feedback.get(user.id)
+    if (prev?.stale) this.event('missing', user.clientId, 'recovered')
+    const now = Date.now()
+    const recovered = ready && prev?.issue === 'playError'
+    const since = prev?.issueSince
+    const elapsed = since === undefined ? undefined : Math.max(0, now - since)
+    if (prev?.issue)
+      this.event(
+        prev.issue,
+        user.clientId,
+        recovered ? 'recovered' : 'unknown',
+        { source, elapsed },
+      )
+    const context = {
+      room: logRef(this.room),
+      member: memberNumber(this.room, user.clientId),
+      revision: this.room.media.revision,
+      source,
+    }
+    if (!ready) {
+      log('media.playback_failed', context)
+      if (source === 'bilibili')
+        platform.failed(
+          this.room.instanceId + ':' + this.alias(user.clientId),
+          now,
+        )
+      this.event('playError', user.clientId, 'started', { source })
+    } else {
+      if (source === 'bilibili' && recovered && elapsed !== undefined)
+        platform.recovered(elapsed, now)
+      if (recovered)
+        log('media.frame_recovered', { ...context, durationMs: elapsed })
+      else this.event('frame', user.clientId)
+    }
+    this.feedback.set(user.id, {
+      at: now,
+      playing: ready && !!prev?.playing,
+      issue: ready ? undefined : 'playError',
+      issueSince: ready ? undefined : now,
+      resumeFrom:
+        recovered &&
+        (this.room.media.playback?.state === 'playing' ||
+          this.room.media.playback?.state === 'waiting')
+          ? since
+          : undefined,
+    })
+  }
+  hostUpdate() {
+    const state = this.room.media.playback?.state
+    const host = this.room.users.find(m => m.id === this.room.hostId)
+    if (!host) return
+    const now = Date.now()
+    const f = this.feedback.get(host.id) ?? { playing: false }
+    f.at = now
+    f.playing = state === 'playing'
+    if (state === 'waiting') this.waitingAt ??= now
+    else this.waitingAt = undefined
+    if (state === 'playing') this.playingSince ??= now
+    else this.playingSince = undefined
+    if (state !== 'playing' && state !== 'waiting')
+      for (const feedback of this.feedback.values())
+        feedback.resumeFrom = undefined
+    if (f.issue === 'buffering' && state !== 'waiting') {
+      this.event(
+        'buffering',
+        host.clientId,
+        state === 'playing' ? 'recovered' : 'unknown',
+        {
+          elapsed:
+            f.issueSince === undefined
+              ? undefined
+              : Math.max(0, now - f.issueSince),
+        },
+      )
+      f.issue = undefined
+      f.issueSince = undefined
+    }
+    if (f.stale) {
+      this.event('missing', host.clientId, 'recovered')
+      f.stale = false
+    }
+    if (f.resumeFrom !== undefined && state === 'playing' && !f.issue) {
+      this.event('resumed', host.clientId, null, {
+        elapsed: Math.max(0, now - f.resumeFrom),
+      })
+      f.resumeFrom = undefined
+    }
+    this.feedback.set(host.id, f)
+  }
+  private player(user: User, d: Extract<Diagnostic, { kind: 'player' }>) {
+    if (
+      typeof d.playing !== 'boolean' ||
+      (d.issue !== null && !playbackIssues.includes(d.issue))
+    )
+      return
+    const host = user.id === this.room.hostId
+    const matched = canPlay(user, this.room.media)
+    if (this.room.media.source?.kind === 'online' && !matched) return
+    if (
+      d.issue &&
+      d.issue !== 'playError' &&
+      d.issue !== 'previewError' &&
+      (!matched || host)
+    )
+      return
+    if (
+      d.issue === 'drift' &&
+      (user.followState !== 'following' ||
+        this.room.media.playback?.state !== 'playing')
+    )
+      return
+    if (
+      d.issue === 'buffering' &&
+      (this.room.media.playback?.state !== 'playing' ||
+        user.followState === 'paused')
+    )
+      return
+    const playing = matched && d.playing && user.followState === 'following'
+    const now = Date.now()
+    const synchronized = !host && playing && !d.issue && this.hostPlaying(now)
+    const old = this.feedback.get(user.id)
+    const issue = d.issue ?? undefined
+    if (old?.stale) this.event('missing', user.clientId, 'recovered')
+    if (old?.issue !== issue) {
+      if (old?.issue)
+        this.event(
+          old.issue,
+          user.clientId,
+          synchronized || (host && d.playing && !issue)
+            ? 'recovered'
+            : 'unknown',
+          {
+            elapsed:
+              old.issueSince === undefined
+                ? undefined
+                : Math.max(0, Date.now() - old.issueSince),
+          },
+        )
+      if (issue) this.event(issue, user.clientId, 'started')
+    }
+    let resumeFrom =
+      user.followState === 'paused' || user.followState === 'offline'
+        ? undefined
+        : old?.resumeFrom
+    if (resumeFrom !== undefined && synchronized) {
+      this.event('resumed', user.clientId, null, {
+        elapsed: Math.max(0, now - resumeFrom),
+      })
+      resumeFrom = undefined
+    }
+    this.feedback.set(user.id, {
+      at: now,
+      playing,
+      issue,
+      resumeFrom,
+      issueSince:
+        issue === undefined
+          ? undefined
+          : old?.issue === issue
+            ? old.issueSince
+            : now,
+    })
+    if (synchronized) this.event('together', user.clientId)
+  }
+  report(user: User, d: Exclude<Diagnostic, { kind: 'receive' }>) {
+    if (d.kind === 'player') return this.player(user, d)
+    if (d.kind === 'stream') {
+      const f = this.feedback.get(user.id)
+      if (
+        this.room.media.source?.kind !== 'online' ||
+        f?.issue !== 'playError' ||
+        canPlay(user, this.room.media) ||
+        f.recovery === d.state
+      )
+        return
+      if (
+        d.state !== 'refreshing' &&
+        d.state !== 'decoding' &&
+        d.state !== 'retry'
+      )
+        return
+      const error = d.error
+      if (error === 'network' || error === 'decode' || error === 'format')
+        f.error = error
+      f.at = Date.now()
+      f.recovery = d.state
+      if (d.state !== 'refreshing')
+        this.event(
+          d.state === 'retry' ? 'retry' : 'address',
+          user.clientId,
+          null,
+          { error: f.error },
+        )
+      return
+    }
+  }
+  tick(now: number) {
+    const room = this.room
+    for (const user of room.users) {
+      // A failed online source suspends heartbeats until the next decoded frame.
+      if (user.playbackStatus === 'failed') continue
+      const f = this.feedback.get(user.id) ?? { playing: false }
+      if (
+        user.id === room.hostId &&
+        this.waitingAt &&
+        now - this.waitingAt >= 2000 &&
+        !f.issue &&
+        !f.stale
+      ) {
+        f.issue = 'buffering'
+        f.issueSince = this.waitingAt
+        this.event('buffering', user.clientId, 'started')
+      }
+      const expected =
+        user.id === room.hostId
+          ? (this.playingSince ?? this.waitingAt)
+          : canPlay(user, room.media) && user.followState !== 'paused'
+            ? this.playingSince
+            : undefined
+      if (
+        expected !== undefined &&
+        !f.stale &&
+        (user.id === room.hostId
+          ? this.hostExpired(now)
+          : now - Math.max(expected, f.at ?? 0) >= memberTimeout)
+      ) {
+        if (f.issue) this.event(f.issue, user.clientId, 'unknown')
+        f.issue = undefined
+        f.issueSince = undefined
+        f.resumeFrom = undefined
+        f.stale = true
+        this.event('missing', user.clientId, 'started')
+      }
+      this.feedback.set(user.id, f)
+    }
+  }
+  members(): LiveMember[] {
+    const room = this.room
+    const now = Date.now()
+    return room.users.map(user => {
+      const f = this.feedback.get(user.id)
+      const host = room.hostId === user.id
+      const ready = canPlay(user, room.media)
+      return {
+        alias: this.alias(user.clientId),
+        confirmed: !user.awaitingReceipt,
+        name: user.username,
+        host,
+        ready,
+        issueSince: f?.issueSince,
+        recovery: f?.recovery,
+        error: f?.error,
+        mode: host
+          ? ('host' as const)
+          : ready
+            ? (user.followState ?? 'following')
+            : ('unmatched' as const),
+        playing: f?.playing ?? false,
+        feedback: f?.at,
+        issue: f?.issue,
+        stale:
+          !!f?.stale ||
+          (host && user.playbackStatus !== 'failed' && this.hostExpired(now)),
+      }
+    })
+  }
+}

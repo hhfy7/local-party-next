@@ -8,7 +8,7 @@ import type {
   VideoCandidate,
 } from '@local-party/shared'
 import { parseVideoLink } from '@local-party/shared/videoLinks'
-import { PlatformWindow } from '../../sessions/sourceQuality'
+import { platform, PlatformWindow } from '../../sessions/sourceQuality'
 import { screening } from '../../sessions/screening'
 import { identifyVideo } from '../../sources/registry'
 import { registerSourceHandlers } from '../../socket/handlers/sourceHandler'
@@ -642,6 +642,7 @@ describe('YouTube 官方播放器', () => {
       const before = structuredClone(room.media)
       emit.mockClear()
       vi.stubEnv('YOUTUBE_API_KEY', 'private-value')
+      const count = platform.read(Date.now()).requests[0].total
       fetch.mockResolvedValueOnce(new Response('private-value', { status }))
       const result = await owner.request('identify_video', url)
       expect(result).toMatchObject({
@@ -659,6 +660,26 @@ describe('YouTube 官方播放器', () => {
         reason: 'upstream_http',
         status,
       })
+      const session = screening(room)
+      const event = session.events.at(-1)
+      expect(event).toMatchObject({
+        kind: 'sourceFailed',
+        phase: 'identify',
+        source: 'youtube',
+        result: 'unavailable',
+      })
+      expect(JSON.parse(line)).toMatchObject({
+        room: session.summary.roomLogRef,
+        phase: event?.phase,
+        result: event?.result,
+        durationMs: event?.elapsed,
+      })
+      expect(session.live(false).attempt).toMatchObject({
+        source: 'youtube',
+        result: 'unavailable',
+        elapsed: event?.elapsed,
+      })
+      expect(platform.read(Date.now()).requests[0].total).toBe(count)
       expect(line).not.toContain('private-value')
       expect(line).not.toContain(videoId)
       expect(emit).not.toHaveBeenCalled()
@@ -952,9 +973,11 @@ it('识别失败和换片失败与当前放映隔离，过时响应不产生失�
     /sensitive|开场|结束|短片|BV1PnnK61E6r|bilivideo|vd_source|videoId|https:/,
   )
   fetch.mockRejectedValueOnce(new Error('late'))
+  const warns = vi.mocked(console.warn).mock.calls.length
   const late = owner.request('identify_video', link)
   const next = identify()
   await Promise.all([late, next])
+  expect(console.warn).toHaveBeenCalledTimes(warns)
   expect(s.events.filter(e => e.kind === 'sourceFailed')).toHaveLength(2)
   expect(s.events.filter(e => e.kind === 'media')).toHaveLength(1)
 })
@@ -1004,6 +1027,24 @@ it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟�
   expect(s.summary.together).toBeNull()
   vi.advanceTimersByTime(2000)
   s.report(guest, { ...base, kind: 'player', issue: null, playing: true })
+  expect(
+    s.events.some(e => e.kind === 'resumed' || e.kind === 'together'),
+  ).toBe(false)
+  owner.send('playback_command', {
+    revision,
+    state: 'playing',
+    timestamp: 18,
+    kind: 'heartbeat',
+    rate: 1,
+    afterSequence: room.media.playback!.sequence,
+  })
+  s.report(guest, {
+    ...base,
+    seq: 2,
+    kind: 'player',
+    issue: null,
+    playing: true,
+  })
   expect(s.events).toContainEqual(
     expect.objectContaining({ kind: 'resumed', member: 'B', elapsed: 10000 }),
   )

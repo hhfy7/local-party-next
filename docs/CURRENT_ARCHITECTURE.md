@@ -78,11 +78,11 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 - [管理鉴权](../packages/server/src/admin/router.ts)在同源 HTTP 接口独立校验会话，与观影 Socket 和房主权限分开。[登录保护](../packages/server/src/admin/login.ts)校验服务端环境注入的 scrypt 哈希，按来源地址限制失败次数和并发。会话与失败记录只存在进程内。配置与安全边界见[部署](DEPLOYMENT_GUIDE.md#管理入口与口令)。
 - 邀请和回房链接中的 `session` 对应房间的 `instanceId`，也是诊断与历史记录的 `sessionId`。每个新场次由服务端生成 80 位随机标识。免密凭据仅放在 fragment。入房成功回执包含本人代号。记录使用与房间相同的成员顺序。
 
-- [管理页](../packages/client/src/features/admin/AdminPage.tsx)只读取同源管理接口。[快照请求](../packages/client/src/features/admin/useAdminSnapshot.ts)在页面可见时约每 5 秒刷新，切换查询或隐藏页面时取消在途请求。活跃房间包含有人的房间和房主恢复期，在线人数只算当前成员，每位接收者一个任务。需关注按活跃房间去重，缺报另列。空房等待回收时保留原场次。实时看板按需读取当前房间名和在线昵称。
+- [管理页](../packages/client/src/features/admin/AdminPage.tsx)只读取同源管理接口。[快照请求](../packages/client/src/features/admin/useAdminSnapshot.ts)在页面可见时约每 5 秒刷新，切换查询或隐藏页面时取消在途请求。活跃房间包含有人的房间和房主恢复期，在线人数与峰值只算完成入房确认的成员，待确认席位单列且仍计入容量和关房影响，每位接收者一个任务。需关注按活跃房间去重，缺报另列。空房等待回收时保留原场次。实时看板按需读取当前房间名和在线昵称。
 - [片源统计](../packages/server/src/sessions/sourceQuality.ts)只摘取已放入房间的来源、数字分 P、时长、房主位置与倍速。正常播放时用快照估算位置，房主失联、反馈过期或播放异常时保留最后上报值。房主实测时长优先，平台时长标为估计值。最近选片尝试单独展示，识别或取址失败保留原片。当前无片时的选片失败才计入需关注。
-- [选片处理](../packages/server/src/socket/handlers/sourceHandler.ts)按有效的上游请求分别记录识别、取址、换址。近 10 分钟按分钟汇总在进程内，服务重启清空。并发换址仅计一次，复用地址不计请求。受影响成员、首帧恢复与实际恢复同步播放分别以浏览器反馈为准，不能通过换址成功推断播放成功。统计不主动探测平台，不新增周期上报。
+- [选片处理](../packages/server/src/socket/handlers/sourceHandler.ts)先排除过期候选，再由[单次请求结果](../packages/server/src/sessions/sourceRequests.ts)生成回执、日志、实时状态和历史。哔哩哔哩和 YouTube 的实际请求均计入单场。近 10 分钟仅对哔哩哔哩按分钟汇总在进程内，服务重启清空。并发换址仅计一次，复用地址不计请求。受影响成员、首帧恢复与实际恢复同步播放分别以浏览器反馈为准，不能通过换址成功推断播放成功。统计不主动探测平台，不新增周期上报。
 - [传输诊断](../packages/server/src/sessions/transferQuality.ts)按接收者校验进度，计算速率、停滞和缺报。排队、递补和最终结果由[分享状态机](../packages/server/src/state/transferState.ts)决定。诊断事件和任务交回场次统一保存，关房时与场次结束记录一起提交。
-- [场次状态](../packages/server/src/sessions/screening.ts)用随机场次编号区分复用的房间号，按首次加入顺序分配成员代号。重连、改名、房主移交保留原代号。内存只保留最近 60 个关键事件用于看板。自动诊断只供观察，不驱动同步、权限、接收完成或队列。共同开播需要同一影片版本下房主正在播放和至少一人实际跟随播放的证据。反馈消失、换片或离房不能证明播放已恢复。在线片通过当前媒体版本的首帧就绪信号确认单端加载恢复。只有重连同一场次的同一影片版本时才沿用本端播放地址，同号新房使用新场次的地址。
+- [场次状态](../packages/server/src/sessions/screening.ts)用随机场次编号区分复用的房间号，按首次加入顺序分配成员代号。重连、改名、房主移交保留原代号。内存只保留最近 60 个关键事件用于看板。自动诊断只供观察，不驱动同步、权限、接收完成或队列。[播放诊断](../packages/server/src/sessions/playbackQuality.ts)统一判断共同开播和恢复跟随。房主必须仍在本场，当前版本的播放快照未满 8 秒且无故障，另有至少一名已确认成员报告正在实际跟随。反馈消失、换片或离房不能证明播放已恢复。在线片通过当前媒体版本的首帧就绪信号确认单端加载恢复。只有重连同一场次的同一影片版本时才沿用本端播放地址，同号新房使用新场次的地址。
 - [应用入口](../packages/server/src/application.ts)启动时等待记录服务就绪，把[写入接口](../packages/server/src/sessions/records.ts)传入建房流程。测试显式选择内存记录器或真实临时库。观影状态层使用场次模块产生观察记录，管理 HTTP 层只负责授权、查询与发起操作。[房间生命周期](../packages/server/src/state/roomLifecycle.ts)统一执行房间结束和停服清理。
 - [数据库](../packages/server/src/storage/database.ts)由单独的 Worker 独占，按结构版本初始化。只写场次、关键事件、匿名分享任务与关房操作。选片只记来源类别和顺序，请求与恢复只记阶段、固定分类和耗时。周期进度和速度留在内存。历史不含五位房号、姓名、IP、稳定身份、凭据、片名、平台 ID、链接、分 P、影片时长、文件名、文件哈希、精确播放位置、字幕、聊天、信令和原始错误。保留期与备份见[部署说明](DEPLOYMENT_GUIDE.md)。
 - 每分钟至少更新一次有人在场的场次，最后一人离开时记录最后活动时间。正常停服先禁止新建，统一标记未结束场次和任务为服务中断，再关闭连接。意外退出后，下次启动把未结束场次标为中断，保留最后可靠时间，实际结束时间未知。只有意图的关房操作记为结果未确认，不重放。
@@ -95,7 +95,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 业务确认使用判别联合 `Reply`，错误包含类型化 code 和面向用户的 detail（error）；页面通过 code 决定恢复路径。构建元数据包含完整提交哈希、构建时间和 dirty 标识，可在控制台调用 `getAppVersion()`。控制台和该函数的 `buildTime` 都使用东八区时间，保留毫秒和 `+08:00` 偏移量，不随构建机或浏览器的时区变化。
 
-[服务端日志](../packages/server/src/logger.ts)集中定义事件、级别、中文说明和允许输出的字段。类型检查和 JSON 序列化使用同一份字段清单。调用方从已验证的操作或已生效的状态变化中挑选字段，失败只记录错误码、阶段和安全的分类信息。房间与分享按对象生成独立的临时编号，成员沿用房内加入顺序。多个设备共用的换址请求只记录一次平台结果。禁止透传 Socket 参数、异常原文、凭据、原始标识或媒体信息。[配置与排查](DEPLOYMENT_GUIDE.md#服务端日志) · [回归测试](../packages/server/src/__tests__/unit/logger.test.ts)
+[服务端日志](../packages/server/src/logger.ts)集中定义事件、级别、中文说明和允许输出的字段。类型检查和 JSON 序列化使用同一份字段清单。调用方从已验证的操作或已生效的状态变化中挑选字段，失败只记录错误码、阶段和安全的分类信息。房间与分享按对象生成独立随机日志引用，新场次和任务保存对应引用，授权管理员可复制检索。成员沿用房内加入顺序。多个设备共用的换址请求只记录一次平台结果。禁止透传 Socket 参数、异常原文、凭据、原始标识或媒体信息。[配置与排查](DEPLOYMENT_GUIDE.md#服务端日志) · [回归测试](../packages/server/src/__tests__/unit/logger.test.ts)
 
 服务端先由 TypeScript 检查生产代码，再由 [esbuild](../packages/server/build.mjs) 从 `src/app.ts` 将业务代码、shared 和第三方运行依赖打成 `dist/app.cjs`。lint 同时类型检查单元测试。[生产镜像](../Dockerfile)只复制这个文件和 Vite 的静态产物。一个 Node 进程负责 `/local-party/` 页面、房间深链接和 `/socket.io/`，前端自带 Socket.IO 客户端。入口 HTML 每次重新验证，带哈希的 assets 缓存一年。开发环境由 Vite 提供页面并代理 Socket 和管理请求。生产环境用同一份 `app.cjs` 启动 Node 内置 SQLite Worker，独占挂载目录中的数据库。
 

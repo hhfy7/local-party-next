@@ -7,16 +7,6 @@ import type {
 import { sourcePhases } from '@local-party/shared'
 import type { RoomState } from '../state/RoomState'
 import { snapshotMedia } from '../state/media'
-import { SourceError } from '../sources/types'
-
-export function classifySourceError(error: unknown): SourceResult {
-  if (error instanceof Error && error.name === 'TimeoutError') return 'timeout'
-  if (error instanceof SourceError) {
-    if (error.code === 'unsupported_source') return 'unsupported'
-    if (error.code === 'part_missing') return 'part'
-  }
-  return 'unavailable'
-}
 
 // Build a projection explicitly. part.label can include the title of an episode.
 export function livePlayback(
@@ -35,11 +25,7 @@ export function livePlayback(
   const duration =
     measured || (online ? source.part.durationSeconds : undefined)
   return {
-    source: online
-      ? source.player === 'youtube'
-        ? 'youtube'
-        : 'bilibili'
-      : 'file',
+    source: online ? source.provider.id : 'file',
     part,
     duration,
     estimated: !measured && !!duration,

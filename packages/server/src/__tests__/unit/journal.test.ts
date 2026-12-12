@@ -19,6 +19,7 @@ function change(kind: Activity): Change {
   return {
     session: {
       sessionId: filters.sessionId,
+      roomLogRef: null,
       started: now,
       lastActive: now,
       peak: 2,
@@ -99,6 +100,7 @@ it('队满时任务终态和场次结束优先于任务中间状态，明确记�
     await fail(j)
     for (let i = 0; i < 1025; i++) {
       const task: TaskRecord = {
+        transferLogRef: null,
         taskId: 'task' + Math.floor(i / 5),
         sender: 'A',
         receiver: 'B',

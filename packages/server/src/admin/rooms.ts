@@ -1,3 +1,4 @@
+import { log, logRef } from '../logger'
 import type { Server } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -95,12 +96,27 @@ async function confirmClose(
     current(room).impact !== impact
   ) {
     const changed: CloseRecord = { ...intent, result: 'changed' }
-    await journal.save([
+    const saved = await journal.save([
       { session: { ...screening(room).summary }, operation: changed },
     ])
+    reportClose(room, changed, saved)
     return changed
   }
   const closed: CloseRecord = { ...intent, result: 'closed' }
   const saved = await endRoom(io, room, closed)
+  reportClose(room, closed, !!saved)
   return saved ? closed : intent
+}
+
+function reportClose(room: RoomState, record: CloseRecord, recorded: boolean) {
+  log(
+    record.result === 'closed' ? 'admin.room_closed' : 'admin.close_changed',
+    {
+      room: logRef(room),
+      reason: record.reason,
+      members: record.people,
+      tasks: record.tasks,
+      recorded,
+    },
+  )
 }

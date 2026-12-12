@@ -1,4 +1,3 @@
-import { screening } from '../../sessions/screening'
 import {
   failureKinds,
   transferSteps,
@@ -24,7 +23,7 @@ import {
 } from '../../state/transferState'
 import { snapshotMedia } from '../../state/media'
 import { appendMessage } from '../../state/chat'
-import { log, logRef, logRejections, memberNumber } from '../../logger'
+import { logRejections } from '../../logger'
 
 export const registerP2PHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
@@ -145,16 +144,7 @@ export const registerP2PHandlers = (
     }
     const position = snapshotMedia(room).playback?.timestamp ?? 0
     for (const { id, receiver } of batch) {
-      screening(room).transfers.invite(id, host, receiver, file.size)
-      const transfer = {
-        roomId: room.id,
-        revision,
-        id,
-        senderId: socket.id,
-        receiverId: receiver.id,
-        phase: 'invited' as const,
-      }
-      inviteTransfer(io, transfer)
+      inviteTransfer(io, room, id, host, receiver, file.size)
       appendMessage(io, room, {
         type: 'share',
         transferId: id,
@@ -178,12 +168,6 @@ export const registerP2PHandlers = (
         },
         revision,
       )
-      log('transfer.offered', {
-        room: logRef(room),
-        transfer: logRef(transfer),
-        revision,
-        receiver: memberNumber(room, receiver.clientId),
-      })
     }
     reply({ success: true })
   })

@@ -1,16 +1,15 @@
+import { migrate, schemaVersion } from './migrations'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, chmodSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Filters, Request } from './messages'
-import type { Change } from '../sessions/records'
+import { terminalTasks, type Change } from '../sessions/records'
 import { problems } from '@local-party/shared'
 import type { CloseRecord, HistoryRow, Problem } from '@local-party/shared'
 
 const day = 86400000
 const columns = 'sessionId,started,lastActive,ended,reason,peak,together,gap'
-const terminal = "('completed','rejected','cancelled','failed','interrupted')"
-
-export class UnsupportedSchema extends Error {}
+const terminal = "('" + terminalTasks.join("','") + "')"
 
 export function database(file: string) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -38,41 +37,7 @@ export function database(file: string) {
       'PRAGMA locking_mode=EXCLUSIVE; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL',
     )
     transaction(() => {
-      const version = db.prepare('PRAGMA user_version').get()?.user_version
-      if (version === 0) {
-        db.exec(`
-          CREATE TABLE sessions(
-            sessionId TEXT PRIMARY KEY, started INTEGER, lastActive INTEGER, ended INTEGER,
-            reason TEXT, peak INTEGER, together INTEGER, gap INTEGER NOT NULL DEFAULT 0, discovered INTEGER
-          );
-          CREATE TABLE events(
-            seq INTEGER PRIMARY KEY, sessionId TEXT REFERENCES sessions ON DELETE CASCADE,
-            at INTEGER, member TEXT, kind TEXT, outcome TEXT, taskId TEXT, step TEXT
-          );
-          CREATE INDEX timeline ON events(sessionId,seq);
-          CREATE INDEX problems ON events(sessionId,kind);
-          CREATE TABLE tasks(
-            taskId TEXT PRIMARY KEY,sessionId TEXT REFERENCES sessions ON DELETE CASCADE,
-            sender TEXT,receiver TEXT,started INTEGER,updated INTEGER,status TEXT,step TEXT,side TEXT,failure TEXT
-          );
-          CREATE INDEX shares ON tasks(sessionId);
-          CREATE TABLE operations(
-            operation TEXT PRIMARY KEY, sessionId TEXT, at INTEGER, reason TEXT, people INTEGER, tasks INTEGER, result TEXT
-          );
-          CREATE INDEX actions ON operations(sessionId);
-        `)
-      } else if (version !== 1 && version !== 2)
-        throw new UnsupportedSchema('数据库版本不匹配')
-      // Extend the event log in place. Existing rows keep NULL (not observed).
-      if (version !== 2)
-        db.exec(`
-        ALTER TABLE events ADD COLUMN source TEXT;
-        ALTER TABLE events ADD COLUMN phase TEXT;
-        ALTER TABLE events ADD COLUMN result TEXT;
-        ALTER TABLE events ADD COLUMN elapsed INTEGER;
-        ALTER TABLE events ADD COLUMN error TEXT;
-        PRAGMA user_version=2;
-      `)
+      migrate(db)
       const now = Date.now()
       db.exec(`UPDATE operations SET result='unknown' WHERE result='pending';
                UPDATE tasks SET status='interrupted' WHERE status NOT IN ${terminal};`)
@@ -101,7 +66,7 @@ export function database(file: string) {
     if (result.changes) {
       if (e)
         db.prepare(
-          'INSERT INTO events(sessionId,at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO events(sessionId,at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
         ).run(
           s.sessionId,
           e.at,
@@ -115,10 +80,11 @@ export function database(file: string) {
           e.result ?? null,
           e.elapsed ?? null,
           e.error ?? null,
+          e.departure ?? null,
         )
       if (t)
         db.prepare(
-          `INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)
+          `INSERT INTO tasks(taskId,sessionId,sender,receiver,started,updated,status,step,side,failure,transferLogRef) VALUES(?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(taskId) DO UPDATE SET updated=excluded.updated,status=excluded.status,step=excluded.step,
         side=excluded.side,failure=excluded.failure WHERE tasks.status NOT IN ${terminal}`,
         ).run(
@@ -132,6 +98,7 @@ export function database(file: string) {
           t.step,
           t.side,
           t.failure,
+          t.transferLogRef,
         )
       if (s.reason)
         db.prepare(
@@ -174,7 +141,7 @@ export function database(file: string) {
     const selected =
       db
         .prepare(
-          `SELECT ${columns} FROM sessions WHERE sessionId=? AND reason IS NOT NULL`,
+          `SELECT ${columns},roomLogRef FROM sessions WHERE sessionId=? AND reason IS NOT NULL`,
         )
         .get(id) ?? null
     return {
@@ -192,14 +159,14 @@ export function database(file: string) {
         ? []
         : db
             .prepare(
-              'SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error FROM events WHERE sessionId=? ORDER BY seq',
+              'SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure FROM events WHERE sessionId=? ORDER BY seq',
             )
             .all(id),
       tasks: !selected
         ? []
         : db
             .prepare(
-              'SELECT taskId,sender,receiver,started,updated,status,step,side,failure FROM tasks WHERE sessionId=? ORDER BY started',
+              'SELECT taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef FROM tasks WHERE sessionId=? ORDER BY started',
             )
             .all(id),
       operations: db
@@ -221,14 +188,15 @@ export function database(file: string) {
       case 'cleanup':
         return transaction(() => cleanup(Date.now()))
       case 'probe':
-        return transaction(() => db.exec('PRAGMA user_version=2'))
+        return transaction(() =>
+          db.exec(`PRAGMA user_version=${schemaVersion}`),
+        )
       case 'create':
         return transaction(() => {
           const s = request.change.session
-          db.prepare('INSERT INTO sessions(sessionId,started) VALUES(?,?)').run(
-            s.sessionId,
-            s.started,
-          )
+          db.prepare(
+            'INSERT INTO sessions(sessionId,started,roomLogRef) VALUES(?,?,?)',
+          ).run(s.sessionId, s.started, s.roomLogRef ?? null)
           write(request.change)
         })
       case 'save':
