@@ -269,6 +269,26 @@ it('P2-02 VTT 混合损坏时整轨拒绝，保留原始行号', async () => {
     /第 10 行/,
   )
 })
+it.each([
+  [2, 'WEBVTT'],
+  [4, '\uFEFFWEBVTT - 说明\r\nLanguage: zh\r\ncue-1'],
+  [5, 'WEBVTT\r\n\r\nNOTE 备注\r\n注释内容'],
+] as const)(
+  'VTT 头部或注释与首句之间缺少空行时指出原始第 %i 行',
+  async (line, header) => {
+    const text = [
+      header,
+      '00:00:xx.000 --> 00:00:03.000',
+      '第一句',
+      '',
+      '00:00:04.000 --> 00:00:07.000',
+      '第二句',
+    ].join('\r\n')
+    await expect(
+      readSubtitle(new File([text], 'x.vtt'), 'vtt'),
+    ).rejects.toThrow('字幕第 ' + line + ' 行前缺少空行')
+  },
+)
 it('P2-02 SRT 转换后按 UTF-8 字节限制，中文和 WEBVTT 头均计入', async () => {
   const text = '1\n00:00:01,000 --> 00:00:02,000\n' + '字'.repeat(166655)
   const file = new File([text], 'x.srt')

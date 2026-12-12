@@ -1,7 +1,9 @@
 import { useAppStore } from '@/stores/useAppStore'
 import { emptyMedia } from '@local-party/shared'
-import { act, renderHook } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import toast from 'react-hot-toast'
+import * as storage from '@/utils/storage'
 import { useFileHandler } from '../useFileHandler'
 import { readVideoIdentity } from '@/features/player/videoIdentity'
 
@@ -24,6 +26,81 @@ function receivedVideo(file: File, release = async () => {}) {
     release,
   }
 }
+
+describe('恢复上次视频', () => {
+  async function withCache() {
+    const handle = {
+      kind: 'file',
+      name: 'cached.mp4',
+      getFile: vi.fn<FileSystemFileHandle['getFile']>(),
+      queryPermission: vi
+        .fn<FileSystemFileHandle['queryPermission']>()
+        .mockResolvedValue('granted'),
+      requestPermission: vi.fn<FileSystemFileHandle['requestPermission']>(),
+      createWritable: vi.fn(),
+      isSameEntry: vi.fn(),
+    } satisfies FileSystemFileHandle
+    vi.spyOn(storage, 'getVideoHandle').mockResolvedValue(handle)
+    const clear = vi.spyOn(storage, 'clearVideoHandle').mockResolvedValue()
+    const hook = renderHook(() => useFileHandler('session'))
+    await waitFor(() =>
+      expect(hook.result.current.cachedFileHandle).toBe(handle),
+    )
+    return { ...hook, handle, clear }
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('旧文件读取迟到时保留刚收到的影片，直至卸载才释放一次', async () => {
+    vi.stubGlobal('URL', {
+      createObjectURL: (file: File) => 'blob:' + file.name,
+      revokeObjectURL: vi.fn(),
+    })
+    const { result, handle, unmount } = await withCache()
+    let finish!: (file: File) => void
+    handle.getFile.mockReturnValue(
+      new Promise(resolve => {
+        finish = resolve
+      }),
+    )
+    let restoring!: Promise<void>
+    await act(async () => {
+      restoring = result.current.restoreCachedVideo()
+    })
+    expect(handle.getFile).toHaveBeenCalledOnce()
+
+    const release = vi.fn(async () => {})
+    const video = receivedVideo(new File(['new'], 'received.mp4'), release)
+    await act(() => result.current.receiveFile(video))
+    finish(new File(['old'], handle.name))
+    await act(() => restoring)
+
+    expect(result.current.fileObject).toBe(video.file)
+    expect(result.current.fileIdentity).toEqual(video.identity)
+    expect(result.current.isP2PVideo).toBe(true)
+    expect(release).not.toHaveBeenCalled()
+    unmount()
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('拒绝读取授权后不打开文件，只清理本场次的失效句柄', async () => {
+    const { result, handle, clear } = await withCache()
+    handle.queryPermission.mockResolvedValue('prompt')
+    handle.requestPermission.mockResolvedValue('denied')
+    await act(() => result.current.restoreCachedVideo())
+    expect(handle.requestPermission).toHaveBeenCalledExactlyOnceWith({
+      mode: 'read',
+    })
+    expect(handle.getFile).not.toHaveBeenCalled()
+    expect(clear).toHaveBeenCalledExactlyOnceWith('session')
+    expect(result.current.cachedFileHandle).toBeNull()
+    expect(toast.error).toHaveBeenCalledOnce()
+  })
+})
 
 it('取消更换会保留收到的视频，实际换片后导出状态才改变，并释放旧地址', async () => {
   const create = vi.fn((file: File) => 'blob:' + file.name)
@@ -123,6 +200,56 @@ it('更换影片不提前释放正在导出的临时文件', async () => {
     vi.unstubAllGlobals()
   }
 })
+
+it.each([
+  { size: 128 * 1024 ** 2, retain: false },
+  { size: 128 * 1024 ** 2 + 1, retain: true },
+])(
+  '浏览器下载 $size 字节影片后换片，仅磁盘暂存需要保留下载地址和文件',
+  async ({ size, retain }) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('showSaveFilePicker', undefined)
+    const revoke = vi.fn()
+    const create = vi
+      .fn()
+      .mockReturnValueOnce('blob:preview')
+      .mockReturnValueOnce('blob:download')
+      .mockReturnValueOnce('blob:next')
+    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke })
+    const download = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      download(this.href, this.download)
+    })
+    const file = new File(['video'], 'movie.mp4')
+    vi.spyOn(file, 'size', 'get').mockReturnValue(size)
+    const release = vi.fn(async () => {})
+    const { result, unmount } = renderHook(() => useFileHandler())
+    try {
+      await act(() => result.current.receiveFile(receivedVideo(file, release)))
+      await act(() => result.current.saveFile(file))
+      expect(download).toHaveBeenCalledExactlyOnceWith(
+        'blob:download',
+        file.name,
+      )
+      expect(revoke).not.toHaveBeenCalled()
+      await act(() =>
+        result.current.setVideoFile(new File(['next'], 'next.mp4')),
+      )
+      unmount()
+      vi.runAllTimers()
+      expect(revoke).toHaveBeenCalledWith('blob:preview')
+      if (retain) expect(revoke).not.toHaveBeenCalledWith('blob:download')
+      else expect(revoke).toHaveBeenCalledWith('blob:download')
+      expect(release).toHaveBeenCalledTimes(retain ? 0 : 1)
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  },
+)
 
 it('仅实际换片与取消验证改变媒体意图版本', async () => {
   vi.stubGlobal('URL', {

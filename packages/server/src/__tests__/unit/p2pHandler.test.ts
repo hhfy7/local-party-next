@@ -1,91 +1,105 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
+  Reply,
   ServerToClientEvents,
 } from '@local-party/shared'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
-import {
-  activeTransfers,
-  endTransferOnLeave,
-  promoteTransfers,
-  finishTransfer,
-} from '../../state/transferState'
+import { activeTransfers } from '../../state/transferState'
+import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
-import { buildMockRoom, buildMockUser } from '../utils/testUtils'
+import {
+  buildMockRoom,
+  buildMockUser,
+  createMockSocket,
+} from '../utils/testUtils'
 
-function room() {
-  const host = buildMockUser({ id: 'host', roomId: 'room' })
-  const guest = buildMockUser({ id: 'guest', roomId: 'room' })
-  const room = buildMockRoom({
-    id: 'room',
-    hostId: host.id,
-    users: [host, guest],
-    media: {
-      revision: 1,
-      source: {
-        kind: 'file',
-        file: {
-          fileName: file.name,
-          fileSize: file.size,
-          fileHash: file.sha256,
-        },
-      },
-      playback: null,
-      subtitle: null,
-    },
-  })
-  vi.spyOn(roomStore, 'findRoomByUserSocketId').mockImplementation(id =>
-    room.users.some(user => user.id === id) ? room : undefined,
-  )
-  vi.spyOn(roomStore, 'getRoom').mockReturnValue(room)
-  const sent = vi.fn()
-  const io = {
-    to: (id: string) => ({
-      emit: (name: string, ...args: unknown[]) => sent(id, name, ...args),
-    }),
-  }
-  const setup = (id: string) => {
-    const handlers = new Map<string, (...args: never[]) => void>()
-    const socket = {
-      id,
-      on: (name: string, fn: (...args: never[]) => void) =>
-        handlers.set(name, fn),
-      emit: vi.fn(),
-    }
-    registerP2PHandlers(
-      io as unknown as Server<ClientToServerEvents, ServerToClientEvents>,
-      socket as unknown as Socket<ClientToServerEvents, ServerToClientEvents>,
-    )
-    return (event: string, ...args: unknown[]) =>
-      handlers.get(event)?.(...(args as never[]))
-  }
-  return {
-    host: setup(host.id),
-    guest: setup(guest.id),
-    room,
-    sent,
-    leave: (socketId: string) =>
-      endTransferOnLeave(
-        io as unknown as Server<ClientToServerEvents, ServerToClientEvents>,
-        room.id,
-        socketId,
-      ),
-  }
-}
-afterEach(() => {
-  activeTransfers.clear()
-  vi.restoreAllMocks()
-})
 const file = {
   name: 'movie.mp4',
   size: 7,
   type: 'video/mp4',
   sha256: 'a'.repeat(64),
 }
+
+function setup(guests = ['guest'], size = file.size) {
+  const users = ['host', ...guests].map(id =>
+    buildMockUser({ id, clientId: 'client-' + id, roomId: 'room' }),
+  )
+  const room = buildMockRoom({
+    id: 'room',
+    hostId: users[0].id,
+    hostMemberId: users[0].clientId,
+    users,
+    media: {
+      revision: 1,
+      source: {
+        kind: 'file',
+        file: { fileName: file.name, fileSize: size, fileHash: file.sha256 },
+      },
+      playback: null,
+      subtitle: null,
+    },
+  })
+  roomStore.createRoom(room)
+  const sent = vi.fn()
+  const to = (id: string) => ({
+    emit: (name: keyof ServerToClientEvents, ...args: unknown[]) =>
+      sent(id, name, ...structuredClone(args)),
+  })
+  const io = { to } as unknown as Parameters<typeof registerP2PHandlers>[0]
+  function connect(id: string) {
+    const socket = createMockSocket({ id })
+    socket.emit.mockImplementation(to(id).emit)
+    registerP2PHandlers(
+      io,
+      socket as unknown as Parameters<typeof registerP2PHandlers>[1],
+    )
+    return <K extends keyof ClientToServerEvents>(
+      event: K,
+      ...args: Parameters<ClientToServerEvents[K]>
+    ) => {
+      const call = socket.on.mock.calls.find(([name]) => name === event)
+      if (!call) throw new Error('未绑定事件 ' + event)
+      call[1](...args)
+    }
+  }
+  const peers = Object.fromEntries(users.map(({ id }) => [id, connect(id)]))
+  function offer(...receivers: string[]) {
+    const ack = vi.fn<(reply: Reply) => void>()
+    peers.host(
+      'send_transfer_offer',
+      { ...file, size },
+      1,
+      receivers.map(receiverId => ({ id: 't-' + receiverId, receiverId })),
+      ack,
+    )
+    expect(ack).toHaveBeenCalledOnce()
+    return ack.mock.calls[0][0]
+  }
+  return {
+    host: peers.host,
+    guest: peers.guest,
+    peers,
+    offer,
+    room,
+    sent,
+    leave: (id: string) =>
+      leaveRoom(
+        io,
+        createMockSocket({ id }) as unknown as Parameters<typeof leaveRoom>[1],
+      ),
+  }
+}
+afterEach(() => {
+  for (const transfer of activeTransfers.values())
+    clearTimeout(transfer.invitationTimer)
+  activeTransfers.clear()
+  roomStore.deleteRoom('room')
+})
+
 describe('两人房间的文件分享', () => {
   it('一条分享记录从邀请更新至确认完成，发送者无法提前标记成功', () => {
-    const r = room()
+    const r = setup()
     r.guest(
       'send_transfer_offer',
       file,
@@ -120,7 +134,7 @@ describe('两人房间的文件分享', () => {
     expect(activeTransfers.size).toBe(0)
   })
   it('拒绝、取消或离房会释放会话，迟到的旧事件不会结束下一笔传输', () => {
-    const r = room()
+    const r = setup()
     r.host(
       'send_transfer_offer',
       file,
@@ -162,68 +176,172 @@ describe('两人房间的文件分享', () => {
 })
 
 it('单次最多邀请两位，整批校验后才建卡；之后可继续分享', () => {
-  const r = room()
-  for (const id of ['b', 'c', 'd'])
-    r.room.users.push(buildMockUser({ id, roomId: r.room.id }))
-  const ack = vi.fn()
-  const offer = (...peers: string[]) =>
-    r.host(
-      'send_transfer_offer',
-      file,
-      1,
-      peers.map(id => ({ id, receiverId: id })),
-      ack,
-    )
-  offer('guest', 'b', 'c')
-  expect(ack).toHaveBeenLastCalledWith(
-    expect.objectContaining({ success: false, code: 'invalid_input' }),
-  )
-  offer('guest', 'missing')
-  expect(ack).toHaveBeenLastCalledWith(
-    expect.objectContaining({ success: false, code: 'member_missing' }),
-  )
-  expect(r.room.messages).toHaveLength(0)
+  const { room, offer } = setup(['a', 'b', 'c', 'd'])
+  expect(offer('a', 'b', 'c')).toMatchObject({
+    success: false,
+    code: 'invalid_input',
+  })
+  expect(offer('a', 'missing')).toMatchObject({
+    success: false,
+    code: 'member_missing',
+  })
+  expect(room.messages).toHaveLength(0)
   expect(activeTransfers.size).toBe(0)
-  offer('guest', 'b')
-  expect(ack).toHaveBeenLastCalledWith({ success: true })
-  offer('c', 'd')
-  expect(ack).toHaveBeenLastCalledWith({ success: true })
-  expect([...activeTransfers.keys()]).toEqual(['guest', 'b', 'c', 'd'])
-  expect(r.room.messages).toHaveLength(4)
+  expect(offer('a', 'b')).toEqual({ success: true })
+  expect(offer('c', 'd')).toEqual({ success: true })
+  expect(activeTransfers.size).toBe(4)
+  expect(room.messages).toHaveLength(4)
 })
 
-it('同时接受三个分享时，仅两笔占用发送槽，释放后按队列继续', () => {
-  const sent = vi.fn()
-  const io = {
-    to: (id: string) => ({
-      emit: (name: string, ...args: unknown[]) => sent(id, name, ...args),
-    }),
-  } as unknown as Server<ClientToServerEvents, ServerToClientEvents>
-  for (const id of ['one', 'two', 'three']) {
-    activeTransfers.set(id, {
-      id,
-      roomId: 'room',
-      revision: 1,
-      senderId: 'host',
-      receiverId: id,
-      phase: 'queued',
-    })
+it('两批邀请按接受顺序排队，每空出一个发送槽只启动一笔传输', () => {
+  const { offer, peers, sent } = setup(['a', 'b', 'c', 'd'])
+  function expectBoth(
+    event: 'transfer_queued' | 'transfer_accepted',
+    ...receivers: string[]
+  ) {
+    const notifications = sent.mock.calls.filter(([, name]) => name === event)
+    expect(notifications).toHaveLength(receivers.length * 2)
+    for (const id of receivers) {
+      expect(notifications).toContainEqual(['host', event, 't-' + id])
+      expect(notifications).toContainEqual([id, event, 't-' + id])
+    }
   }
-  promoteTransfers(io, 'room')
-  expect([...activeTransfers.values()].map(session => session.phase)).toEqual([
-    'active',
-    'active',
-    'queued',
+  offer('a', 'b')
+  offer('c', 'd')
+  for (const id of ['a', 'b', 'd', 'c']) peers[id]('accept_transfer', 't-' + id)
+  expectBoth('transfer_queued', 'a', 'b', 'd', 'c')
+  expectBoth('transfer_accepted', 'a', 'b')
+
+  peers.a('end_transfer', 't-a', { status: 'completed' })
+  expectBoth('transfer_accepted', 'a', 'b', 'd')
+  peers.a('end_transfer', 't-a', { status: 'completed' })
+  expectBoth('transfer_accepted', 'a', 'b', 'd')
+  peers.b('end_transfer', 't-b', { status: 'cancelled' })
+  expectBoth('transfer_accepted', 'a', 'b', 'd', 'c')
+})
+
+it('房主离开一次结束传输、排队和邀请，清理过程中不启动下一笔直连', () => {
+  const ids = ['a', 'b', 'c', 'd']
+  const { offer, peers, sent, leave, room } = setup(ids)
+  expect(offer('a', 'b')).toEqual({ success: true })
+  expect(offer('c', 'd')).toEqual({ success: true })
+  for (const id of ['a', 'b', 'c']) peers[id]('accept_transfer', 't-' + id)
+  sent.mockClear()
+  leave('host')
+  peers.d('accept_transfer', 't-d')
+  expect(activeTransfers.size).toBe(0)
+  expect(room.messages).toMatchObject(
+    ids.map(() => ({ state: { status: 'failed' } })),
+  )
+  expect(sent.mock.calls.some(([, name]) => name === 'transfer_accepted')).toBe(
+    false,
+  )
+  for (const id of ids)
+    expect(sent).toHaveBeenCalledWith(
+      id,
+      'transfer_ended',
+      't-' + id,
+      expect.objectContaining({ status: 'failed' }),
+    )
+})
+
+it('只有邀请中的接收者可拒绝，尚未获得槽位不能确认完成', () => {
+  const { offer, peers, sent, room } = setup(['a', 'b', 'c'])
+  expect(offer('a', 'b')).toEqual({ success: true })
+  expect(offer('c')).toEqual({ success: true })
+  peers.a('accept_transfer', 't-a')
+  peers.b('accept_transfer', 't-b')
+  sent.mockClear()
+  peers.host('end_transfer', 't-c', { status: 'rejected' })
+  peers.c('end_transfer', 't-c', { status: 'completed' })
+  expect(sent).not.toHaveBeenCalled()
+  peers.c('accept_transfer', 't-c')
+  expect(sent).toHaveBeenCalledWith('c', 'transfer_queued', 't-c')
+  sent.mockClear()
+  peers.c('end_transfer', 't-c', { status: 'completed' })
+  peers.c('end_transfer', 't-c', { status: 'rejected' })
+  expect(sent).not.toHaveBeenCalled()
+  peers.c('end_transfer', 't-c', { status: 'cancelled' })
+  expect(room.messages[2]).toMatchObject({ state: { status: 'cancelled' } })
+  expect(activeTransfers.size).toBe(2)
+})
+
+it('影片恰好 8 GiB 时可同时邀请两人', () => {
+  const size = 8 * 1024 ** 3
+  const { room, offer } = setup(['a', 'b'], size)
+  expect(offer('a', 'b')).toEqual({ success: true })
+  expect(room.messages).toMatchObject([{ size }, { size }])
+  expect(activeTransfers.size).toBe(2)
+})
+
+it('影片超过 8 GiB 一字节时整批拒绝，不建卡也不通知接收者', () => {
+  const { room, offer, sent } = setup(['a', 'b'], 8 * 1024 ** 3 + 1)
+  expect(offer('a', 'b')).toMatchObject({
+    success: false,
+    code: 'invalid_media',
+  })
+  expect(room.messages).toHaveLength(0)
+  expect(activeTransfers.size).toBe(0)
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('SDP 和 ICE 只在获得槽位的双方间转发，SDP 还须匹配收发方向', () => {
+  const { offer, peers, sent } = setup(['a', 'b', 'c'])
+  const { host, a, b, c } = peers
+  const request = { type: 'offer', sdp: 'request' } as const
+  const answer = { type: 'answer', sdp: 'answer' } as const
+  const ice = {
+    candidate: 'candidate',
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    usernameFragment: 'u',
+  }
+  expect(offer('a', 'b')).toEqual({ success: true })
+  expect(offer('c')).toEqual({ success: true })
+  sent.mockClear()
+  host('send_transfer_description', 't-a', request)
+  a('send_ice_candidate', 't-a', ice)
+  expect(sent).not.toHaveBeenCalled()
+
+  for (const id of ['a', 'b', 'c']) peers[id]('accept_transfer', 't-' + id)
+  expect(sent).toHaveBeenCalledWith('c', 'transfer_queued', 't-c')
+  sent.mockClear()
+  host('send_transfer_description', 't-c', request)
+  c('send_ice_candidate', 't-c', ice)
+  b('send_transfer_description', 't-a', answer)
+  b('send_ice_candidate', 't-a', ice)
+  host('send_transfer_description', 't-a', answer)
+  a('send_transfer_description', 't-a', request)
+  expect(sent).not.toHaveBeenCalled()
+
+  host('send_transfer_description', 't-a', request)
+  a('send_transfer_description', 't-a', answer)
+  host('send_ice_candidate', 't-a', ice)
+  a('send_ice_candidate', 't-a', ice)
+  expect(sent.mock.calls).toEqual([
+    ['a', 'transfer_description', 't-a', request],
+    ['host', 'transfer_description', 't-a', answer],
+    ['a', 'ice_candidate', 't-a', ice],
+    ['host', 'ice_candidate', 't-a', ice],
   ])
-  finishTransfer(io, activeTransfers.get('one')!, { status: 'cancelled' })
-  expect(activeTransfers.get('three')?.phase).toBe('active')
-  expect(sent).toHaveBeenCalledWith('three', 'transfer_accepted', 'three')
+  a('end_transfer', 't-a', { status: 'completed' })
+  sent.mockClear()
+  a('send_transfer_description', 't-a', answer)
+  host('send_ice_candidate', 't-a', ice)
+  expect(sent).not.toHaveBeenCalled()
+  host('send_transfer_description', 't-c', request)
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    'c',
+    'transfer_description',
+    't-c',
+    request,
+  )
 })
 
 it('P1-03 页面一直没加载时，服务端在 120 秒撤销邀请，迟到接受不能排队', () => {
   vi.useFakeTimers()
   try {
-    const r = room()
+    const r = setup()
     r.host(
       'send_transfer_offer',
       file,
@@ -255,7 +373,7 @@ it('P1-03 页面一直没加载时，服务端在 120 秒撤销邀请，迟到�
 })
 
 it('A3 只分享已发布目标，准备存储时已自行匹配的接收者不再占槽', () => {
-  const r = room()
+  const r = setup()
   r.host(
     'send_transfer_offer',
     { ...file, name: 'private.mp4' },

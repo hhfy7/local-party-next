@@ -23,13 +23,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm test:unit
+      - run: pnpm test:coverage
       - run: pnpm test:install
       - run: pnpm test:no-p2p
       - run: test -z "$(git status --porcelain)"
       - run: pnpm build
       - run: SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke:production
-      - run: pnpm test --grep P2P --workers=1
       - name: Build and smoke test the exact container revision
         run: |
           export TAG="$(git rev-parse HEAD)" GIT_COMMIT_HASH="$(git rev-parse HEAD)" GIT_HAS_CHANGES=false
@@ -42,8 +41,27 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
+  p2p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:install
+      - run: pnpm test --grep P2P --workers=1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results-p2p
+          path: test-results/
+          if-no-files-found: ignore
+
   deploy:
-    needs: verify
+    needs: [verify, p2p]
     if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:

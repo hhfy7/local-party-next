@@ -8,21 +8,51 @@
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、ESLint、TypeScript、Shell 语法 |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
+| `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
 | `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                                      |
 | `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放                 |
 | `pnpm test`                        | 全部 E2E                                                                                               |
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |
 
-CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、生产 smoke、P2P E2E、容器构建及容器 smoke；只有 master 完整验证后可进入部署。失败保存 trace 和截图。移动布局测试以可触达、焦点、视口几何与功能断言为准；附加截图用于诊断，不用不同操作系统字体和光栅化结果当作功能失败。
+[GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 在两台独立的运行机上并行验证，避免争用测试端口和干扰播放采样。两边各用一个 Playwright worker，本地 `pnpm verify` 仍按顺序执行。
+
+- `verify` 执行 lint、带覆盖率的单元测试、非 P2P E2E、生产构建与冒烟、容器构建与冒烟。失败时上传 `playwright-results`。
+- `p2p` 直接从源码启动测试服务，执行真实 P2P E2E。失败时上传 `playwright-results-p2p`。
+
+只有两项均通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
+
+## 单测与覆盖率
+
+`pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。
+
+共享规则在服务端的 Node 环境中直接测试。要单看这些测试及服务端其他用例命中的共享源码，可运行 `pnpm --filter @local-party/server test:coverage --coverage.allowExternal --coverage.include="../shared/src/**/*.ts" --coverage.reportsDirectory=node_modules/.cache/coverage-shared`。两端都会调用共享代码，合并统计时须按源码位置取并集。
+
+- [共享规则](../packages/server/src/__tests__/unit/sharedRules.test.ts)与[播放纠偏](../packages/client/src/features/player/playback/syncPolicy.test.ts)覆盖分享终态、影片身份、链接及双向时间偏差的边界。
+- [跟随策略](../packages/client/src/features/player/playback/FollowPolicy.test.ts)与[房间媒体](../packages/server/src/__tests__/unit/media.test.ts)验证临时暂停、重连、移交和延迟补偿。
+- [直传处理器](../packages/server/src/__tests__/unit/p2pHandler.test.ts)与[传输会话](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)按实际接受顺序验证排队、信令方向与超时释放。
+- [影片摘要](../packages/client/src/features/player/__tests__/videoIdentity.test.ts)、[文件切换](../packages/client/src/features/player/__tests__/useFileHandler.test.ts)与[导出](../packages/client/src/utils/__tests__/fileHelpers.test.ts)验证末尾分片、取消、迟到的缓存及写入失败。
+- [入房回执](../packages/client/src/features/room/__tests__/roomRequests.test.ts)、[聊天](../packages/server/src/__tests__/unit/syncHandler.test.ts)、[选片](../packages/server/src/__tests__/unit/sourceHandler.test.ts)与[维护接口](../packages/server/src/__tests__/unit/app.test.ts)验证错配、落盘失败、去重、限流和恢复。
+
+## P2P 快速检查
+
+本地 P2P 卡在建立连接时，先用[同页直连用例](../e2e/specs/transfer-limits.spec.ts)做对照。它不经过房间信令，也不依赖外部 STUN。第一条通过就用默认的 `pnpm verify`，超时再跑第二条。
+
+```sh
+pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout=10000
+P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout=10000
+```
+
+第一条超时、第二条通过时，用 `P2P_ALL_INTERFACES=1 pnpm verify`。两条都失败或传输开始后才报错时，保留日志继续排查。10 秒超时仅用于快速检查。
+
+2026-12-12 在启用代理隧道的 Mac 上复测，禁用 Chromium 代理后仍超时。分别限制直连接口时，`utun` 失败，`en0` 成功。该开关通过虚拟媒体设备和测试许可让 ICE 尝试其他接口，应用不请求麦克风或摄像头，传输、写入和校验仍为真实过程。仅限隔离的本地测试（含大文件、组合负载和开场专项），CI 和部署保留默认设置。
 
 ## 工程回归
 
+- [字幕](../e2e/specs/subtitle.spec.ts)从房主上传入口验证 WebVTT 首句误入文件头时能提示行号。房主、在场成员、晚加入者的原生轨道都应保留原文件名、两句对白和时间。
 - [会话](../e2e/specs/room-session.spec.ts) 在 WebSocket 升级后分别推迟预确认、最终回执 8.45 秒，核对首页缓存、重试和对端人数。另在落盘后截断最终确认，检查恢复后只保留一个席位。还覆盖两轮主动离开、存储不可读／不可写／不可删除、配额耗尽。密码房邀请只在 fragment 携带凭据。
 - [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。播放精度的固定采样与性能分布见[性能规范](PERFORMANCE.md)。
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
-- 若同机标准 Chromium 与原生 DataChannel 对照都无法建立直连，可对隔离的本地测试使用 `P2P_ALL_INTERFACES=1 pnpm verify`。这会在测试浏览器里启用虚拟媒体设备与相应许可，允许 ICE 选用其他本机网络接口。应用不请求麦克风或摄像头，数据通道、写入和完整校验仍为真实过程。该开关也适用于大文件、组合负载和开场专项，不用于正常浏览器或部署。
-- 独立运行 `pnpm --filter @local-party/client test:coverage` 和 `pnpm --filter @local-party/server test:coverage`，可加 `--coverage.reportsDirectory="$WORK/client"` 等参数指定报告目录。四项门槛均为 70%。`pnpm verify` 不执行覆盖率或容器冒烟。
 - `node --test scripts/check-contracts.test.mjs` 用故意缺失的事件和锚点验证检查器能失败。检查静态事件名，发送和监听使用字符串字面量。隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
 
@@ -39,7 +69,7 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 用独立的浏览器上下文模拟各成员；同配置下普通标签页共享成员身份，会触发连接替换。
 
 - 房间：总数含房主，第七人可加入，第八人被拒，空位可重入。建房、邀请失效后改密、从首页/链接加入、修改昵称、手动离开、短断后恢复、5 秒后房主移交。刷新后已有聊天仍显示正确归属。[邀请与回房](../e2e/specs/auth-security.spec.ts)从首页粘贴同号旧场链接，核对普通与免密邀请均被拒，手机按新邀请入房再回房仍保留同一代号。[迟到的确认](../packages/client/src/features/room/__tests__/roomRequests.test.ts)不得影响同号新场。
-- [聊天确认与去重](../packages/server/src/__tests__/unit/chatHandler.test.ts)覆盖消息滚出可见历史后重试。浏览器[百条聊天回归](../e2e/specs/performance.spec.ts)逐条等待服务端确认、输入框清空，再提交下一条，最后核对消息总数和输入时的渲染开销。
+- [聊天确认与去重](../packages/server/src/__tests__/unit/syncHandler.test.ts)覆盖消息滚出可见历史后重试。浏览器[百条聊天回归](../e2e/specs/performance.spec.ts)逐条等待服务端确认、输入框清空，再提交下一条，最后核对消息总数和输入时的渲染开销。
 - 选片见 [链接与换片](../e2e/specs/online-video.spec.ts)、[过时回复](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx) 和 [本地拖放](../e2e/specs/room-interaction.spec.ts)。验证粘贴到房间会识别，粘贴到聊天只保留草稿，取消预览或拒绝替换不会中断原片。常规回归使用受控的平台响应、封面和 MP4。
 - 播放：相同文件的 play/pause/seek、按住并拖动时两端均保持播放、松手单次跳转、暂停时点选、取消拖动、画面与时间轴上长按方向键只在抬键时同步一次、反向微调和失焦取消、中央双击全屏、两侧跳过、成员临时暂停及点播放恢复；快速连续播放/暂停的延迟原生事件及被中止的播放 Promise 不应导致误判为临时暂停或播放受限。同名同大小的不同影片不能跟随旧命令；换片/取消/恢复时旧 Worker 不回写。已有字幕的晚加入和重连应取得字幕，换片清除旧字幕。ASS 导入验证晚加入成员的实际活动字幕、时间、换行及对齐，个人字幕开关互相独立。
 - 传输：房主可连续向两批成员各发两份邀请，每人单独响应。接受、拒绝、取消、重新分享、断线、进度停止、成功的完整哈希确认；129 MiB 禁用 OPFS、注入实际写入错误并重试 IndexedDB；130 MiB 从系统选择器入口取消后重选，验证已选文件在换片后仍然完整，并测试校验失败保留原文件。自动化以真实 FileSystemFileHandle 代替操作系统的选择对话框；132/516 MiB 验证 OPFS；256 MiB 通过浏览器下载并独立比对导出文件的 SHA-256。换片或关闭文档后验证回收。传输中的聊天及播放保持可操作。
@@ -52,7 +82,7 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 
 ## 管理与存储回归
 
-- [登录保护](../packages/server/src/__tests__/unit/adminLogin.test.ts)覆盖禁用状态、来源检查、可信代理、并发、滚动失败窗口、IP 隔离、封禁到期与会话过期。浏览器用专用口令和内存库。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
+- [登录保护](../packages/server/src/__tests__/unit/adminLogin.test.ts)覆盖禁用状态、来源检查、可信代理、并发、滚动失败窗口、IP 隔离、封禁到期与会话过期。浏览器用专用口令和内存库，不读取部署代理设置。容器测试 `pnpm smoke:container <镜像标签>` 用一次性口令验证登录，重建容器再查原卷历史，结束时清理该卷。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
 
 - [管理页](../e2e/specs/admin.spec.ts)验证匿名拒绝、写操作来源、登录和退出、无观影连接、刷新和窄屏返回、断网禁用关房、关房响应丢失后只读查询、两端退出、其他标签页的回房入口清理与旧邀请失效。四个浏览器上下文先入房播放，模拟单个解码器等待，再打开管理页查异常与恢复。另以 132 MiB 影片在两人接收、一人排队时关房，核对四端退出、三笔取消和排队成员未被递补。
 - [服务端](../packages/server/src/__tests__/unit/admin.test.ts)覆盖独占、版本 1 原地升级保留旧事件、版本不匹配、倍速与反馈过期时的房主进度、模拟时间清理、同号新场、同数量换人或重试、两笔传输加一笔排队时并发关房、写入失败及恢复。播放器和接收端分别用受控时钟验证缓冲、纠偏、补报和写入停滞的边界。

@@ -9,13 +9,16 @@ import {
   saveLastRoom,
 } from '@/utils/storage'
 
+type Snapshot = Extract<RoomReply, { success: true }>
+
 afterEach(() => {
+  vi.restoreAllMocks()
   useAppStore.getState().leaveRoom()
   useAppStore.setState(useAppStore.getInitialState(), true)
   localStorage.clear()
 })
 
-function connect() {
+function connect(store = useAppStore) {
   const pending: {
     requestId: string
     reply: (error: Error | null, value?: RoomReply) => void
@@ -35,18 +38,23 @@ function connect() {
       },
     ),
   }
-  useAppStore.setState({
+  store.setState({
     connected: true,
     socket: socket as unknown as NonNullable<
       ReturnType<typeof useAppStore.getState>['socket']
     >,
   })
   const create = () =>
-    useAppStore.getState().requestRoom({
+    store.getState().requestRoom({
       kind: 'create',
       input: { username: '房主', roomName: '测试' },
     })
-  function success(index: number) {
+  const join = () =>
+    store.getState().requestRoom({
+      kind: 'join',
+      input: { username: '房主', roomId: 'ROOM1' },
+    })
+  function success(index: number, changes: Partial<Snapshot> = {}) {
     const { requestId, reply } = pending[index]
     reply(null, {
       success: true,
@@ -67,9 +75,10 @@ function connect() {
       history: [],
       media: emptyMedia(),
       resumeToken: 'token-' + index,
+      ...changes,
     })
   }
-  return { socket, pending, create, success }
+  return { socket, pending, create, join, success }
 }
 
 describe('P1-04 房间请求生命周期', () => {
@@ -96,6 +105,68 @@ describe('P1-04 房间请求生命周期', () => {
     expect(getRoomSession('ROOM1')).toEqual(session)
     expect(getLastRoom()).toBe('ROOM1')
   })
+  it('重复提交不覆盖首笔请求，只为首笔确认入房', async () => {
+    const { join, socket, pending, success } = connect()
+    const first = join()
+    const second = join()
+    expect(socket.emit).toHaveBeenCalledOnce()
+    expect(await second).toMatchObject({ success: false, code: 'busy' })
+    success(0)
+    expect(await first).toMatchObject({ success: true })
+    expect(useAppStore.getState().requestId).toBe(pending[0].requestId)
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'room_received',
+      pending[0].requestId,
+      true,
+    )
+  })
+
+  it.each<[string, Partial<Snapshot>]>([
+    ['请求 ID', { requestId: 'old' }],
+    ['房间号', { roomId: 'ROOM2' }],
+    ['场次', { instanceId: 'other' }],
+    ['成员列表中没有本人', { users: [] }],
+  ])('回执不匹配（%s）时仅撤销本次请求，保留原有凭据', async (_, changes) => {
+    const previous = { instanceId: 'instance-0', resumeToken: 'previous' }
+    saveRoomSession('ROOM1', previous)
+    const { join, socket, pending, success } = connect()
+    const request = join()
+    success(0, changes)
+    expect(await request).toMatchObject({ success: false, code: 'cancelled' })
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'leave_room',
+      pending[0].requestId,
+    )
+    expect(useAppStore.getState().roomId).toBeNull()
+    expect(getRoomSession('ROOM1')).toEqual(previous)
+    expect(getRoomSession('ROOM2')).toBeUndefined()
+  })
+
+  it('恢复房间时配额耗尽，告知服务端写入失败并继续使用旧凭据', async () => {
+    // 存储写入失败后会在整个标签页内降级，单独加载这个标签的状态。
+    vi.resetModules()
+    const { useAppStore: tab } = await import('@/stores/useAppStore')
+    const storage = await import('@/utils/storage')
+    const previous = { instanceId: 'instance-0', resumeToken: 'previous' }
+    storage.saveRoomSession('ROOM1', previous)
+    const { join, socket, pending, success } = connect(tab)
+    const request = join()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    })
+    success(0)
+    expect(await request).toMatchObject({ success: true, ...previous })
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'room_received',
+      pending[0].requestId,
+      false,
+    )
+    expect(tab.getState()).toMatchObject({ roomId: 'ROOM1', ...previous })
+    expect(storage.getRoomSession('ROOM1')).toEqual(previous)
+  })
+
   it('路由离开后立即撤销原请求，迟到确认不能误退同号新场次', async () => {
     const { create, socket, pending, success } = connect()
     const old = create()

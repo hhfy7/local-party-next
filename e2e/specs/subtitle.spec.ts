@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 
 test.describe('Subtitle Sync', () => {
@@ -236,6 +236,69 @@ Dialogue: 0,0:00:05.12,0:00:09.50,Default,,0,0,0,,{\an8}你好, 世界\NHello, w
     )
   } finally {
     await guest.close()
+  }
+})
+
+test('VTT 首句混入文件头且时间损坏，房主、成员和晚加入者保留完整原轨', async ({
+  page,
+  browser,
+}) => {
+  const member = await browser.newPage()
+  const late = await browser.newPage()
+  try {
+    const video = 'e2e/test-assets/small-video.mp4'
+    const host = new RoomHelper(page)
+    const { url } = await host.createRoom('字幕房主')
+    await host.injectVideoFile(video)
+    const join = async (viewer: Page, name: string) => {
+      const room = new RoomHelper(viewer)
+      await room.joinRoom(url, name, true)
+      await room.injectVideoFile(video)
+    }
+    const upload = (name: string, text: string) =>
+      page.getByLabel('选择字幕文件').setInputFiles({
+        name,
+        mimeType: 'text/vtt',
+        buffer: Buffer.from(text),
+      })
+    const expectOriginal = async (viewer: Page) => {
+      const track = viewer.locator('video track')
+      await expect(track).toHaveAttribute('label', '原轨.vtt')
+      await expect
+        .poll(() =>
+          track.evaluate((el: HTMLTrackElement) =>
+            Array.from(el.track.cues ?? [], cue => [
+              cue.startTime,
+              cue.endTime,
+              (cue as VTTCue).text,
+            ]),
+          ),
+        )
+        .toEqual([
+          [1, 3, '第一句'],
+          [4, 7, '第二句'],
+        ])
+    }
+    await join(member, '成员')
+    const cues =
+      '00:00:01.000 --> 00:00:03.000\n第一句\n\n00:00:04.000 --> 00:00:07.000\n第二句'
+    await upload(
+      '原轨.vtt',
+      [
+        'WEBVTT - 说明\nLanguage: zh',
+        'STYLE\n::cue { color: white }',
+        'REGION\nid:bottom\nwidth:90%',
+        'NOTE 备注',
+        cues,
+      ].join('\n\n'),
+    )
+    await Promise.all([expectOriginal(page), expectOriginal(member)])
+    await upload('损坏.vtt', 'WEBVTT\n' + cues.replace('01.000', 'xx.000'))
+    await expect(page.getByText('字幕第 2 行前缺少空行')).toBeVisible()
+    await join(late, '晚加入')
+    await Promise.all([page, member, late].map(expectOriginal))
+  } finally {
+    await Promise.all([member.close(), late.close()])
   }
 })
 
