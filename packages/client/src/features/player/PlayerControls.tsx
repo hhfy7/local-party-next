@@ -9,6 +9,7 @@ type Props = {
   rate: number
   fullscreen: boolean
   onTogglePlay: () => void
+  status: string
   onSkip: (seconds: number) => void
   onFullscreen: () => void
 }
@@ -52,6 +53,7 @@ export function PlayerControls({
   rate,
   fullscreen,
   onTogglePlay,
+  status,
   onSkip,
   onFullscreen,
 }: Props) {
@@ -104,105 +106,113 @@ export function PlayerControls({
     (a, b) => a - b,
   )
   return (
-    <div className="player-controls" role="group" aria-label="播放控制">
-      <PlayerTimeline playerRef={playerRef} mediaRef={mediaRef} />
-      <div className="player-tools">
-        <Tool
-          icon={paused ? 'play' : 'pause'}
-          label={paused ? '播放' : '暂停'}
-          onClick={onTogglePlay}
-        />
-        <Tool
-          className="player-skip"
-          icon="back"
-          label="后退 10 秒"
-          onClick={() => onSkip(-10)}
-        />
-        <Tool
-          className="player-skip"
-          icon="forward"
-          label="前进 10 秒"
-          onClick={() => onSkip(10)}
-        />
-        <Tool
-          icon={volume ? 'volume' : 'muted'}
-          label={volume ? '静音' : '取消静音'}
-          onClick={() => {
-            const video = mediaRef.current
-            if (!video) return
-            if (!video.volume && !volume) video.volume = 1
-            video.muted = !!volume
-          }}
-        />
-        <input
-          className="player-volume"
-          type="range"
-          aria-label="音量"
-          min="0"
-          max="1"
-          step="0.05"
-          value={volume}
-          onChange={event => {
-            const video = mediaRef.current
-            if (!video) return
-            video.volume = event.currentTarget.valueAsNumber
-            video.muted = false
-          }}
-        />
-        <span className="player-spacer" />
-        <select
-          aria-label="播放速度"
-          title="播放速度"
-          value={rate}
-          onChange={event => {
-            const video = mediaRef.current
-            if (video) video.playbackRate = Number(event.currentTarget.value)
-          }}
-        >
-          {rates.map(speed => (
-            <option key={speed} value={speed}>
-              {Number(speed.toFixed(2))}×
-            </option>
-          ))}
-        </select>
-        {captions !== null && (
+    <>
+      {paused && (
+        <span className="player-play-mark" aria-hidden="true">
+          <ControlIcon name="play" />
+        </span>
+      )}
+      <div className="player-controls" role="group" aria-label="播放控制">
+        <PlayerTimeline playerRef={playerRef} mediaRef={mediaRef} />
+        <div className="player-tools">
           <Tool
-            className="player-captions"
-            icon="captions"
-            label="显示字幕"
-            pressed={captions}
-            onClick={() => toggleCaptions(mediaRef.current?.textTracks[0])}
+            icon={paused ? 'play' : 'pause'}
+            label={paused ? '播放' : '暂停'}
+            onClick={onTogglePlay}
           />
-        )}
-        {document.pictureInPictureEnabled && (
           <Tool
-            icon="pip"
-            label="画中画"
+            className="player-skip"
+            icon="back"
+            label="后退 10 秒"
+            onClick={() => onSkip(-10)}
+          />
+          <Tool
+            className="player-skip"
+            icon="forward"
+            label="前进 10 秒"
+            onClick={() => onSkip(10)}
+          />
+          <Tool
+            icon={volume ? 'volume' : 'muted'}
+            label={volume ? '静音' : '取消静音'}
             onClick={() => {
               const video = mediaRef.current
               if (!video) return
-              const action = document.pictureInPictureElement
-                ? document.exitPictureInPicture()
-                : video.requestPictureInPicture()
-              void action.catch(() => toast.error('当前无法切换画中画'))
+              if (!video.volume && !volume) video.volume = 1
+              video.muted = !!volume
             }}
           />
-        )}
-        {canCast && (
+          <input
+            className="player-volume"
+            type="range"
+            aria-label="音量"
+            min="0"
+            max="1"
+            step="0.05"
+            value={volume}
+            onChange={event => {
+              const video = mediaRef.current
+              if (!video) return
+              video.volume = event.currentTarget.valueAsNumber
+              video.muted = false
+            }}
+          />
+          <span className="player-spacer" />
+          <span className="player-status">{status}</span>
+          <select
+            aria-label="播放速度"
+            title="播放速度"
+            value={rate}
+            onChange={event => {
+              const video = mediaRef.current
+              if (video) video.playbackRate = Number(event.currentTarget.value)
+            }}
+          >
+            {rates.map(speed => (
+              <option key={speed} value={speed}>
+                {Number(speed.toFixed(2))}×
+              </option>
+            ))}
+          </select>
+          {captions !== null && (
+            <Tool
+              className="player-captions"
+              icon="captions"
+              label="显示字幕"
+              pressed={captions}
+              onClick={() => toggleCaptions(mediaRef.current?.textTracks[0])}
+            />
+          )}
+          {document.pictureInPictureEnabled && (
+            <Tool
+              icon="pip"
+              label="画中画"
+              onClick={() => {
+                const video = mediaRef.current
+                if (!video) return
+                const action = document.pictureInPictureElement
+                  ? document.exitPictureInPicture()
+                  : video.requestPictureInPicture()
+                void action.catch(() => toast.error('当前无法切换画中画'))
+              }}
+            />
+          )}
+          {canCast && (
+            <Tool
+              icon="cast"
+              label="投屏"
+              onClick={() => {
+                void mediaRef.current?.remote.prompt().catch(() => {})
+              }}
+            />
+          )}
           <Tool
-            icon="cast"
-            label="投屏"
-            onClick={() => {
-              void mediaRef.current?.remote.prompt().catch(() => {})
-            }}
+            icon={fullscreen ? 'collapse' : 'fullscreen'}
+            label={fullscreen ? '退出全屏' : '全屏'}
+            onClick={onFullscreen}
           />
-        )}
-        <Tool
-          icon={fullscreen ? 'collapse' : 'fullscreen'}
-          label={fullscreen ? '退出全屏' : '全屏'}
-          onClick={onFullscreen}
-        />
+        </div>
       </div>
-    </div>
+    </>
   )
 }

@@ -100,6 +100,7 @@ export interface VideoPart {
 }
 
 export interface VideoCandidate {
+  coverUrl?: string
   candidateId: string
   provider: { id: string; name: string }
   title: string

@@ -19,21 +19,27 @@ try {
     viewport: { width: 1440, height: 900 },
     colorScheme: 'dark',
   })
-  const theme = host.getByRole('combobox', { name: '放映室主题' })
+  const theme = async mode => {
+    await host.getByRole('button', { name: '外观' }).click()
+    await host
+      .getByRole('button', { name: mode === 'dark' ? '夜场' : '日场' })
+      .click()
+    await host.keyboard.press('Escape')
+  }
   const capture = async (name, page = host) => {
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(directory, name + '.png') })
   }
   await host.goto(server.base)
-  await theme.selectOption('dark')
+  await theme('dark')
   await host.waitForTimeout(500)
   await capture('night-home')
-  await theme.selectOption('light')
+  await theme('light')
   await capture('light-home')
-  await host.getByText('创建房间', { exact: true }).click()
+  await host.getByRole('button', { name: /房间名和密码/ }).click()
   await host.getByPlaceholder('例如: Jack').fill('林')
-  await host.getByPlaceholder('例如: 周末电影').fill('周末放映室')
-  await host.getByRole('button', { name: '立即创建' }).click()
+  await host.getByLabel('房间名称').fill('周末放映室')
+  await host.getByRole('button', { name: '创建并进入' }).click()
   await host.waitForURL('**/room/*')
   const members = []
   for (const name of ['苏', '陈', '宁']) {
@@ -42,14 +48,14 @@ try {
     })
     await guest.goto(host.url())
     await guest.getByPlaceholder('例如: Jack').fill(name)
-    await guest.getByRole('button', { name: '进入聚会' }).click()
+    await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(guest.getByRole('textbox', { name: '聊天消息' })).toBeVisible()
     members.push(guest)
   }
   await expect(host.getByRole('article')).toHaveCount(4)
-  await theme.selectOption('dark')
+  await theme('dark')
   await capture('night-lobby')
-  await theme.selectOption('light')
+  await theme('light')
   await capture('light-lobby')
   const path =
     process.env.CINEMA_VIDEO ?? join(root, 'e2e/test-assets/small-video.mp4')
@@ -76,7 +82,7 @@ try {
     await expect(host.getByText(message, { exact: true })).toBeVisible()
   }
   await capture('light-watch')
-  await theme.selectOption('dark')
+  await theme('dark')
   await capture('night-watch')
   await host.getByRole('button', { name: '收起房间侧栏' }).click()
   await capture('night-immersive')
@@ -85,7 +91,7 @@ try {
   await expect(host.getByRole('dialog', { name: '分享影片' })).toBeVisible()
   await capture('night-share')
   await host.keyboard.press('Escape')
-  await theme.selectOption('light')
+  await theme('light')
   await host.getByRole('button', { name: '分享当前视频给成员' }).click()
   await capture('light-share')
   const recipient = members[2]
@@ -102,13 +108,15 @@ try {
   ).toBeInViewport()
   await capture('mobile-share-card', recipient)
   await host.setViewportSize({ width: 390, height: 844 })
-  await host.getByRole('button', { name: '聊天', exact: true }).click()
+  await host.getByRole('button', { name: '成员', exact: true }).click()
   await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeHidden()
-  await theme.selectOption('dark')
+  await theme('dark')
   await capture('night-mobile')
-  await theme.selectOption('light')
+  await theme('light')
   await capture('light-mobile')
-  await host.getByRole('button', { name: '聊天', exact: true }).click()
+  await host
+    .getByRole('button', { name: '聊天 · 影片分享', exact: true })
+    .click()
   await host.setViewportSize({ width: 320, height: 270 })
   await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeInViewport({
     ratio: 1,

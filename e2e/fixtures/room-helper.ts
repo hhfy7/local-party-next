@@ -17,20 +17,12 @@ export class RoomHelper {
   async createRoom(username: string) {
     await this.page.goto('/')
 
-    // 1. 在首页菜单点击 "创建房间" 卡片
-    // 使用 text 匹配比较稳健
-    await this.page.getByText('创建房间', { exact: true }).click()
-
-    // 2. 填写表单
-    // 昵称输入框 (根据 placeholder)
     const nameInput = this.page.getByPlaceholder('例如: Jack')
     await expect(nameInput).toBeVisible()
     await nameInput.fill(username)
 
-    // 3. 点击 "立即创建" 按钮
-    await this.page.getByRole('button', { name: '立即创建' }).click()
+    await this.page.getByRole('button', { name: '创建并进入' }).click()
 
-    // 4. 等待跳转完成
     await expect(this.page).toHaveURL(/\/room\/\w+/)
 
     // 返回房间 ID
@@ -46,18 +38,13 @@ export class RoomHelper {
   async joinRoom(url: string, username: string, skipValidation = false) {
     await this.page.goto(url)
 
-    // 处理 JoinModal (如果 Guest 之前没存过昵称)
-    // 根据 JoinModal.tsx 的代码:
-    // Input placeholder: "例如: Jack"
-    // Button text: "进入聚会"
-
     const nameInput = this.page.getByPlaceholder('例如: Jack')
 
     const invite = this.page.getByRole('button', { name: '复制房间邀请链接' })
     await expect(nameInput.or(invite)).toBeVisible()
     if (await nameInput.isVisible()) {
       await nameInput.fill(username)
-      await this.page.getByRole('button', { name: '进入聚会' }).click()
+      await this.page.getByRole('button', { name: '进入房间' }).click()
     }
     await expect(invite).toBeVisible({ timeout: 10000 })
 
@@ -75,8 +62,10 @@ export class RoomHelper {
   /**
    * [Host] 分享视频
    */
-  async shareVideo() {
+  async shareVideo(confirm = true) {
     await this.page.getByRole('button', { name: '分享当前视频给成员' }).click()
+    if (confirm)
+      await this.page.getByRole('button', { name: '邀请 1 位成员' }).click()
   }
 
   async acceptTransfer() {
@@ -91,10 +80,7 @@ export class RoomHelper {
    * 注入视频文件 (绕过系统弹窗)
    */
   async injectVideoFile(filePath: string, timeout = 10_000) {
-    // 确保隐藏的 input 存在
-    // RoomPage/VideoEmptyState.tsx 里应该有一个 hidden input
     const fileInput = this.page.locator('#hidden-file-input')
-    // 注意：Playwright 注入文件不需要 input 可见
     await fileInput.setInputFiles(filePath)
     const video = this.page.locator('video')
     await expect(video).toBeAttached()

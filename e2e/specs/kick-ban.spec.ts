@@ -37,8 +37,6 @@ for (const scenario of [
       // 有效恢复凭据仍然允许房主重新加入。
       await host.reload()
       await helper.injectVideoFile('e2e/test-assets/small-video.mp4')
-      if (scenario.viewport.width < 768)
-        await host.getByRole('button', { name: '设置', exact: true }).click()
       await expect(
         host.getByRole('button', { name: '上传字幕 (CC)' }),
       ).toBeVisible()

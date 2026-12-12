@@ -1,30 +1,36 @@
+import { create } from 'zustand'
 import coast from '@/assets/stills/afterglow.webp'
 import dune from '@/assets/stills/dune.webp'
 import mountains from '@/assets/stills/first-light.webp'
 
 export const scenes = [
-  { id: 'coast', name: '海岸', title: 'Afterglow', image: coast },
-  { id: 'dune', name: '沙丘', title: 'Dune Study', image: dune },
-  { id: 'mountains', name: '山林', title: 'First Light', image: mountains },
+  { id: 'coast', name: '海岸', image: coast },
+  { id: 'dune', name: '沙丘', image: dune },
+  { id: 'mountains', name: '山林', image: mountains },
 ] as const
 
-let selection = 0
-export function getSceneIndex() {
+type Scene = (typeof scenes)[number]
+const key = 'lp_lobby_scene'
+function initialScene() {
   try {
-    const saved = sessionStorage.getItem('lp_lobby_scene')
-    const index = scenes.findIndex(scene => scene.id === saved)
-    if (index !== -1) selection = index
+    const saved = sessionStorage.getItem(key)
+    return scenes.find(scene => scene.id === saved) ?? scenes[2]
   } catch {
-    /* The choice still lasts for this page. */
+    return scenes[2]
   }
-  return selection
 }
 
-export function selectScene(index: number) {
-  selection = index
-  try {
-    sessionStorage.setItem('lp_lobby_scene', scenes[index].id)
-  } catch {
-    /* Storage is optional. */
-  }
-}
+export const useScene = create<{
+  scene: Scene
+  select: (scene: Scene) => void
+}>(set => ({
+  scene: initialScene(),
+  select: scene => {
+    set({ scene })
+    try {
+      sessionStorage.setItem(key, scene.id)
+    } catch {
+      // The current tab still has the in-memory selection.
+    }
+  },
+}))

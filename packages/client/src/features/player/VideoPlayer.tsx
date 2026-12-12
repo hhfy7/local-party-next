@@ -252,6 +252,13 @@ export const VideoPlayer = memo(function VideoPlayer({
         rate={rate}
         fullscreen={fullscreen}
         onTogglePlay={togglePlay}
+        status={
+          isHost
+            ? '由你控制播放'
+            : followState === 'following'
+              ? '跟随房主'
+              : ''
+        }
         onSkip={skip}
         onFullscreen={toggleFullscreen}
       />
