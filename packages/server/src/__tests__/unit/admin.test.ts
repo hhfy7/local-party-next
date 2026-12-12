@@ -456,7 +456,10 @@ it('关房意图失败时不关房，结果提交失败只补写原结果', asyn
     return intent(r)
   })
   const req = request()
-  await expect(closeRoom(io, journal, req)).rejects.toThrow('disk full')
+  await expect(closeRoom(io, journal, req)).rejects.toMatchObject({
+    code: 'dispatch',
+    message: '记录服务不可用',
+  })
   expect(roomStore.getRoom(room.id)).toBe(room)
   await journal.retry()
   vi.spyOn(journal, 'intent').mockImplementationOnce(async r => {
@@ -746,7 +749,21 @@ it('房主快照过期时，即使定时检查还未运行，也不能记录首�
   report(2)
   expect(session.live(false).members[0].stale).toBe(true)
   expect(session.summary.together).toBeNull()
+  // Generic player diagnostics do not refresh the authoritative host clock.
+  session.report(host, {
+    seq: 1,
+    sessionId: session.id,
+    revision,
+    kind: 'player',
+    playing: true,
+    issue: null,
+  })
+  session.tick(Date.now())
+  const missing = () =>
+    session.events.filter(e => e.kind === 'missing').map(e => e.outcome)
+  expect(missing()).toEqual(['started'])
   play()
+  expect(missing()).toEqual(['started', 'recovered'])
   report(3)
   report(4)
   expect(session.events.filter(e => e.kind === 'together')).toHaveLength(1)

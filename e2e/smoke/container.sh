@@ -45,6 +45,10 @@ for (const action of ['drain', 'resume']) {
   assert.equal((await response.json()).activeRooms, 0)
   const health = await (await fetch(base + '/health')).json()
   assert.equal(health.ready, true)
+  assert.equal(health.storageWorkerAlive, true)
+  assert.equal(health.storageWritable, true)
+  assert.equal(health.pendingWrites, 0)
+  assert.equal(health.canCreateRoom, action === 'resume')
   assert.equal(health.draining, action === 'drain')
 }
 JS

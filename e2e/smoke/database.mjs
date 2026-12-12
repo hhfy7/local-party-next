@@ -12,6 +12,7 @@ const { Journal, createPartyServer } = require(
 )
 const sessionId = 'b'.repeat(20)
 const operation = 'c'.repeat(32)
+const roomLogRef = 'd'.repeat(12)
 const file =
   process.argv[2] === '--simulate-crash' ? process.argv[3] : undefined
 if (file) {
@@ -21,6 +22,7 @@ if (file) {
   await journal.create({
     session: {
       sessionId,
+      roomLogRef,
       started: now,
       lastActive: now,
       ended: null,
@@ -65,6 +67,7 @@ try {
         to: Number.MAX_SAFE_INTEGER,
         offset: 0,
       })
+      assert.equal(page.selected.roomLogRef, roomLogRef)
       assert.equal(page.selected.reason, 'interrupted')
       assert.equal(page.selected.ended, null)
       assert.equal(page.operations.length, 1)

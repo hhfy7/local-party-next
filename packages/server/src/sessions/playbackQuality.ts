@@ -87,7 +87,9 @@ export class PlaybackQuality {
     const source = media.provider.id
     const ready = canPlay(user, this.room.media)
     const prev = this.feedback.get(user.id)
-    if (prev?.stale) this.event('missing', user.clientId, 'recovered')
+    const stale = prev?.stale && ready && user.id === this.room.hostId
+    if (prev?.stale && !stale)
+      this.event('missing', user.clientId, ready ? 'recovered' : 'unknown')
     const now = Date.now()
     const recovered = ready && prev?.issue === 'playError'
     const since = prev?.issueSince
@@ -122,6 +124,7 @@ export class PlaybackQuality {
     }
     this.feedback.set(user.id, {
       at: now,
+      stale,
       playing: ready && !!prev?.playing,
       issue: ready ? undefined : 'playError',
       issueSince: ready ? undefined : now,
@@ -167,13 +170,13 @@ export class PlaybackQuality {
       this.event('missing', host.clientId, 'recovered')
       f.stale = false
     }
-    if (f.resumeFrom !== undefined && state === 'playing' && !f.issue) {
+    this.feedback.set(host.id, f)
+    if (f.resumeFrom !== undefined && this.hostPlaying(now)) {
       this.event('resumed', host.clientId, null, {
         elapsed: Math.max(0, now - f.resumeFrom),
       })
       f.resumeFrom = undefined
     }
-    this.feedback.set(host.id, f)
   }
   private player(user: User, d: Extract<Diagnostic, { kind: 'player' }>) {
     if (
@@ -208,13 +211,16 @@ export class PlaybackQuality {
     const synchronized = !host && playing && !d.issue && this.hostPlaying(now)
     const old = this.feedback.get(user.id)
     const issue = d.issue ?? undefined
-    if (old?.stale) this.event('missing', user.clientId, 'recovered')
+    // Only a playback command renews the host clock. A player diagnostic
+    // can resolve a local error, but cannot repair a missing host sample.
+    if (old?.stale && !host) this.event('missing', user.clientId, 'recovered')
     if (old?.issue !== issue) {
       if (old?.issue)
         this.event(
           old.issue,
           user.clientId,
-          synchronized || (host && d.playing && !issue)
+          synchronized ||
+            (host && d.playing && !issue && !this.hostExpired(now))
             ? 'recovered'
             : 'unknown',
           {
@@ -238,6 +244,7 @@ export class PlaybackQuality {
     }
     this.feedback.set(user.id, {
       at: now,
+      stale: host && old?.stale,
       playing,
       issue,
       resumeFrom,
