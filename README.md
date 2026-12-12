@@ -46,4 +46,5 @@ pnpm dev
 - [测试与自动化验收](docs/TESTING.md)
 - [性能与动效规范](docs/PERFORMANCE.md)
 - [Docker 部署](docs/DEPLOYMENT_GUIDE.md)
-- [需求提案](docs/proposals/README.md)（讨论中的需求与方案）
+- [需求提案](docs/proposals/README.md)（需求、取舍和验收状态）
+- [调研目录](research/README.md)（平台对照、原型与实测记录）
