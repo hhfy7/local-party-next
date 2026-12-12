@@ -38,6 +38,45 @@ async function withRoom(
   }
 }
 
+test('P2P 房间先收到成功卡，接收确认迟到时仍只交付一次', async ({
+  browser,
+}) => {
+  test.setTimeout(75_000)
+  const host = new RoomHelper(await browser.newPage())
+  const guest = new RoomHelper(await browser.newPage())
+  try {
+    let release: (() => void) | undefined
+    await guest.page.routeWebSocket(/socket\.io/, socket => {
+      const server = socket.connectToServer()
+      server.onMessage(data => {
+        if (String(data).includes('"transfer_ended"'))
+          release = () => socket.send(data)
+        else socket.send(data)
+      })
+    })
+    const { url } = await host.createRoom('房主')
+    await host.injectVideoFile(videoPath)
+    await guest.joinRoom(url, '成员', true)
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    const status = guest.page
+      .getByRole('region', { name: '文件传输' })
+      .getByRole('status')
+    await expect.poll(() => !!release, { timeout: 50_000 }).toBe(true)
+    await expect(status).toHaveText('文件已校验，等待房间确认', {
+      timeout: 12_000,
+    })
+    await expect(guest.page.locator('video')).toHaveCount(0)
+    release!()
+    release!()
+    await expect(status).toHaveText('视频传输完成')
+    await expect(guest.page.locator('video')).toHaveCount(1)
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible()
+  } finally {
+    await Promise.all([host.page.close(), guest.page.close()])
+  }
+})
+
 test.describe('P2P 房主向成员分享视频', () => {
   // 实际 ICE 协商最多等待 45 秒，还要给文件传输和播放断言留出时间。
   test.describe.configure({ timeout: 90_000 })

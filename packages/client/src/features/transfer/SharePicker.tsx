@@ -82,11 +82,18 @@ export function SharePicker({
       </p>
       <Button
         variant="primary"
-        className="mt-4 w-full"
+        className="mt-4 w-full flex-wrap tabular-nums"
+        aria-live="polite"
         disabled={!targets.length}
         onClick={() => onShare(targets)}
       >
-        邀请 {targets.length} 位成员
+        <span>邀请 {targets.length} 位成员</span>{' '}
+        {targets.length > 0 && (
+          <span className="text-xs font-normal whitespace-nowrap">
+            预计发送总量{' '}
+            <strong>{formatFileSize(file.fileSize * targets.length)}</strong>
+          </span>
+        )}
       </Button>
     </Dialog>
   )

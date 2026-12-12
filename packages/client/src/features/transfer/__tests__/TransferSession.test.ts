@@ -59,7 +59,7 @@ function setup(direction: 'send' | 'receive') {
     phase: direction === 'send' ? 'waiting' : 'invited',
     bytes: 0,
   }
-  const received = vi.fn()
+  const received = vi.fn(() => true)
   const end = vi.fn()
   const session = new TransferSession(
     socket as unknown as TransferSocket,
@@ -405,6 +405,30 @@ describe('TransferSession', () => {
     session.settle({ status: 'cancelled' })
     expect(end).toHaveBeenCalledOnce()
   })
+  it.each([1200, 7200, 9300, 14_000, 21_000, 30_001])(
+    '延迟 %i ms 的完成回执只交付仍保留的暂存',
+    async delay => {
+      const { session, peer, received, end } = await startReceiver()
+      vi.useFakeTimers()
+      peer.ondatachannel?.({ channel: peer.channel })
+      peer.channel.onmessage?.({ data: Uint8Array.of(49, 50, 51).buffer })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(peer.close).toHaveBeenCalledOnce()
+      vi.advanceTimersByTime(delay)
+      expect(session.view.phase).toBe(
+        delay < 8000 ? 'settling' : delay < 30_000 ? 'awaiting' : 'discarded',
+      )
+      expect(received).not.toHaveBeenCalled()
+      session.settle({ status: 'completed' })
+      session.settle({ status: 'completed' })
+      expect(session.view.phase).toBe(
+        delay < 30_000 ? 'completed' : 'discarded',
+      )
+      expect(received).toHaveBeenCalledTimes(delay < 30_000 ? 1 : 0)
+      expect(end).toHaveBeenCalledOnce()
+      expect(peer.close).toHaveBeenCalledOnce()
+    },
+  )
   it('接收不足时中断，不能交给播放器', async () => {
     const { session, socket, received, peer } = await startReceiver()
     peer.ondatachannel?.({ channel: peer.channel })

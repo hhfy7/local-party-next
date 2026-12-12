@@ -79,14 +79,23 @@ export async function indexedSink(
     await dispose()
     throw error
   }
+  // Small or slow chunks must advance the sender's window well before its
+  // stall timeout. Keep the fast path batched, never ack an open transaction.
+  let committedAt = performance.now()
   return {
     async append(bytes) {
       pending.push(bytes)
       total += bytes.byteLength
       buffered += bytes.byteLength
-      if (buffered < blockSize && total !== info.size) return 0
+      if (
+        buffered < blockSize &&
+        total !== info.size &&
+        performance.now() - committedAt < 1000
+      )
+        return 0
       const count = buffered
       await write(new Blob(pending))
+      committedAt = performance.now()
       pending = []
       buffered = 0
       return count

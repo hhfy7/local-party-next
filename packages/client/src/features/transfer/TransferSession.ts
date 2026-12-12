@@ -21,6 +21,8 @@ import {
 } from '@/features/transfer/FileReceiver'
 
 const P2P_CONNECTION_TIMEOUT = 45_000
+const CONFIRMATION_TIMEOUT = 8_000
+const STAGING_TIMEOUT = 30_000
 
 export type TransferSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 export type TransferPhase =
@@ -32,6 +34,8 @@ export type TransferPhase =
   | 'transferring'
   | 'confirming'
   | 'settling'
+  | 'awaiting'
+  | 'discarded'
   | 'saved'
   | TransferResult['status']
 export interface TransferView {
@@ -113,7 +117,11 @@ export class TransferSession {
   }
 
   private get stopped() {
-    return this.finalized || this.view.phase === 'settling'
+    return (
+      this.finalized ||
+      this.view.phase === 'settling' ||
+      this.view.phase === 'awaiting'
+    )
   }
 
   constructor(
@@ -121,7 +129,7 @@ export class TransferSession {
     public view: TransferView,
     private sendSource: File | null,
     private onChange: (view: TransferView) => void,
-    private onReceived: (video: ReceivedVideo) => void,
+    private onReceived: (video: ReceivedVideo) => boolean,
     private onEnd: () => void,
   ) {}
 
@@ -487,15 +495,24 @@ export class TransferSession {
     clearTimeout(this.timer)
     this.sender?.stop()
     if (this.socket.connected) {
+      const verified = result.status === 'completed' && !!this.receivedFile
+      if (verified) this.closePeer()
+      const timeout = () =>
+        this.settle({
+          status: 'failed',
+          reason: '未收到房间的结束确认，请重新分享',
+        })
+      // A verified temporary file has no other owner until the player takes it.
+      const deadline = performance.now() + STAGING_TIMEOUT
+      this.timer = setTimeout(() => {
+        if (!verified || this.receiver?.savedToDevice) return timeout()
+        this.update({ phase: 'awaiting' })
+        this.timer = setTimeout(
+          timeout,
+          Math.max(0, deadline - performance.now()),
+        )
+      }, CONFIRMATION_TIMEOUT)
       this.socket.emit('end_transfer', this.view.id, result)
-      this.timer = setTimeout(
-        () =>
-          this.settle({
-            status: 'failed',
-            reason: '未收到房间的结束确认，请重新分享',
-          }),
-        8000,
-      )
     } else {
       this.settle({ status: 'failed', reason: '房间连接已断开，请重新分享' })
     }
@@ -514,22 +531,7 @@ export class TransferSession {
     if (result.status !== 'completed') this.receiveLife.abort()
     clearTimeout(this.timer)
     this.sender?.stop()
-    if (this.channel) {
-      this.channel.onclose =
-        this.channel.onerror =
-        this.channel.onopen =
-        this.channel.onmessage =
-          null
-      this.channel.close()
-    }
-    if (this.pc) {
-      this.pc.onicecandidate =
-        this.pc.onconnectionstatechange =
-        this.pc.ondatachannel =
-          null
-      this.pc.close()
-    }
-    this.pendingCandidates = []
+    this.closePeer()
     // close() cannot be cancelled once started. A disconnect is not evidence
     // of a failed local save. Wait for the writer's actual commit result.
     if (this.receiver?.committing) {
@@ -538,13 +540,44 @@ export class TransferSession {
     } else this.finish(result)
   }
 
+  private closePeer() {
+    if (this.channel) {
+      this.channel.onclose =
+        this.channel.onerror =
+        this.channel.onopen =
+        this.channel.onmessage =
+          null
+      this.channel.close()
+      this.channel = undefined
+    }
+    if (this.pc) {
+      this.pc.onicecandidate =
+        this.pc.onconnectionstatechange =
+        this.pc.ondatachannel =
+          null
+      this.pc.close()
+      this.pc = undefined
+    }
+    this.pendingCandidates = []
+  }
+
   private finish(result: TransferResult) {
     const received = this.receivedFile
     this.receivedFile = undefined
-    if (this.receiver?.savedToDevice && result.status !== 'completed') {
+    const delivered =
+      received && result.status === 'completed' && this.onReceived(received)
+    if (this.receiver?.savedToDevice && !delivered) {
       this.update({
         phase: 'saved',
-        reason: '本机已保存，房间未确认接收。可自行打开已保存的文件。',
+        reason:
+          result.status === 'completed'
+            ? '本机已保存，未替换当前影片。可自行打开已保存的文件。'
+            : '本机已保存，房间未确认接收。可自行打开已保存的文件。',
+      })
+    } else if (received && !delivered) {
+      this.update({
+        phase: 'discarded',
+        reason: '未交付播放器，暂存已释放。可请房主重新分享。',
       })
     } else {
       this.update({
@@ -556,8 +589,7 @@ export class TransferSession {
       })
     }
     this.onEnd()
-    if (received && result.status === 'completed') this.onReceived(received)
-    else {
+    if (!delivered) {
       const cleanup = received ? received.release() : this.receiver?.dispose()
       void cleanup?.catch(error => console.warn('清理接收暂存失败', error))
     }

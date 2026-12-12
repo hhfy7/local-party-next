@@ -273,3 +273,41 @@ test('P2P 选择保存位置后，校验失败保留目标文件原内容', asyn
   expect(result.message).toContain('校验失败')
   expect(result.content).toBe('original')
 })
+
+test('P2P IndexedDB 慢速分片在 1 MiB 前确认已提交的字节，快路径仍合并', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const progress = await page.evaluate(async () => {
+    const path = '/src/features/transfer/indexedSink.ts'
+    const { indexedSink } = await import(path)
+    const size = 1024 ** 2
+    const sink = await indexedSink(
+      { name: 'slow.mp4', size: size * 2 + 2, type: 'video/mp4' },
+      crypto.randomUUID(),
+    )
+    const now = performance.now.bind(performance)
+    let elapsed = 0
+    performance.now = () => elapsed
+    try {
+      const committed = []
+      for (let i = 0; i < 4; i++)
+        committed.push(await sink.append(new ArrayBuffer(size / 4)))
+      // A 256 KiB chunk at 128 kbps takes 16.4 s. No 60 s stall between commits.
+      for (let i = 0; i < 4; i++) {
+        elapsed += 16_384
+        committed.push(await sink.append(new ArrayBuffer(size / 4)))
+      }
+      committed.push(await sink.append(new ArrayBuffer(2)))
+      const file = await sink.finish()
+      return { committed, bytes: file.size }
+    } finally {
+      performance.now = now
+      await sink.dispose()
+    }
+  })
+  expect(progress.committed).toEqual([
+    0, 0, 0, 1048576, 262144, 262144, 262144, 262144, 2,
+  ])
+  expect(progress.bytes).toBe(2097154)
+})

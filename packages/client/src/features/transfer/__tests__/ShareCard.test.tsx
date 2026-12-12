@@ -78,6 +78,16 @@ it('显示实际接收字节，只有确认完成后百分比才变为勾', () =
   expect(screen.getByRole('status')).toHaveTextContent('视频传输完成')
   expect(screen.getByRole('region')).toHaveAttribute('data-phase', 'completed')
 })
+it.each(['awaiting', 'discarded', 'saved'] as const)(
+  '迟到的成功历史不能覆盖本机 %s',
+  phase => {
+    const { update } = setup([{ ...view, phase }])
+    update({ status: 'completed' })
+    expect(screen.getByRole('region')).toHaveAttribute('data-phase', phase)
+    expect(screen.queryByText('视频传输完成')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  },
+)
 it('收齐字节尚待确认时保持 99%', () => {
   setup([{ ...view, bytes: 100, phase: 'confirming' }])
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '99')
@@ -156,6 +166,14 @@ const media = {
   source: { kind: 'file' as const, file: identity },
 }
 
+it('刷新后的房间历史不能替代接收端本机文件', () => {
+  useAppStore.setState({ currentUser: guest, media: emptyMedia(2) })
+  const { update } = setup([])
+  update({ status: 'completed' })
+  expect(screen.getByRole('status')).toHaveTextContent('曾接收，本机未打开')
+  expect(screen.queryByText('视频传输完成')).toBeNull()
+})
+
 it('A4 复制诊断时只使用房间记录，重试定位当前连接，成员匹配后停止重试', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { clipboard: { writeText } })
@@ -205,7 +223,7 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
   const { unmount } = render(
     <SharePicker
       users={users}
-      file={identity}
+      file={{ ...identity, fileSize: 4 * 1024 ** 3 }}
       onShare={onShare}
       onCancel={vi.fn()}
     />,
@@ -215,10 +233,16 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
   expect(screen.getByRole('button', { name: '邀请 0 位成员' })).toBeDisabled()
   for (const id of ['甲', '乙'])
     fireEvent.click(screen.getByRole('checkbox', { name: '邀请 ' + id }))
+  expect(
+    screen.getByRole('button', { name: '邀请 2 位成员 预计发送总量 8 GB' }),
+  ).toBeEnabled()
   expect(screen.getByRole('checkbox', { name: '邀请 丙' })).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: '邀请 乙' }))
+  expect(
+    screen.getByRole('button', { name: '邀请 1 位成员 预计发送总量 4 GB' }),
+  ).toBeEnabled()
   fireEvent.click(screen.getByRole('checkbox', { name: '邀请 丙' }))
-  fireEvent.click(screen.getByRole('button', { name: '邀请 2 位成员' }))
+  fireEvent.click(screen.getByRole('button', { name: /邀请 2 位成员/ }))
   expect(onShare).toHaveBeenCalledExactlyOnceWith(['甲', '丙'])
   unmount()
 })

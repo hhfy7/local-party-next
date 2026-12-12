@@ -81,10 +81,23 @@ export const ShareCard = memo(function ShareCard({
     }
     return number
   })
+  const historical = useAppStore(
+    s =>
+      message.state.status === 'completed' &&
+      s.currentUser?.clientId === message.recipientClientId &&
+      (!context.matchesVideo || s.media.revision !== message.revision),
+  )
   const phase =
-    view && (isActiveShare(message) || view.phase === 'saved')
+    view &&
+    (isActiveShare(message) ||
+      view.phase === 'saved' ||
+      view.phase === 'discarded' ||
+      (view.direction === 'receive' &&
+        (view.phase === 'settling' || view.phase === 'awaiting')))
       ? view.phase
-      : message.state.status
+      : historical
+        ? 'history'
+        : message.state.status
   const label = {
     offered: '等待回应',
     invited: '收到视频分享',
@@ -96,7 +109,10 @@ export const ShareCard = memo(function ShareCard({
     transferring: view?.direction === 'send' ? '正在发送' : '正在接收',
     confirming: '正在校验文件',
     settling: '正在确认结果',
+    awaiting: '文件已校验，等待房间确认',
+    discarded: '本机未保留影片',
     saved: '本机已保存',
+    history: '曾接收，本机未打开',
     completed: '视频传输完成',
     rejected: '分享已被拒绝',
     cancelled: '分享已取消',
@@ -119,6 +135,8 @@ export const ShareCard = memo(function ShareCard({
     ![
       'invited',
       'settling',
+      'awaiting',
+      'discarded',
       'saved',
       'failed',
       'cancelled',
@@ -247,7 +265,7 @@ export const ShareCard = memo(function ShareCard({
           </button>
         </div>
       )}
-      {phase === 'saved' && <p>{view?.reason}</p>}
+      {(phase === 'saved' || phase === 'discarded') && <p>{view?.reason}</p>}
       {phase === 'failed' && (
         <div className="share-failure">
           {reason && <p>{reason}</p>}

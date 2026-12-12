@@ -32,15 +32,17 @@ export const useP2PManager = (
   )
   const setView = useCallback(
     (view: TransferView) => {
-      // The room history owns confirmed results. Only peers keep byte counters.
+      // Room history cannot tell whether this browser retained its verified file.
       const terminal = [
         'completed',
         'cancelled',
         'rejected',
         'failed',
       ].includes(view.phase)
+      if (view.phase === 'discarded')
+        toast.error('本机未保留影片，可请房主重新分享')
       if (view.phase === 'saved') toast(view.reason ?? '本机已保存')
-      if (terminal) {
+      if (terminal || view.phase === 'discarded' || view.phase === 'saved') {
         const card = useAppStore
           .getState()
           .messages.find(
@@ -48,7 +50,7 @@ export const useP2PManager = (
           )
         if (!card && view.direction === 'send' && view.reason)
           toast.error(view.reason)
-        if (!card || !isActiveShare(card)) {
+        if (!card || (terminal && !isActiveShare(card))) {
           viewStore.setState(({ views }) => ({
             views: views.filter(item => item.id !== view.id),
           }))
@@ -118,18 +120,23 @@ export const useP2PManager = (
         null,
         setView,
         video => {
-          const state = useAppStore.getState()
+          const latest = useAppStore.getState()
           if (
+            mounted &&
+            latest.instanceId === state.instanceId &&
+            latest.requestId === state.requestId &&
             getGeneration() === sourceGeneration &&
-            state.roomId === roomId &&
-            state.currentUser?.id === pending.receiverId &&
+            latest.roomId === roomId &&
+            latest.currentUser?.id === pending.receiverId &&
             socket.connected &&
             socket.id === pending.receiverId &&
-            state.media.revision === revision &&
-            sameFile(video.identity, roomFile(state.media))
-          )
+            latest.media.revision === revision &&
+            sameFile(video.identity, roomFile(latest.media))
+          ) {
             receivedCallback.current(video)
-          else void video.release()
+            return true
+          }
+          return false
         },
         () => {
           sessions.delete(id)
@@ -184,7 +191,9 @@ export const useP2PManager = (
             item =>
               item.type === 'share' &&
               item.transferId === view.id &&
-              (view.phase === 'saved' || isActiveShare(item)),
+              (view.phase === 'saved' ||
+                view.phase === 'discarded' ||
+                isActiveShare(item)),
           ),
       )
       if (keep.length !== views.length) viewStore.setState({ views: keep })
@@ -257,7 +266,7 @@ export const useP2PManager = (
           next,
           share,
           setView,
-          video => receivedCallback.current(video),
+          () => false,
           () => active.current.delete(next.id),
         )
         active.current.set(next.id, transfer)
