@@ -21,6 +21,8 @@ function status(user: User, isHost: boolean, media: RoomMedia) {
     return { color: 'bg-attention', text: '加载异常' }
   if (!isHost && user.followState === 'blocked')
     return { color: 'bg-attention', text: '等待手动播放' }
+  if (!isHost && user.followState === 'unsupportedRate')
+    return { color: 'bg-attention', text: '不支持当前倍速' }
   if (!canPlay(user, media))
     return {
       color: 'bg-attention',
@@ -29,11 +31,29 @@ function status(user: User, isHost: boolean, media: RoomMedia) {
           ? '等待首播'
           : '加载中',
     }
-  if (!isHost && user.followState === 'local')
-    return { color: 'bg-attention', text: '本地观看' }
-  if (!isHost && user.followState === 'waiting')
+  if (isHost) {
+    switch (media.playback?.state) {
+      case 'playing':
+        return { color: 'bg-ready', text: '播放中' }
+      case 'waiting':
+        return { color: 'bg-attention', text: '缓冲等待' }
+      case 'ended':
+        return { color: 'bg-ready', text: '已结束' }
+      default:
+        return {
+          color: 'bg-ready',
+          text: media.playback?.sequence ? '房间已暂停' : '已选片',
+        }
+    }
+  }
+  if (user.followState === 'paused')
+    return { color: 'bg-attention', text: '临时暂停' }
+  if (user.followState === 'waiting')
     return { color: 'bg-attention', text: '缓冲等待' }
-  return { color: 'bg-ready', text: isHost ? '已选片' : '可播放' }
+  return {
+    color: 'bg-ready',
+    text: user.followState === 'following' ? '跟随房主' : '可播放',
+  }
 }
 
 interface Props {

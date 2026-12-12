@@ -147,7 +147,7 @@ async function play(pages, route, recovery, result) {
   )
   result.readyMs = Date.now() - entered
   await host.getByRole('button', { name: '播放', exact: true }).click()
-  const catchUp = guest.getByRole('button', { name: /播放并追赶|追赶房主/ })
+  const catchUp = guest.getByRole('button', { name: '点击播放并追赶' })
   const deadline = Date.now() + 15000
   while (Date.now() < deadline) {
     if (await catchUp.isVisible()) {

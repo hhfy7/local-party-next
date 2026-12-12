@@ -107,23 +107,6 @@ export const VideoStage = memo(function VideoStage({
       className={`video-stage relative ${showVideo ? 'video-stage-active bg-black' : ''}`}
     >
       <div className="relative flex h-full w-full items-center justify-center">
-        {/* --- 掉队提示按钮 (仅在手动暂停掉队时显示) --- */}
-        {(followState === 'local' || followState === 'blocked') &&
-          showVideo &&
-          !streamStatus && (
-            <button
-              onClick={triggerResync}
-              className="border-line bg-attention-soft text-attention hover:bg-attention-soft absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold shadow-sm transition-colors md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
-            >
-              <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
-                <span className="bg-attention relative inline-flex h-1.5 w-1.5 rounded-full md:h-2 md:w-2"></span>
-              </span>
-              {followState === 'blocked'
-                ? '点击播放并追赶'
-                : '本地观看 · 追赶房主'}
-            </button>
-          )}
-
         {showVideo &&
           !streamStatus &&
           (followState === 'waiting' || followState === 'offline') && (
@@ -192,6 +175,7 @@ export const VideoStage = memo(function VideoStage({
               subtitle={subtitle}
               onError={onlineKey === null ? handleVideoError : undefined}
               followState={followState}
+              triggerResync={triggerResync}
             />
           </div>
         )}

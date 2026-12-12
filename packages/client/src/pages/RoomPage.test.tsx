@@ -133,10 +133,10 @@ it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放�
     )
   const list = within(screen.getByLabelText('房间成员'))
   for (const [followState, message] of [
-    ['local', '本地观看'],
+    ['paused', '临时暂停'],
     ['blocked', '等待手动播放'],
     ['waiting', '缓冲等待'],
-    ['following', '可播放'],
+    ['following', '跟随房主'],
   ] as const) {
     change({ playbackStatus: 'ready', followState })
     expect(list.getByText('2/2 可播放')).toBeVisible()

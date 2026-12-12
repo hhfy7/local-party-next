@@ -132,13 +132,21 @@ it('成员授权后追赶，平台阻拦显示操作入口，本地暂停后可�
   await act(async () => {
     player.options.events.onStateChange()
   })
-  act(() => update({ kind: 'seek', timestamp: 27 }))
-  expect(screen.getByRole('status')).toHaveTextContent('本地观看')
+  expect(screen.getByRole('status')).toHaveTextContent('临时暂停')
   expect(player.time).toBe(5)
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '追赶房主' }))
+    update({ kind: 'seek', timestamp: 27 })
   })
+  expect(screen.getByRole('status')).toHaveTextContent('临时暂停')
   expect(player.time).toBe(27)
+  expect(player.state).toBe(2)
+  await act(async () => {
+    update({ kind: 'heartbeat', timestamp: 33 })
+    player.state = 1
+    player.options.events.onStateChange()
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('正在跟随房主')
+  expect(player.time).toBe(33)
   act(() => update({ kind: 'rate', rate: 1.25 }))
   expect(screen.getByRole('status')).toHaveTextContent('此设备不支持房主的倍速')
   expect(socket.emit).not.toHaveBeenCalledWith(

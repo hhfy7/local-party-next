@@ -53,6 +53,7 @@ export function youtubeRoom(
     rate: 1,
     state: 'paused',
     sequence: 0,
+    lastSeek: null,
     sampledAt: Date.now(),
     ...initial,
   }
@@ -91,6 +92,13 @@ export function youtubeRoom(
         playback: {
           ...s.media.playback!,
           sequence: s.media.playback!.sequence + 1,
+          lastSeek:
+            change.kind === 'seek'
+              ? {
+                  sequence: change.sequence ?? s.media.playback!.sequence + 1,
+                  timestamp: change.timestamp ?? s.media.playback!.timestamp,
+                }
+              : s.media.playback!.lastSeek,
           ...change,
         },
       },

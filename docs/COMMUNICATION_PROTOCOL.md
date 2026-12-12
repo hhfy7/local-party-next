@@ -18,25 +18,25 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 - `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增（匹配者接任保留当前影片与字幕）。
 - `source` 为 null、`{ kind: "file", file }` 或 `OnlineVideo`。本地身份包含文件名、大小和完整 SHA-256。在线身份含来源、稳定视频 ID、片名与分集。`player: "youtube"` 按视频 ID 创建官方播放器，分集 ID 固定为 `main`。只有 `player: "native"` 带临时 `stream: { version, url }`。
-- `playback`：当前版本、服务端 sequence、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
+- `playback`：当前版本、服务端 sequence、最近一次跳转 lastSeek、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
 - `subtitle`：当前媒体归属的 WebVTT 文本和文件名，未上传为 null。
 
 流程：
 
 1. 本地文件先在本机预览。只有选片时和首帧、完整 SHA-256 就绪时都是同场次、同一房主连接，且版本有效，才发送 `publish_file({requestId, revision, file})`。服务端独立核对房主、当前入房请求和版本，仅提取发布文件的名称、大小和摘要。确认打开替换文件时以 file 为 null 撤销当前片，随后使用撤销后的 revision。取消文件选择器不会撤片，重连、接任及接收完成均不主动发布。
 2. 换片或撤销通过 `media_updated` 广播新版本，换片归零暂停并清除字幕。各端按大小和完整 SHA-256 本机比较，发送 `report_file_match`。不匹配只报 revision 和 matched=false，匹配后附 loading、ready 或 failed，ready 时提交时长供服务端限幅。此事件无权改片。公开成员统一只含 id、username、clientId、roomId 和可选 followState、matchedRevision、playbackStatus。实时 `user_updated` 和快照都不携带成员本机文件字段或时长。
-3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。
-4. `measure_latency` 回执带服务端毫秒时间。两种播放器将本地单调时钟与服务端时间对齐，每 10 秒取一次往返中点，优先使用近 20 秒内往返较短的样本。探测超时、断线、切换身份及页面可见性变化会撤销旧估计。播放中可带 `capturedAt`，服务端只对 0–1000 ms 内的有效样本按倍速推进，再按单调时钟外推。接收端按 `sampledAt` 估算下行。暂停、等待或结束不外推。heartbeat 的 `afterSequence` 必须与当前序号一致。成员用 `update_follow_state({revision, status})` 上报跟随状态，旧版本不能覆盖当前意图。
+3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。服务端在 `lastSeek` 中记录当前版本最近一次房主跳转的序号和目标秒数 `{sequence, timestamp}`，初始、换片或移交时为 null。目标按片长限幅，不计传输延迟，不随心跳推进。临时暂停的成员看到新跳转后只更新暂停画面，恢复时再按最新快照同步。
+4. `measure_latency` 回执带服务端毫秒时间。两种播放器将本地单调时钟与服务端时间对齐，每 10 秒取一次往返中点，优先使用近 20 秒内往返较短的样本。探测超时、断线、切换身份及页面可见性变化会撤销旧估计。播放中可带 `capturedAt`，服务端只对 0–1000 ms 内的有效样本按倍速推进，再按单调时钟外推。接收端按 `sampledAt` 估算下行。暂停、等待或结束不外推。heartbeat 的 `afterSequence` 必须与当前序号一致。成员用 `update_follow_state({revision, status})` 上报跟随状态，旧版本不能覆盖当前意图。临时暂停报告 `paused`，恢复跟随报告 `following`。服务端通过 `user_updated` 通知全房，不记录个人暂停位置，不生成聊天消息，也不改变房间进度或可播放人数。
 5. 仅本地和原生在线片支持外部字幕。YouTube 会话拒绝字幕写入。房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT 或 null 移除字幕，规范化后 UTF-8 不超过 500,000 字节。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从入房回执的 `media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
 
 ### 在线点播
 
 1. 房主粘贴完整视频链接。客户端按[共享规则](../packages/shared/src/videoLinks.ts)匹配平台并清除片段和无关查询参数，再发送 `identify_video(url)`。服务端独立校验链接长度（最多 2048 个字符）、协议和域名，按识别出的平台调用解析器。哔哩哔哩只保留分 P 参数 `p`，从详情页路径中提取编号，访问固定平台 API 并禁止跟随重定向。YouTube 支持单条 watch、youtu.be、shorts 和 embed 链接，统一为只保留 `v` 的 HTTPS watch 链接。未设置密钥时跳过平台请求。密钥缺失、无效或配额用尽时，只向房主返回 `source_unavailable` 及「暂不支持 YouTube 播放」提示。确认回包中的 `candidate` 含候选 ID、来源、标题、可选的封面地址 `coverUrl`、分集选择器名称 `partLabel`、分集、各集时长和默认分集 ID。候选只在当前房主连接和房间版本内有效，五分钟后失效，再次识别使先前候选失效。页面在输入变化或关闭时忽略旧确认，服务端按请求序号丢弃过时结果。哔哩哔哩封面仅允许 i 加数字的 hdslb.com 子域，统一为 HTTPS。YouTube 封面限 `https://i.ytimg.com/vi/<视频 ID>/` 下的地址。封面只用于房主预览，不进入媒体快照。
 2. `select_video({ candidateId, partId, revision })` 再次检查房主、房间、版本与候选。原生片需先取址，YouTube 直接采用已识别的 ID。确认上下文仍有效后才取消旧传输、清除字幕和成员文件状态，广播新的 `media_updated` 和 `user_updated`。原生片的起始地址版本为 1。两种影片都从零暂停。识别或取址失败保留原片。错误码包括 `unsupported_source`、`part_missing`、`source_unavailable` 与 `invalid_media`。
-3. 成员和房主发送 `online_ready({ revision, duration })`。原生片首帧解码后、YouTube 进入播放且取得有效时长后，提交实际时长，出错时提交 null。服务端只接受在线片的当前版本，公开 matchedRevision 和 playbackStatus，时长不广播。可播放人数和优先移交资格都要求当前片匹配且可播，成员本地暂停保留匹配。
+3. 成员和房主发送 `online_ready({ revision, duration })`。原生片首帧可解码、YouTube 进入播放后，取得有限且大于零的实际时长才上报。时长暂为零时继续等待，不记为已上报。出错时提交 null。服务端只接受在线片的当前版本，公开 matchedRevision 和 playbackStatus，时长不广播。可播放人数和优先移交资格都要求当前片匹配且可播，成员临时暂停保留匹配。
 4. `refresh_stream({ revision, version })` 只允许当前原生在线片的房间成员请求。较旧版本直接取得最新地址，当前版本合并并发解析，未来版本或已换片的请求被拒。只向请求者返回 `{ stream }`，不推进影片 revision 或播放 sequence。重连或字幕快照不会强制健康播放器换址。每个平台独立限流，同一平台的识别与选片共用每连接每分钟 12 次的限制，换址按当前房间影片每分钟最多解析 12 次。
-5. 原生片遇到网络或来源错误自动换址一次。请求超时 12 秒，收到地址后另等 15 秒加载首帧，仅有元数据仍算加载中，超时可手动重试。重新出帧五秒内再失败需手动重试。解码失败直接提示重试。自动播放被拒使用播放授权入口。房主发生错误时以 `waiting` 冻结进度，恢复后发送 `restore`。成员单端故障不改变房间播放状态。
-6. YouTube 无需换址。成员首次开启跟随后应用最新快照，等待授权或被浏览器拦截时通过 `update_follow_state` 报告 `blocked`，自行操作或倍速不受支持时报告 `local`。本机重新加载播放器后重新读取当前房间进度。房主重新载入时先恢复到暂停状态。
+5. 原生片遇到网络或来源错误自动换址一次。请求超时 12 秒，收到地址后另等 15 秒加载首帧，仅有元数据仍算加载中，超时可手动重试。重新出帧五秒内再失败需手动重试。解码失败直接提示重试。成员有声自动播放被拒后尝试静音跟随，仍被拒绝才上报 blocked。成员点播放后按最新快照追赶。房主发生错误时以 `waiting` 冻结进度，恢复后发送 `restore`。成员单端故障不改变房间播放状态。
+6. YouTube 无需换址。成员首次开启跟随后应用最新快照，等待授权或被浏览器拦截时通过 `update_follow_state` 报告 `blocked`，设备不支持房主倍速时报告 `unsupportedRate`。成员使用官方播放器暂停和恢复时沿用房间的临时暂停规则，手动跳转或调速会自动纠正。本机重新加载播放器后重新读取当前房间进度。房主重新载入时先恢复到暂停状态。
 
 ## WebRTC 文件
 

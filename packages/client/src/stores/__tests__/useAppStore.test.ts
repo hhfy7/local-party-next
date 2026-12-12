@@ -97,6 +97,7 @@ describe('房间 Socket 状态', () => {
     const snapshot = {
       revision: 2,
       sequence: 3,
+      lastSeek: { sequence: 3, timestamp: 28 },
       kind: 'seek',
       rate: 1,
       state: 'playing',

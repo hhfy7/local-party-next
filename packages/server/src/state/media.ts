@@ -27,6 +27,7 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
     room.media.playback = {
       revision,
       sequence: 0,
+      lastSeek: null,
       kind: 'restore',
       timestamp: 0,
       rate: 1,
@@ -60,10 +61,10 @@ export function updateDevice(
 }
 
 export function recordPlayback(room: RoomState, command: PlaybackCommand) {
-  if (!room.media.source || command.revision !== room.media.revision)
-    return null
+  const previous = room.media.playback
+  if (!previous || command.revision !== room.media.revision) return null
   const { revision, kind, state, capturedAt, rate } = command
-  const sequence = room.media.playback?.sequence ?? 0
+  const { sequence } = previous
   if (kind === 'heartbeat' && command.afterSequence !== sequence) return null
   const host = room.users.find(user => user.id === room.hostId)
   if (host?.playbackStatus === 'failed' && state === 'playing') return null
@@ -85,6 +86,13 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
     timestamp: Math.min(command.timestamp + advance, duration),
     sampledAt,
     sequence: sequence + 1,
+    lastSeek:
+      kind === 'seek'
+        ? {
+            sequence: sequence + 1,
+            timestamp: Math.min(command.timestamp, duration),
+          }
+        : previous.lastSeek,
   }
   room.media = { ...room.media, playback }
   room.playbackAt = performance.now()

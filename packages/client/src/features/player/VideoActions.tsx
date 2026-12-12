@@ -1,4 +1,10 @@
-import { activeShareFor, isMatched } from '@local-party/shared'
+import { useEffect, useState, type RefObject } from 'react'
+import {
+  activeShareFor,
+  canPlay,
+  isMatched,
+  type FollowState,
+} from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
@@ -6,6 +12,11 @@ import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 interface Props {
+  playback?: {
+    videoRef: RefObject<HTMLVideoElement | null>
+    followState: FollowState
+    triggerResync: () => void
+  }
   file: File | null
   canShare: boolean
   received: boolean
@@ -17,7 +28,59 @@ interface Props {
   onShare: () => void
 }
 
+// Keep permission and sound controls reachable when a mobile browser draws
+// its own video surface over the page.
+function PlaybackAction({
+  videoRef,
+  followState,
+  triggerResync,
+}: NonNullable<Props['playback']>) {
+  const [muted, setMuted] = useState(false)
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    const sound = () => setMuted(video.muted && video.volume > 0)
+    sound()
+    video.addEventListener('volumechange', sound)
+    return () => video.removeEventListener('volumechange', sound)
+  }, [videoRef])
+  if (followState === 'blocked')
+    return (
+      <Button variant="primary" onClick={triggerResync}>
+        点击播放并追赶
+      </Button>
+    )
+  if (!muted || followState !== 'following') return null
+  return (
+    <button
+      className="media-tool"
+      onClick={() => {
+        if (videoRef.current) videoRef.current.muted = false
+      }}
+    >
+      <ControlIcon name="muted" />
+      开启声音
+    </button>
+  )
+}
+
+function LoadingHelp() {
+  const [delayed, setDelayed] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setDelayed(true), 15000)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    delayed && (
+      <p role="status" className="text-attention text-xs">
+        网页还没确认影片可播放。若手机已有画面，请尝试用 Chrome 打开房间链接。
+      </p>
+    )
+  )
+}
+
 export function VideoActions({
+  playback,
   file,
   canShare,
   received,
@@ -31,6 +94,14 @@ export function VideoActions({
   const host = useAppStore(s => s.currentUser?.id === s.hostId)
   const online = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source : null,
+  )
+  const awaitingFrame = useAppStore(
+    s =>
+      s.connected &&
+      s.media.playback?.state === 'playing' &&
+      s.currentUser &&
+      s.currentUser.playbackStatus !== 'failed' &&
+      !canPlay(s.currentUser, s.media),
   )
   const target = useAppStore(
     s =>
@@ -55,7 +126,15 @@ export function VideoActions({
             ? online.provider.name + ' · ' + online.part.label
             : file && '本地视频 · ' + formatFileSize(file.size)}
         </p>
+        {!host &&
+          playback &&
+          online &&
+          awaitingFrame &&
+          playback.followState !== 'blocked' && <LoadingHelp />}
       </div>
+      {playback && (!host || playback.followState === 'blocked') && (
+        <PlaybackAction {...playback} />
+      )}
       {allowSubtitles && (
         <SubtitlePicker
           name={subtitleName}

@@ -14,6 +14,8 @@
 | 哔哩哔哩播放时试贴 YouTube | 未配置、密钥无效或配额耗尽只提示房主。原片、字幕和成员进度保留，仍可立即换分 P。 | 平台故障不应阻止其他来源选片。按来源分别限流，迟到的错误不能覆盖新预览。[服务端测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) · [过时回复测试](../../packages/client/src/features/player/__tests__/SourcePicker.test.tsx) |
 | 房主前后跳转               | 跟随成员同步定位，自己操作的成员可稍后追赶。                                     | 用户明确把“能来回跳转”作为接入条件。外层房间需要能读进度、控制播放和定位。[平台对照](../../research/multi-video-sources/youtube-douyin/README.md)                                                                                                |
 
+上表的追赶规则已取代。项目所有者确认保留临时暂停，取消成员独立观看。房主跳转只更新暂停画面，避免暂停期间突然出声。成员点播放后按当前房间进度恢复跟随。见[当前架构](../CURRENT_ARCHITECTURE.md#房间身份与媒体)。
+
 ## 哪些早期设想改了？
 
 1. **输入内容。** [初稿](../../research/frontend.md)和[第一版原型](../../research/source-picker.html)尝试支持链接或裸 BV 号。[第二版选片稿](../../research/multi-video-sources/source-picker.md)与[交互稿](../../research/multi-video-sources/source-picker.html)收敛为完整链接。正式入口从域名识别平台，去掉分享参数，按平台保留分 P 或视频 ID。裸 BV 号属于旧方案。[共享链接规则](../../packages/shared/src/videoLinks.ts)

@@ -15,7 +15,7 @@ const ENDED = 0,
   BUFFERING = 3
 const POLL_MS = 250
 type Sample = { state: number; time: number; rate: number; at: number }
-export type PlayerStatus = FollowState | 'permission' | 'unsupportedRate'
+export type PlayerStatus = FollowState | 'permission'
 
 function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
   if (previous.state === PAUSED && next.state === PAUSED)
@@ -39,7 +39,7 @@ export class YouTubePlayback {
   private host = false
   private ready = false
   private readonly clock = new PlaybackClock()
-  private readonly policy = new FollowPolicy()
+  private readonly policy = new FollowPolicy('youtube')
   private published?: PlayerStatus
   private lastSent = 0
   private bufferingSince?: number
@@ -121,10 +121,7 @@ export class YouTubePlayback {
     if (room && !room.host)
       room.socket.emit('update_follow_state', {
         revision: room.snapshot.revision,
-        status:
-          mode === 'permission' || mode === 'unsupportedRate'
-            ? this.policy.state
-            : mode,
+        status: mode === 'permission' ? 'blocked' : mode,
       })
   }
 
@@ -174,7 +171,16 @@ export class YouTubePlayback {
     // host_updated precedes the new revision on promotion. The new component
     // will adopt the position, never let a former follower publish its clock.
     if (this.host !== host || host) return
+    if (this.notice === 'unsupportedRate' && snapshot.kind === 'rate') {
+      this.notice = undefined
+      this.policy.catchUp()
+    }
     const decision = this.policy.next(snapshot)
+    if (decision === 'hold') {
+      const time = this.policy.pausedAt
+      if (time !== null) this.hold(time, snapshot.rate)
+      return
+    }
     if (decision) this.apply(snapshot, room.received, decision === 'correct')
   }
 
@@ -200,6 +206,17 @@ export class YouTubePlayback {
     this.display('blocked')
   }
 
+  private hold(time: number, rate: number) {
+    const p = this.player
+    if (p.getPlayerState() !== PAUSED) return
+    if (Math.abs(p.getCurrentTime() - time) > 0.15) p.seekTo(time, true)
+    if (
+      p.getPlaybackRate() !== rate &&
+      p.getAvailablePlaybackRates()?.includes(rate)
+    )
+      p.setPlaybackRate(rate)
+  }
+
   private apply(snapshot: PlaybackSnapshot, received: number, correct = false) {
     const p = this.player
     const now = performance.now()
@@ -223,7 +240,7 @@ export class YouTubePlayback {
       !rates.includes(snapshot.rate) &&
       (state === PLAYING || state === PAUSED)
     ) {
-      return this.detach('unsupportedRate')
+      return this.unsupportedRate()
     }
     this.display(this.policy.status(snapshot.state === 'waiting'))
     // seekTo on an unstarted/cued YouTube player implicitly plays it.
@@ -364,13 +381,15 @@ export class YouTubePlayback {
       return
     }
     if (this.policy.state === 'blocked') {
-      if (state === PLAYING && prev?.state !== PLAYING) {
-        if (snapshot.state === 'playing') this.catchUp()
-        else this.detach()
-      }
+      if (state === PLAYING && prev?.state !== PLAYING) this.catchUp()
       return
     }
-    if (this.policy.state !== 'following') return
+    const pausedAt = this.policy.pausedAt
+    if (pausedAt !== null) {
+      if (state === PLAYING) this.catchUp()
+      else this.hold(pausedAt, snapshot.rate)
+      return
+    }
     const target = this.clock.target(
       snapshot,
       room.received,
@@ -405,9 +424,15 @@ export class YouTubePlayback {
         this.pendingUntil = 0
         if (mismatch && snapshot.state === 'playing') this.blocked()
         else if (rate !== snapshot.rate) {
-          this.detach('unsupportedRate')
-        } else if (mismatch || state === PAUSED) this.detach()
+          this.unsupportedRate()
+        } else if (mismatch || state === PAUSED)
+          this.apply(snapshot, room.received)
       }
+      return
+    }
+    if (state === PAUSED && snapshot.state === 'playing') {
+      this.policy.pause(time)
+      this.display('paused')
       return
     }
     if (
@@ -417,12 +442,14 @@ export class YouTubePlayback {
         jumped(prev, current, buffered) &&
         Math.abs(time - target) > (state === PAUSED ? 0.15 : 0.65))
     )
-      this.detach()
+      this.apply(snapshot, room.received)
   }
 
-  private detach(notice?: 'unsupportedRate') {
-    this.notice = notice
-    this.policy.detach()
-    this.display(notice ?? this.policy.state)
+  private unsupportedRate() {
+    this.notice = 'unsupportedRate'
+    this.pendingUntil = 0
+    this.policy.block()
+    this.player.pauseVideo()
+    this.display(this.notice)
   }
 }

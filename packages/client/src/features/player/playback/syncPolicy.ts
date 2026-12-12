@@ -55,19 +55,26 @@ export function correction(
   }
 }
 
-// User intent survives disconnection and buffering. Only an explicit catch-up
-// or selecting another source cancels independent playback.
+// A temporary pause freezes the frame, not the room clock. Only a new
+// host seek moves that frame, even if its first delivery is on reconnect.
 export class FollowPolicy {
   private revision = -1
   private sequence = -1
-  private intent: 'following' | 'local' | 'blocked' = 'following'
+  private lastSeekSequence = 0
+  private intent: 'following' | 'blocked' | { pausedAt: number } = 'following'
+
+  constructor(private readonly player: 'native' | 'youtube') {}
 
   get state() {
-    return this.intent
+    return typeof this.intent === 'object' ? 'paused' : this.intent
   }
 
-  detach() {
-    this.intent = 'local'
+  get pausedAt() {
+    return typeof this.intent === 'object' ? this.intent.pausedAt : null
+  }
+
+  pause(pausedAt: number) {
+    this.intent = { pausedAt }
   }
   block() {
     this.intent = 'blocked'
@@ -81,19 +88,38 @@ export class FollowPolicy {
   }
 
   status(waiting: boolean) {
-    return this.intent === 'following' && waiting ? 'waiting' : this.intent
+    return this.state === 'following' && waiting ? 'waiting' : this.state
   }
 
   next(snapshot: PlaybackSnapshot) {
     if (snapshot.revision < this.revision) return null
     if (this.revision !== snapshot.revision) {
+      if (this.state === 'paused') this.catchUp()
       this.revision = snapshot.revision
+      this.lastSeekSequence = 0
       this.resetCursor()
     }
     if (snapshot.sequence <= this.sequence) return null
     const initial = this.sequence < 0
     this.sequence = snapshot.sequence
-    if (this.intent !== 'following') return null
+    const { lastSeek } = snapshot
+    const jumped = lastSeek && lastSeek.sequence > this.lastSeekSequence
+    if (jumped) this.lastSeekSequence = lastSeek.sequence
+    if (this.state === 'paused') {
+      if (jumped) this.pause(lastSeek.timestamp)
+      return 'hold'
+    }
+    if (this.state === 'blocked') {
+      // Only the viewer can grant initial YouTube playback permission.
+      if (
+        this.player === 'youtube' ||
+        (!jumped && snapshot.state === 'playing')
+      )
+        return null
+      this.catchUp()
+      return 'apply'
+    }
+    if (jumped) return 'apply'
     return !initial &&
       snapshot.state === 'playing' &&
       (snapshot.kind === 'heartbeat' || snapshot.kind === 'rate')
