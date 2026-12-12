@@ -6,7 +6,8 @@ import type {
   Reply,
   VideoCandidate,
 } from '@local-party/shared'
-import { parseBilibili } from '../../sources/bilibili'
+import { parseVideoLink } from '@local-party/shared/videoLinks'
+import { identifyVideo } from '../../sources/registry'
 import { registerSourceHandlers } from '../../socket/handlers/sourceHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
@@ -74,9 +75,16 @@ function setup() {
       shareLink,
     )
     if (!result.success) throw new Error(result.error)
-    expect(result.candidate).toMatchObject({
+    expect(result.candidate).toEqual({
+      candidateId: expect.any(String),
+      provider: { id: 'bilibili', name: '哔哩哔哩' },
       title: '短片',
+      partLabel: '分 P',
       selectedPartId: 'p1',
+      parts: [
+        { id: 'p1', label: 'P1 · 开场', durationSeconds: 45 },
+        { id: 'p2', label: 'P2 · 结束', durationSeconds: 21 },
+      ],
     })
     return {
       candidateId: result.candidate.candidateId,
@@ -95,13 +103,26 @@ afterEach(() => {
 })
 
 describe('哔哩哔哩输入边界', () => {
-  it.each([shareLink, link + '/', link])('从 %s 识别同一影片', input => {
-    expect(parseBilibili(input)).toEqual({ bvid: id, page: 1 })
+  it.each([shareLink, link + '/', link])('从 %s 识别同一影片', async input => {
+    setup()
+    expect(await identifyVideo(input)).toMatchObject({
+      provider: { id: 'bilibili' },
+      videoId: id,
+      selectedPartId: 'p1',
+    })
   })
-  it('保留手机链接中的分 P，忽略其他参数和两侧空格', () => {
-    expect(
-      parseBilibili(' https://m.bilibili.com/video/' + id + '/?p=2&x=1 '),
-    ).toEqual({ bvid: id, page: 2 })
+  it('客户端与服务端共用链接规则，保留第一个分 P，清除分享参数和片段', async () => {
+    setup()
+    const url = 'https://m.bilibili.com/video/' + id + '/'
+    const parsed = parseVideoLink(
+      ' ' + url + '?x=1&p=2&p=1&vd_source=example#t=1 ',
+    )
+    if (!parsed.success) throw new Error(parsed.error)
+    expect(parsed.url.href).toBe(url + '?p=2')
+    expect(await identifyVideo(parsed.url.href)).toMatchObject({
+      videoId: id,
+      selectedPartId: 'p2',
+    })
   })
   it.each([
     id,
@@ -112,8 +133,23 @@ describe('哔哩哔哩输入边界', () => {
     'https://www.bilibili.com/video/' + id + '?p=-2',
     'file:///video/' + id,
     'https://bilibili.com/video/' + id + '?p=1.5',
-  ])('拒绝 %s', input => {
-    expect(() => parseBilibili(input)).toThrow()
+    'https://www.bilibili.com:8080/video/' + id,
+    link + '?p=',
+  ])('拒绝 %s，不访问平台', async input => {
+    const { owner, fetch } = setup()
+    expect(await owner.request('identify_video', input)).toMatchObject({
+      success: false,
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('不信任绕过客户端提交的非字符串和超长输入', async () => {
+    const { owner, fetch } = setup()
+    for (const input of [undefined, {}, link + '?x=' + 'a'.repeat(2048)]) {
+      expect(await owner.request('identify_video', input)).toMatchObject({
+        code: 'invalid_input',
+      })
+    }
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
 

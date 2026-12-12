@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatDuration, type VideoCandidate } from '@local-party/shared'
+import {
+  MAX_VIDEO_LINK_LENGTH,
+  parseVideoLink,
+  videoLinkLabel,
+} from '@local-party/shared/videoLinks'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
 import { useAppStore } from '@/stores/useAppStore'
@@ -9,22 +14,6 @@ interface Props {
   onClose?: () => void
   cachedFileHandle?: FileSystemFileHandle | null
   onRestore?: () => void
-}
-
-// Keep share identifiers out of room requests. Only p selects a video part.
-function videoLink(input: string) {
-  try {
-    const link = new URL(input.trim())
-    if (!/^https?:$/.test(link.protocol) || link.username || link.password)
-      return null
-    const part = link.searchParams.get('p')
-    link.hash = ''
-    link.search = ''
-    if (part !== null) link.searchParams.set('p', part)
-    return link.href
-  } catch {
-    return null
-  }
 }
 
 export function SourcePicker({
@@ -63,8 +52,8 @@ export function SourcePicker({
 
   async function identify() {
     if (!socket?.connected || !input.trim() || pending) return
-    const link = videoLink(input)
-    if (!link) return setError('请粘贴完整的哔哩哔哩视频链接')
+    const link = parseVideoLink(input)
+    if (!link.success) return setError(link.error)
     const id = ++request.current
     setError('')
     setCandidate(undefined)
@@ -72,7 +61,7 @@ export function SourcePicker({
     try {
       const result = await socket
         .timeout(12000)
-        .emitWithAck('identify_video', link)
+        .emitWithAck('identify_video', link.url.href)
       if (id !== request.current) return
       if (!result.success) return setError(result.error)
       setCandidate(result.candidate)
@@ -123,9 +112,9 @@ export function SourcePicker({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder="粘贴哔哩哔哩视频链接"
-          aria-label="哔哩哔哩视频链接"
-          maxLength={2048}
+          placeholder={'粘贴' + videoLinkLabel}
+          aria-label={videoLinkLabel}
+          maxLength={MAX_VIDEO_LINK_LENGTH}
           value={input}
           disabled={confirming}
           onChange={event => edit(event.currentTarget.value)}
@@ -162,7 +151,7 @@ export function SourcePicker({
             </h3>
             {candidate.parts.length > 1 && (
               <select
-                aria-label="选择分 P"
+                aria-label={'选择' + candidate.partLabel}
                 className={fieldClass}
                 value={partId}
                 disabled={confirming}

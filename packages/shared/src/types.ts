@@ -103,6 +103,7 @@ export interface VideoCandidate {
   candidateId: string
   provider: { id: string; name: string }
   title: string
+  partLabel: string
   parts: VideoPart[]
   selectedPartId: string
 }
@@ -172,6 +173,20 @@ export interface RoomMedia {
   source: MediaSource | null
   playback: PlaybackSnapshot | null
   subtitle: Subtitle | null
+}
+
+// Scoped to one room. A new address or title never changes the playback session.
+// An array encoding avoids separator collisions between platform-defined IDs.
+export function onlineSessionKey(media: RoomMedia) {
+  const source = media.source
+  return source?.kind === 'online'
+    ? JSON.stringify([
+        media.revision,
+        source.provider.id,
+        source.videoId,
+        source.part.id,
+      ])
+    : null
 }
 
 export function emptyMedia(revision = 0): RoomMedia {

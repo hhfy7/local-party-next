@@ -6,7 +6,8 @@ import type {
   ServerToClientEvents,
   StreamAddress,
 } from '@local-party/shared'
-import { identifyVideo, SourceError } from '../../sources/bilibili'
+import { identifyVideo } from '../../sources/registry'
+import { SourceError, type IdentifiedVideo } from '../../sources/types'
 import { roomStore } from '../../state/roomStore'
 import type { RoomState } from '../../state/RoomState'
 import { resetMedia } from '../../state/media'
@@ -51,7 +52,7 @@ interface Candidate {
   room: RoomState
   revision: number
   expires: number
-  video: Awaited<ReturnType<typeof identifyVideo>>
+  video: IdentifiedVideo
 }
 
 export function registerSourceHandlers(
@@ -68,12 +69,6 @@ export function registerSourceHandlers(
     if (typeof reply !== 'function') return
     const room = currentRoom()
     if (!room || room.hostId !== socket.id) return reply(forbidden)
-    if (typeof input !== 'string' || !input.trim() || input.length > 2048)
-      return reply({
-        success: false,
-        code: 'invalid_input',
-        error: '请粘贴完整的哔哩哔哩视频链接',
-      })
     if (selecting || !allow(attempts)) return reply(busy)
     const generation = ++request
     const revision = room.media.revision
@@ -96,7 +91,14 @@ export function registerSourceHandlers(
       }
       reply({
         success: true,
-        candidate: { candidateId: candidate.id, ...video.info },
+        candidate: {
+          candidateId: candidate.id,
+          provider: video.provider,
+          title: video.title,
+          partLabel: video.partLabel,
+          selectedPartId: video.selectedPartId,
+          parts: video.parts.map(item => item.part),
+        },
       })
     } catch (error) {
       reply(failure(error))
@@ -117,19 +119,18 @@ export function registerSourceHandlers(
       choice.revision !== room.media.revision
     )
       return reply(stale)
-    const { info, videoId, streams } = choice.video
-    const part = info.parts.find(p => p.id === data.partId)
-    const getUrl = streams.get(data.partId)
-    if (!part || !getUrl)
+    const { provider, title, videoId, parts } = choice.video
+    const selected = parts.find(item => item.part.id === data.partId)
+    if (!selected)
       return reply({
         success: false,
         code: 'part_missing',
-        error: '请重新选择分 P',
+        error: '请重新选择分集',
       })
     if (selecting || !allow(attempts)) return reply(busy)
     selecting = true
     try {
-      const url = await getUrl()
+      const url = await selected.resolve()
       if (
         currentRoom() !== room ||
         room.hostId !== socket.id ||
@@ -142,13 +143,13 @@ export function registerSourceHandlers(
       invalidateTransfers(io, room.id)
       resetMedia(room, {
         kind: 'online',
-        provider: info.provider,
+        provider,
         videoId,
-        title: info.title,
-        part,
+        title,
+        part: selected.part,
         stream: { version: 1, url },
       })
-      room.stream = { resolve: getUrl, attempts: [] }
+      room.stream = { resolve: selected.resolve, attempts: [] }
       io.to(room.id).emit('media_updated', room.media)
       for (const user of room.users) io.to(room.id).emit('user_updated', user)
       reply({ success: true })

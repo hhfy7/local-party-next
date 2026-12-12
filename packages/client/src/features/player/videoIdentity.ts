@@ -2,7 +2,7 @@ import {
   roomFile,
   sameFile,
   type FileIdentity,
-  type MediaSource,
+  onlineSessionKey,
   type RoomMedia,
 } from '@local-party/shared'
 
@@ -52,8 +52,32 @@ export function readVideoIdentity(
   })
 }
 
-export function matchesRoomVideo(source: MediaSource | null, media: RoomMedia) {
-  return source?.kind === 'online'
-    ? source === media.source
-    : sameFile(source?.file ?? null, roomFile(media))
+export type OnlineSession = {
+  kind: 'online'
+  key: string
+  initialStreamVersion: number
+}
+export type PlaybackIdentity =
+  OnlineSession | { kind: 'file'; file: FileIdentity }
+
+export function playbackIdentity(
+  media: RoomMedia,
+  file: FileIdentity | null,
+): PlaybackIdentity | null {
+  if (media.source?.kind === 'online')
+    return {
+      kind: 'online',
+      key: onlineSessionKey(media)!,
+      initialStreamVersion: media.source.stream.version,
+    }
+  return file && { kind: 'file', file }
+}
+
+export function matchesRoomVideo(
+  identity: PlaybackIdentity | null,
+  media: RoomMedia,
+) {
+  return identity?.kind === 'online'
+    ? identity.key === onlineSessionKey(media)
+    : sameFile(identity?.file ?? null, roomFile(media))
 }

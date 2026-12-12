@@ -5,6 +5,7 @@ import type {
   OnlineVideo,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
+import { playbackIdentity } from '../videoIdentity'
 import { PlaybackController } from './PlaybackController'
 import { correction, targetTime } from './syncPolicy'
 
@@ -97,7 +98,7 @@ function setup(
   const streamStatus = vi.fn()
   controller = new PlaybackController(
     video as unknown as HTMLVideoElement,
-    source ?? { kind: 'file', file },
+    playbackIdentity(useAppStore.getState().media, file)!,
     useAppStore.getState().socket!,
     manual,
     streamStatus,
@@ -286,11 +287,32 @@ describe('播放快照和媒体控制', () => {
       expect.objectContaining({ kind: 'restore', timestamp: 22 }),
     )
   })
+  it('成员主动脱离后重连，保留个人倍速与进度', () => {
+    const { video, socket, manual, update } = setup()
+    video.currentTime = 32
+    video.playbackRate = 1.5
+    video.dispatchEvent(new Event('ratechange'))
+    useAppStore.setState({ connected: false })
+    socket.id = 'reconnected'
+    useAppStore.setState({
+      connected: true,
+      currentUser: { ...self, id: socket.id },
+    })
+    update(snapshot(2, 'play', 70, false))
+    expect(video).toMatchObject({
+      currentTime: 32,
+      playbackRate: 1.5,
+      paused: true,
+    })
+    expect(manual).toHaveBeenLastCalledWith('local')
+  })
   it('接任房主时等待新媒体版本再发布本地播放状态', () => {
     const { video, socket } = setup()
     video.currentTime = 29
     socket.emit.mockClear()
     useAppStore.setState({ hostId: self.id })
+    video.dispatchEvent(new Event('ratechange'))
+    video.dispatchEvent(new Event('seeking'))
     expect(socket.emit).not.toHaveBeenCalledWith(
       'playback_command',
       expect.anything(),
@@ -411,6 +433,71 @@ describe('在线影片换址', () => {
     success: true,
     stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
   }
+  it('同一次播放收到全新的快照对象，继续跟随并接受在途换址结果', async () => {
+    const { video, socket, manual } = setup(false, online)
+    const refreshed = structuredClone(online)
+    refreshed.title = '标题更新'
+    refreshed.stream = { version: 2, url: 'https://test.bilivideo.com/b.mp4' }
+    const media = useAppStore.getState().media
+    useAppStore.setState({
+      media: {
+        ...media,
+        source: refreshed,
+        playback: snapshot(1, 'seek', 20, true),
+      },
+    })
+    expect(video.currentTime).toBe(20)
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    useAppStore.setState({
+      media: {
+        ...media,
+        source: structuredClone(refreshed),
+        playback: snapshot(2, 'seek', 40, true),
+      },
+    })
+    await Promise.resolve()
+    expect(video.src).toBe(replacement.stream.url)
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(40)
+    expect(manual).toHaveBeenLastCalledWith('following')
+  })
+
+  it.each([
+    ['新版本重放原片', 2, online],
+    [
+      '改平台',
+      1,
+      { ...online, provider: { ...online.provider, id: 'another' } },
+    ],
+    ['改视频', 1, { ...online, videoId: 'another' }],
+    ['改分集', 1, { ...online, part: { ...online.part, id: 'p3' } }],
+  ] as const)(
+    '%s 后忽略旧播放器的所有迟到事件',
+    async (_, revision, source) => {
+      const { video, socket, streamStatus } = setup(true, online)
+      socket.emitWithAck.mockResolvedValueOnce(replacement)
+      video.dispatchEvent(new Event('error'))
+      socket.emit.mockClear()
+      streamStatus.mockClear()
+      useAppStore.setState({
+        media: {
+          source,
+          revision,
+          subtitle: null,
+          playback: snapshot(1, 'seek', 28, true, revision),
+        },
+      })
+      await Promise.resolve()
+      video.readyState = 2
+      video.dispatchEvent(new Event('loadeddata'))
+      video.dispatchEvent(new Event('seeking'))
+      expect(video.src).toBe('')
+      expect(streamStatus).not.toHaveBeenCalled()
+      expect(socket.emit).not.toHaveBeenCalled()
+    },
+  )
+
   it('首帧才报告就绪，换址期间隔离原生事件，成员按最近一次命令定位', async () => {
     const { video, socket, update, manual, streamStatus } = setup(false, online)
     expect(socket.emit).not.toHaveBeenCalledWith(

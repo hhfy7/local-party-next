@@ -2,15 +2,19 @@ import type { Socket } from 'socket.io-client'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-  MediaSource,
   FollowState,
   PlaybackCommand,
   PlaybackSnapshot,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import { matchesRoomVideo } from '@/features/player/videoIdentity'
+import {
+  matchesRoomVideo,
+  type PlaybackIdentity,
+} from '@/features/player/videoIdentity'
 import { StreamRecovery, type StreamStatus } from './StreamRecovery'
-import { correction, targetTime } from './syncPolicy'
+import { targetTime, type PlaybackPosition } from './syncPolicy'
+import { FollowerPlayback } from './FollowerPlayback'
+import { HostPlayback, type SessionChange } from './HostPlayback'
 
 type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 const HEARTBEAT_MS = 2000
@@ -20,43 +24,35 @@ const NATIVE_PAUSE_GRACE_MS = 80
 export class PlaybackController {
   private disposed = false
   private sessionKey = ''
-  private host = false
-  private lastRevision = -1
-  private lastSequence = -1
+  private isHost = false
+  private readonly host: HostPlayback
+  private readonly follower: FollowerPlayback
   private lastDuration = -1
   private latencyMs = 0
   private latencySampled = false
   private publishedFollow: FollowState | null = null
-  private detached = false
-  private blocked = false
   private waiting = false
-  private remoteSeek: number | null = null
-  private remotePauseEvents = 0
-  private appliedRate = 1
-  private remotePlayEvents = 0
-  private playRequest = 0
   private latencyTimer?: ReturnType<typeof setInterval>
   private seekWaitTimer?: ReturnType<typeof setTimeout>
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
-  private adoptRevision: number | null = null
-  private promotion = false
-  private restoration: { seek: boolean; play: boolean; pause: boolean } | null =
-    null
-
   private stream?: StreamRecovery
-  private resume: { timestamp: number; rate: number; playing: boolean } | null =
-    null
+  private resume: PlaybackPosition | null = null
   private playIntent: boolean | null = null
 
   constructor(
     private video: HTMLVideoElement,
-    private identity: MediaSource,
+    private identity: PlaybackIdentity,
     private socket: RoomSocket,
     private onFollowState: (value: FollowState) => void,
     onStreamStatus: (value: StreamStatus) => void,
   ) {
+    this.host = new HostPlayback(video, () => {
+      this.send('restore')
+      this.publishFollowState()
+    })
+    this.follower = new FollowerPlayback(video, this.publishFollowState)
     if (identity.kind === 'online')
       this.stream = new StreamRecovery(video, identity, socket, onStreamStatus)
   }
@@ -99,6 +95,8 @@ export class PlaybackController {
 
   dispose() {
     this.disposed = true
+    this.host.cancel()
+    this.follower.resetSource()
     this.stream?.dispose()
     this.unsubscribe?.()
     this.clearSeekWait()
@@ -132,7 +130,7 @@ export class PlaybackController {
       this.disposed ||
       !this.joined() ||
       state.hostId !== this.socket.id ||
-      this.restoration ||
+      this.host.pending ||
       this.stream?.suspended ||
       !matchesRoomVideo(this.identity, state.media) ||
       !Number.isFinite(this.video.currentTime)
@@ -184,129 +182,51 @@ export class PlaybackController {
       this.publishFollowState()
       return
     }
-    const state = useAppStore.getState()
-    const { media } = state
-    if (this.stream && !matchesRoomVideo(this.identity, media)) return
+    const { media, hostId } = useAppStore.getState()
+    const matches = matchesRoomVideo(this.identity, media)
+    if (this.stream && !matches) return
     this.stream?.ready()
-    const host = state.hostId === this.socket.id
-    const sessionKey = `${this.socket.id}:${host}`
-    const newSession = sessionKey !== this.sessionKey
-    const first = !this.sessionKey
-    const promoted = !first && !this.host && host
-    if (newSession) {
-      this.playRequest++
-      this.sessionKey = sessionKey
-      this.host = host
-      this.lastSequence = -1
-      this.publishedFollow = null
-      this.latencySampled = false
-      this.restoration = null
-      if (!host) this.setRemoteRate(1)
-      this.measureLatency()
-    }
+    const change = this.updateSession(hostId === this.socket.id)
     if (this.resume && media.playback) {
       const saved = this.resume
       this.resume = null
       this.waiting = false
-      this.lastSequence = -1
-      if (host && !promoted) {
-        this.adoptRevision = null
-        this.restoreHost(
-          {
-            ...media.playback,
-            timestamp: saved.timestamp,
-            rate: saved.rate,
-            state: saved.playing ? 'playing' : 'paused',
-          },
-          saved.timestamp,
-        )
-        return
-      }
-      if (this.detached && !host) {
-        this.setRemoteRate(saved.rate)
-        this.seekRemote(saved.timestamp)
-        if (saved.playing) void this.video.play().catch(this.publishFollowState)
-        this.publishFollowState()
-        return
+      if (this.isHost && change !== 'promotion') return this.host.restore(saved)
+      if (!this.isHost && this.follower.state === 'local') {
+        this.follower.resumeLocal(saved)
+        return this.publishFollowState()
       }
     }
-    const matches = matchesRoomVideo(this.identity, media)
-    if (newSession || this.lastDuration !== this.video.duration) {
+    if (change || this.lastDuration !== this.video.duration) {
       this.lastDuration = this.video.duration
-      // Initial host selection restores a matching room snapshot; a different film starts at zero.
-      // Rejoining with an already mounted video adopts its actual local state.
-      if (host && newSession) {
-        if (first && matches && media.playback) this.restoreHost(media.playback)
-        else if (first) {
-          this.video.pause()
-          if (this.video.currentTime !== 0) this.video.currentTime = 0
-        } else {
-          this.adoptRevision = media.revision + (promoted ? 1 : 0)
-          this.promotion = promoted
-        }
-      }
-      if (!promoted && this.identity.kind === 'file')
+      if (change !== 'promotion' && this.identity.kind === 'file')
         this.socket.emit('update_media', {
           file: this.identity.file,
           duration: this.video.duration,
         })
     }
-    if (host) {
-      if (
-        this.adoptRevision !== null &&
-        matches &&
-        media.revision >= this.adoptRevision
-      ) {
-        this.adoptRevision = null
-        if (this.promotion && media.playback) this.restoreHost(media.playback)
-        else this.send('restore')
-        this.promotion = false
-      }
-      this.publishFollowState()
-      return
-    }
-    const changed = this.lastRevision !== media.revision
-    this.lastRevision = media.revision
-    if (changed) this.lastSequence = -1
-    if (!matches) {
-      this.setRemoteRate(1)
-      if (media.source || (changed && media.revision > 0)) this.pauseRemote()
-      this.detached = false
-      this.blocked = false
-      this.publishFollowState()
-      return
-    }
-    const snapshot = media.playback
-    if (!snapshot || snapshot.sequence <= this.lastSequence) return
-    const initial = newSession || changed || this.lastSequence < 0
-    this.lastSequence = snapshot.sequence
-    if (this.detached || this.blocked) {
-      this.publishFollowState()
-      return
-    }
-    if (
-      !initial &&
-      ['heartbeat', 'rate'].includes(snapshot.kind) &&
-      snapshot.state === 'playing' &&
-      !this.video.paused
-    ) {
-      // Let the decoder land on the requested frame before correcting drift.
-      if (this.video.seeking) {
-        this.setRemoteRate(snapshot.rate)
-        this.publishFollowState()
-        return
-      }
-      const change = correction(
-        this.video.currentTime,
-        this.target(snapshot),
-        snapshot.rate,
-      )
-      if (change.type === 'seek') {
-        this.setRemoteRate(snapshot.rate)
-        this.seekRemote(change.time)
-      } else this.setRemoteRate(change.rate)
-    } else this.apply(snapshot)
+    const target = media.playback ? this.target(media.playback) : 0
+    if (this.isHost) this.host.sync(media, matches, target, change)
+    else this.follower.sync(media, matches, target)
     this.publishFollowState()
+  }
+
+  private updateSession(host: boolean): SessionChange {
+    const key = `${this.socket.id}:${host}`
+    if (key === this.sessionKey) return null
+    const change = !this.sessionKey
+      ? 'initial'
+      : !this.isHost && host
+        ? 'promotion'
+        : 'reconnect'
+    this.sessionKey = key
+    this.isHost = host
+    this.publishedFollow = null
+    this.latencySampled = false
+    this.host.cancel()
+    this.follower.invalidate()
+    this.measureLatency()
+    return change
   }
 
   private target(snapshot: PlaybackSnapshot) {
@@ -319,75 +239,6 @@ export class PlaybackController {
     )
   }
 
-  private apply(snapshot: PlaybackSnapshot) {
-    const video = this.video
-    const target = this.target(snapshot)
-    this.setRemoteRate(snapshot.rate)
-    if (Math.abs(video.currentTime - target) > 0.15) this.seekRemote(target)
-    if (snapshot.state !== 'playing') this.pauseRemote()
-    else if (video.paused) {
-      const request = ++this.playRequest
-      this.remotePlayEvents++
-      void video.play().then(this.publishFollowState, (error: unknown) => {
-        if (
-          this.disposed ||
-          this.host ||
-          request !== this.playRequest ||
-          this.video.error
-        )
-          return
-        // A source can fail before the browser dispatches its media error.
-        if (
-          !(error instanceof DOMException) ||
-          error.name !== 'NotAllowedError'
-        )
-          return
-        this.blocked = true
-        this.publishFollowState()
-      })
-      // A policy rejection never changes paused or queues a native play event.
-      if (video.paused) this.remotePlayEvents--
-    }
-  }
-
-  private restoreHost(
-    snapshot: PlaybackSnapshot,
-    target = this.target(snapshot),
-  ) {
-    const video = this.video
-    video.playbackRate = snapshot.rate
-    const flags = {
-      seek: Math.abs(video.currentTime - target) > 0.15,
-      play: snapshot.state === 'playing' && video.paused,
-      pause: snapshot.state !== 'playing' && !video.paused,
-    }
-    this.restoration = flags
-    if (flags.seek) video.currentTime = target
-    if (flags.pause) video.pause()
-    if (flags.play)
-      void video.play().then(
-        () => this.finishPlay(flags),
-        error => {
-          if (this.restoration === flags && error?.name === 'NotAllowedError')
-            this.blocked = true
-          this.finishPlay(flags)
-        },
-      )
-    this.finishRestore()
-  }
-  private finishPlay(flags: NonNullable<PlaybackController['restoration']>) {
-    if (this.restoration !== flags || this.disposed) return
-    flags.play = false
-    this.finishRestore()
-  }
-  private finishRestore() {
-    const flags = this.restoration
-    if (!flags || flags.seek || flags.play || flags.pause) return
-    this.restoration = null
-    this.send('restore')
-    this.publishFollowState()
-  }
-
   resync = () => {
     if (this.disposed || !this.joined() || this.stream?.suspended) return
     const { media, hostId } = useAppStore.getState()
@@ -397,9 +248,7 @@ export class PlaybackController {
         .play()
         .then(this.publishFollowState, this.publishFollowState)
     else {
-      this.detached = false
-      this.blocked = false
-      this.apply(media.playback)
+      this.follower.catchUp(media.playback, this.target(media.playback))
       this.publishFollowState()
     }
   }
@@ -407,49 +256,37 @@ export class PlaybackController {
   private publishFollowState = () => {
     if (this.disposed) return
     const state = useAppStore.getState()
+    const matches = matchesRoomVideo(this.identity, state.media)
+    if (this.stream && !matches) return
+    const mode = this.isHost ? this.host.state : this.follower.state
     const follow: FollowState = !this.joined()
       ? 'offline'
-      : !matchesRoomVideo(this.identity, state.media)
+      : !matches
         ? 'unmatched'
-        : this.detached
-          ? 'local'
-          : this.blocked
-            ? 'blocked'
-            : this.waiting || state.media.playback?.state === 'waiting'
-              ? 'waiting'
-              : 'following'
+        : mode === 'following' &&
+            (this.waiting || state.media.playback?.state === 'waiting')
+          ? 'waiting'
+          : mode
     this.onFollowState(follow)
-    if (!this.host && this.joined() && this.publishedFollow !== follow) {
+    if (!this.isHost && this.joined() && this.publishedFollow !== follow) {
       this.publishedFollow = follow
       this.socket.emit('update_follow_state', follow)
     }
   }
-  private seekRemote(time: number) {
-    this.remoteSeek = time
-    this.video.currentTime = time
-  }
-  private pauseRemote() {
-    this.playRequest++
-    if (!this.video.paused) {
-      this.remotePauseEvents++
-      this.video.pause()
-    }
-  }
-  private setRemoteRate(rate: number) {
-    this.appliedRate = rate
-    this.video.playbackRate = rate
-  }
+
   private onRate = () => {
-    if (this.host) this.send('rate')
-    else if (Math.abs(this.video.playbackRate - this.appliedRate) > 0.0001) {
-      this.detached = true
+    if (this.isHost) this.send('rate')
+    else {
+      this.follower.onRateChange()
       this.publishFollowState()
     }
   }
+
   private clearSeekWait() {
     clearTimeout(this.seekWaitTimer)
     this.seekWaitTimer = undefined
   }
+
   private watchSeekData() {
     if (this.seekWaitTimer !== undefined || this.video.paused || this.waiting)
       return
@@ -460,82 +297,82 @@ export class PlaybackController {
       if (!this.video.paused && this.video.readyState < 3) this.reportWaiting()
     }, HEARTBEAT_MS)
   }
+
   private onWaiting = () => {
     if (this.video.paused || this.video.readyState >= 3) return
     if (this.video.seeking || this.seekWaitTimer !== undefined)
       this.watchSeekData()
     else this.reportWaiting()
   }
+
   private reportWaiting() {
     this.waiting = true
-    if (this.host) this.send('waiting')
+    if (this.isHost) this.send('waiting')
     else this.publishFollowState()
   }
+
   private onPlaying = () => {
     this.clearSeekWait()
     this.waiting = false
-    if (this.host) this.send('heartbeat')
+    if (this.isHost) this.send('heartbeat')
     else this.publishFollowState()
   }
+
   private onEnded = () => {
-    if (this.host) this.send('ended')
+    if (this.isHost) this.send('ended')
   }
+
   private onPlay = () => {
     clearTimeout(this.pauseTimer)
     this.playIntent = true
-    if (this.host) this.blocked = false
-    if (this.remotePlayEvents > 0) this.remotePlayEvents--
-    else if (!this.host) this.detached = true
+    if (this.isHost) {
+      this.host.onPlay()
+      this.send('play')
+    } else this.follower.onPlay()
     this.publishFollowState()
-    if (!this.restoration) this.send('play')
   }
+
   private onPause = () => {
     this.clearSeekWait()
     this.waiting = false
     this.playIntent = false
-    if (this.remotePauseEvents > 0) this.remotePauseEvents--
-    else if (!this.host && !this.video.ended) this.detached = true
-    this.publishFollowState()
-    if (this.restoration) {
-      this.restoration.pause = false
-      this.finishRestore()
-      return
+    if (!this.isHost) {
+      this.follower.onPause()
+      return this.publishFollowState()
     }
+    this.publishFollowState()
+    if (this.host.pending) return this.host.onPause()
     clearTimeout(this.pauseTimer)
     this.pauseTimer = setTimeout(() => {
       if (this.video.paused && !this.video.ended) this.send('pause')
     }, NATIVE_PAUSE_GRACE_MS)
   }
+
   private onSeeking = () => {
     clearTimeout(this.pauseTimer)
     this.clearSeekWait()
     this.waiting = false
-    if (this.host) this.send('seek')
-    this.watchSeekData()
-    if (
-      !this.host &&
-      (this.remoteSeek === null ||
-        Math.abs(this.video.currentTime - this.remoteSeek) > 0.05)
-    ) {
-      this.detached = true
+    if (this.isHost) this.send('seek')
+    else {
+      this.follower.onSeeking()
       this.publishFollowState()
     }
+    this.watchSeekData()
   }
+
   private onSeeked = () => {
     if (this.video.paused || this.video.readyState >= 3) {
       this.clearSeekWait()
       this.waiting = false
     } else this.watchSeekData()
-    if (this.restoration) {
-      this.restoration.seek = false
-      this.finishRestore()
-    }
-    this.remoteSeek = null
+    if (this.isHost) this.host.onSeeked()
+    else this.follower.onSeeked()
     this.publishFollowState()
   }
+
   private onError = () => {
     this.clearSeekWait()
-    this.restoration = null
+    this.host.cancel()
     clearTimeout(this.pauseTimer)
     if (!this.stream) return
     const { media, hostId } = useAppStore.getState()
@@ -561,15 +398,14 @@ export class PlaybackController {
           rate: this.resume.rate,
         })
     }
-    this.playRequest++
-    this.remotePauseEvents = this.remotePlayEvents = 0
-    this.remoteSeek = null
+    this.follower.resetSource()
     this.stream.failed()
   }
+
   private onVisibility = () => {
     if (document.visibilityState === 'visible') {
-      if (this.host) this.send('heartbeat')
-      else if (!this.detached && !this.blocked) this.resync()
+      if (this.isHost) this.send('heartbeat')
+      else if (this.follower.state === 'following') this.resync()
     }
   }
 

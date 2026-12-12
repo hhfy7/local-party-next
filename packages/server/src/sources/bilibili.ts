@@ -1,32 +1,6 @@
-import type { Failure, VideoCandidate } from '@local-party/shared'
+import { SourceError, type VideoDetails } from './types'
 
-export class SourceError extends Error {
-  constructor(
-    readonly code: Failure['code'],
-    message: string,
-  ) {
-    super(message)
-  }
-}
-
-const domains = new Set(['www.bilibili.com', 'bilibili.com', 'm.bilibili.com'])
-
-export function parseBilibili(input: string) {
-  const link = URL.parse(input.trim())
-  if (!link)
-    throw new SourceError('invalid_input', '请粘贴完整的哔哩哔哩视频链接')
-  if (
-    !/^https?:$/.test(link.protocol) ||
-    link.port ||
-    link.username ||
-    link.password ||
-    !domains.has(link.hostname)
-  ) {
-    throw new SourceError(
-      'unsupported_source',
-      '暂不支持这个来源，请使用哔哩哔哩视频详情页链接',
-    )
-  }
+function parseBilibili(link: URL) {
   const id = link.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/)?.[1]
   if (!id)
     throw new SourceError('invalid_input', '请粘贴哔哩哔哩视频详情页链接')
@@ -101,8 +75,8 @@ interface View {
   rights?: { pay?: number; is_stein_gate?: number }
 }
 
-export async function identifyVideo(input: string) {
-  const { bvid, page } = parseBilibili(input)
+export async function identifyBilibili(link: URL): Promise<VideoDetails> {
+  const { bvid, page } = parseBilibili(link)
   const { title, aid, pages, rights } = await api<View>('web-interface/view', {
     bvid,
   })
@@ -134,19 +108,19 @@ export async function identifyVideo(input: string) {
       'part_missing',
       '未找到这个分 P，请修改或移除链接中的 p 参数',
     )
-  const info: Omit<VideoCandidate, 'candidateId'> = {
-    provider: { id: 'bilibili', name: '哔哩哔哩' },
+  return {
+    videoId: bvid,
     title: title.slice(0, 300),
-    parts: pages.map(p => ({
-      id: 'p' + p.page,
-      label:
-        pages.length > 1 ? 'P' + p.page + ' · ' + p.part.slice(0, 150) : 'P1',
-      durationSeconds: p.duration,
-    })),
+    partLabel: '分 P',
     selectedPartId: 'p' + selected.page,
+    parts: pages.map(p => ({
+      part: {
+        id: 'p' + p.page,
+        label:
+          pages.length > 1 ? 'P' + p.page + ' · ' + p.part.slice(0, 150) : 'P1',
+        durationSeconds: p.duration,
+      },
+      resolve: () => resolveStream(aid, p.cid),
+    })),
   }
-  const streams = new Map(
-    pages.map(p => ['p' + p.page, () => resolveStream(aid, p.cid)]),
-  )
-  return { info, videoId: bvid, streams }
 }

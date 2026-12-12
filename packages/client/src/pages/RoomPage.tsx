@@ -13,7 +13,9 @@ import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { Dialog } from '@/components/ui/Dialog'
 import { formatFileSize } from '@/utils/fileHelpers'
-import { roomFile, sameFile, type MediaSource } from '@local-party/shared'
+import { onlineSessionKey, roomFile, sameFile } from '@local-party/shared'
+import { useShallow } from 'zustand/react/shallow'
+import { playbackIdentity } from '@/features/player/videoIdentity'
 import { useRoomLogic } from '@/features/room/useRoomLogic'
 import {
   useFileHandler,
@@ -151,9 +153,6 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
   const online = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source : null,
   )
-  const onlineRevision = useAppStore(s =>
-    s.media.source?.kind === 'online' ? s.media.revision : undefined,
-  )
   const isHost = useAppStore(
     s => !!s.currentUser && s.currentUser.id === s.hostId,
   )
@@ -179,15 +178,14 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
       useAppStore.subscribe((state, previous) => {
         if (
           state.media.source?.kind === 'online' &&
-          state.media.source !== previous.media.source
+          onlineSessionKey(state.media) !== onlineSessionKey(previous.media)
         )
           cancelVerification()
       }),
     [cancelVerification],
   )
-  const identity = useMemo<MediaSource | null>(
-    () => online ?? (fileIdentity && { kind: 'file', file: fileIdentity }),
-    [online, fileIdentity],
+  const identity = useAppStore(
+    useShallow(s => playbackIdentity(s.media, fileIdentity)),
   )
   const videoUrl = online?.stream.url ?? localUrl
   const { followState, triggerResync, streamStatus, retryStream } =
@@ -343,7 +341,7 @@ const ActiveRoom = memo(function ActiveRoom({ roomId }: { roomId: string }) {
             <VideoStage
               ref={videoRef}
               videoUrl={videoUrl}
-              onlineRevision={onlineRevision}
+              onlineKey={identity?.kind === 'online' ? identity.key : null}
               streamStatus={streamStatus}
               retryStream={retryStream}
               requiredVideo={requiredVideo}

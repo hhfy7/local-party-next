@@ -1,9 +1,9 @@
 import type {
   ClientToServerEvents,
-  OnlineVideo,
   ServerToClientEvents,
 } from '@local-party/shared'
 import type { Socket } from 'socket.io-client'
+import { matchesRoomVideo, type OnlineSession } from '../videoIdentity'
 import { useAppStore } from '@/stores/useAppStore'
 
 export type StreamStatus = 'refreshing' | 'failed' | null
@@ -21,11 +21,11 @@ export class StreamRecovery {
 
   constructor(
     private video: HTMLVideoElement,
-    private source: OnlineVideo,
+    private session: OnlineSession,
     private socket: Socket<ServerToClientEvents, ClientToServerEvents>,
     private notify: (value: StreamStatus) => void,
   ) {
-    this.version = source.stream.version
+    this.version = session.initialStreamVersion
   }
 
   get suspended() {
@@ -43,13 +43,17 @@ export class StreamRecovery {
       !this.disposed &&
       this.socket.connected &&
       currentUser?.id === this.socket.id &&
-      media.source === this.source
+      matchesRoomVideo(this.session, media)
     )
   }
 
   private setStatus(status: StreamStatus) {
     this.status = status
-    this.notify(status)
+    if (
+      !this.disposed &&
+      matchesRoomVideo(this.session, useAppStore.getState().media)
+    )
+      this.notify(status)
   }
 
   ready() {

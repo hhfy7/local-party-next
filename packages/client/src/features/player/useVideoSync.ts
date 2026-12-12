@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { MediaSource, FollowState } from '@local-party/shared'
+import type { FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
+import type { PlaybackIdentity } from './videoIdentity'
 import { PlaybackController } from './playback/PlaybackController'
 import type { StreamStatus } from './playback/StreamRecovery'
 
 export function useVideoSync(
   videoRef: RefObject<HTMLVideoElement | null>,
   localUrl: string | null,
-  identity: MediaSource | null,
+  identity: PlaybackIdentity | null,
 ) {
   const socket = useAppStore(s => s.socket)
   const [followState, setFollowState] = useState<FollowState>('unmatched')
   const [stream, setStream] = useState<{
-    source: MediaSource
+    key: string
     status: StreamStatus
   } | null>(null)
   const current = useRef<PlaybackController | null>(null)
@@ -40,7 +41,9 @@ export function useVideoSync(
       identity,
       socket,
       setFollowState,
-      status => setStream({ source: identity, status }),
+      status => {
+        if (identity.kind === 'online') setStream({ key: identity.key, status })
+      },
     )
     current.current = controller
     controller.start()
@@ -55,7 +58,10 @@ export function useVideoSync(
   return {
     followState: identity ? followState : ('unmatched' as const),
     triggerResync,
-    streamStatus: stream?.source === identity ? stream.status : null,
+    streamStatus:
+      identity?.kind === 'online' && stream?.key === identity.key
+        ? stream.status
+        : null,
     retryStream,
   }
 }

@@ -1,3 +1,4 @@
+import { videoSiteNames } from '@local-party/shared/videoLinks'
 import { SourcePicker } from './SourcePicker'
 import { activeShareFor } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
@@ -38,7 +39,7 @@ export function VideoEmptyState({
               选择影片
             </h2>
             <p className="mt-1 mb-4 text-sm">
-              支持哔哩哔哩公开视频，也可以拖入本地文件。
+              支持{videoSiteNames}公开视频，也可以拖入本地文件。
             </p>
             <SourcePicker
               key={memberId}
