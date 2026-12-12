@@ -32,10 +32,14 @@ export function VideoActions({
   const [changing, setChanging] = useState(false)
   const memberId = useAppStore(s => s.currentUser?.id)
   const online = useAppStore(s => s.media.source?.kind === 'online')
+  const youtube = useAppStore(
+    s =>
+      s.media.source?.kind === 'online' && s.media.source.player === 'youtube',
+  )
   if (!hasVideo || (online && !isHost)) return null
   return (
     <section aria-label="视频操作" className="media-tools">
-      {isHost && (
+      {isHost && !youtube && (
         <SubtitlePicker
           name={subtitleName}
           onSelect={onUploadSubtitle}

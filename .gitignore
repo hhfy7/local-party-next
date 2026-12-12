@@ -20,3 +20,5 @@ blob-report/
 packages/*/dist/
 **/dist/
 dist/
+
+**/.env

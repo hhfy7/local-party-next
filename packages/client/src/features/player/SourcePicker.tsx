@@ -167,6 +167,11 @@ export function SourcePicker({
                 ))}
               </select>
             )}
+            {candidate.provider.id === 'youtube' && (
+              <p className="text-muted text-xs">
+                使用 YouTube 官方播放器和平台字幕。每位成员需能访问 YouTube。
+              </p>
+            )}
             {replacing && (
               <div className="text-muted text-xs">
                 换片后全员从头暂停，清除原字幕并结束文件分享。
@@ -179,7 +184,7 @@ export function SourcePicker({
               onClick={select}
             >
               {confirming
-                ? '正在获取播放地址…'
+                ? '正在确认影片…'
                 : replacing
                   ? '确认换片'
                   : '放入房间'}

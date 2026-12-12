@@ -113,14 +113,13 @@ export interface StreamAddress {
   url: string
 }
 
-export interface OnlineVideo {
+export type OnlineVideo = {
   kind: 'online'
   provider: VideoCandidate['provider']
   videoId: string
   title: string
   part: VideoPart
-  stream: StreamAddress
-}
+} & ({ player: 'native'; stream: StreamAddress } | { player: 'youtube' })
 
 export type MediaSource = { kind: 'file'; file: FileIdentity } | OnlineVideo
 

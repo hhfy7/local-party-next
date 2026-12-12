@@ -1,10 +1,21 @@
 import type { StreamStatus } from './playback/StreamRecovery'
-import { useState, useRef, useCallback, memo, type Ref } from 'react'
+import {
+  lazy,
+  Suspense,
+  useState,
+  useRef,
+  useCallback,
+  memo,
+  type Ref,
+} from 'react'
 import type { Subtitle, FollowState } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
 import { VideoEmptyState } from '@/features/player/VideoEmptyState'
 
+const YouTubePlayer = lazy(() => import('./youtube/YouTubePlayer'))
+
 interface VideoStageProps {
+  youtubeId?: string
   videoUrl: string | null
   onlineKey: string | null
   streamStatus: StreamStatus
@@ -27,6 +38,7 @@ interface VideoStageProps {
 
 export const VideoStage = memo(function VideoStage({
   videoUrl,
+  youtubeId,
   onlineKey,
   streamStatus,
   retryStream,
@@ -45,6 +57,7 @@ export const VideoStage = memo(function VideoStage({
   onFileDrop,
   ref,
 }: VideoStageProps) {
+  const consent = useRef(false)
   const showVideo = videoUrl && !requiredVideo
   const leftPanelBg = showVideo ? 'bg-black' : 'stage-idle'
 
@@ -115,6 +128,24 @@ export const VideoStage = memo(function VideoStage({
     },
     [videoUrl],
   )
+
+  if (youtubeId && onlineKey)
+    return (
+      <div
+        className="youtube-stage"
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
+        <Suspense fallback={<p role="status">正在加载 YouTube…</p>}>
+          <YouTubePlayer
+            key={onlineKey}
+            sessionKey={onlineKey}
+            videoId={youtubeId}
+            consent={consent}
+          />
+        </Suspense>
+      </div>
+    )
 
   return (
     <div

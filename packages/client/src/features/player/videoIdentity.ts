@@ -64,12 +64,14 @@ export function playbackIdentity(
   media: RoomMedia,
   file: FileIdentity | null,
 ): PlaybackIdentity | null {
-  if (media.source?.kind === 'online')
+  if (media.source?.kind === 'online') {
+    if (media.source.player === 'youtube') return null
     return {
       kind: 'online',
       key: onlineSessionKey(media)!,
       initialStreamVersion: media.source.stream.version,
     }
+  }
   return file && { kind: 'file', file }
 }
 

@@ -10,7 +10,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'pnpm --filter @local-party/server exec node --import ../../e2e/fixtures/bilibili.mjs --import tsx src/app.ts',
+        'pnpm --filter @local-party/server exec node --import ../../e2e/fixtures/bilibili.mjs --import ../../e2e/fixtures/youtube.mjs --import tsx src/app.ts',
       url: 'http://127.0.0.1:4310/',
       reuseExistingServer: false,
       env: { PORT: '4310' },

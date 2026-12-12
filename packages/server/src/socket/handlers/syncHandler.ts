@@ -158,6 +158,8 @@ export function registerSyncHandlers(
       !room ||
       room.hostId !== socket.id ||
       !room.media.source ||
+      (room.media.source.kind === 'online' &&
+        room.media.source.player === 'youtube') ||
       data?.revision !== room.media.revision ||
       (subtitle !== null &&
         (!subtitle ||

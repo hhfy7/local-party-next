@@ -9,13 +9,16 @@ const sites = [
     hosts: ['www.bilibili.com', 'bilibili.com', 'm.bilibili.com'],
     query: ['p'],
   },
+  {
+    id: 'youtube',
+    name: 'YouTube',
+    hosts: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'],
+  },
 ] as const
 
 export type VideoSiteId = (typeof sites)[number]['id']
-const names = sites.map(site => site.name)
-export const videoSiteNames = names.join('、')
-export const videoLinkLabel =
-  names.length === 1 ? videoSiteNames + '视频链接' : '视频链接'
+export const videoSiteNames = sites.map(site => site.name).join('、')
+export const videoLinkLabel = '视频链接'
 export const MAX_VIDEO_LINK_LENGTH = 2048
 
 export function parseVideoLink(input: unknown): Reply<{
@@ -51,6 +54,25 @@ export function parseVideoLink(input: unknown): Reply<{
       error: '暂不支持这个来源，请使用' + videoSiteNames + '的视频详情页链接',
     }
 
+  if (site.id === 'youtube') {
+    const id =
+      url.hostname === 'youtu.be'
+        ? url.pathname.match(/^\/([\w-]{11})\/?$/)?.[1]
+        : /^\/watch\/?$/.test(url.pathname)
+          ? url.searchParams.get('v')
+          : url.pathname.match(/^\/(?:shorts|embed)\/([\w-]{11})\/?$/)?.[1]
+    if (!id || !/^[\w-]{11}$/.test(id))
+      return {
+        success: false,
+        code: 'invalid_input',
+        error: '请粘贴单个 YouTube 视频的完整链接',
+      }
+    return {
+      success: true,
+      provider: { id: site.id, name: site.name },
+      url: new URL('https://www.youtube.com/watch?v=' + id),
+    }
+  }
   const params = new URLSearchParams(url.search)
   url.search = ''
   url.hash = ''

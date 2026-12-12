@@ -9,13 +9,16 @@ export class SourceError extends Error {
   }
 }
 
-// Each part owns its resolver. Only public part metadata is sent to the picker.
+// Only native streams need a server-side address (and renewal).
+type SourcePart = { part: VideoPart } & (
+  { player: 'native'; resolve: () => Promise<string> } | { player: 'youtube' }
+)
 export interface VideoDetails {
   videoId: string
   title: string
   partLabel: string
   selectedPartId: string
-  parts: { part: VideoPart; resolve: () => Promise<string> }[]
+  parts: SourcePart[]
 }
 
 export type VideoResolver = (url: URL) => Promise<VideoDetails>

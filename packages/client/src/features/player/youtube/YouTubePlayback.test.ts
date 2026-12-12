@@ -1,0 +1,314 @@
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import {
+  onlineSessionKey,
+  type RoomMedia,
+  type PlaybackSnapshot,
+} from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
+import { YouTubePlayback } from './YouTubePlayback'
+import type { Player } from './api'
+
+const id = 'M7lc1UVf-VE'
+class Frame implements Player {
+  time = 0
+  duration = 100
+  rate = 1
+  state = 5
+  url = 'https://www.youtube.com/watch?v=' + id
+  getPlayerState = () => this.state
+  getCurrentTime = () => this.time
+  getPlaybackRate = () => this.rate
+  getAvailablePlaybackRates = () => [0.5, 1, 1.5, 2]
+  getDuration = () => this.duration
+  getVideoUrl = () => this.url
+  seekTo = vi.fn((value: number) => {
+    this.time = value
+  })
+  cueVideoById = vi.fn((_id: string, value: number) => {
+    this.time = value
+    this.state = 5
+  })
+  setPlaybackRate = vi.fn((rate: number) => {
+    this.rate = rate
+  })
+  playVideo = vi.fn(() => {
+    this.state = 1
+  })
+  pauseVideo = vi.fn(() => {
+    this.state = 2
+  })
+  destroy = vi.fn()
+}
+
+let current: YouTubePlayback
+function setup(host = false, initial: Partial<PlaybackSnapshot> = {}) {
+  const player = new Frame()
+  const status = vi.fn()
+  const error = vi.fn()
+  const visible = vi.fn(() => true)
+  const consent = { current: false }
+  const socket = {
+    id: 'me',
+    connected: true,
+    emit: vi.fn(),
+    timeout: vi.fn().mockReturnThis(),
+    emitWithAck: vi.fn().mockResolvedValue(undefined),
+  }
+  const playback: PlaybackSnapshot = {
+    revision: 1,
+    kind: 'restore',
+    timestamp: 0,
+    rate: 1,
+    state: 'paused',
+    sequence: 0,
+    sampledAt: Date.now(),
+    ...initial,
+  }
+  const media: RoomMedia = {
+    revision: 1,
+    subtitle: null,
+    playback,
+    source: {
+      kind: 'online',
+      player: 'youtube',
+      provider: { id: 'youtube', name: 'YouTube' },
+      videoId: id,
+      title: '影片',
+      part: { id: 'main', label: '点播', durationSeconds: 100 },
+    },
+  }
+  useAppStore.setState({
+    media,
+    currentUser: {
+      id: socket.id,
+      username: '我',
+      roomId: 'room',
+      clientId: 'user',
+    },
+    connected: true,
+    hostId: host ? socket.id : 'host',
+    socket: socket as unknown as ReturnType<
+      typeof useAppStore.getState
+    >['socket'],
+    playbackReceivedAt: performance.now(),
+  })
+  const update = (change: Partial<PlaybackSnapshot>) =>
+    useAppStore.setState(s => ({
+      media: {
+        ...s.media,
+        playback: {
+          ...s.media.playback!,
+          sequence: s.media.playback!.sequence + 1,
+          ...change,
+        },
+      },
+      playbackReceivedAt: performance.now(),
+    }))
+  const sync = new YouTubePlayback(
+    player,
+    onlineSessionKey(media)!,
+    id,
+    consent,
+    status,
+    error,
+    visible,
+  )
+  current = sync
+  sync.start()
+  const commands = () =>
+    socket.emit.mock.calls
+      .filter(([name]) => name === 'playback_command')
+      .map(([, cmd]) => cmd)
+  return {
+    sync,
+    player,
+    socket,
+    status,
+    error,
+    visible,
+    update,
+    commands,
+    consent,
+  }
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  current?.dispose()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.useRealTimers()
+})
+
+describe('YouTube 房间控制', () => {
+  it('房主只在可播放后就绪，通过采样捕获没有事件的暂停跳转和播放中跳转', () => {
+    const { player, socket, sync, commands } = setup(true)
+    sync.sample()
+    expect(socket.emit).not.toHaveBeenCalled()
+    player.state = 1
+    sync.sample()
+    expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+      revision: 1,
+      duration: 100,
+    })
+    for (let i = 0; i < 8; i++) {
+      player.time += 0.25
+      vi.advanceTimersByTime(250)
+    }
+    player.time = 70
+    vi.advanceTimersByTime(250)
+    player.state = 2
+    sync.sample()
+    player.time = 5
+    vi.advanceTimersByTime(250)
+    player.rate = 1.5
+    sync.sample()
+    player.state = 0
+    sync.sample()
+    expect(commands().map(cmd => cmd.kind)).toEqual([
+      'play',
+      'heartbeat',
+      'seek',
+      'pause',
+      'seek',
+      'rate',
+      'ended',
+    ])
+    expect(commands()[4]).toMatchObject({ timestamp: 5, state: 'paused' })
+  })
+  it('长时间缓冲仅通知一次，恢复时发布实际进度，失效的播放器不能控制新片', () => {
+    const { player, sync, commands } = setup(true)
+    player.state = 1
+    sync.sample()
+    player.state = 3
+    sync.sample()
+    vi.advanceTimersByTime(5000)
+    player.time = 17
+    player.state = 1
+    sync.sample()
+    useAppStore.setState(s => ({ media: { ...s.media, revision: 2 } }))
+    player.time = 28
+    vi.advanceTimersByTime(3000)
+    expect(commands().map(cmd => cmd.kind)).toEqual([
+      'play',
+      'waiting',
+      'restore',
+    ])
+    expect(commands()[2]).toMatchObject({ timestamp: 17 })
+  })
+  it('未授权时不自动播放，成员按最新快照追赶，不将远程指令回传', () => {
+    const { sync, player, commands, consent, status, update } = setup()
+    update({ kind: 'play', state: 'playing', timestamp: 8 })
+    vi.advanceTimersByTime(1000)
+    expect(player.playVideo).not.toHaveBeenCalled()
+    sync.catchUp()
+    expect(consent.current).toBe(true)
+    expect(player.time).toBe(9)
+    sync.sample()
+    update({ kind: 'pause', state: 'paused', timestamp: 12, rate: 1.5 })
+    sync.sample()
+    expect(player.state).toBe(2)
+    expect(player.rate).toBe(1.5)
+    update({ kind: 'seek', timestamp: 5 })
+    sync.sample()
+    expect(player.time).toBe(5)
+    player.time = 30
+    sync.sample()
+    expect(status).toHaveBeenLastCalledWith('local')
+    update({ kind: 'seek', timestamp: 20 })
+    expect(player.time).toBe(30)
+    sync.catchUp()
+    expect(player.time).toBe(20)
+    expect(commands()).toEqual([])
+  })
+  it('未启动时暂停定位只预载，自动播放被拒后等待成员再次点击', () => {
+    const { player, sync, status, update, visible } = setup(false, {
+      timestamp: 17,
+    })
+    sync.catchUp()
+    expect(player.cueVideoById).toHaveBeenCalledWith(id, 17)
+    expect(player.seekTo).not.toHaveBeenCalled()
+    visible.mockReturnValue(false)
+    update({ kind: 'play', state: 'playing' })
+    expect(player.playVideo).not.toHaveBeenCalled()
+    visible.mockReturnValue(true)
+    player.playVideo.mockImplementationOnce(() => {})
+    sync.catchUp()
+    sync.blocked()
+    update({ kind: 'heartbeat', timestamp: 25 })
+    expect(status).toHaveBeenLastCalledWith('blocked')
+    expect(player.playVideo).toHaveBeenCalledTimes(1)
+    sync.catchUp()
+    expect(player.state).toBe(1)
+    expect(player.time).toBe(25)
+    sync.sample()
+    update({ kind: 'rate', rate: 3 })
+    expect(status).toHaveBeenLastCalledWith('unsupportedRate')
+    expect(player.setPlaybackRate).not.toHaveBeenCalled()
+  })
+  it('相邻快照以最新一次为准，播放请求还未完成时也可以暂停', () => {
+    const { sync, player, update, status } = setup()
+    sync.catchUp()
+    player.playVideo.mockImplementationOnce(() => {})
+    update({ kind: 'play', state: 'playing', timestamp: 15 })
+    update({ kind: 'pause', state: 'paused', timestamp: 5 })
+    sync.blocked()
+    expect(player.pauseVideo).toHaveBeenCalled()
+    expect(player.time).toBe(5)
+    expect(status).toHaveBeenLastCalledWith('following')
+    expect(player.state).not.toBe(1)
+  })
+  it('已跟随成员自行暂停只影响本机，重连后保留本地观看', () => {
+    const { sync, player, update, status, commands } = setup(false, {
+      state: 'playing',
+    })
+    sync.catchUp()
+    sync.sample()
+    player.state = 2
+    sync.sample()
+    useAppStore.setState({ connected: false })
+    expect(status).toHaveBeenLastCalledWith('offline')
+    useAppStore.setState({ connected: true })
+    update({ kind: 'heartbeat', timestamp: 6 })
+    expect(status).toHaveBeenLastCalledWith('local')
+    expect(player.time).toBe(0)
+    expect(commands()).toEqual([])
+  })
+  it('重新进入的房主从保存的位置预载，不允许相关视频接管房间', () => {
+    const { sync, player, commands, error } = setup(true, {
+      state: 'waiting',
+      timestamp: 20,
+    })
+    expect(player.cueVideoById).toHaveBeenCalledWith(id, 20)
+    expect(commands()[0]).toMatchObject({ kind: 'restore', state: 'paused' })
+    player.url = 'https://www.youtube.com/watch?v=abcdefghijk'
+    player.state = 1
+    sync.sample()
+    expect(error).toHaveBeenCalled()
+    expect(commands()).toHaveLength(1)
+  })
+  it('成员缓冲时不重复跳转，恢复后追赶最新心跳，结束略早也可跟随重播', () => {
+    const { player, status, sync, update } = setup(false, { state: 'playing' })
+    sync.catchUp()
+    sync.sample()
+    player.state = 3
+    sync.sample()
+    vi.advanceTimersByTime(3000)
+    expect(status).toHaveBeenLastCalledWith('waiting')
+    update({ kind: 'heartbeat', timestamp: 3 })
+    expect(player.seekTo).not.toHaveBeenCalled()
+    player.state = 1
+    sync.sample()
+    expect(player.time).toBe(3)
+    sync.sample()
+    expect(status).toHaveBeenLastCalledWith('following')
+    update({ kind: 'seek', timestamp: 99.5 })
+    sync.sample()
+    player.state = 0
+    player.time = 100
+    sync.sample()
+    update({ kind: 'play', timestamp: 0 })
+    expect(player.time).toBe(0)
+    expect(player.state).toBe(1)
+  })
+})
