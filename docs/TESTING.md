@@ -4,15 +4,15 @@
 
 测试使用项目固定版本的 Chromium；所有浏览器 E2E 使用项目固定的完整 Chromium 无头模式。默认单 worker，避免并行的多人解码与性能测试互相影响稳定播放采样。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
 
-| 命令                               | 验证                                                                                   |
-| ---------------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、ESLint、TypeScript、Shell 语法                   |
-| `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                 |
-| `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                     |
-| `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                      |
-| `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放 |
-| `pnpm test`                        | 全部 E2E                                                                               |
-| `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                            |
+| 命令                               | 验证                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、ESLint、TypeScript、Shell 语法 |
+| `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
+| `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
+| `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                                      |
+| `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放                 |
+| `pnpm test`                        | 全部 E2E                                                                                               |
+| `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |
 
 CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、生产 smoke、P2P E2E、容器构建及容器 smoke；只有 master 完整验证后可进入部署。失败保存 trace 和截图。移动布局测试以可触达、焦点、视口几何与功能断言为准；附加截图用于诊断，不用不同操作系统字体和光栅化结果当作功能失败。
 
@@ -23,8 +23,16 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
 - 若同机标准 Chromium 与原生 DataChannel 对照都无法建立直连，可对隔离的本地测试使用 `P2P_ALL_INTERFACES=1 pnpm verify`。这会在测试浏览器里启用虚拟媒体设备与相应许可，允许 ICE 选用其他本机网络接口。应用不请求麦克风或摄像头，数据通道、写入和完整校验仍为真实过程。该开关也适用于大文件、组合负载和开场专项，不用于正常浏览器或部署。
 - 独立运行 `pnpm --filter @local-party/client test:coverage` 和 `pnpm --filter @local-party/server test:coverage`，可加 `--coverage.reportsDirectory="$WORK/client"` 等参数指定报告目录。四项门槛均为 70%。`pnpm verify` 不执行覆盖率或容器冒烟。
-- `node --test scripts/check-contracts.test.mjs` 用故意缺失的事件和锚点验证检查器能失败。检查静态事件名，发送和监听使用字符串字面量。隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，分别验证拉取失败、有改动、提交不符及活动房间。未实际切换服务。
+- `node --test scripts/check-contracts.test.mjs` 用故意缺失的事件和锚点验证检查器能失败。检查静态事件名，发送和监听使用字符串字面量。隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
+
+### 读屏与键盘复核
+
+在两个独立浏览器上下文中建房和加入，用系统读屏器和键盘分别走一遍。与 `review:cinema` 输出的同名截图、可访问树和 axe 待判断项对照，记录系统、浏览器、读屏器和实际播报。
+
+1. 先在日场和夜场首页按标题导航，再进入候场。房间名应是一级标题，选片提示为二级标题。手机宽度下可听到品牌、房间人数和成员按钮中的人数。
+2. 选片后依次聚焦换片和分享影片。播报名称包含可见文字。用 Enter 打开面板，按 Tab 到达选择框和确认按钮，按 Escape 关闭，焦点回到触发按钮。短屏和减少动效模式也要能完成操作。
+3. 暂停在同一位置发出邀请，拒绝后重发。卡片按接收者、时间和同秒顺序区分。用键盘打开合并标记时，播报的卡片应是屏幕滚到并获得焦点的那一笔，播放位置不变。接收者只有一处接受和拒绝入口。
 
 ## 场景验收
 
