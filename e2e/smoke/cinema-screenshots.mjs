@@ -114,7 +114,9 @@ try {
   await capture('night-mobile')
   await theme('light')
   await capture('light-mobile')
-  await host.getByRole('button', { name: '聊天', exact: true }).click()
+  await host
+    .getByRole('button', { name: '聊天 · 影片分享', exact: true })
+    .click()
   await host.setViewportSize({ width: 320, height: 270 })
   await expect(host.getByRole('textbox', { name: '聊天消息' })).toBeInViewport({
     ratio: 1,
