@@ -17,15 +17,16 @@ function calls(files) {
       const arg = node.arguments[0]
       if (arg && ts.isStringLiteralLike(arg)) {
         if (method === 'emit' || method === 'emitWithAck') sent.add(arg.text)
-        // Engine.IO reports transport events locally, outside the room protocol.
-        if (
-          method === 'on' &&
-          !(
-            ts.isPropertyAccessExpression(target) &&
-            target.name.text === 'engine'
-          )
-        )
-          heard.add(arg.text)
+        if (method === 'on') {
+          // Engine.IO and the SQLite worker report local events outside the room protocol.
+          const local =
+            (ts.isPropertyAccessExpression(target) &&
+              ['worker', 'engine'].includes(target.name.text)) ||
+            (ts.isNonNullExpression(target) &&
+              ts.isIdentifier(target.expression) &&
+              target.expression.text === 'parentPort')
+          if (!local) heard.add(arg.text)
+        }
       }
     }
     ts.forEachChild(node, visit)

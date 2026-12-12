@@ -44,7 +44,7 @@ export class AuthHelper extends RoomHelper {
 
     // 返回房间信息
     const url = this.page.url()
-    const roomId = url.split('/').pop()
+    const roomId = new URL(url).pathname.split('/').pop()
     return { roomId, url }
   }
 
@@ -105,4 +105,11 @@ export class AuthHelper extends RoomHelper {
       ).toBeHidden()
     }
   }
+}
+
+export async function loginAdmin(page: Page, password = 'cinema-test-only') {
+  await page.goto('/admin')
+  await page.getByLabel('管理口令').fill(password)
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByText('活跃房间')).toBeVisible()
 }

@@ -174,7 +174,9 @@ describe('认证和席位规则', () => {
       token: 'other-secret',
       requestId: 'other',
     })
-    const reply = success(roomSnapshot(room, 'entry', 'own-secret'))
+    const reply = success(
+      roomSnapshot(room, 'entry', 'own-secret', member.clientId),
+    )
     expect(reply.users).toEqual([member])
     expect(reply).not.toHaveProperty('password')
     expect(reply).not.toHaveProperty('resumeTokens')
@@ -614,6 +616,7 @@ describe('恢复、替换、移交和清理', () => {
     expect(host.socket.emit).toHaveBeenCalledWith(
       'kicked',
       '您已在其他标签页或设备登录',
+      'replaced',
     )
     expect(host.socket.disconnect).toHaveBeenCalledWith(true)
     expect(room.users.map(user => user.id)).toEqual(['next', 'guest'])
@@ -782,6 +785,7 @@ describe('昵称、邀请与移除', () => {
     expect(guest.socket.emit).toHaveBeenCalledWith(
       'kicked',
       '您已被房主移出房间',
+      'removed',
     )
     expect(guest.socket.disconnect).toHaveBeenCalledWith(true)
     expect(room.users.map(user => user.id)).toEqual(['host', 'peer'])

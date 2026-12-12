@@ -308,10 +308,11 @@ for (const mib of sizes) {
             if (
               this.name === 'blocks' &&
               value instanceof Blob &&
-              value.size > 1 &&
-              !sessionStorage.quotaTested
+              ((value.size === 1 && !sessionStorage.probeTested) ||
+                (value.size > 1 && !sessionStorage.quotaTested))
             ) {
-              sessionStorage.quotaTested = '1'
+              sessionStorage[value.size === 1 ? 'probeTested' : 'quotaTested'] =
+                '1'
               throw new DOMException('Storage full', 'QuotaExceededError')
             }
             return add.call(this, value, key)
@@ -346,15 +347,22 @@ for (const mib of sizes) {
         await choose.click()
       } else await member.acceptTransfer()
       if (mib === 129) {
-        for (const peer of [guest, host]) {
-          const card = peer.getByRole('region', { name: '文件传输' })
-          await expect(card).toContainText('临时存储空间不足')
-          await card.getByText('传输详情').click()
-          await expect(card).toContainText(`已确认 0 / ${size} B`)
-          await expect(card).toContainText('接收端版本')
+        for (const stage of ['准备存储', '传输']) {
+          for (const peer of [guest, host]) {
+            const card = peer.getByRole('region', { name: '文件传输' }).last()
+            await expect(card).toContainText('临时存储空间不足')
+            await card.getByText('传输详情').click()
+            await expect(card).toContainText(
+              `接收端 · ${stage} · 已确认 0 / ${size} B`,
+            )
+            await expect(card).toContainText('接收端版本')
+          }
+          await host
+            .getByRole('button', { name: '重新分享当前视频' })
+            .last()
+            .click()
+          await member.acceptTransfer()
         }
-        await host.getByRole('button', { name: '重新分享当前视频' }).click()
-        await member.acceptTransfer()
       }
       const status = guest
         .getByRole('region', { name: '文件传输' })
@@ -505,6 +513,48 @@ for (const mib of sizes) {
         const hash = createHash('sha256')
         for await (const chunk of createReadStream(path)) hash.update(chunk)
         expect(destination).toBe(hash.digest('hex'))
+      }
+      if (mib === 129 || mib === 130) {
+        const admin = await browser.newPage()
+        try {
+          await admin.goto('/admin')
+          await admin.getByLabel('管理口令').fill('cinema-test-only')
+          await admin.getByRole('button', { name: '登录' }).click()
+          const sessionId = new URL(url).searchParams.get('session')!
+          await admin
+            .getByRole('complementary')
+            .getByText(new RegExp(new URL(url).pathname.split('/').at(-1)!))
+            .click()
+          await admin.getByRole('button', { name: '强制关房' }).click()
+          await admin.getByLabel('关房原因').selectOption('support')
+          await admin.getByRole('button', { name: '确认关闭' }).click()
+          await expect(admin.getByRole('article')).toContainText('关房操作')
+          const history = await (
+            await admin.request.get('/api/admin/history?sessionId=' + sessionId)
+          ).json()
+          expect(history.tasks).toMatchObject(
+            mib === 129
+              ? [
+                  {
+                    step: 'preparing',
+                    side: 'receiver',
+                    failure: 'quota',
+                    status: 'failed',
+                  },
+                  {
+                    step: 'transferring',
+                    side: 'receiver',
+                    failure: 'quota',
+                    status: 'failed',
+                  },
+                  { status: 'completed' },
+                ]
+              : [{ status: 'completed' }],
+          )
+          expect(JSON.stringify(history)).not.toContain('QuotaExceededError')
+        } finally {
+          await admin.close()
+        }
       }
     } finally {
       await Promise.all([host.close(), profile.close()])

@@ -99,13 +99,15 @@ interface View {
   rights?: { pay?: number; is_stein_gate?: number }
 }
 
-export async function identifyBilibili(link: URL): Promise<VideoDetails> {
+export async function identifyBilibili(
+  link: URL,
+  onRequest?: () => void,
+): Promise<VideoDetails> {
   const { bvid, page } = parseBilibili(link)
+  onRequest?.()
   const { title, aid, pages, rights, pic } = await api<View>(
     'web-interface/view',
-    {
-      bvid,
-    },
+    { bvid },
   )
   if (rights?.pay || rights?.is_stein_gate)
     throw new SourceError('unsupported_source', '暂不支持付费或互动视频')

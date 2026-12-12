@@ -125,6 +125,7 @@ it('OPFS 试写通过后耗尽空间，不能确认未写入的分片，清理�
   await receiver.whenIdle
   expect(fail).toHaveBeenCalledExactlyOnceWith(
     expect.stringMatching(/QuotaExceededError.*选择保存位置/),
+    'quota',
   )
   expect(written).not.toHaveBeenCalled()
   expect(receiver.bytesReceived).toBe(1)

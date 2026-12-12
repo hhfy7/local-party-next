@@ -4,11 +4,14 @@ import type { Failure } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { getNickname } from '@/utils/storage'
-import { invitationToken } from './roomLink'
+import { invitationToken, roomPath } from './roomLink'
 
 export function useRoomLogic(roomId: string) {
   const navigate = useNavigate()
-  const inviteToken = invitationToken(useLocation().hash)
+  const location = useLocation()
+  const inviteToken = invitationToken(location.hash)
+  const instanceId =
+    new URLSearchParams(location.search).get('session') ?? undefined
   const connect = useAppStore(s => s.connect)
   const visitRoom = useAppStore(s => s.visitRoom)
   const requestRoom = useAppStore(s => s.requestRoom)
@@ -27,13 +30,15 @@ export function useRoomLogic(roomId: string) {
 
   useEffect(() => {
     connect()
-    return visitRoom(roomId, inviteToken)
-  }, [connect, visitRoom, roomId, inviteToken])
+    return visitRoom(roomId, inviteToken, instanceId)
+  }, [connect, visitRoom, roomId, inviteToken, instanceId])
   useEffect(() => {
-    if (!kicked) return
-    toast.error(kicked, { duration: 5000 })
+    const reason =
+      kicked ?? (error?.code === 'session_ended' ? error.error : null)
+    if (!reason) return
+    toast.error(reason, { duration: 5000 })
     navigate('/')
-  }, [kicked, navigate])
+  }, [kicked, navigate, error])
 
   const handleJoin = async (username: string, password?: string) => {
     if (joining) return
@@ -42,6 +47,7 @@ export function useRoomLogic(roomId: string) {
       kind: 'join',
       input: {
         roomId,
+        instanceId,
         username,
         password,
         token:
@@ -65,7 +71,7 @@ export function useRoomLogic(roomId: string) {
       input: { username, roomName: username + '的房间' },
     })
     setJoining(false)
-    if (reply.success) navigate('/room/' + reply.roomId)
+    if (reply.success) navigate(roomPath(reply))
     else if (reply.code !== 'cancelled') toast.error(reply.error)
   }
   return {

@@ -49,3 +49,16 @@ test('调研文档路径存在但锚点拼错也失败，不把代码块当成�
   assert.ok(!hasAnchor(markdown, '已删除'))
   assert.ok(!hasAnchor(markdown, 'youtube-点波'))
 })
+
+test('Worker 内部事件不属于 Socket 协议，同名 Socket 事件仍须声明', () => {
+  const listeners =
+    server +
+    "; this.worker.on('message', handler); parentPort!.on('exit', handler)"
+  const input = { shared, client, server: listeners, protocol }
+  assert.deepEqual(checkEvents(wire(input)), [])
+  assert.ok(
+    checkEvents(
+      wire({ ...input, server: listeners + "; socket.on('message', handler)" }),
+    ).some(problem => problem.includes('message')),
+  )
+})

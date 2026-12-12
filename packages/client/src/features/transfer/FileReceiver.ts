@@ -144,16 +144,26 @@ function storageErrorName(error: unknown) {
     : 'UnknownError'
 }
 
+export class ReceiveError extends Error {
+  constructor(
+    message: string,
+    readonly category: 'storage' | 'quota' | 'integrity',
+  ) {
+    super(message)
+  }
+}
 function storageError(error: unknown) {
   const name = storageErrorName(error)
   if (name === 'SecurityError' || name === 'NotSupportedError')
-    return new Error(
+    return new ReceiveError(
       `此页面不支持大文件暂存（${name}），请在可信 HTTPS 中打开房间，或在本机选择同一影片`,
+      'storage',
     )
-  return new Error(
+  return new ReceiveError(
     name === 'QuotaExceededError'
       ? `接收设备的临时存储空间不足（QuotaExceededError），${window.showSaveFilePicker ? '请释放空间，或重新分享时选择保存位置' : '请释放空间后重试，或通过系统传送文件后在房间选片'}`
       : `无法写入浏览器临时存储（${name}），请检查可用空间或在本机打开同一影片`,
+    name === 'QuotaExceededError' ? 'quota' : 'storage',
   )
 }
 
@@ -229,7 +239,7 @@ export class FileReceiver {
     chunk: unknown,
     onVerifying: () => void,
     onWritten: (video?: ReceivedVideo) => void,
-    onFailure: (reason: string) => void,
+    onFailure: (reason: string, category?: ReceiveError['category']) => void,
   ) {
     if (!(chunk instanceof ArrayBuffer || chunk instanceof Blob))
       return onFailure('收到非二进制分片，请重新分享')
@@ -251,7 +261,10 @@ export class FileReceiver {
         else if (video) await video.release()
       } catch (error) {
         if (!this.signal?.aborted)
-          onFailure(error instanceof Error ? error.message : '接收文件失败')
+          onFailure(
+            error instanceof Error ? error.message : '接收文件失败',
+            error instanceof ReceiveError ? error.category : undefined,
+          )
       }
     })
   }
@@ -301,7 +314,8 @@ export class FileReceiver {
     clearTimeout(this.progressTimer)
     onVerifying?.()
     const sha256 = this.hash.digest()
-    if (sha256 !== this.info.sha256) throw new Error('视频校验失败，请重新分享')
+    if (sha256 !== this.info.sha256)
+      throw new ReceiveError('视频校验失败，请重新分享', 'integrity')
     this.committing = true
     let file: File
     try {
@@ -315,7 +329,10 @@ export class FileReceiver {
     }
     if (file.size !== this.info.size) {
       this.savedToDevice = false
-      throw new Error('文件写入不完整，请检查接收设备空间后重新分享')
+      throw new ReceiveError(
+        '文件写入不完整，请检查接收设备空间后重新分享',
+        'storage',
+      )
     }
     this.handedOff = true
     return {

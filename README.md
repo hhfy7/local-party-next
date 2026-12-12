@@ -17,11 +17,26 @@ pnpm dev
 
 同一局域网的手机可访问 Vite 在终端输出的 Network 地址。使用普通 HTTP 或浏览器不支持文件句柄时，通过系统文件选择器打开视频。远程访问时，部署入口应提供可信的 HTTPS。
 
+### 免手填口令调试后台
+
+在根目录运行 `pnpm dev:admin`。首次使用若缺少 Chromium，先运行 `pnpm test:install`。命令会打开独立的 Chromium 窗口，用临时口令自动登录管理页。想查看实时房间，在另一个标签页打开终端打印的观影入口并建房。
+
+可以同时运行 `pnpm dev`。调试环境仅本机可用，不改 `.env`，不读写日常 SQLite 文件。前端支持热更新，修改后端源码会重启并重新登录。重启或按 Ctrl+C 停止时，临时房间和历史记录一起清空。详见[后台调试验收](docs/TESTING.md#本地后台调试)。
+
 ## 单容器部署
+
+普通观影和 SQLite 无需配置 `.env`。启用后台、YouTube 或自定义数据目录时，按[配置清单](docs/DEPLOYMENT_GUIDE.md#宿主机配置)填写仓库根目录的 `.env`。
 
 本机在根目录执行 `TAG=local docker compose up -d --build --wait`，打开 [放映室](http://localhost:3000/local-party/)。一个 Node.js 进程提供前端页面和房间服务，应用文件只有 `app.cjs` 和 `public/`。推送到 `master` 并通过检查后，服务器拉取同一提交再构建镜像。原双容器环境先按[首次切换说明](docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)操作。
 
 用 `docker compose logs --tail 100 -f local-party` 查看服务端日志。默认每份 10 MiB，保留 3 份。按房间查故障、调整级别和轮转大小见[服务端日志](docs/DEPLOYMENT_GUIDE.md#服务端日志)。
+
+## 管理与场次记录
+
+- **本地登录**只需在根目录 `.env` 填写 `LP_ADMIN_HASH`，重启 `pnpm dev` 后打开 [管理页](http://localhost:5173/admin)。见[生成和验证口令](docs/DEPLOYMENT_GUIDE.md#本地开发登录)。
+- **网站登录**使用 `/local-party/admin`。同机 Nginx 部署见[三项配置与转发规则](docs/DEPLOYMENT_GUIDE.md#通过-nginx-访问管理后台)。
+
+关闭管理接口后 SQLite 仍记录场次。场次记录保留 7 天，关房操作保留 30 天。Compose 默认使用 `party-data` 命名卷。见[数据挂载与备份](docs/DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复)。
 
 ## 使用
 

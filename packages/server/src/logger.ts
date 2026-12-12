@@ -6,6 +6,11 @@ const levels = ['debug', 'info', 'warn', 'error'] as const
 type Level = (typeof levels)[number]
 
 const events = {
+  'server.start_failed': [
+    'error',
+    '服务初始化失败，请检查前端构建产物、SQLite 目录权限、版本和独占锁',
+  ],
+  'admin.disabled': ['error', '管理配置无效，管理接口已禁用'],
   'server.listening': ['info', '服务已启动'],
   'server.maintenance': ['info', '维护状态已更新'],
   'server.stopping': ['info', '服务正在关闭'],

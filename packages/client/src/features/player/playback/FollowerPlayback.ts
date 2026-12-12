@@ -15,6 +15,7 @@ export class FollowerPlayback {
   constructor(
     private video: HTMLVideoElement,
     private notify: () => void,
+    private onCorrection: () => void,
   ) {}
 
   get state() {
@@ -96,6 +97,7 @@ export class FollowerPlayback {
     const change = correction(this.video.currentTime, target, rate, phase)
     if (change.type === 'rate') return this.setRate(change.rate)
     this.setRate(rate)
+    if (phase !== 'startup') this.onCorrection()
     this.seek(change.time)
   }
 

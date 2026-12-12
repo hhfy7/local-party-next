@@ -1,3 +1,4 @@
+import { screening } from '../admin/screening'
 import type { RoomState } from './RoomState'
 import { publicUser } from './publicUser'
 import { canPlay, isMatched } from '@local-party/shared'
@@ -24,7 +25,7 @@ export function leaveRoom(
   reason: LeaveReason = 'transport close',
 ) {
   const room = roomStore.findRoomByUserSocketId(socket.id)
-  if (!room) return
+  if (!room || screening(room).closing) return
   const previousMedia = snapshotMedia(room)
   const member = roomStore.removeMember(room, socket.id)
   if (!member) return
@@ -33,6 +34,7 @@ export function leaveRoom(
     reason === 'leave' || reason === 'switch' || reason === 'timeout'
       ? 0
       : HOST_RECOVERY_MS
+  screening(room).leave(member, recoveryMs === 0)
   log('room.left', {
     room: logRef(room),
     member: memberNumber(room, member.clientId),
@@ -112,6 +114,8 @@ export function promoteHost(io: RoomServer, current: RoomState) {
       },
     }
   } else resetMedia(current, null)
+  screening(current).resetPlayback()
+  screening(current).event('host', host.clientId)
   log('room.host_changed', {
     room: logRef(current),
     member: memberNumber(current, host.clientId),

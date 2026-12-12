@@ -2,22 +2,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 tag="${1:-local}"
-id=$(docker run -d --pull never -p 127.0.0.1::4000 "local-party-next:$tag")
-trap 'docker rm -f "$id" >/dev/null' EXIT
-port=$(docker port "$id" 4000/tcp | cut -d: -f2)
-base="http://127.0.0.1:$port"
+password=$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")
+LP_ADMIN_HASH=$(printf '%s' "$password" | node scripts/admin-key.mjs hash)
+export LP_ADMIN_HASH
+printf '%s' "$password" | node scripts/admin-key.mjs verify
+volume=$(docker volume create)
+id=
+cleanup() {
+  if [[ -n "$id" ]]; then docker rm -f "$id" >/dev/null; fi
+  docker volume rm "$volume" >/dev/null
+}
+trap cleanup EXIT
 
-for _ in $(seq 1 30); do
-  if [[ $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]; then
-    break
-  fi
-  sleep 1
-done
-if [[ $(docker inspect -f '{{.State.Health.Status}}' "$id") != healthy ]]; then
+start() {
+  id=$(docker run -d --pull never -p 127.0.0.1::4000 -e LP_ADMIN_HASH -v "$volume:/app/data" "local-party-next:$tag")
+  port=$(docker port "$id" 4000/tcp | cut -d: -f2)
+  base="http://127.0.0.1:$port"
+  for _ in $(seq 1 30); do
+    if [[ $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]; then
+      return
+    fi
+    sleep 1
+  done
   docker logs "$id" >&2
   exit 1
-fi
+}
 
+start
 # Published traffic must not be able to read or change maintenance state.
 [[ $(curl -sS -o /dev/null -w '%{http_code}' "$base/health") == 403 ]]
 [[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 127.0.0.1' "$base/maintenance/drain") == 403 ]]
@@ -25,7 +36,7 @@ docker exec -i "$id" node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 
-assert.deepEqual(readdirSync('/app').sort(), ['app.cjs', 'public'])
+assert.deepEqual(readdirSync('/app').sort(), ['app.cjs', 'data', 'public'])
 assert.notEqual(process.getuid(), 0)
 const base = 'http://127.0.0.1:4000'
 for (const action of ['drain', 'resume']) {
@@ -38,4 +49,27 @@ for (const action of ['drain', 'resume']) {
 }
 JS
 
-SMOKE_BASE_URL="$base/local-party/" pnpm smoke:production
+SMOKE_ADMIN_PASSWORD="$password" SMOKE_BASE_URL="$base/local-party/" pnpm smoke:production
+
+# Recreate the container, verify the screening created by the browser survived.
+docker stop "$id" >/dev/null
+docker rm "$id" >/dev/null
+id=
+start
+SMOKE_ADMIN_PASSWORD="$password" node --input-type=module - "$base" <<'JS'
+import assert from 'node:assert/strict'
+const base = process.argv[2]
+const login = await fetch(base + '/api/admin/login', {
+  method: 'POST',
+  headers: { Origin: base, 'Content-Type': 'application/json', 'X-Local-Party': 'admin' },
+  body: JSON.stringify({password: process.env.SMOKE_ADMIN_PASSWORD}),
+})
+assert.equal(login.status, 200)
+const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] }
+const response = await fetch(base + '/api/admin/history', {headers})
+assert.equal(response.status, 200)
+assert.ok((await response.json()).rows.some(row => row.peak === 2 && row.reason === 'interrupted'))
+for (const path of ['/local-party/data/local-party.sqlite', '/data/local-party.sqlite', '/local-party/.env'])
+  assert.equal((await fetch(base + path)).status, 404)
+console.log('SQLite history survived container recreation')
+JS

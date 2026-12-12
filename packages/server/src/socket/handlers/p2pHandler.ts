@@ -1,4 +1,7 @@
+import { screening } from '../../admin/screening'
 import {
+  failureKinds,
+  transferSteps,
   MAX_TRANSFER_BYTES,
   roomFile,
   isMatched,
@@ -142,6 +145,7 @@ export const registerP2PHandlers = (
     }
     const position = snapshotMedia(room).playback?.timestamp ?? 0
     for (const { id, receiver } of batch) {
+      screening(room).transfers.invite(id, host, receiver, file.size)
       const transfer = {
         roomId: room.id,
         revision,
@@ -255,6 +259,14 @@ export const registerP2PHandlers = (
         {
           status: 'failed',
           reason: result.reason.slice(0, 500),
+          failure:
+            result.failure && failureKinds.includes(result.failure)
+              ? result.failure
+              : 'unknown',
+          step:
+            result.step && transferSteps.includes(result.step)
+              ? result.step
+              : undefined,
           details: [
             typeof result.details === 'string'
               ? result.details.slice(0, 300)

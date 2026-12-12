@@ -6,6 +6,7 @@ import {
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { FollowPolicy, HEARTBEAT_MS } from '../playback/syncPolicy'
+import { PlayerFeedback } from '../playback/PlaybackDiagnostics'
 import { PlaybackClock } from '../playback/PlaybackClock'
 import type { Player } from './api'
 
@@ -38,6 +39,7 @@ export class YouTubePlayback {
   private socketId?: string
   private host = false
   private ready = false
+  private feedback = new PlayerFeedback()
   private readonly clock = new PlaybackClock()
   private readonly policy = new FollowPolicy('youtube')
   private published?: PlayerStatus
@@ -137,6 +139,7 @@ export class YouTubePlayback {
     if (this.socketId !== socket.id) {
       const first = this.previous === undefined
       this.socketId = socket.id
+      this.feedback = new PlayerFeedback()
       this.host = host
       if (this.ready) {
         const duration = this.player.getDuration()
@@ -310,6 +313,21 @@ export class YouTubePlayback {
     )
   }
 
+  private observe(snapshot: PlaybackSnapshot, state: number) {
+    if (this.host || !this.ready) return
+    const mode = this.policy.state
+    const expected = snapshot.state === 'playing' && mode !== 'paused'
+    const playing = expected && mode === 'following' && state === PLAYING
+    const issue = !expected
+      ? null
+      : mode === 'blocked'
+        ? 'blocked'
+        : this.waiting
+          ? 'buffering'
+          : null
+    this.feedback.observe(expected, playing, issue, snapshot.revision)
+  }
+
   // Events cover play/pause/rate changes. The IFrame API exposes no seek
   // event, so also sample its clock while paused and while playing.
   sample = (restoring = false) => {
@@ -333,10 +351,12 @@ export class YouTubePlayback {
         if (this.host) this.send('waiting', { ...prev, at })
         if (this.policy.state === 'following') this.display('waiting')
       }
+      if (this.waiting) this.observe(snapshot, state)
       return
     }
     if (![PLAYING, PAUSED, ENDED].includes(state)) {
       if (this.pendingUntil && at >= this.pendingUntil) this.blocked()
+      this.observe(snapshot, state)
       return
     }
     if (!Number.isFinite(time) || !(rate > 0)) return
@@ -380,6 +400,7 @@ export class YouTubePlayback {
         this.send('heartbeat', current)
       return
     }
+    this.observe(snapshot, state)
     if (this.policy.state === 'blocked') {
       if (state === PLAYING && prev?.state !== PLAYING) this.catchUp()
       return

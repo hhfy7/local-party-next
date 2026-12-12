@@ -9,3 +9,8 @@
 **/coverage
 **/test-results
 **/.env*
+**/*.sqlite*
+**/*.db*
+**/data
+**/backups
+**/keys

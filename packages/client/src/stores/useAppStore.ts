@@ -24,6 +24,7 @@ import { createRoomRequests } from '@/features/room/roomRequests'
 export interface AppState {
   transferOffer: TransferOffer | null
   requestId: string | null
+  alias: string | null
   instanceId: string | null
   resumeToken: string | null
   autoJoining: boolean
@@ -31,7 +32,7 @@ export interface AppState {
   kicked: string | null
   requestRoom: ReturnType<typeof createRoomRequests>['requestRoom']
   cancelRoomRequest: () => void
-  visitRoom: (roomId: string, token?: string) => () => void
+  visitRoom: ReturnType<typeof createRoomRequests>['visitRoom']
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
   connected: boolean
   connectionError: boolean
@@ -69,6 +70,7 @@ function preserveStream(media: RoomMedia, previous: AppState) {
 const emptyRoom = {
   transferOffer: null,
   requestId: null,
+  alias: null,
   instanceId: null,
   resumeToken: null,
   autoJoining: false,
@@ -92,6 +94,7 @@ export const useAppStore = create<AppState>((set, get) => {
     (data, currentUser) => {
       set({
         requestId: data.requestId,
+        alias: data.alias,
         instanceId: data.instanceId,
         resumeToken: data.resumeToken,
         roomId: data.roomId,

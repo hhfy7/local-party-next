@@ -2,20 +2,119 @@
 
 一张镜像 `local-party-next:<TAG>`，一个容器 `local-party`，一个对外端口 `3000`。Node.js 在容器内监听 `4000`，同时提供 [放映室](http://localhost:3000/local-party/) 和同源的 `/socket.io/`。视频字节不经过业务服务端。
 
+## 宿主机配置
+
+每台机器只用仓库根目录的 `.env`，与 [docker-compose.yml](../docker-compose.yml) 同级。**普通观影和 SQLite 无需填写任何变量。**
+
+| 要做什么 | 需要填写 |
+| --- | --- |
+| 临时调试后台 | 无。运行 [`pnpm dev:admin`](TESTING.md#本地后台调试)，自动登录，退出后清空数据 |
+| 本机用 `pnpm dev` 登录后台 | 只填 [`LP_ADMIN_HASH`](#本地开发登录)，可信代理留空 |
+| 网站通过同机 Nginx 登录后台 | 填 `LP_ADMIN_HASH`。为防止绕过代理并按访客 IP 限制登录，再配 [`LP_BIND_ADDRESS` 和 `LP_ADMIN_TRUSTED_PROXY`](#通过-nginx-访问管理后台) |
+| 播放 YouTube | [`YOUTUBE_API_KEY`](#youtube-点播)，已通过部署用户环境提供时无需重复填写 |
+
+首次按需从[模板](../.env.example)创建，已有文件直接编辑。终端同名变量优先。`.env` 由 Git 和镜像构建忽略。
+
+```bash
+cp -n .env.example .env
+chmod 600 .env
+```
+
+修改后重启 `pnpm dev` 或[重建容器](#通过-nginx-访问管理后台)。[数据库路径](#sqlite-数据备份与恢复)和[日志](#服务端日志)按需调整。直接运行后端用 `LP_DATABASE` 指定文件，Compose 用 `LP_DATA_DIR` 指定宿主机目录。
+
 ## 构建产物
 
-根目录的 [Dockerfile](../Dockerfile) 在构建阶段按锁文件安装依赖并执行 `pnpm build`。运行阶段使用相同版本的 Node.js 24，以普通用户运行 `node app.cjs`。应用目录仅包含以下两项。
+根目录的 [Dockerfile](../Dockerfile) 在构建阶段按锁文件安装依赖并执行 `pnpm build`。运行阶段使用相同版本的 Node.js 24，以普通用户运行 `node app.cjs`。运行目录分为程序、前端静态资源和独立数据目录。
 
 | 镜像内路径     | 来源                           | 用途                                            |
 | -------------- | ------------------------------ | ----------------------------------------------- |
 | `/app/app.cjs` | `packages/server/dist/app.cjs` | 服务端代码、共享运行逻辑和 npm 依赖打成一个文件 |
 | `/app/public/` | `packages/client/dist/`        | 前端入口、分块脚本、样式、图片和 `build-time.txt` |
 
+运行数据写入 `/app/data/`，见 [SQLite 数据、备份与恢复](#sqlite-数据备份与恢复)。
+
 本机试用运行 `TAG=local docker compose up -d --build --wait`。只需要后端时，在仓库根目录运行 `pnpm --filter @local-party/server build`，将 `app.cjs` 复制到装有 Node.js 24 的机器即可。运行 `node app.cjs` 默认监听 4000，可用 `PORT` 修改。设置 `CLIENT_DIST` 指向前端构建目录即可同时提供页面。密钥由进程环境或工作目录的 `.env` 提供。
 
 ### 用户如何收到前端更新
 
 部署时整目录替换前端产物并重启服务，保留其中的 `build-time.txt`。新打开或刷新的页面会重新验证入口 HTML，反向代理应保留入口的 `Cache-Control: no-cache`。已打开的页面在重连后检查版本，点击「立即刷新」才重新加载。首次上线此功能前已打开的页面需要先刷新一次。更新提示不改变容器替换时已有房间会结束的行为。
+
+## 管理入口与口令
+
+只有部署者持有管理口令，房主与观众无需配置。未设置口令、哈希格式错误或可信代理 IP 格式无效时，管理接口返回 503，场次记录照常写入。建议本地和生产各生成一份独立口令。
+
+### 本地开发登录
+
+在仓库根目录准备好 [`.env`](#宿主机配置)，用 Node.js 24 在私密终端运行 `node scripts/admin-key.mjs generate`。无需自拟密码。
+
+- `lp_` 开头的口令只显示一次，存入浏览器密码管理器，登录时使用。
+- 将 `LP_ADMIN_HASH=...` 整行替换到 `.env`，不要写入明文。开发时保留 `LP_ADMIN_TRUSTED_PROXY=`。
+
+运行 `node --env-file=.env scripts/admin-key.mjs verify`，按提示粘贴口令，输入不回显。验证通过后重启 `pnpm dev`，打开 [本地管理页](http://localhost:5173/admin)。端口以终端显示的 Local 地址为准。
+
+遗失口令时重新生成并替换哈希。已有 24–256 字符的随机口令可用 [`node scripts/admin-key.mjs hash`](../scripts/admin-key.mjs) 生成校验值。直接注入环境变量时用 `node scripts/admin-key.mjs verify` 校验。
+
+### 登录和反向代理
+
+- 仅在 HTTPS 或本机回环地址登录。会话 Cookie 限 `/api/admin`，有效 8 小时，HttpOnly、SameSite=Strict，HTTPS 下附加 Secure。退出立即撤销本次会话。管理页没有生成、重置或找回口令的接口。
+- 同一 IP 滚动 5 分钟内验证失败 5 次，立即禁止该 IP 登录 15 分钟。期间正确口令也不能登录，重试不会续期。成功清零。返回 429 和 `Retry-After` 秒数。同 IP 同时只校验一次，全服务最多两次并发，超出时提示稍后再试。已登录会话和观影不受影响。计数、封禁及会话只在进程内保存，重启清空，不写 IP 到 SQLite。共用同一出口的设备共享限额。
+
+### 通过 Nginx 访问管理后台
+
+以下适用于 Nginx 在 Docker 宿主机上直接接收访客 HTTPS 请求。前面还有 CDN 或其他代理时，先在受信入口核实访客 IP。
+
+1. **配置 Nginx。** 保留 `/local-party/` 和 `/socket.io/`，把[管理接口规则](../deploy/nginx/local-party-admin.conf)放进同一个 HTTPS `server`。执行 `sudo nginx -t && sudo systemctl reload nginx`。不要记录请求体或 Cookie。
+2. **编辑服务器配置。** 在仓库根目录的 `.env` 写入以下三行。用[生成器](#本地开发登录)单独生成生产口令，替换第一行。第三行填后端实际看到的直接代理 IP。
+
+   ```dotenv
+   LP_ADMIN_HASH=<生成的哈希>
+   LP_BIND_ADDRESS=127.0.0.1
+   LP_ADMIN_TRUSTED_PROXY=<直接代理 IP>
+   ```
+
+   `127.0.0.1` 限制整个站点只能从宿主机连接 3000，观众改用 HTTPS 网站。访客可以自填 `X-Forwarded-For`，所以 Nginx 必须覆盖该请求头，后端也只采信指定代理发来的地址。留空或地址不匹配时，多个访客可能共用登录限制。
+
+   直接代理地址可能是 Docker 网桥网关。用下方命令查看候选值，核对容器收到的连接来源后再填。重建网络后重新核对，个人换网无需修改。
+
+   ```bash
+   docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' local-party
+   ```
+
+3. **检查并应用。** 运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`。首次上线走[部署流程](#从推送到上线)。仅改配置时，确认房间空闲后用当前镜像重建。重建会结束房间并注销管理会话，单独执行 `docker compose restart` 不会读取新配置。
+
+   ```bash
+   image=$(docker inspect --format '{{.Config.Image}}' local-party)
+   TAG="${image#local-party-next:}" docker compose up -d --no-build --force-recreate --wait
+   docker compose port local-party 4000
+   ```
+
+4. **验证。** 打开网站的 `/local-party/admin`，用生产口令登录。未登录访问 `/api/admin/live` 应返回 401。404 时检查转发路径和应用版本，503 时检查口令哈希及代理地址格式。
+
+## SQLite 数据、备份与恢复
+
+Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数据库，无需安装 SQLite CLI、额外 npm 依赖或数据库服务。**挂载整个目录**，让数据库和事务日志在同一可写文件系统。不要共用同一个库运行多个副本。
+
+| 环境               | 配置                                     | 实际位置                                                              |
+| ------------------ | ---------------------------------------- | --------------------------------------------------------------------- |
+| Compose 默认       | 保持 `LP_DATA_DIR` 为空                  | `party-data` 卷挂到 `/app/data`，默认项目名下的完整卷名为 `local-party-next_party-data` |
+| Compose 宿主机目录 | 例如 `LP_DATA_DIR=/srv/local-party/data` | `/srv/local-party/data/local-party.sqlite`                            |
+| 直接启动           | `LP_DATABASE` 可指定完整绝对文件名       | 默认 `~/.local/share/local-party/local-party.sqlite`                  |
+
+首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。原双容器沿用相同项目与卷时先停旧后端，避免同时持锁。
+
+启动先检查独占锁、文件权限和结构版本。结构版本 1 会在事务中升级到 2，已有记录保留。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。历史不存 IP、昵称、聊天、口令、片名、视频或播放链接。重启保留历史，在线房间会结束。
+
+升级或迁移前确认房间空闲，记录镜像标签并停服。[备份脚本](../scripts/backup-admin.mjs)使用 SQLite 备份 API，检查结构版本、完整性和外键，拒绝覆盖已有备份。下面的 Compose 示例先从停稳的容器导出整个目录，再用 Node.js 24 校验。直接启动时传入实际库文件和新备份路径即可。
+
+```bash
+archive=$(mktemp -d)
+docker compose stop local-party
+docker cp local-party:/app/data "$archive/source"
+node scripts/backup-admin.mjs "$archive/source/local-party.sqlite" "$archive/backup.sqlite"
+docker compose start local-party
+```
+
+把备份和标签移到受保护的持久目录，按需清理临时副本。恢复时停服并保留原卷，在新目录中将备份命名为 `local-party.sqlite`，设置属主与权限，再修改 `LP_DATA_DIR` 并用匹配镜像重建。验证健康状态与管理页历史。不要混用原库日志和备份。部署脚本回滚只切换镜像，不降级数据库。旧版本只支持结构 1 时请使用升级前的备份并保留新库。
 
 ## 手动部署
 
@@ -110,9 +209,11 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"room
 | 服务是否更新、是否还在维护 | `server.listening` 的 `port` 和 `commit`（构建时提供完整哈希才有）。`server.maintenance` 的 `action` 为 `drain` 或 `resume`，`activeRooms` 含恢复期房间。                                                           |
 | 加入失败或房主变更         | `request.rejected` 的 `action` 和 `code` 区分密码错误、邀请过期、房满等。房间不存在时没有 `room`。房主断线后看 `room.left` 的 `reason`、`recoveryMs`，再找 `room.resumed` 或 `room.host_changed`。                  |
 | 在线选片和换址失败         | `source.failed` 给出平台 `source`、阶段 `action`、耗时 `durationMs` 和错误码。缺密钥时 `reason=missing_api_key`，平台 HTTP 错误附 `status`。设备播放失败看 `media.playback_failed`，换址成功看 `source.refreshed`。 |
-| 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房或换片）。`transfer.started` 只说明已分配槽位。浏览器之间的连接和写入细节在聊天分享卡里。            |
+| 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房、换片或管理员关房）。`transfer.started` 只说明已分配槽位。浏览器之间的连接和写入细节在聊天分享卡里。            |
 
 `room` 和 `transfer` 是随机生成的日志编号，无法用来进房。`member` 是房内首次加入序号，同一身份恢复后保持不变。`revision` 区分房间的不同影片版本。应用日志不写入房号、昵称、IP、凭据、聊天和字幕内容、文件信息、视频链接或 WebRTC 信令。另有反向代理时，单独检查其访问日志是否保留邀请路径及查询参数。
+
+管理配置错误会记录 `admin.disabled`，错误码区分哈希和受信代理，日志不含配置值。管理员关房中止分享时，`transfer.ended` 的 `trigger` 为 `admin_close`。
 
 ### 配置级别和轮转
 
@@ -132,11 +233,11 @@ TAG=local LOG_LEVEL=info LOG_MAX_SIZE=20m LOG_MAX_FILES=5 docker compose up -d -
 
 Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local` 驱动。轮转后可继续用 `docker compose logs` 读取归档。超过份数后删除最旧的一份，删除容器也会删除它的全部日志。需跨发布留存时，提前用 `docker compose logs --no-log-prefix local-party > "$HOME/local-party-$(date +%Y%m%d-%H%M%S).ndjson" 2>&1` 导出。
 
-直接运行 Node 时只使用 `LOG_LEVEL`。本地开发可以写入 `packages/server/.env`，也可以运行 `LOG_LEVEL=debug pnpm dev`。`debug` 增加播放操作、跟随状态变更和分享排队，所有级别都跳过心跳、测速和常规健康检查。`debug` 和 `info` 走标准输出，`warn` 和 `error` 走标准错误，留存由运行环境负责。
+直接运行 Node 时只使用 `LOG_LEVEL`。本地开发可以写入 `.env`，也可以运行 `LOG_LEVEL=debug pnpm dev`。`debug` 增加播放操作、跟随状态变更和分享排队，所有级别都跳过心跳、测速和常规健康检查。`debug` 和 `info` 走标准输出，`warn` 和 `error` 走标准错误，留存由运行环境负责。
 
 ## HTTPS 与网络
 
-远程访问应使用可信 HTTPS，将 `/local-party/` 与 `/socket.io/` 一起转发到主机 3000 端口，并支持 WebSocket 升级。主机不再发布 4000。健康详情和维护接口仅接收容器内回环请求。
+远程访问应使用可信 HTTPS，将 `/local-party/` 、`/api/admin/` 与 `/socket.io/` 一起转发到主机 3000 端口，并支持 WebSocket 升级。主机不再发布 4000。健康详情和维护接口仅接收容器内回环请求。
 
 哔哩哔哩点播需要 Node 进程能通过 HTTPS 访问 `api.bilibili.com`，浏览器能直连平台媒体域名。若部署另设 CSP，`media-src` 需保留本地 Blob 并允许 `https://*.bilivideo.com` 和 `https://*.akamaized.net`。无需配置 B 站账号或转发媒体请求。
 
@@ -145,6 +246,6 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 ## YouTube 点播
 
 1. 在 [Google Cloud 控制台](https://console.cloud.google.com/apis/library/youtube.googleapis.com)启用 YouTube Data API v3，创建仅允许调用该 API 的服务端密钥。固定出口可再限制来源 IP。留意查询配额。
-2. 本地开发在 `packages/server/.env` 设置 `YOUTUBE_API_KEY` 后启动 `pnpm dev`。当前 ECS 从部署用户的环境读取同名变量，Compose 在创建后端容器时注入。密钥只在后端运行时使用，不要设置为 `VITE_*`、提交到 Git 或写入镜像。未配置时不发起 YouTube 请求。未配置、密钥无效或配额耗尽时，房主粘贴 YouTube 链接会看到「暂不支持 YouTube 播放」，哔哩哔哩和本地影片仍可用。
+2. 本地开发在 `.env` 设置 `YOUTUBE_API_KEY` 后启动 `pnpm dev`。当前 ECS 从部署用户的环境读取同名变量，Compose 在创建后端容器时注入。密钥只在后端运行时使用，不要设置为 `VITE_*`、提交到 Git 或写入镜像。未配置时不发起 YouTube 请求。未配置、密钥无效或配额耗尽时，房主粘贴 YouTube 链接会看到「暂不支持 YouTube 播放」，哔哩哔哩和本地影片仍可用。
 3. 服务端需能访问 `https://youtube.googleapis.com`。每台观影设备都要能加载 YouTube 脚本、嵌入页面和媒体。自定义 CSP 时检查 `script-src`、`frame-src` 对 `https://www.youtube.com` 的许可及脚本依赖，封面预览需要 `img-src` 允许 `https://i.ytimg.com`。浏览器需能向嵌入页面提供站点来源，建议保留 `strict-origin-when-cross-origin`。禁止发送 Referer 可能导致播放器错误 153。
 4. 上线前核对 [YouTube 开发者政策](https://developers.google.com/youtube/terms/developer-policies)、站点隐私披露及当地同意要求。用[真实平台验收步骤](TESTING.md#youtube-点播)在目标域名和两端实际网络验证。

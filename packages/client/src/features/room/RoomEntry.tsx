@@ -1,14 +1,20 @@
 import { MAX_USERNAME_LEN, normalizeNickname } from '@local-party/shared'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { BackIcon, EyeIcon, EyeOffIcon, RejoinIcon } from '@/components/icons'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Brand, Button, fieldClass } from '@/components/ui/CinemaUI'
 import { useAppStore } from '@/stores/useAppStore'
-import { clearLastRoom, getLastRoom, getNickname } from '@/utils/storage'
-import { Appearance } from './Appearance'
+import {
+  clearLastRoom,
+  getLastRoom,
+  getNickname,
+  getRoomSession,
+} from '@/utils/storage'
+import { RoomAppearance } from './RoomAppearance'
 import { useScene } from './screeningScenes'
-import { parseRoomLink } from './roomLink'
+import { DiagnosticNotice } from './DiagnosticNotice'
+import { parseRoomLink, roomPath } from './roomLink'
 
 interface Invitation {
   roomId: string
@@ -45,6 +51,13 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     (invalid ? '免密邀请已失效，请输入房间密码' : '')
   const username = normalizeNickname(name)
 
+  useEffect(() => {
+    if (invitation) return
+    const sync = () => setLast(getLastRoom())
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [invitation])
+
   function switchMode(create: boolean) {
     if (create === creating) return
     setCreating(create)
@@ -78,6 +91,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
             input: {
               username,
               roomId: target.roomId,
+              instanceId: target.instanceId,
               token: token ? target.token : undefined,
               password: token ? undefined : password,
             },
@@ -86,9 +100,11 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     )
     setBusy(false)
     if (reply.success) {
-      navigate('/room/' + reply.roomId)
+      navigate(roomPath(reply))
       return
     }
+    if (reply.code === 'session_ended' || reply.code === 'room_missing')
+      setLast(getLastRoom())
     if (reply.code === 'invalid_invite') setManual(true)
     if (
       ['invalid_invite', 'password_required', 'wrong_password'].includes(
@@ -103,7 +119,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     <main className="cinema-home">
       <header className="cinema-topbar">
         <Brand />
-        <Appearance />
+        <RoomAppearance />
       </header>
       <div className="home-split">
         <section className="entry-art">
@@ -258,6 +274,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 )}
               </>
             )}
+            <DiagnosticNotice />
             {feedback && (
               <div role="alert" className="text-danger">
                 {feedback}
@@ -282,7 +299,14 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() => navigate('/room/' + last)}
+                  onClick={() =>
+                    navigate(
+                      roomPath({
+                        roomId: last,
+                        instanceId: getRoomSession(last)?.instanceId,
+                      }),
+                    )
+                  }
                 >
                   <RejoinIcon className="h-4 w-4" />
                   回到房间 <strong>{last}</strong>
@@ -293,7 +317,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                   title="移除本地记录"
                   onClick={() => {
                     clearLastRoom()
-                    setLast(null)
+                    setLast(getLastRoom())
                   }}
                 >
                   <ControlIcon name="close" />

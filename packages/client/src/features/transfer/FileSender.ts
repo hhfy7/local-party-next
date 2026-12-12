@@ -17,7 +17,7 @@ export class FileSender {
     private file: File,
     private channel: RTCDataChannel,
     maxMessageSize: number | undefined,
-    private onError: (message: string) => void,
+    private onError: (message: string, kind: 'send' | 'read') => void,
   ) {
     this.chunkSize =
       maxMessageSize && maxMessageSize >= 1
@@ -42,12 +42,12 @@ export class FileSender {
   }
 
   start() {
-    this.reader.onerror = () => this.onError('无法读取视频文件')
+    this.reader.onerror = () => this.onError('无法读取视频文件', 'read')
     this.reader.onload = () => {
       if (this.stopped) return
       const chunk = this.reader.result
       if (!(chunk instanceof ArrayBuffer)) {
-        this.onError('无法读取视频分片')
+        this.onError('无法读取视频分片', 'read')
         return
       }
       this.firstChunk ??= chunk.byteLength
@@ -63,6 +63,7 @@ export class FileSender {
         const name = error instanceof Error ? error.name : 'UnknownError'
         this.onError(
           `通道拒绝发送 ${chunk.byteLength} B 分片（${name}），请重新分享`,
+          'send',
         )
         return
       }

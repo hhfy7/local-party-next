@@ -43,7 +43,14 @@ export function createRoomRequests(
     user: NonNullable<AppState['currentUser']>,
   ) => void,
 ) {
-  let visit: { roomId: string; token?: string; attempted?: string } | undefined
+  let visit:
+    | {
+        roomId: string
+        instanceId?: string
+        token?: string
+        attempted?: string
+      }
+    | undefined
   let pending:
     | {
         id: string
@@ -93,12 +100,18 @@ export function createRoomRequests(
       ? (get().requestId ?? undefined)
       : undefined
     const clientId = restoring ? currentUser.clientId : getClientId()
-    const session =
+    const expected =
+      request.kind === 'join' ? request.input.instanceId : undefined
+    const stored =
       restoring && instanceId && resumeToken
         ? { instanceId, resumeToken }
         : roomId
           ? getRoomSession(roomId)
           : undefined
+    const session =
+      expected === undefined || expected === stored?.instanceId
+        ? stored
+        : undefined
     const current = () =>
       get().socket === socket && socket.connected && socket.id === connection
 
@@ -124,6 +137,7 @@ export function createRoomRequests(
             session &&
             roomId &&
             (data.code === 'room_missing' ||
+              data.code === 'session_ended' ||
               (!restoring && data.code === 'identity_conflict'))
           )
             clearRoomSession(roomId, session)
@@ -134,6 +148,7 @@ export function createRoomRequests(
           !user ||
           data.requestId !== requestId ||
           (roomId && roomId !== data.roomId) ||
+          (expected !== undefined && expected !== data.instanceId) ||
           (session && session.instanceId !== data.instanceId)
         ) {
           socket?.emit('leave_room', requestId)
@@ -200,7 +215,12 @@ export function createRoomRequests(
     const connection = socket.id
     const reply = await requestRoom({
       kind: 'join',
-      input: { roomId: target.roomId, username, token: target.token },
+      input: {
+        roomId: target.roomId,
+        username,
+        token: target.token,
+        instanceId: target.instanceId,
+      },
     })
     if (
       visit !== target ||
@@ -213,9 +233,14 @@ export function createRoomRequests(
     set({ autoError: reply })
   }
 
-  function visitRoom(roomId: string, token?: string) {
-    if (get().roomId && get().roomId !== roomId) leaveRoom()
-    const target = { roomId, token }
+  function visitRoom(roomId: string, token?: string, instanceId?: string) {
+    if (
+      get().roomId &&
+      (get().roomId !== roomId ||
+        (instanceId !== undefined && instanceId !== get().instanceId))
+    )
+      leaveRoom()
+    const target = { roomId, token, instanceId }
     visit = target
     set({ autoJoining: !get().currentUser && !!getNickname(), autoError: null })
     queueMicrotask(() => {
@@ -242,7 +267,35 @@ export function createRoomRequests(
       cancelRoomRequest()
       set({ connected: false, connectionError: true, transferOffer: null })
     })
-    socket.on('kicked', reason => {
+    socket.on('room_closed', (id, stopped) => {
+      const { roomId, instanceId, resumeToken } = get()
+      if (
+        get().socket !== socket ||
+        id !== instanceId ||
+        !roomId ||
+        !resumeToken
+      )
+        return
+      clearRoomSession(roomId, { instanceId, resumeToken })
+      visit = undefined
+      cancelRoomRequest()
+      reset()
+      set({
+        kicked:
+          '本场放映已由管理员结束。' +
+          (stopped ? '正在进行的文件分享已停止。' : ''),
+      })
+    })
+    socket.on('kicked', (reason, cause) => {
+      const { roomId, instanceId, resumeToken } = get()
+      if (
+        cause === 'removed' &&
+        get().socket === socket &&
+        roomId &&
+        instanceId &&
+        resumeToken
+      )
+        clearRoomSession(roomId, { instanceId, resumeToken })
       if (get().socket !== socket) return
       visit = undefined
       cancelRoomRequest()

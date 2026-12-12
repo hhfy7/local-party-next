@@ -1,3 +1,4 @@
+import { screening } from '../admin/screening'
 import {
   MAX_PARALLEL_TRANSFERS,
   TRANSFER_OFFER_TIMEOUT,
@@ -62,6 +63,8 @@ export function inviteTransfer(io: RoomServer, transfer: Transfer) {
 }
 
 export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
+  const room = roomStore.getRoom(transfer.roomId)
+  if (room) screening(room).transfers.step(transfer.id, 'queued')
   clearTimeout(transfer.invitationTimer)
   delete transfer.invitationTimer
   transfer.phase = 'queued'
@@ -84,6 +87,8 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     if (session.phase !== 'queued') continue
     slots--
     session.phase = 'active'
+    const room = roomStore.getRoom(roomId)
+    if (room) screening(room).transfers.step(session.id, 'connecting')
     log('transfer.started', transferContext(session))
     io.to(session.receiverId).emit('transfer_accepted', session.id)
     io.to(session.senderId).emit('transfer_accepted', session.id)
@@ -100,12 +105,23 @@ export function finishTransfer(
     | 'sender_left'
     | 'receiver_left'
     | 'media_changed'
+    | 'admin_close'
     | 'invitation_timeout'
     | 'receiver_matched',
   promote = true,
 ) {
   if (activeTransfers.get(transfer.id) !== transfer) return
   clearTimeout(transfer.invitationTimer)
+  const room = roomStore.getRoom(transfer.roomId)
+  if (room) {
+    const source =
+      trigger === 'sender' || trigger === 'sender_left'
+        ? transfer.senderId
+        : trigger === 'receiver' || trigger === 'receiver_left'
+          ? transfer.receiverId
+          : undefined
+    screening(room).transfers.finish(transfer.id, result, source)
+  }
   activeTransfers.delete(transfer.id)
   log(result.status === 'failed' ? 'transfer.failed' : 'transfer.ended', {
     ...transferContext(transfer),
@@ -132,7 +148,11 @@ export function endTransferOnLeave(
       finishTransfer(
         io,
         transfer,
-        { status: 'failed', reason: '对方已离开房间，请重新分享' },
+        {
+          status: 'failed',
+          reason: '对方已离开房间，请重新分享',
+          failure: 'disconnected',
+        },
         transfer.senderId === socketId ? 'sender_left' : 'receiver_left',
         false,
       )
@@ -140,15 +160,13 @@ export function endTransferOnLeave(
   promoteTransfers(io, roomId)
 }
 
-export function invalidateTransfers(io: RoomServer, roomId: string) {
+export function invalidateTransfers(
+  io: RoomServer,
+  roomId: string,
+  trigger: 'media_changed' | 'admin_close' = 'media_changed',
+) {
   for (const transfer of activeTransfers.values()) {
     if (transfer.roomId === roomId)
-      finishTransfer(
-        io,
-        transfer,
-        { status: 'cancelled' },
-        'media_changed',
-        false,
-      )
+      finishTransfer(io, transfer, { status: 'cancelled' }, trigger, false)
   }
 }

@@ -18,7 +18,7 @@ for (const stage of ['预确认', '最终回执']) {
       stage +
       ' 下行延迟 8.45 秒，放弃的请求不占座、不落盘、不误退后来加入的房间',
     async ({ page, browser }) => {
-      const { roomId } = await new RoomHelper(page).createRoom('放映员')
+      const { roomId, url } = await new RoomHelper(page).createRoom('放映员')
       const guest = await browser.newPage()
       try {
         let upgraded = false
@@ -66,7 +66,7 @@ for (const stage of ['预确认', '最终回执']) {
           guest.getByRole('button', { name: '离开房间' }),
         ).toBeVisible()
         await expect.poll(() => delivered).toBe(true)
-        await expect(guest).toHaveURL(new RegExp('/room/' + roomId + '$'))
+        await expect(guest).toHaveURL(url)
         await expect(member).toBeVisible()
       } finally {
         await guest.close()
@@ -148,7 +148,7 @@ test('P1-05 从首页创建和加入各两轮，点击一次只离开一次', as
     for (let round = 1; round <= 2; round++) {
       await page.getByRole('button', { name: '创建并进入' }).click()
       await expect(page.getByRole('button', { name: '离开房间' })).toBeVisible()
-      const roomId = page.url().slice(-5)
+      const roomId = new URL(page.url()).pathname.slice(-5)
       await enterFromHome(guest, roomId)
       const row = page.getByText('来宾', { exact: true }).first()
       await expect(row).toBeVisible()
@@ -239,7 +239,7 @@ test('P2-05 密码房恢复时配额耗尽，保留可用的已存凭据和房�
   await page.getByRole('button', { name: '创建并进入' }).click()
   const leave = page.getByRole('button', { name: '离开房间' })
   await expect(leave).toBeVisible()
-  const key = 'lp_room_session_' + page.url().slice(-5)
+  const key = 'lp_room_session_' + new URL(page.url()).pathname.slice(-5)
   const saved = await page.evaluate(k => localStorage.getItem(k), key)
   expect(saved).toBeTruthy()
   await page.addInitScript(() => {

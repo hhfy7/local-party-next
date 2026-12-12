@@ -1,3 +1,4 @@
+import { screening } from '../../admin/screening'
 import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -17,12 +18,10 @@ import {
 } from '../../state/media'
 import { log, logRef, logRejections, memberNumber } from '../../logger'
 import {
-  MAX_CONTENT_LEN,
   MAX_SUBTITLE_BYTES,
   roomFile,
   sameFile,
   formatDuration,
-  isActiveShare,
 } from '@local-party/shared'
 
 function validIdentity(file: FileIdentity) {
@@ -86,6 +85,8 @@ export function registerSyncHandlers(
     }
     invalidateTransfers(io, room.id)
     resetMedia(room, file && { kind: 'file', file })
+    const host = room.users.find(member => member.id === socket.id)!
+    screening(room).media(host, true)
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     for (const member of room.users)
       io.to(room.id).emit('user_updated', publicUser(member))
@@ -110,7 +111,9 @@ export function registerSyncHandlers(
       )
         return
     }
+    const before = user.playbackStatus
     const frozen = updateDevice(room, user, data)
+    if (before !== user.playbackStatus) screening(room).media(user, false)
     if (frozen) io.to(room.id).emit('playback_updated', frozen)
     io.to(room.id).emit('user_updated', publicUser(user))
   })
@@ -151,6 +154,7 @@ export function registerSyncHandlers(
     if (!room || room.hostId !== socket.id || !validCommand(command)) return
     const playback = recordPlayback(room, command)
     if (!playback) return
+    screening(room).playback()
     io.to(room.id).emit('playback_updated', playback)
     if (playback.kind !== 'heartbeat')
       log('media.playback', {
@@ -221,58 +225,5 @@ export function registerSyncHandlers(
       content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
     reply({ success: true })
-  })
-
-  socket.on('send_message', (data, reply) => {
-    if (typeof reply !== 'function') return
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
-    if (
-      !room ||
-      !user ||
-      !data ||
-      typeof data.content !== 'string' ||
-      !data.content.trim() ||
-      typeof data.id !== 'string' ||
-      !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
-    ) {
-      reply({ success: false })
-      return
-    }
-    const id = user.clientId + ':' + data.id
-    const receipts = (room.chatReceipts ??= new Map())
-    const now = Date.now()
-    // Keep acknowledgement IDs beyond the visible history; retries do not duplicate messages.
-    for (const [key, time] of receipts) {
-      if (now - time > 15 * 60_000) receipts.delete(key)
-      else break
-    }
-    if (
-      !receipts.has(id) &&
-      !room.messages.some(message => message.id === id)
-    ) {
-      receipts.set(id, now)
-      while (receipts.size > 2048)
-        receipts.delete(receipts.keys().next().value!)
-      appendMessage(
-        io,
-        room,
-        {
-          type: 'text',
-          memberId: user.clientId,
-          username: user.username,
-          content: data.content.trim().substring(0, MAX_CONTENT_LEN),
-        },
-        id,
-      )
-    }
-    reply({ success: true })
-  })
-
-  socket.on('clear_chat_history', () => {
-    const room = currentRoom()
-    if (!room || room.hostId !== socket.id) return
-    room.messages = room.messages.filter(isActiveShare)
-    io.to(room.id).emit('chat_cleared')
   })
 }

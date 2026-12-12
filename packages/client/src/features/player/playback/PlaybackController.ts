@@ -12,6 +12,7 @@ import {
   type PlaybackIdentity,
 } from '@/features/player/videoIdentity'
 import { StreamRecovery, type StreamStatus } from './StreamRecovery'
+import { PlaybackDiagnostics } from './PlaybackDiagnostics'
 import { HEARTBEAT_MS, type PlaybackPosition } from './syncPolicy'
 import { PlaybackClock } from './PlaybackClock'
 import { FollowerPlayback } from './FollowerPlayback'
@@ -33,6 +34,7 @@ export class PlaybackController {
   private disposed = false
   private sessionKey = ''
   private isHost = false
+  private diagnostics: PlaybackDiagnostics
   private readonly host: HostPlayback
   private readonly follower: FollowerPlayback
   private readonly clock = new PlaybackClock()
@@ -54,11 +56,14 @@ export class PlaybackController {
     private onFollowState: (value: FollowState) => void,
     onStreamStatus: (value: StreamStatus) => void,
   ) {
+    this.diagnostics = new PlaybackDiagnostics(video)
     this.host = new HostPlayback(video, () => {
       this.send('restore')
       this.publishFollowState()
     })
-    this.follower = new FollowerPlayback(video, this.publishFollowState)
+    this.follower = new FollowerPlayback(video, this.publishFollowState, () =>
+      this.diagnostics.correct(),
+    )
     if (identity.kind === 'online')
       this.stream = new StreamRecovery(video, identity, socket, onStreamStatus)
   }
@@ -98,6 +103,7 @@ export class PlaybackController {
     })
     this.heartbeat = setInterval(() => {
       if (!video.paused && !video.seeking) this.send('heartbeat')
+      if (this.publishedFollow) this.observe(this.publishedFollow)
     }, HEARTBEAT_MS)
     if (video.error) this.onError()
     else this.refresh()
@@ -265,6 +271,7 @@ export class PlaybackController {
       return
     const { media, hostId } = useAppStore.getState()
     if (!matchesRoomVideo(this.identity, media) || !media.playback) return
+    this.diagnostics.resetCorrections()
     if (hostId === this.socket.id)
       void this.video
         .play()
@@ -301,6 +308,23 @@ export class PlaybackController {
         status: follow,
       })
     }
+    this.observe(follow)
+  }
+
+  private observe(follow: FollowState) {
+    if (this.isHost || !this.joined()) return
+    const { media } = useAppStore.getState()
+    if (
+      this.stream &&
+      (!this.stream.readyForPlayback || !matchesRoomVideo(this.identity, media))
+    )
+      return
+    this.diagnostics.observe(
+      this.sessionKey + ':' + media.revision,
+      follow,
+      media.playback,
+      this.waiting,
+    )
   }
 
   private onRate = () => {
@@ -341,6 +365,7 @@ export class PlaybackController {
   }
 
   private onPlaying = () => {
+    this.diagnostics.playing()
     this.clearSeekWait()
     this.waiting = false
     if (this.isHost) this.send('heartbeat')
@@ -412,7 +437,7 @@ export class PlaybackController {
     this.clearSeekWait()
     this.host.cancel()
     clearTimeout(this.pauseTimer)
-    if (!this.stream) return
+    if (!this.stream) return this.diagnostics.error()
     const { media, hostId } = useAppStore.getState()
     if (!matchesRoomVideo(this.identity, media) || !media.playback) return
 
@@ -437,6 +462,7 @@ export class PlaybackController {
         })
     }
     this.follower.resetSource()
+    this.diagnostics = new PlaybackDiagnostics(this.video)
     this.stream.failed()
   }
 

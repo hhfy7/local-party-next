@@ -63,7 +63,7 @@ test.describe('Authentication & Security', () => {
   })
 
   test('访客可从首页输入小写房间号加入', async ({ page, browser }) => {
-    const { roomId } = await new RoomHelper(page).createRoom('房主')
+    const { roomId, url } = await new RoomHelper(page).createRoom('房主')
     expect(roomId).toMatch(/^[A-Z0-9]{5}$/)
     const guest = await browser.newPage()
     try {
@@ -74,10 +74,55 @@ test.describe('Authentication & Security', () => {
         .getByPlaceholder('5 位房间号或邀请链接')
         .fill(roomId.toLowerCase())
       await guest.getByRole('button', { name: '进入房间', exact: true }).click()
-      await expect(guest).toHaveURL(new RegExp('/room/' + roomId + '$'))
+      await expect(guest).toHaveURL(url)
       await expect(
         page.getByText('房号访客', { exact: true }).first(),
       ).toBeVisible()
+    } finally {
+      await guest.close()
+    }
+  })
+
+  test('首页粘贴邀请核对场次，回房沿用同一场次和代号', async ({
+    page,
+    browser,
+  }) => {
+    const { roomId, url } = await new RoomHelper(page).createRoom('房主')
+    const old = new URL(url)
+    const sessionId = old.searchParams.get('session')
+    expect(sessionId).toMatch(/^[a-f0-9]{20}$/)
+    old.searchParams.set('session', '0'.repeat(20))
+    const guest = await browser.newPage({
+      viewport: { width: 375, height: 812 },
+    })
+    try {
+      await guest.goto('/')
+      await guest.getByRole('button', { name: '加入房间' }).click()
+      await guest.getByLabel('你的昵称').fill('来宾')
+      await expect(guest.getByText(/入房后自动上报/)).toBeVisible()
+      const field = guest.getByLabel('房间号或邀请链接')
+      const enter = guest.getByRole('button', { name: '进入房间' })
+      for (const link of [old.href, old.href + '#token=expired']) {
+        await field.fill(link)
+        await enter.click()
+        await expect(guest.getByRole('alert')).toContainText('本场放映已结束')
+      }
+      await expect(page.getByRole('article')).toHaveCount(1)
+      await field.fill(url)
+      await enter.click()
+      await expect(guest).toHaveURL(url)
+      const verifySession = async () => {
+        await guest.getByRole('button', { name: /^成员/ }).click()
+        await guest.getByText('场次与诊断说明').click()
+        await expect(guest.getByLabel('场次编号与代号')).toHaveValue(
+          sessionId + ' · B',
+        )
+      }
+      await verifySession()
+      await guest.getByRole('button', { name: '离开房间' }).click()
+      await guest.getByRole('button', { name: '回到房间 ' + roomId }).click()
+      await expect(guest).toHaveURL(url)
+      await verifySession()
     } finally {
       await guest.close()
     }

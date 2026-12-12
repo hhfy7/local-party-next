@@ -6,14 +6,16 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 | 位置                                        | 所有权                                                                                           |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `packages/client/src/App.tsx`、`pages/`     | 路由、房间加入门槛及布局；房间页面按需加载。                                                     |
+| `packages/client/src/App.tsx`、`pages/`     | 路由、房间加入门槛、播放器与侧栏组装。房间页面按需加载。                                         |
 | `packages/client/src/stores/useAppStore.ts` | Socket 连接、房间快照、当前成员、最多 100 条消息（保留进行中的分享）。组件只订阅实际需要的切片。 |
-| `packages/client/src/features/room/`        | 创建/加入表单、恢复请求、房间面板、外观、邀请、昵称与管理操作。                                  |
+| `packages/client/src/features/admin/`       | 独立按需加载的管理入口、登录、实时与历史视图，沿用当前主题。                                     |
+| `packages/server/src/admin/`                | 固定管理口令与会话、诊断归并、场次生命周期、强制关房和 SQLite 工作线程。                         |
+| `packages/client/src/features/room/`        | 创建/加入表单、恢复请求、房间面板和布局、候场背景、邀请、昵称与管理操作。                        |
 | `packages/client/src/features/chat/`        | 持久于当前房间的聊天草稿、滚动状态和单实例消息列表。既有消息不随输入更新。                       |
 | `packages/client/src/features/player/`      | 选片、文件身份与 Blob URL、原生与 YouTube 播放、同步和直连地址恢复。                             |
 | `packages/client/src/features/subtitle/`    | 字幕选择、格式归一化、按媒体版本提交。track 组件拥有其 Blob URL。                                |
 | `packages/client/src/features/transfer/`    | 按接收者与媒体 revision 区分的分享会话、RTC 连接、流量窗口、接收存储和确认状态。进度单独订阅。   |
-| `packages/client/src/components/ui/`        | 实际复用的对话框、状态提示和错误恢复边界。                                                       |
+| `packages/client/src/components/ui/`        | 通用对话框、主题选择、状态提示和错误恢复边界。                                                   |
 | `packages/server/src/sources/`              | 在线来源的输入解析、元数据和播放地址。平台 API 参数只在服务端构造。                              |
 | `packages/server/src/state/`                | 房间成员索引、房主恢复/移交、媒体及聊天领域状态；服务端专有模型 `RoomState`。                    |
 | `packages/server/src/socket/handlers/`      | Socket 输入验证、授权、事件绑定、反馈及信令转发。                                                |
@@ -71,15 +73,32 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 事件参数、授权和顺序见 [通信协议](COMMUNICATION_PROTOCOL.md)。验证和性能测量见 [测试](TESTING.md) 与 [性能规范](PERFORMANCE.md)。
 
+## 场次记录与故障处理
+
+- [管理鉴权](../packages/server/src/admin/router.ts)在同源 HTTP 接口独立校验会话，与观影 Socket 和房主权限分开。[登录保护](../packages/server/src/admin/login.ts)校验服务端环境注入的 scrypt 哈希，按来源地址限制失败次数和并发。会话与失败记录只存在进程内。配置与安全边界见[部署](DEPLOYMENT_GUIDE.md#管理入口与口令)。
+- 邀请和回房链接中的 `session` 对应房间的 `instanceId`，也是诊断与历史记录的 `sessionId`。每个新场次由服务端生成 80 位随机标识。免密凭据仅放在 fragment。入房成功回执包含本人代号。记录使用与房间相同的成员顺序。
+
+- [管理页](../packages/client/src/features/admin/AdminPage.tsx)只读取同源管理接口。[快照请求](../packages/client/src/features/admin/useAdminSnapshot.ts)在页面可见时约每 5 秒刷新，切换查询或隐藏页面时取消在途请求。活跃房间包含有人的房间和房主恢复期，在线人数只算当前成员，每位接收者一个任务。需关注按活跃房间去重，缺报另列。空房等待回收时保留原场次。实时看板按需读取当前房间名和在线昵称。
+- [片源统计](../packages/server/src/admin/sourceQuality.ts)只摘取已放入房间的来源、数字分 P、时长、房主位置与倍速。正常播放时用快照估算位置，房主失联、反馈过期或播放异常时保留最后上报值。房主实测时长优先，平台时长标为估计值。最近选片尝试单独展示，识别或取址失败保留原片。当前无片时的选片失败才计入需关注。
+- [选片处理](../packages/server/src/socket/handlers/sourceHandler.ts)按有效的上游请求分别记录识别、取址、换址。近 10 分钟按分钟汇总在进程内，服务重启清空。并发换址仅计一次，复用地址不计请求。受影响成员、首帧恢复与实际恢复同步播放分别以浏览器反馈为准，不能通过换址成功推断播放成功。统计不主动探测平台，不新增周期上报。
+- [传输诊断](../packages/server/src/admin/transferQuality.ts)按接收者校验进度，计算速率、停滞和缺报。排队、递补和最终结果由[分享状态机](../packages/server/src/state/transferState.ts)决定。诊断事件和任务交回场次统一保存，关房时与场次结束记录一起提交。
+- [场次状态](../packages/server/src/admin/screening.ts)用随机场次编号区分复用的房间号，按首次加入顺序分配成员代号。重连、改名、房主移交保留原代号。内存只保留最近 60 个关键事件用于看板。自动诊断只供观察，不驱动同步、权限、接收完成或队列。共同开播需要同一影片版本下房主正在播放和至少一人实际跟随播放的证据。反馈消失、换片或离房不能证明播放已恢复。在线片通过当前媒体版本的首帧就绪信号确认单端加载恢复。只有重连同一场次的同一影片版本时才沿用本端播放地址，同号新房使用新场次的地址。
+- [数据库](../packages/server/src/admin/database.ts)由单独的 Worker 独占，按结构版本初始化。只写场次、关键事件、匿名分享任务与关房操作。选片只记来源类别和顺序，请求与恢复只记阶段、固定分类和耗时。周期进度和速度留在内存。历史不含五位房号、姓名、IP、稳定身份、凭据、片名、平台 ID、链接、分 P、影片时长、文件名、文件哈希、精确播放位置、字幕、聊天、信令和原始错误。保留期与备份见[部署说明](DEPLOYMENT_GUIDE.md)。
+- 每分钟至少更新一次有人在场的场次，最后一人离开时记录最后活动时间。正常停服先禁止新建，统一标记未结束场次和任务为服务中断，再关闭连接。意外退出后，下次启动把未结束场次标为中断，保留最后可靠时间，实际结束时间未知。只有意图的关房操作记为结果未确认，不重放。
+- 建房先提交，失败则保留创建者原来的房间。关房先核对成员和任务，写入操作意图，落盘后再核对。通过后一次性取消回收、移交和所有分享，禁止递补。通知成员退出后，将任务结果、场次结束与操作结果作为一个事务提交。写入最终结果失败时仅补写，后台显示待确认。
+- [写入队列](../packages/server/src/admin/journal.ts)故障时保留最多 1024 批，优先保留终态，标注记录缺口。每 3 秒尝试验证写入并补交。故障期间既有房间可加入、重连和观影，暂停建房与强制关房。根本无法启动数据库时服务退出，不自动新建替代库。连续故障超过队列容量或进程退出可能丢失未保存的事件。
+
 ## 构建与诊断
+
+本地开发和 Compose 共用[仓库根目录的配置模板](../.env.example)。`pnpm dev` 的后端主进程用 Node.js 加载仓库根目录的可选 `.env`，独立运行 `app.cjs` 时读取工作目录。已注入的环境变量优先。Compose 只向容器传入声明的服务端变量，SQLite 使用挂载目录。详见[宿主机配置](DEPLOYMENT_GUIDE.md#宿主机配置)。
 
 业务确认使用判别联合 `Reply`，错误包含类型化 code 和面向用户的 detail（error）；页面通过 code 决定恢复路径。构建元数据包含完整提交哈希、构建时间和 dirty 标识，可在控制台调用 `getAppVersion()`。控制台和该函数的 `buildTime` 都使用东八区时间，保留毫秒和 `+08:00` 偏移量，不随构建机或浏览器的时区变化。
 
 [服务端日志](../packages/server/src/logger.ts)集中定义事件、级别、中文说明和允许输出的字段。类型检查和 JSON 序列化使用同一份字段清单。调用方从已验证的操作或已生效的状态变化中挑选字段，失败只记录错误码、阶段和安全的分类信息。房间与分享按对象生成独立的临时编号，成员沿用房内加入顺序。多个设备共用的换址请求只记录一次平台结果。禁止透传 Socket 参数、异常原文、凭据、原始标识或媒体信息。[配置与排查](DEPLOYMENT_GUIDE.md#服务端日志) · [回归测试](../packages/server/src/__tests__/unit/logger.test.ts)
 
-服务端先由 TypeScript 检查生产代码，再由 [esbuild](../packages/server/build.mjs) 从 `src/app.ts` 将业务代码、shared 和第三方运行依赖打成 `dist/app.cjs`。lint 同时类型检查单元测试。[生产镜像](../Dockerfile)只复制这个文件和 Vite 的静态产物。一个 Node 进程负责 `/local-party/` 页面、房间深链接和 `/socket.io/`，前端自带 Socket.IO 客户端。入口 HTML 每次重新验证，带哈希的 assets 缓存一年。开发环境仍由 Vite 提供页面并代理 Socket。
+服务端先由 TypeScript 检查生产代码，再由 [esbuild](../packages/server/build.mjs) 从 `src/app.ts` 将业务代码、shared 和第三方运行依赖打成 `dist/app.cjs`。lint 同时类型检查单元测试。[生产镜像](../Dockerfile)只复制这个文件和 Vite 的静态产物。一个 Node 进程负责 `/local-party/` 页面、房间深链接和 `/socket.io/`，前端自带 Socket.IO 客户端。入口 HTML 每次重新验证，带哈希的 assets 缓存一年。开发环境由 Vite 提供页面并代理 Socket 和管理请求。生产环境用同一份 `app.cjs` 启动 Node 内置 SQLite Worker，独占挂载目录中的数据库。
 
-[Vite](../packages/client/vite.config.ts) 将同一个 `buildTime` 写入入口脚本和 `dist/build-time.txt`。同一提交重新构建时，脚本中的构建时间和资源文件名也可能变化。[服务端](../packages/server/src/app.ts) 启动时从实际托管的目录读取一次，随 [Socket 连接](COMMUNICATION_PROTOCOL.md#页面版本)告知页面。发现版本不一致时提示用户自行刷新，选择「稍后提醒」后本次连接内不再提示。房间页或 YouTube 播放器分包加载失败时，[错误页](../packages/client/src/components/ui/ErrorBoundary.tsx) 提供整页刷新入口。只有已确认版本不一致时才提示网站已更新。
+[Vite](../packages/client/vite.config.ts) 将同一个 `buildTime` 写入入口脚本和 `dist/build-time.txt`。同一提交重新构建时，脚本中的构建时间和资源文件名也可能变化。[服务端](../packages/server/src/application.ts) 启动时从实际托管的目录读取一次，随 [Socket 连接](COMMUNICATION_PROTOCOL.md#页面版本)告知页面。发现版本不一致时提示用户自行刷新，选择「稍后提醒」后本次连接内不再提示。管理页独立使用 HTTP，不为检查版本建立观影连接。房间页、管理页或 YouTube 播放器分包加载失败时，[错误页](../packages/client/src/components/ui/ErrorBoundary.tsx) 提供整页刷新入口。只有已确认版本不一致时才提示网站已更新。
 
 ## 视觉主题
 
