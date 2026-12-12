@@ -1,4 +1,5 @@
-import 'dotenv/config'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { isMainThread } from 'node:worker_threads'
 import { runWorker } from './admin/worker'
 import { createPartyServer } from './application'
@@ -8,6 +9,11 @@ export { createPartyServer }
 export { Journal } from './admin/journal'
 
 async function main() {
+  // Source runs in the workspace. The standalone bundle uses its launch directory.
+  const envFile = __filename.endsWith('.ts')
+    ? resolve(__dirname, '../../../.env')
+    : '.env'
+  if (existsSync(envFile)) process.loadEnvFile(envFile)
   const { httpServer, close } = await createPartyServer(process.env.CLIENT_DIST)
   const port = Number(process.env.PORT || 4000)
   httpServer.once('error', (error: NodeJS.ErrnoException) => {

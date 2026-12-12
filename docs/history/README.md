@@ -11,6 +11,8 @@
 | Docker 有代理，为什么 npm 和 pnpm 下载仍会超时？ | [镜像拉取、构建代理与排查](../DEPLOYMENT_GUIDE.md#docker-与-npm-构建代理) · [构建参数](../../docker-compose.yml) |
 | 选片原型中的 BV 号和识别按钮为什么不见了？               | [两版原型与最终决定](2026-12-12-video-sources.md) · [现行交互](../../DESIGN.md)                                                                                  |
 | 单人后台怎样生成口令、限制 IP、持久化记录？ | [部署与备份](../DEPLOYMENT_GUIDE.md#管理入口与口令) · [鉴权回归](../../packages/server/src/__tests__/unit/adminLogin.test.ts) · [场次与诊断](../CURRENT_ARCHITECTURE.md#场次记录与故障处理) |
+| 本地开发为何留空可信代理，网站登录怎样按访客 IP 限制失败次数？ | [本地登录](../DEPLOYMENT_GUIDE.md#本地开发登录) · [网站配置](../DEPLOYMENT_GUIDE.md#通过-nginx-访问管理后台) · [Nginx 规则](../../deploy/nginx/local-party-admin.conf) |
+| 本地开发和 Docker 部署分别改哪个配置文件？ | 每台机器只维护仓库根目录的一份 `.env`。见[统一模板](../../.env.example)、[加载方式](../DEPLOYMENT_GUIDE.md#宿主机配置)和[数据库位置](../DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复)。 |
 | 为什么上传或移除字幕不能算作换片？ | 字幕更新沿用当前影片，保留播放诊断和选片次数。见[放映片段规则](../proposals/0002-admin-playback.md)和[字幕同步回归](../../packages/server/src/__tests__/unit/syncHandler.test.ts)。 |
 | 为何先做 YouTube，暂缓抖音？需要用户 Cookie 吗？         | [提案 0003](../proposals/0003-youtube-sync.md) · [平台调研与实测](../../research/multi-video-sources/youtube-douyin/README.md)                                   |
 | YouTube 怎样配置密钥、跳转和追赶？                       | [部署](../DEPLOYMENT_GUIDE.md#youtube-点播) · [播放器](../CURRENT_ARCHITECTURE.md) · [验收](../TESTING.md#youtube-点播)                                          |
