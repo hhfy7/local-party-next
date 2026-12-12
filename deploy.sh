@@ -2,25 +2,40 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# A lock is shared by CI and manual rollbacks on this deployment host.
+# Serialize manual deployments, CI and rollbacks.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/local-party-next-deploy.lock"
 flock -n 9 || { echo "已有部署正在执行" >&2; exit 1; }
 
 usage() {
-    echo "用法：DEPLOY_COMMIT=<已验证的完整 commit> ./deploy.sh [deploy | build]；./deploy.sh rollback TAG | clean | help"
+    echo "用法：./deploy.sh [deploy | build | rollback TAG | clean | help]"
+    echo "默认使用刚拉取的 origin/master。设置 DEPLOY_COMMIT=<40 位提交哈希> 可限定部署版本。"
+    echo "默认允许替换有活动房间的容器。设置 ALLOW_ACTIVE_ROOMS=0 可要求空闲时才切换。"
+}
+
+require_clean_tree() {
+    local changes
+    changes=$(git status --porcelain)
+    [[ -z "$changes" ]] || { echo "工作区非干净，拒绝部署" >&2; exit 1; }
 }
 
 build() {
+    local fetched
     [[ "$(git branch --show-current)" == master ]] || { echo "生产工作区必须位于 master" >&2; exit 1; }
-    [[ -z "$(git status --porcelain)" ]] || { echo "工作区非干净，拒绝部署" >&2; exit 1; }
-    [[ "${DEPLOY_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "必须指定已通过质量检查的完整 DEPLOY_COMMIT" >&2; exit 1; }
+    require_clean_tree
+    if [[ -n "${DEPLOY_COMMIT+x}" && ! "${DEPLOY_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "DEPLOY_COMMIT 必须是完整的 40 位提交哈希" >&2
+        exit 1
+    fi
     git pull --ff-only origin master
-    if [[ "$(git rev-parse HEAD)" != "$DEPLOY_COMMIT" ]]; then
+    # A fast-forward-only pull also succeeds when the local branch is ahead.
+    fetched=$(git rev-parse --verify FETCH_HEAD)
+    TAG=$(git rev-parse --verify HEAD)
+    [[ "$TAG" == "$fetched" ]] || { echo "本地提交与 origin/master 不一致，拒绝部署" >&2; exit 1; }
+    if [[ -n "${DEPLOY_COMMIT:-}" && "$TAG" != "$DEPLOY_COMMIT" ]]; then
         echo "master 已更新，跳过本次部署，等待新提交完成质量检查。"
         exit 0
     fi
-    [[ -z "$(git status --porcelain)" ]] || exit 1
-    TAG="$DEPLOY_COMMIT"
+    require_clean_tree
     export TAG GIT_COMMIT_HASH="$TAG" GIT_HAS_CHANGES=false
     docker compose build
     echo "镜像已构建，版本 $TAG"
@@ -38,8 +53,8 @@ maintenance() {
 
 ensure_idle() {
     local active
-    if [[ "${ALLOW_ACTIVE_ROOMS:-0}" == 1 ]]; then
-        echo "已显式允许维护窗口内替换现有服务"
+    if [[ "${ALLOW_ACTIVE_ROOMS:-1}" == 1 ]]; then
+        echo "允许有活动房间时发布，替换容器会结束当前会话"
         return
     fi
     if ! active=$(maintenance drain) || [[ "$active" != 0 ]]; then
