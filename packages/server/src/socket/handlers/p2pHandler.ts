@@ -142,7 +142,7 @@ export const registerP2PHandlers = (
     }
     const position = snapshotMedia(room).playback?.timestamp ?? 0
     for (const { id, receiver } of batch) {
-      screening(room).invite(id, host, receiver, file.size)
+      screening(room).transfers.invite(id, host, receiver, file.size)
       activeTransfers.set(id, {
         roomId: room.id,
         revision,

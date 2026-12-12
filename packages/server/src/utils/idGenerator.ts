@@ -1,3 +1,7 @@
+import { randomBytes } from 'node:crypto'
+
+export const generateRecordId = () => randomBytes(10).toString('hex')
+
 export const generateRoomId = (length = 5): string => {
   let result = ''
   const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'

@@ -1,4 +1,5 @@
 import { receiveDiagnostic } from '../admin/diagnostic'
+import { registerChatHandlers } from './handlers/chatHandler'
 import { registerSourceHandlers } from './handlers/sourceHandler'
 import { Server, Socket } from 'socket.io'
 import type {
@@ -13,14 +14,10 @@ export const registerRoomHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
-  // 1. 认证与房间管理 (Create/Join/Disconnect)
   registerAuthHandlers(io, socket)
-
-  // 2. 状态同步与聊天 (Heartbeat/Sync/Message)
+  registerChatHandlers(io, socket)
   registerSyncHandlers(io, socket)
   socket.on('diagnostic', receiveDiagnostic(socket.id))
   registerSourceHandlers(io, socket)
-
-  // 3. P2P 信令转发 (WebRTC)
   registerP2PHandlers(io, socket)
 }

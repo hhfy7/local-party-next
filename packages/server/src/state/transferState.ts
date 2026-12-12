@@ -39,7 +39,7 @@ function publishState(
 
 export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
   const room = roomStore.getRoom(transfer.roomId)
-  if (room) screening(room).step(transfer.id, 'queued')
+  if (room) screening(room).transfers.step(transfer.id, 'queued')
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
   publishState(io, transfer, { status: 'accepted' })
@@ -60,7 +60,7 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     slots--
     session.phase = 'active'
     const room = roomStore.getRoom(roomId)
-    if (room) screening(room).step(session.id, 'connecting')
+    if (room) screening(room).transfers.step(session.id, 'connecting')
     io.to(session.receiverId).emit('transfer_accepted', session.id)
     io.to(session.senderId).emit('transfer_accepted', session.id)
   }
@@ -74,7 +74,7 @@ export function finishTransfer(
   source?: string,
 ) {
   const room = roomStore.getRoom(transfer.roomId)
-  if (room) screening(room).finish(transfer.id, result, source)
+  if (room) screening(room).transfers.finish(transfer.id, result, source)
   activeTransfers.delete(transfer.id)
   publishState(io, transfer, result)
   io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)

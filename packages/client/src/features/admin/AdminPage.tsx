@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import {
-  problems,
-  type Dashboard,
-  type HistoryPage,
-  type LiveRoom,
-} from '@local-party/shared'
+import { problems, type HistoryPage, type LiveRoom } from '@local-party/shared'
 import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
-import { Appearance } from '@/features/room/Appearance'
+import { Appearance } from '@/components/ui/Appearance'
 import still from '@/assets/stills/afterglow.webp'
 import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
+import { useAdminSnapshot } from './useAdminSnapshot'
 import { request, RequestError } from './api'
 import { attention, labels, stage, date, readiness } from './labels'
 import './admin.css'
@@ -340,18 +336,13 @@ function historyPath(params: URLSearchParams) {
   return 'history?' + query
 }
 
-type Snapshot = { path: string; at: number; data: Dashboard | HistoryPage }
 export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const history = params.get('view') === 'history'
   const id = params.get('selected') ?? ''
   const path = history ? historyPath(params) : 'live'
-  const [snapshot, setSnapshot] = useState<Snapshot>()
-  const [login, setLogin] = useState(false)
-  const [error, setError] = useState('')
-  const [resuming, setResuming] = useState(false)
-  const [refreshCount, reload] = useState(0)
-  const refresh = () => reload(n => n + 1)
+  const { snapshot, login, error, resuming, refresh, logout, onLogin } =
+    useAdminSnapshot(path)
   const current = snapshot?.path === path
   const data = snapshot?.data
   const board = !history && data && 'rooms' in data ? data : null
@@ -363,82 +354,21 @@ export default function AdminPage() {
     else next.delete('selected')
     setParams(next, { replace: !!id })
   }
-  useEffect(() => {
-    if (login) return
-    let timer: number | undefined
-    let controller: AbortController | undefined
-    const stop = () => {
-      window.clearTimeout(timer)
-      controller?.abort()
-    }
-    const load = async () => {
-      stop()
-      if (document.hidden) return
-      controller = new AbortController()
-      const { signal } = controller
-      try {
-        const data = await request<Dashboard | HistoryPage>(
-          path,
-          undefined,
-          signal,
-        )
-        if (signal.aborted) return
-        setSnapshot({ path, data, at: Date.now() })
-        setResuming(false)
-        setError('')
-      } catch (err) {
-        if (signal.aborted) return
-        if (err instanceof RequestError && err.status === 401) {
-          setSnapshot(undefined)
-          setLogin(true)
-          setError('')
-          return
-        }
-        setError(err instanceof RequestError ? err.message : '无法连接管理服务')
-      }
-      timer = window.setTimeout(load, 5000)
-    }
-    void load()
-    const visibility = () => {
-      setResuming(true)
-      void load()
-    }
-    document.addEventListener('visibilitychange', visibility)
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', visibility)
-    }
-  }, [path, refreshCount, login])
   return (
     <main className="adm" data-detail={Boolean(id)}>
       <header className="adm-between">
         <Brand />
         <div className="flex items-center gap-2">
-          <Appearance showScenes={false} />
+          <Appearance />
           {snapshot && (
-            <Button
-              variant="quiet"
-              onClick={async () => {
-                try {
-                  await request('logout', {})
-                } catch (err) {
-                  if (!(err instanceof RequestError && err.status === 401)) {
-                    setError('退出失败，请检查连接后重试')
-                    return
-                  }
-                }
-                setLogin(true)
-                setSnapshot(undefined)
-                setError('')
-              }}
-            >
+            <Button variant="quiet" onClick={logout}>
               退出
             </Button>
           )}
         </div>
       </header>
       {login ? (
-        <Login success={() => setLogin(false)} />
+        <Login success={onLogin} />
       ) : (
         <>
           <div className="adm-between adm-nav">

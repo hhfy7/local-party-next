@@ -1,17 +1,11 @@
-import { randomBytes } from 'node:crypto'
-import {
-  failureKinds,
-  isReady,
-  mediaReadiness,
-  playbackIssues,
-  transferSteps,
-} from '@local-party/shared'
+import { generateRecordId } from '../utils/idGenerator'
+import { TransferQuality } from './transferQuality'
+import { isReady, mediaReadiness, playbackIssues } from '@local-party/shared'
 import type {
   CloseRecord,
   Diagnostic,
   Ending,
   LiveRoom,
-  LiveTask,
   LiveMember,
   SourceAttempt,
   SourcePhase,
@@ -20,8 +14,6 @@ import type {
   RoomEvent,
   SessionSummary,
   TaskRecord,
-  TransferResult,
-  TransferStep,
   User,
 } from '@local-party/shared'
 import type { RoomState } from '../state/RoomState'
@@ -39,17 +31,6 @@ interface Feedback {
   issue?: PlaybackIssue
   stale?: boolean
 }
-interface Task {
-  record: TaskRecord
-  receiverId: string
-  size: number
-  feedback?: number
-  bytes?: number
-  speed?: number
-  stalled: boolean
-  stale: boolean
-}
-
 const sessions = new WeakMap<RoomState, Screening>()
 export function screening(room: RoomState) {
   let s = sessions.get(room)
@@ -59,13 +40,15 @@ export function screening(room: RoomState) {
   }
   return s
 }
-const makeId = () => randomBytes(10).toString('hex')
 
 class Screening {
   readonly summary: SessionSummary
   readonly events: RoomEvent[] = []
   private feedback = new Map<string, Feedback>()
-  private tasks = new Map<string, Task>()
+  readonly transfers = new TransferQuality(
+    clientId => this.alias(clientId),
+    (event, task) => this.save(event, task),
+  )
   private staged?: Change[]
   private waitingAt?: number
   private attempt?: SourceAttempt
@@ -78,7 +61,7 @@ class Screening {
     this.room = room
     const now = Date.now()
     this.summary = {
-      sessionId: makeId(),
+      sessionId: generateRecordId(),
       started: now,
       lastActive: now,
       peak: room.users.length,
@@ -381,71 +364,6 @@ class Screening {
       this.event('together', user.clientId)
     }
   }
-  invite(id: string, sender: User, receiver: User, size: number) {
-    const now = Date.now()
-    const task: Task = {
-      record: {
-        taskId: makeId(),
-        started: now,
-        updated: now,
-        sender: this.alias(sender.clientId),
-        receiver: this.alias(receiver.clientId),
-        status: 'invited',
-        step: 'invited',
-        side: null,
-        failure: null,
-      },
-      receiverId: receiver.id,
-      size,
-      stalled: false,
-      stale: false,
-    }
-    this.tasks.set(id, task)
-    this.taskEvent(task, 'task', null)
-  }
-  private taskEvent(
-    t: Task,
-    kind: RoomEvent['kind'],
-    outcome: RoomEvent['outcome'],
-  ) {
-    this.save(
-      {
-        at: Date.now(),
-        member: t.record.receiver,
-        kind,
-        outcome,
-        taskId: t.record.taskId,
-        step: t.record.status,
-      },
-      t.record,
-    )
-  }
-  step(id: string, step: TransferStep) {
-    const t = this.tasks.get(id)
-    if (!t || t.record.status === step) return
-    Object.assign(t.record, { status: step, step, updated: Date.now() })
-    this.taskEvent(t, 'task', null)
-  }
-  finish(id: string, result: TransferResult, source?: string) {
-    const t = this.tasks.get(id)
-    if (!t) return
-    if (t.stale) this.taskEvent(t, 'missing', 'unknown')
-    if (t.stalled) this.taskEvent(t, 'stalled', 'unknown')
-    const r = t.record
-    r.status = result.status
-    r.updated = Date.now()
-    if (result.status === 'failed') {
-      r.side = source ? (source === t.receiverId ? 'receiver' : 'sender') : null
-      r.failure =
-        result.failure && failureKinds.includes(result.failure)
-          ? result.failure
-          : 'unknown'
-      if (result.step && transferSteps.includes(result.step))
-        r.step = result.step
-    }
-    this.taskEvent(t, r.status === 'failed' ? 'failed' : 'task', null)
-    this.tasks.delete(id)
-  }
   report(user: User, d: Diagnostic) {
     if (
       this.closing ||
@@ -483,47 +401,7 @@ class Screening {
         )
       return
     }
-    if (
-      d.kind !== 'receive' ||
-      typeof d.transferId !== 'string' ||
-      !transferSteps.includes(d.step)
-    )
-      return
-    const t = this.tasks.get(d.transferId)
-    if (
-      !t ||
-      user.id !== t.receiverId ||
-      !Number.isSafeInteger(d.bytes) ||
-      d.bytes < (t.bytes ?? 0) ||
-      d.bytes > t.size ||
-      typeof d.stalled !== 'boolean'
-    )
-      return
-    const early = ['invited', 'preparing'].includes(t.record.step)
-    if (
-      early
-        ? !['invited', 'preparing'].includes(d.step) || d.bytes !== 0
-        : t.record.step === 'queued' ||
-          transferSteps.indexOf(d.step) < transferSteps.indexOf(t.record.step)
-    )
-      return
-    const now = Date.now()
-    if (t.stale) {
-      this.taskEvent(t, 'missing', 'recovered')
-      t.stale = false
-    }
-    if (t.feedback && now > t.feedback)
-      t.speed = Math.round(
-        ((d.bytes - (t.bytes ?? 0)) * 1000) / (now - t.feedback),
-      )
-    t.feedback = now
-    t.bytes = d.bytes
-    this.step(d.transferId, d.step)
-    const stalled = d.step === 'transferring' && d.stalled
-    if (t.stalled !== stalled) {
-      t.stalled = stalled
-      this.taskEvent(t, 'stalled', stalled ? 'started' : 'recovered')
-    }
+    if (d.kind === 'receive') this.transfers.report(user, d)
   }
   tick(now: number) {
     if (this.closing) return
@@ -565,18 +443,7 @@ class Screening {
       }
       this.feedback.set(user.id, f)
     }
-    for (const task of this.tasks.values()) {
-      if (
-        task.record.step === 'transferring' &&
-        !task.stale &&
-        now - (task.feedback ?? task.record.updated) >= 30000
-      ) {
-        if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
-        task.stalled = false
-        task.stale = true
-        this.taskEvent(task, 'missing', 'started')
-      }
-    }
+    this.transfers.tick(now)
   }
   live(protectedHost: boolean): LiveRoom {
     const room = this.room
@@ -603,17 +470,7 @@ class Screening {
         stale: !!f?.stale,
       }
     })
-    const tasks: LiveTask[] = [...this.tasks.values()].map(t => ({
-      ...t.record,
-      percent:
-        t.bytes === undefined
-          ? undefined
-          : Math.min(99, Math.floor((100 * t.bytes) / t.size)),
-      speed: t.stale ? undefined : t.speed,
-      feedback: t.feedback,
-      stalled: t.stalled,
-      stale: t.stale,
-    }))
+    const tasks = this.transfers.live()
     const host = members.find(m => m.host)
     const attempt =
       this.attempt && Date.now() - this.attempt.at < 300000
@@ -655,10 +512,7 @@ class Screening {
   end(reason: Ending, operation?: CloseRecord) {
     if (this.summary.reason) return
     for (const user of this.room.users) this.clear(user)
-    for (const task of this.tasks.values()) {
-      if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
-      if (task.stale) this.taskEvent(task, 'missing', 'unknown')
-    }
+    this.transfers.end()
     this.summary.reason = reason
     this.summary.ended = Date.now()
     this.save(

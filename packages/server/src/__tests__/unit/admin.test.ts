@@ -225,8 +225,8 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
     room,
     users: [host, guest, other],
   } = setup()
-  session.invite('invite', host, guest, 100)
-  session.step('invite', 'queued')
+  session.transfers.invite('invite', host, guest, 100)
+  session.transfers.step('invite', 'queued')
   const data = {
     kind: 'receive' as const,
     seq: 1,
@@ -239,7 +239,7 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
   }
   session.report(guest, data)
   expect(session.live(false).attention).toBe(false)
-  session.step('invite', 'connecting')
+  session.transfers.step('invite', 'connecting')
   session.report(other, data)
   expect(session.live(false).attention).toBe(false)
   session.report(guest, data)
@@ -249,7 +249,7 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
   })
   session.report(guest, { ...data, bytes: 4, stalled: false })
   expect(session.live(false).attention).toBe(false)
-  session.finish('invite', { status: 'completed' })
+  session.transfers.finish('invite', { status: 'completed' })
   session.report(guest, data)
   expect(session.live(false).tasks).toHaveLength(0)
 })
@@ -260,8 +260,8 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
   await session.create()
   for (const [index, u] of users.slice(1).entries()) {
     const id = 'task' + index
-    session.invite(id, users[0], u, 1024)
-    session.step(id, index === 2 ? 'queued' : 'connecting')
+    session.transfers.invite(id, users[0], u, 1024)
+    session.transfers.step(id, index === 2 ? 'queued' : 'connecting')
     activeTransfers.set(id, {
       id,
       roomId: room.id,
@@ -311,10 +311,10 @@ it('意图落盘后即使人数未变，换人也需重新确认，同一人重�
     return result
   })
   expect(await closeRoom(io, request())).toMatchObject({ result: 'changed' })
-  session.invite('first', users[0], users[1], 99)
+  session.transfers.invite('first', users[0], users[1], 99)
   const original = { ...request(), operation: 'b'.repeat(32) }
-  session.finish('first', { status: 'cancelled' })
-  session.invite('retry', users[0], users[1], 99)
+  session.transfers.finish('first', { status: 'cancelled' })
+  session.transfers.invite('retry', users[0], users[1], 99)
   expect(await closeRoom(io, original)).toBeNull()
   expect(roomStore.getRoom(room.id)).toBe(room)
 })
