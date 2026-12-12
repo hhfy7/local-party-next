@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { isActiveShare } from '@local-party/shared'
 import { Dialog } from '@/components/ui/Dialog'
 
-export function ClearChatDialog({
+function ClearChatDialog({
   onClose,
   onConfirm,
 }: {
@@ -33,5 +34,47 @@ export function ClearChatDialog({
         </button>
       </div>
     </Dialog>
+  )
+}
+
+export function ClearChatButton() {
+  const host = useAppStore(
+    s => !!s.currentUser && s.hostId === s.currentUser.id,
+  )
+  const hasMessages = useAppStore(s =>
+    s.messages.some(item => !isActiveShare(item)),
+  )
+  const socket = useAppStore(s => s.socket)
+  const [clear, setClear] = useState(false)
+  return (
+    <>
+      {host && hasMessages && (
+        <button
+          aria-label="清空聊天记录"
+          title="清空聊天记录"
+          onClick={() => setClear(true)}
+          className="header-icon clear-chat"
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 10v6m4-6v6"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      )}
+      {clear && host && (
+        <ClearChatDialog
+          onClose={() => setClear(false)}
+          onConfirm={() => {
+            if (socket?.connected) socket.emit('clear_chat_history')
+            setClear(false)
+          }}
+        />
+      )}
+    </>
   )
 }

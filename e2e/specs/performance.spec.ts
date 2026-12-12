@@ -41,7 +41,10 @@ test('百条聊天记录下输入不重新计算历史消息，移动桌面共�
   await expect(chat).toHaveValue('abcdefghij')
 })
 
-test('本地视频先显示，后台身份验证完成前不能分享', async ({ page }) => {
+test('本地视频先显示，后台身份验证完成前不能分享', async ({
+  page,
+  browser,
+}) => {
   await page.addInitScript(() => {
     const NativeWorker = Worker
     window.Worker = class extends NativeWorker {
@@ -50,7 +53,9 @@ test('本地视频先显示，后台身份验证完成前不能分享', async ({
       }
     }
   })
-  await new RoomHelper(page).createRoom('视频测试')
+  const { url } = await new RoomHelper(page).createRoom('视频测试')
+  const guest = await browser.newPage()
+  await new RoomHelper(guest).joinRoom(url, '接收成员', true)
   await page
     .locator('#hidden-file-input')
     .setInputFiles('e2e/test-assets/small-video.mp4')
@@ -62,6 +67,7 @@ test('本地视频先显示，后台身份验证完成前不能分享', async ({
     .toBeGreaterThanOrEqual(1)
   await expect(page.getByText(/^正在验证视频 · /)).toBeVisible()
   const share = page.getByRole('button', { name: '分享当前视频给成员' })
-  await expect(share).toBeDisabled()
+  await expect(share).toHaveCount(0)
   await expect(share).toBeEnabled({ timeout: 10_000 })
+  await guest.close()
 })

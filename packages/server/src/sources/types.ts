@@ -11,6 +11,7 @@ export class SourceError extends Error {
 
 // Each part owns its resolver. Only public part metadata is sent to the picker.
 export interface VideoDetails {
+  coverUrl?: string
   videoId: string
   title: string
   partLabel: string

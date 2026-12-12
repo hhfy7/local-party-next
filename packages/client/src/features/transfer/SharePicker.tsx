@@ -26,7 +26,9 @@ export function SharePicker({
     u.fileHash === file.fileHash && u.fileSize === file.fileSize
   const messages = useAppStore(s => s.messages)
   const busy = (user: User) => !!activeShareFor(messages, user.clientId)
-  const [selected, setSelected] = useState<string[]>([])
+  const [selected, setSelected] = useState<string[]>(() =>
+    users.length === 1 ? [users[0].id] : [],
+  )
   const targets = users
     .filter(u => selected.includes(u.id) && !matched(u) && !busy(u))
     .map(u => u.id)
@@ -34,7 +36,7 @@ export function SharePicker({
     <Dialog title="分享影片" onCancel={onCancel} sheet>
       <p className="font-semibold break-all">{file.fileName}</p>
       <p className="text-muted mt-1 text-xs">
-        {formatFileSize(file.fileSize)} · 完整身份已验证
+        {formatFileSize(file.fileSize)} · 文件校验完成
       </p>
       <div className="mt-5 mb-2 flex items-center justify-between text-sm">
         <span className="font-semibold">

@@ -129,12 +129,10 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
 }
 
 interface ComposerProps {
-  canShare: boolean
-  onShare: () => void
   followRef: React.RefObject<boolean>
 }
 
-function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
+function ChatComposer({ followRef }: ComposerProps) {
   const input = useRef<HTMLInputElement>(null)
   const [hasText, setHasText] = useState(false)
   const pendingGuard = useRef(false)
@@ -142,12 +140,6 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const retry = useRef<{ id: string; content: string } | null>(null)
-  const showShare = useAppStore(
-    s =>
-      !!s.currentUser &&
-      s.currentUser.id === s.hostId &&
-      s.media.source?.kind !== 'online',
-  )
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
@@ -188,35 +180,8 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
     }
   }
   return (
-    <form
-      onSubmit={handleSend}
-      className="border-line bg-panel shrink-0 border-t p-4"
-    >
+    <form onSubmit={handleSend} className="chat-composer shrink-0 p-3">
       <div className="relative flex items-center gap-2">
-        {showShare && (
-          <button
-            type="button"
-            onClick={onShare}
-            disabled={!canShare || !connected}
-            aria-label="分享当前视频给成员"
-            title={canShare ? '分享当前视频给成员' : '请先选择本地视频文件'}
-            className="bg-accent-soft text-accent hover:bg-accent-soft disabled:bg-raised disabled:text-disabled flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95"
-          >
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
-              />
-            </svg>
-          </button>
-        )}
         <input
           type="text"
           aria-label="聊天消息"
@@ -237,13 +202,13 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
               event.preventDefault()
           }}
           placeholder="聊点什么..."
-          className="bg-raised text-body placeholder:text-muted focus:ring-accent min-w-0 flex-1 rounded-full py-3 pr-12 pl-5 outline-none focus:ring-2 md:text-sm"
+          className="bg-raised text-body placeholder:text-muted focus:ring-accent min-w-0 flex-1 rounded-xl py-3 pr-12 pl-4 outline-none focus:ring-2 md:text-sm"
         />
         <button
           type="submit"
           aria-label="发送消息"
           disabled={!hasText || !connected || pending}
-          className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-2 rounded-full p-2 transition-colors disabled:bg-transparent"
+          className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-2 rounded-lg p-2 transition-colors disabled:bg-transparent"
         >
           <svg
             className="h-5 w-5"
@@ -255,7 +220,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
-              d="M5 12h14M12 5l7 7-7 7"
+              d="M12 20V4M5 11l7-7 7 7"
             />
           </svg>
         </button>
@@ -274,24 +239,12 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   )
 }
 
-export const ChatPanel = memo(function ChatPanel({
-  className,
-  canShare,
-  onShare,
-}: {
-  className: string
-  canShare: boolean
-  onShare: () => void
-}) {
+export const ChatPanel = memo(function ChatPanel() {
   const followRef = useRef(true)
   return (
-    <div className={`chat-panel bg-page min-h-0 flex-col ${className}`}>
+    <div className="chat-panel min-h-0">
       <MessageList followRef={followRef} />
-      <ChatComposer
-        canShare={canShare}
-        onShare={onShare}
-        followRef={followRef}
-      />
+      <ChatComposer followRef={followRef} />
     </div>
   )
 })

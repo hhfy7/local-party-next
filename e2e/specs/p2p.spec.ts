@@ -408,7 +408,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换'
     for (let i = 0; i < guests.length; i++)
       await guests[i].joinRoom(url, `成员${i + 1}`, true)
     await expect(host.page.getByRole('article')).toHaveCount(5)
-    await host.shareVideo()
+    await host.shareVideo(false)
     const picker = host.page.getByRole('dialog', { name: '分享影片' })
     await expect(
       picker.getByRole('button', { name: '邀请 0 位成员' }),
@@ -423,7 +423,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换'
     await expect(
       guests[2].page.getByRole('button', { name: '接受', exact: true }),
     ).toHaveCount(0)
-    await host.shareVideo()
+    await host.shareVideo(false)
     await expect(picker.getByText('已有邀请')).toHaveCount(2)
     await picker.getByLabel('邀请 成员3').check()
     await picker.getByLabel('邀请 成员4').check()
@@ -452,9 +452,9 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换'
       .getByRole('textbox', { name: '聊天消息' })
       .fill('传输期间仍然可以聊天')
     await host.page.getByRole('button', { name: '发送消息' }).click()
-    await host.page
-      .getByRole('combobox', { name: '放映室主题' })
-      .selectOption('dark')
+    await host.page.getByRole('button', { name: '外观' }).click()
+    await host.page.getByRole('button', { name: '夜场' }).click()
+    await host.page.keyboard.press('Escape')
     await expect(
       guests[0].page.getByText('传输期间仍然可以聊天', { exact: true }),
     ).toBeVisible()
@@ -495,7 +495,7 @@ test('P2P 接收过程中主动换片使旧传输结果失效', async ({ browser
       host.page.getByRole('region', { name: '文件传输' }).getByRole('status'),
     ).toHaveText('分享已取消')
     await expect(
-      guest.page.getByRole('heading', { name: '选择房主的视频' }),
+      guest.page.getByRole('heading', { name: '与房主匹配影片' }),
     ).toBeVisible()
     const local = guest.page.locator('video')
     await expect(local).toHaveAttribute('src', /^blob:/)

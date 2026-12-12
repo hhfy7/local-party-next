@@ -14,7 +14,9 @@ test('缩短手机视口后，输入框仍在可操作的安全区域', async ({
     { width: 320, height: 270 },
   ]) {
     await page.setViewportSize({ width, height })
-    await expect(page.locator('.pb-safe')).toBeInViewport()
+    await expect(
+      page.getByRole('complementary', { name: '房间面板' }),
+    ).toBeInViewport()
     await expect(input).toBeInViewport({ ratio: 1 })
     const box = await input.boundingBox()
     expect(box).not.toBeNull()
