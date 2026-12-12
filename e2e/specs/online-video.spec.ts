@@ -6,10 +6,53 @@ const file = 'e2e/test-assets/small-video.mp4'
 const cdn = 'https://test.bilivideo.com/**'
 const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://i0.hdslb.com/**', route =>
+    route.fulfill({
+      path: 'packages/client/src/assets/stills/afterglow.webp',
+      contentType: 'image/webp',
+    }),
+  )
+})
+
+test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次粘贴或取消', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await new RoomHelper(page).createRoom('房主用户')
+  const paste = async (value: string) => {
+    await page.evaluate(text => navigator.clipboard.writeText(text), value)
+    await page.keyboard.press('Control+v')
+  }
+  const chat = page.getByRole('textbox', { name: '聊天消息' })
+  await chat.focus()
+  await paste(link)
+  await expect(chat).toHaveValue(link)
+  const picker = page.getByRole('region', { name: '选片' })
+  await expect(picker).toHaveCount(0)
+  await page.getByRole('heading', { name: '今晚看什么？' }).click()
+  await paste(link + '/?p=2')
+  await expect(picker.getByText('哔哩哔哩 · 00:32')).toBeVisible()
+  const cover = picker.locator('img')
+  await expect(cover).toHaveAttribute(
+    'src',
+    'https://i0.hdslb.com/bfs/archive/fixture.jpg',
+  )
+  await expect(cover).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await paste(link)
+  await expect(picker.getByText('哔哩哔哩 · 00:21')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await expect(page.locator('video')).toHaveCount(0)
+  await expect(chat).toHaveValue(link)
+})
+
 async function identify(page: Page, input = link) {
-  const field = page.getByRole('textbox', { name: '哔哩哔哩视频链接' })
+  const field = page.getByRole('textbox', { name: '视频链接' })
+  if (!(await field.isVisible()))
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await field.fill(input)
-  await field.press('Enter')
   await expect(
     page.getByRole('heading', { name: '放映室测试短片', level: 3 }),
   ).toBeVisible()
@@ -48,16 +91,18 @@ test('只接受完整视频链接，分享参数在发往房间前移除', async
     if (req.url().includes('/socket.io/')) capture(req.postData())
   })
   await new RoomHelper(page).createRoom('房主用户')
-  const field = page.getByLabel('哔哩哔哩视频链接')
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  const field = page.getByLabel('视频链接')
   await field.fill('BV1PnnK61E6r')
-  await field.press('Enter')
   await expect(page.getByRole('alert')).toContainText('完整的哔哩哔哩视频链接')
   expect(requests).toHaveLength(0)
   await identify(
     page,
     link + '/?spm_id_from=333.1007.0.0&vd_source=example&p=2#t=4',
   )
-  await expect(page.getByLabel('选择分 P')).toHaveValue('p2')
+  await expect(
+    page.getByRole('button', { name: /P2 · 第二集/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
   expect(requests).toHaveLength(1)
   expect(requests[0]).toContain(JSON.stringify(link + '/?p=2'))
 })
@@ -72,9 +117,13 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
   try {
     await Promise.all([serveVideo(guest), serveVideo(page)])
     await new RoomHelper(guest).joinRoom(url, '成员甲')
-    await expect(guest.getByLabel('哔哩哔哩视频链接')).toHaveCount(0)
+    await expect(
+      guest.getByRole('button', { name: '粘贴视频链接' }),
+    ).toHaveCount(0)
     await identify(page, link + '/?p=2')
-    await expect(page.getByLabel('选择分 P')).toHaveValue('p2')
+    await expect(
+      page.getByRole('button', { name: /P2 · 第二集/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByText('哔哩哔哩 · 00:32')).toBeVisible()
     await expect(guest.locator('video')).toHaveCount(0)
     await page.getByRole('button', { name: '放入房间' }).click()
@@ -100,7 +149,7 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
     const replace = page.getByRole('button', { name: '更换视频' })
     await replace.click()
     await identify(page)
-    await page.getByLabel('选择分 P').selectOption('p3')
+    await page.getByRole('button', { name: /P3 · 分离音轨/ }).click()
     await page.getByRole('button', { name: '确认换片' }).click()
     await expect(page.getByRole('alert')).toContainText('单段 MP4')
     await page.keyboard.press('Escape')
@@ -119,9 +168,7 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
     await new RoomHelper(guest).injectVideoFile(file)
     await expect(other).toHaveAttribute('src', /^blob:/)
     await expect(guest.locator('video track')).toHaveCount(0)
-    await expect(
-      guest.getByRole('button', { name: '分享当前视频给成员' }),
-    ).toBeEnabled()
+    await expect(guest.getByRole('button', { name: '更换视频' })).toBeEnabled()
   } finally {
     await guest.close()
   }
@@ -179,9 +226,10 @@ test('手机候场与换片共用选片流程，真实换片清空字幕并回�
   const host = new RoomHelper(page)
   await host.createRoom('房主用户')
   await serveVideo(page)
-  await expect(page.getByLabel('哔哩哔哩视频链接')).toBeInViewport()
+  await expect(
+    page.getByRole('button', { name: '粘贴视频链接' }),
+  ).toBeInViewport()
   await host.injectVideoFile(file)
-  await page.getByRole('button', { name: '设置' }).click()
   await page
     .getByLabel('选择字幕文件')
     .setInputFiles('e2e/test-assets/test.srt')
@@ -229,7 +277,7 @@ test('双端首播失败只换一次地址，已脱离成员在确认换分 P �
     await expect(guest.getByRole('button', { name: /追赶房主/ })).toBeVisible()
     await page.getByRole('button', { name: '更换视频' }).click()
     await identify(page)
-    await page.getByLabel('选择分 P').selectOption('p2')
+    await page.getByRole('button', { name: /P2 · 第二集/ }).click()
     await page.getByRole('button', { name: '确认换片' }).click()
     await expect(other).toHaveAttribute('src', /bilivideo\.com\/102\//)
     await expect(page.getByText('2/2 就绪')).toBeVisible()

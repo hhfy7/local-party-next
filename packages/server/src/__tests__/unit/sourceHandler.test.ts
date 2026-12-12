@@ -103,6 +103,38 @@ afterEach(() => {
 })
 
 describe('哔哩哔哩输入边界', () => {
+  it.each([
+    [
+      'http://i0.hdslb.com/archive/cover.jpg',
+      'https://i0.hdslb.com/archive/cover.jpg',
+    ],
+    ['https://i1.hdslb.com/a.jpg', 'https://i1.hdslb.com/a.jpg'],
+    ['https://i0.hdslb.com.example.org/a.jpg', undefined],
+    ['https://user@i0.hdslb.com/a.jpg', undefined],
+    ['https://i0.hdslb.com:8080/a.jpg', undefined],
+    ['data:text/plain,bad', undefined],
+  ])(
+    '预览封面只使用可信 HTTPS 图片，忽略不可用地址 %s',
+    async (pic, expected) => {
+      const { fetch, owner, room } = setup()
+      fetch.mockResolvedValueOnce(json({ ...view, pic }))
+      const reply = await owner.request<{ candidate: VideoCandidate }>(
+        'identify_video',
+        link,
+      )
+      if (!reply.success) throw new Error(reply.error)
+      expect(reply.candidate.coverUrl).toBe(expected)
+      expect(
+        await owner.request('select_video', {
+          candidateId: reply.candidate.candidateId,
+          partId: 'p1',
+          revision: room.media.revision,
+        }),
+      ).toEqual({ success: true })
+      expect(room.media.source).not.toHaveProperty('coverUrl')
+    },
+  )
+
   it.each([shareLink, link + '/', link])('从 %s 识别同一影片', async input => {
     setup()
     expect(await identifyVideo(input)).toMatchObject({

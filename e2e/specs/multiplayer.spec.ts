@@ -34,7 +34,7 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     const extra = await newMember()
     await extra.page.goto(url)
     await extra.page.getByPlaceholder('例如: Jack').fill('第八位')
-    await extra.page.getByRole('button', { name: '进入聚会' }).click()
+    await extra.page.getByRole('button', { name: '进入房间' }).click()
     await expect(extra.page.getByRole('alert')).toContainText('上限7人')
     const matched = members[2]
     await matched.injectVideoFile(file)
@@ -82,13 +82,13 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     )
     await expect(matched.page.locator('video')).toHaveJSProperty('paused', true)
     await expect(matched.page.getByRole('article')).toHaveCount(6)
-    await extra.page.getByRole('button', { name: '进入聚会' }).click()
+    await extra.page.getByRole('button', { name: '进入房间' }).click()
     await expect(
       extra.page.getByRole('textbox', { name: '聊天消息' }),
     ).toBeVisible()
     await expect(matched.page.getByRole('article')).toHaveCount(7)
     await expect(
-      members[0].page.getByRole('heading', { name: '选择房主的视频' }),
+      members[0].page.getByRole('heading', { name: '与房主匹配影片' }),
     ).toBeVisible()
   } finally {
     await Promise.all(contexts.map(context => context.close()))

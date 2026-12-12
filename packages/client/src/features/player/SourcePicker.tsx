@@ -3,79 +3,184 @@ import { formatDuration, type VideoCandidate } from '@local-party/shared'
 import {
   MAX_VIDEO_LINK_LENGTH,
   parseVideoLink,
-  videoLinkLabel,
+  videoSiteNames,
 } from '@local-party/shared/videoLinks'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
-import { Dialog } from '@/components/ui/Dialog'
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
+import { SourceChoices } from './SourceChoices'
+import { useVideoPaste } from './useSourcePicker'
 
 interface Props {
+  initialLink?: string
+  revision: number
   onPick: () => void
-  onClose?: () => void
-  cachedFileHandle?: FileSystemFileHandle | null
-  onRestore?: () => void
+  onClose: () => void
+}
+
+function Cover({ src }: { src?: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="source-cover">
+      {src && !failed ? (
+        <img
+          alt=""
+          src={src}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <ControlIcon name="film" />
+      )}
+    </div>
+  )
+}
+
+function PartPicker({
+  candidate,
+  value,
+  disabled,
+  onChange,
+}: {
+  candidate: VideoCandidate
+  value: string
+  disabled: boolean
+  onChange: (id: string) => void
+}) {
+  const { parts, partLabel } = candidate
+  if (parts.length <= 1) return null
+  const label = '选择' + partLabel
+  return parts.length <= 3 && parts.every(p => p.label.length <= 14) ? (
+    <div className="source-parts" role="group" aria-label={label}>
+      {parts.map(p => (
+        <button
+          type="button"
+          key={p.id}
+          aria-pressed={p.id === value}
+          disabled={disabled}
+          onClick={() => onChange(p.id)}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  ) : (
+    <select
+      className={fieldClass}
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={e => onChange(e.target.value)}
+    >
+      {parts.map(p => (
+        <option key={p.id} value={p.id}>
+          {p.label}
+        </option>
+      ))}
+    </select>
+  )
 }
 
 export function SourcePicker({
+  initialLink,
+  revision,
   onPick,
   onClose,
-  cachedFileHandle,
-  onRestore,
 }: Props) {
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
-  const revision = useAppStore(s => s.media.revision)
   const replacing = useAppStore(s => !!s.media.source)
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(initialLink)
   const [candidate, setCandidate] = useState<VideoCandidate>()
   const [partId, setPartId] = useState('')
-  const [pending, setPending] = useState<'identify' | 'select'>()
   const [error, setError] = useState('')
-  const request = useRef(0)
-  const resultPanel = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (error || candidate)
-      resultPanel.current?.scrollIntoView({ block: 'nearest' })
-  }, [candidate, error])
+  const [checking, setChecking] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [query, setQuery] = useState(() =>
+    initialLink ? { text: initialLink } : null,
+  )
+  const field = useRef<HTMLInputElement>(null)
+  const panel = useRef<HTMLElement>(null)
   const part = candidate?.parts.find(p => p.id === partId)
-  const confirming = pending === 'select'
+  const choosing = input === undefined
+  useVideoPaste(!confirming, edit)
 
-  function edit(value: string) {
-    request.current++
-    setInput(value)
-    setCandidate(undefined)
-    setError('')
-    setPending(undefined)
-  }
-
-  async function identify() {
-    if (!socket?.connected || !input.trim() || pending) return
-    const link = parseVideoLink(input)
-    if (!link.success) return setError(link.error)
-    const id = ++request.current
-    setError('')
-    setCandidate(undefined)
-    setPending('identify')
-    try {
-      const result = await socket
-        .timeout(12000)
-        .emitWithAck('identify_video', link.url.href)
-      if (id !== request.current) return
-      if (!result.success) return setError(result.error)
-      setCandidate(result.candidate)
-      setPartId(result.candidate.selectedPartId)
-    } catch {
-      if (id === request.current) setError('识别超时，请重试')
-    } finally {
-      if (id === request.current) setPending(undefined)
+  const [previous] = useState(() => document.activeElement)
+  useEffect(() => {
+    return () => {
+      if (
+        previous instanceof HTMLElement &&
+        document.activeElement === document.body
+      )
+        previous.focus({ preventScroll: true })
     }
-  }
+  }, [previous])
+  useEffect(() => {
+    if (
+      candidate &&
+      document.activeElement !== document.body &&
+      !panel.current?.contains(document.activeElement)
+    )
+      return
+    if (!candidate && !choosing) field.current?.focus({ preventScroll: true })
+    else panel.current?.focus({ preventScroll: true })
+  }, [candidate, choosing])
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.isComposing &&
+        !document.querySelector('dialog[open],:popover-open') &&
+        !document.fullscreenElement &&
+        !confirming
+      )
+        onClose()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [confirming, onClose])
+  useEffect(() => {
+    if (!query || !connected || !socket) return
+    let current = true
+    const timer = setTimeout(async () => {
+      const link = parseVideoLink(query.text)
+      if (!link.success) {
+        setError(link.error)
+        return
+      }
+      setChecking(true)
+      try {
+        const result = await socket
+          .timeout(12000)
+          .emitWithAck('identify_video', link.url.href)
+        if (!current) return
+        if (!result.success) return setError(result.error)
+        setCandidate(result.candidate)
+        setPartId(result.candidate.selectedPartId)
+      } catch {
+        if (current) setError('识别超时，请重试')
+      } finally {
+        if (current) setChecking(false)
+      }
+    }, 300)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [query, connected, socket])
 
-  async function select() {
-    if (!socket?.connected || !candidate || !part || pending) return
-    setPending('select')
+  function edit(value: string, auto = true) {
+    setInput(value)
+    setError('')
+    setChecking(false)
+    setCandidate(undefined)
+    setQuery(auto && value.trim() ? { text: value } : null)
+  }
+  async function confirm() {
+    if (!socket?.connected || !candidate || !part || confirming) return
+    setConfirming(true)
     setError('')
     try {
       const result = await socket.timeout(12000).emitWithAck('select_video', {
@@ -83,7 +188,7 @@ export function SourcePicker({
         partId: part.id,
         revision,
       })
-      if (result.success) onClose?.()
+      if (result.success) onClose()
       else {
         if (result.code === 'invalid_media') setCandidate(undefined)
         setError(result.error)
@@ -91,156 +196,142 @@ export function SourcePicker({
     } catch {
       setError('无法确认选片，请检查房间连接')
     } finally {
-      setPending(undefined)
+      setConfirming(false)
     }
   }
-
-  const picker = (
-    <div className="source-picker">
-      <form
-        className="flex items-center gap-2"
-        noValidate
-        onSubmit={event => {
-          event.preventDefault()
-          void identify()
-        }}
-      >
-        <input
-          className={fieldClass + ' min-w-0 flex-1'}
-          type="url"
-          enterKeyHint="go"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder={'粘贴' + videoLinkLabel}
-          aria-label={videoLinkLabel}
-          maxLength={MAX_VIDEO_LINK_LENGTH}
-          value={input}
+  return (
+    <section
+      ref={panel}
+      tabIndex={-1}
+      className="source-picker"
+      aria-label="选片"
+    >
+      <div className="source-head">
+        <h2 aria-live="polite">
+          {choosing
+            ? '选择新影片'
+            : candidate
+              ? '确认影片'
+              : checking
+                ? '正在识别链接…'
+                : '粘贴视频链接'}
+        </h2>
+        <button
+          type="button"
+          aria-label="取消选片"
+          className="header-icon"
+          onClick={onClose}
           disabled={confirming}
-          onChange={event => edit(event.currentTarget.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && event.nativeEvent.isComposing)
-              event.preventDefault()
+        >
+          <ControlIcon name="close" />
+        </button>
+      </div>
+      {choosing ? (
+        <SourceChoices
+          onLink={() => edit('')}
+          onPick={() => {
+            onClose()
+            onPick()
           }}
         />
-        {pending === 'identify' ? (
-          <Button type="button" onClick={() => edit(input)}>
-            取消识别
-          </Button>
-        ) : (
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!connected || !input.trim() || confirming}
-          >
-            识别
-          </Button>
-        )}
-      </form>
-      <div aria-live="polite" ref={resultPanel}>
-        {pending === 'identify' && (
-          <div className="mt-2 text-sm">正在识别影片…</div>
-        )}
-        {candidate && part && (
-          <article className="source-result">
-            <div className="text-muted text-xs">
-              {candidate.provider.name} · {formatDuration(part.durationSeconds)}
-            </div>
-            <h3 className="font-semibold [overflow-wrap:anywhere]">
-              {candidate.title}
-            </h3>
-            {candidate.parts.length > 1 && (
-              <select
-                aria-label={'选择' + candidate.partLabel}
-                className={fieldClass}
-                value={partId}
+      ) : candidate && part ? (
+        <article className="source-result">
+          <div className="source-summary">
+            <Cover src={candidate.coverUrl} />
+            <div className="min-w-0">
+              <h3 title={candidate.title}>{candidate.title}</h3>
+              <p className="text-muted mt-1 text-xs">
+                {candidate.provider.name} ·{' '}
+                {formatDuration(part.durationSeconds)}
+              </p>
+              <button
+                type="button"
+                className="text-ready inline-flex items-center gap-1 text-xs"
                 disabled={confirming}
-                onChange={event => {
-                  setPartId(event.currentTarget.value)
-                  setError('')
-                }}
+                onClick={() => edit(input, false)}
               >
-                {candidate.parts.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            {replacing && (
-              <div className="text-muted text-xs">
-                换片后全员从头暂停，清除原字幕并结束文件分享。
-              </div>
-            )}
+                <ControlIcon name="link" />
+                更换链接
+              </button>
+            </div>
+          </div>
+          <PartPicker
+            candidate={candidate}
+            value={partId}
+            disabled={confirming}
+            onChange={id => {
+              setPartId(id)
+              setError('')
+            }}
+          />
+          <div className="source-confirm">
+            <span>
+              {replacing
+                ? '全员从头暂停，清除原字幕并结束文件分享。'
+                : '确认后全员加载，等你开播'}
+            </span>
             <Button
               type="button"
               variant="primary"
-              disabled={!connected || confirming}
-              onClick={select}
+              disabled={confirming || !connected}
+              onClick={confirm}
             >
-              {confirming
-                ? '正在获取播放地址…'
-                : replacing
-                  ? '确认换片'
-                  : '放入房间'}
+              {confirming ? '正在确认…' : replacing ? '确认换片' : '放入房间'}
             </Button>
-          </article>
-        )}
-        {error && (
-          <div role="alert" className="source-error">
-            {error}
           </div>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          disabled={confirming}
-          onClick={() => {
-            onClose?.()
-            onPick()
+        </article>
+      ) : (
+        <form
+          noValidate
+          onSubmit={e => {
+            e.preventDefault()
+            if (!checking) edit(input)
           }}
         >
-          本地文件
-        </Button>
-        {cachedFileHandle && (
-          <Button
-            type="button"
-            disabled={confirming}
-            onClick={onRestore}
-            title={cachedFileHandle.name}
+          <input
+            className={fieldClass}
+            ref={field}
+            type="url"
+            aria-label="视频链接"
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="none"
+            maxLength={MAX_VIDEO_LINK_LENGTH}
+            placeholder="在这里粘贴视频链接"
+            value={input}
+            onFocus={e => e.currentTarget.select()}
+            onChange={e => edit(e.currentTarget.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && e.nativeEvent.isComposing)
+                e.preventDefault()
+            }}
+          />
+          <div
+            className="text-muted mt-2 flex items-center justify-between text-xs"
+            role="status"
           >
-            继续播放
-          </Button>
-        )}
-        {onClose && (
-          <Button
-            type="button"
-            variant="quiet"
-            className="ml-auto"
-            onClick={onClose}
-            disabled={confirming}
-          >
-            取消
-          </Button>
-        )}
-      </div>
-      {cachedFileHandle && (
-        <div className="mt-2 truncate text-xs">{cachedFileHandle.name}</div>
+            {!connected
+              ? '正在连接…'
+              : checking
+                ? '正在获取影片信息…'
+                : '目前支持' + videoSiteNames + '公开视频'}
+            {error && (
+              <button
+                type="submit"
+                className="text-ready min-h-9"
+                disabled={!connected}
+              >
+                重新识别
+              </button>
+            )}
+          </div>
+        </form>
       )}
-    </div>
-  )
-  return onClose ? (
-    <Dialog
-      title="换片"
-      sheet
-      onCancel={() => {
-        if (!confirming) onClose()
-      }}
-    >
-      {picker}
-    </Dialog>
-  ) : (
-    picker
+      {error && (
+        <div role="alert" className="text-danger mt-2 text-sm">
+          {error}
+        </div>
+      )}
+    </section>
   )
 }

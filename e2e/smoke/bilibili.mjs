@@ -27,15 +27,14 @@ try {
         )
     })
     await page.goto(page === host ? server.base : host.url())
-    if (page === host) await page.getByText('创建房间', { exact: true }).click()
     await page.getByPlaceholder('例如: Jack').fill(role)
     await page
-      .getByRole('button', { name: page === host ? '立即创建' : '进入聚会' })
+      .getByRole('button', { name: page === host ? '创建并进入' : '进入房间' })
       .click()
     await page.waitForURL(/room\//)
   }
-  await host.getByLabel('哔哩哔哩视频链接').fill(link)
-  await host.getByRole('button', { name: '识别', exact: true }).click()
+  await host.getByRole('button', { name: '粘贴视频链接' }).click()
+  await host.getByLabel('视频链接').fill(link)
   await host.getByRole('button', { name: '放入房间' }).click()
   await host.getByText('2/2 就绪').waitFor({ timeout: 60000 })
   const sample = () =>

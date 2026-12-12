@@ -6,9 +6,9 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 | 位置                                        | 所有权                                                                                           |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `packages/client/src/App.tsx`、`pages/`     | 路由、入口表单、房间加入门槛及布局；房间页面按需加载。                                           |
+| `packages/client/src/App.tsx`、`pages/`     | 路由、房间加入门槛及布局；房间页面按需加载。                                                     |
 | `packages/client/src/stores/useAppStore.ts` | Socket 连接、房间快照、当前成员、最多 100 条消息（保留进行中的分享）。组件只订阅实际需要的切片。 |
-| `packages/client/src/features/room/`        | 创建/加入/恢复请求、成员面板、邀请、昵称与管理操作。桌面和手机共用一个面板。                     |
+| `packages/client/src/features/room/`        | 创建/加入表单、恢复请求、房间面板、外观、邀请、昵称与管理操作。                                  |
 | `packages/client/src/features/chat/`        | 持久于当前房间的聊天草稿、滚动状态和单实例消息列表。既有消息不随输入更新。                       |
 | `packages/client/src/features/player/`      | 选片、文件身份与 Blob URL、原生视频、播放同步和直连地址恢复。                                    |
 | `packages/client/src/features/subtitle/`    | 字幕选择、格式归一化、按媒体版本提交。track 组件拥有其 Blob URL。                                |
@@ -36,7 +36,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 ## 在线选片和地址恢复
 
 - 新增可直连的点播平台时，在[共享链接规则](../packages/shared/src/videoLinks.ts)中声明平台 ID、名称、精确域名和要保留的查询参数。在服务端实现 [VideoResolver](../packages/server/src/sources/types.ts)，返回视频信息、分集及每集的取址函数，并加入[解析器表](../packages/server/src/sources/registry.ts)。TypeScript 检查每个平台都有解析器。每个解析器自行验证路径、接口响应和 CDN 地址，分集取址函数同时用于首播与刷新。
-- 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。识别草稿只在当前组件保存。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 为每条连接暂存当前候选，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
+- 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../packages/client/src/features/player/useSourcePicker.ts) 将选片草稿限定在当前房主与影片版本，处理非编辑区域的粘贴。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 为每条连接暂存当前候选，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
 - [哔哩哔哩解析器](../packages/server/src/sources/bilibili.ts) 只从哔哩哔哩视频详情页链接提取编号和分 P，由固定的 `view` 接口获得片名、分集、aid 和 CID。确认时才请求 `playurl`，只接受单段 MP4（含 `mp4720` 等带分辨率的格式标记）和受信 CDN 的 HTTPS 地址。房间持有本集解析函数，刷新无需反复获取分集。无账号凭据、视频代理、转码或定时续签。
 - 浏览器成功解码首帧后按 revision 报告就绪，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令、字幕和成员追赶复用本地片的协议，在线片不进入 WebRTC 分享。
 - [StreamRecovery](../packages/client/src/features/player/playback/StreamRecovery.ts) 单独管理临时地址版本。服务端合并同一房间、同一 revision 和同一失败版本的刷新，已有更新版本时直接返回。只有失败端替换 `src`，其他端保留可用地址。换址期间屏蔽浏览器产生的暂停、跳转和倍速事件。元数据就绪后，跟随成员应用最新快照，已脱离成员恢复个人状态，房主从等待位置恢复原播放意图。新地址连续出错时停止自动请求并提供重试。签名 URL 不进入聊天记录、本地存储或诊断日志。
@@ -54,7 +54,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 - 浏览器 localStorage 保存昵称（7 天）、最近访问房间、稳定客户端标识与各房间恢复凭据。
 - 支持且获授权的本地文件句柄在 IndexedDB 按房间缓存 24 小时。普通文件输入没有持久句柄；刷新后需要重新选择。视频内容不写入句柄缓存。
-- 侧栏使用固定宽度及 transform 过渡，视频区域尺寸一次切换。手机标签不重新创建聊天或播放器；邀请、接受、拒绝、取消和完成状态都保存在同一张聊天卡片上。两端的圆环读取各自已写入或已确认的字节数，完整校验并得到房间确认后显示勾。当前影片上的分享标记可展开聊天并聚焦卡片。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
+- [RoomEntry](../packages/client/src/features/room/RoomEntry.tsx) 提供首页和邀请页表单，首页接受五位房间号或同源、同部署路径的邀请链接。邀请页继续由 `useRoomLogic` 处理自动恢复与手动加入。
+- 桌面侧栏、平板双栏和手机标签共用一个房间面板。切换布局不重新创建聊天或播放器。媒体操作归属画面下方，分享须由房主确认接收名单。邀请、接受、拒绝、取消和完成状态都保存在同一张聊天卡片上。两端的圆环读取各自已写入或已确认的字节数，完整校验并得到房间确认后显示勾。当前影片上的分享标记可展开聊天并聚焦卡片。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
 
 事件参数、授权和顺序见 [通信协议](COMMUNICATION_PROTOCOL.md)。验证和性能测量见 [测试](TESTING.md) 与 [性能规范](PERFORMANCE.md)。
 
@@ -64,6 +65,6 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 ## 视觉主题
 
-[放映室设计规范](../DESIGN.md)定义暖白日场、炭黑夜场、候场静帧和播放界面的操作归属。日场与夜场共享语义变量（页面、面板、提升表面、文本、强调、状态和焦点），局部交互原语由 `CinemaUI` 提供。主题选择保存于设备的 `lp_theme`，自动模式响应系统变化。视频舞台始终使用暗色，切换主题不重挂载播放器、聊天或传输。多人分享面板按成员匹配情况选择一至两位接收者。
+[放映室设计规范](../DESIGN.md)定义暖白日场、炭黑夜场、候场静帧和播放界面的操作归属。日场与夜场共享语义变量（页面、面板、提升表面、文本、强调、状态和焦点），局部交互原语由 `CinemaUI` 提供。主题选择保存于设备的 `lp_theme`，自动模式响应系统变化。候场背景通过 `sessionStorage` 的 `lp_lobby_scene` 跟随当前标签，存储不可用时仍能在内存中切换。视频舞台始终使用暗色，切换主题不重挂载播放器、聊天或传输。多人分享面板按成员匹配情况选择一至两位接收者。
 
 服务端进程提供 `/health` 和仅容器本机可调用的维护排空接口。进入排空后拒绝创建新房间，不影响已有观影；没有活动房间后部署才替换服务，健康检查失败回滚至上一个保留标签。

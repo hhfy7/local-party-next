@@ -10,6 +10,7 @@ globalThis.fetch = async (input, init) => {
       code: 0,
       data: {
         aid: 123,
+        pic: 'http://i0.hdslb.com/bfs/archive/fixture.jpg',
         title: '放映室测试短片',
         pages: [
           { page: 1, cid: 101, part: '第一集', duration: 21 },
