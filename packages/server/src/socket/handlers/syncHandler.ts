@@ -217,8 +217,6 @@ export function registerSyncHandlers(
       ...room.media,
       subtitle: subtitle && { name: subtitle.name, content: subtitle.content },
     }
-    const host = room.users.find(member => member.id === socket.id)!
-    screening(room).media(host, true)
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     appendMessage(io, room, {
       type: 'system',
