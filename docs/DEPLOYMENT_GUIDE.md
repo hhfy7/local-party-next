@@ -4,34 +4,23 @@
 
 ## 宿主机配置
 
-本地开发和 Docker Compose 都使用仓库根目录的 `.env`，与 [docker-compose.yml](../docker-compose.yml) 同级。每台机器保留自己的配置。首次从[模板](../.env.example)创建同级的 `.env`。已有文件时直接编辑，保留原来的密钥和路径。
+每台机器只用仓库根目录的 `.env`，与 [docker-compose.yml](../docker-compose.yml) 同级。**普通观影和 SQLite 无需填写任何变量。**
+
+| 要做什么 | 需要填写 |
+| --- | --- |
+| 临时调试后台 | 无。运行 [`pnpm dev:admin`](TESTING.md#本地后台调试)，自动登录，退出后清空数据 |
+| 本机用 `pnpm dev` 登录后台 | 只填 [`LP_ADMIN_HASH`](#本地开发登录)，可信代理留空 |
+| 网站通过同机 Nginx 登录后台 | 填 `LP_ADMIN_HASH`。为防止绕过代理并按访客 IP 限制登录，再配 [`LP_BIND_ADDRESS` 和 `LP_ADMIN_TRUSTED_PROXY`](#通过-nginx-访问管理后台) |
+| 播放 YouTube | [`YOUTUBE_API_KEY`](#youtube-点播)，已通过部署用户环境提供时无需重复填写 |
+
+首次按需从[模板](../.env.example)创建，已有文件直接编辑。终端同名变量优先。`.env` 由 Git 和镜像构建忽略。
 
 ```bash
 cp -n .env.example .env
 chmod 600 .env
 ```
 
-在该目录执行 `docker compose up` 时，Compose 会自动读取 `.env`。[部署脚本](../deploy.sh)也会先进入项目根目录再调用 Compose。模板本身不会自动生效。同名的终端环境变量优先，模板中的配置也都可通过部署用户的环境提供。`.env` 由宿主机保管，Git 和镜像构建均忽略它。
-
-例如，使用宿主机目录保存数据库，且 Nginx 或 Caddy 直接运行在同一台宿主机上，可以在 `.env` 中填入以下两行。首次启动前按[目录权限说明](#sqlite-数据备份与恢复)准备目录。已有历史时先备份并迁移。
-
-```dotenv
-LP_DATA_DIR=/srv/local-party/data
-LP_BIND_ADDRESS=127.0.0.1
-```
-
-- **数据库**。Compose 将宿主机目录挂载到容器的 `/app/data`。应用在容器内使用固定文件名，宿主机上对应 `/srv/local-party/data/local-party.sqlite`。留空时使用 Docker 管理的命名卷。不要在根目录 `.env` 用 `LP_DATABASE` 指定宿主机路径。
-- **访问范围**。`127.0.0.1:3000` 只接受宿主机本地访问，反向代理可转发到 `http://127.0.0.1:3000`。手机不能再通过服务器 IP 直连 3000，仍可通过代理的 HTTPS 域名访问。若代理在另一个容器内，它的 `127.0.0.1` 指向自己。需要从其他设备直连时可填宿主机的局域网 IPv4 地址，留空则在所有 IPv4 网卡发布端口，注意限制防火墙和云安全组。此设置影响放映室、管理页和 Socket 连接。
-- **服务端配置**。日志级别和文件轮转见[服务端日志](#服务端日志)。Compose 将 `LP_ADMIN_HASH`、`LP_ADMIN_TRUSTED_PROXY` 和 `YOUTUBE_API_KEY` 传给容器。管理口令及反代后的 IP 识别见[登录和反向代理](#登录和反向代理)。`LP_BIND_ADDRESS` 不决定管理权限，也不能用于推断可信代理地址。
-
-保存后可运行 `docker compose config --quiet` 检查配置语法。修改上述配置无需重打镜像，按[口令轮换步骤](#管理入口与口令)用原镜像重建容器即可。重建会结束活动房间，`docker compose restart` 不会应用新配置。启动后用以下命令核对实际端口与挂载位置，避免打印含密钥的完整配置。
-
-```bash
-docker compose port local-party 4000
-docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Type}} {{.Source}} -> {{.Destination}}{{end}}{{end}}' local-party
-```
-
-本地运行 `pnpm dev` 时，只有后端读取根目录的 `.env`。修改后重启开发服务。同一台机器上的开发服务和 Compose 共用管理口令、可信代理、YouTube 密钥和日志级别。直接运行后端用 `LP_DATABASE` 指定 SQLite 文件，Compose 用 `LP_DATA_DIR` 指定挂载目录，两者默认分别存储。
+修改后重启 `pnpm dev` 或[重建容器](#通过-nginx-访问管理后台)。[数据库路径](#sqlite-数据备份与恢复)和[日志](#服务端日志)按需调整。直接运行后端用 `LP_DATABASE` 指定文件，Compose 用 `LP_DATA_DIR` 指定宿主机目录。
 
 ## 构建产物
 
@@ -56,27 +45,14 @@ docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.T
 
 ### 本地开发登录
 
-在仓库根目录用 Node.js 24 执行。已有 `.env` 时跳过复制，保留其他配置。
+在仓库根目录准备好 [`.env`](#宿主机配置)，用 Node.js 24 在私密终端运行 `node scripts/admin-key.mjs generate`。无需自拟密码。
 
-```bash
-cp -n .env.example .env
-chmod 600 .env
-node scripts/admin-key.mjs generate
-```
+- `lp_` 开头的口令只显示一次，存入浏览器密码管理器，登录时使用。
+- 将 `LP_ADMIN_HASH=...` 整行替换到 `.env`，不要写入明文。开发时保留 `LP_ADMIN_TRUSTED_PROXY=`。
 
-[生成器](../scripts/admin-key.mjs)直接使用 32 字节安全随机数，无需输入密码。请在私密终端运行，分别保存两行输出。
+运行 `node --env-file=.env scripts/admin-key.mjs verify`，按提示粘贴口令，输入不回显。验证通过后重启 `pnpm dev`，打开 [本地管理页](http://localhost:5173/admin)。端口以终端显示的 Local 地址为准。
 
-- **以 `lp_` 开头的 46 个字符**是登录口令。只显示一次，先存入浏览器密码管理器，登录管理页时填这一串。不要发到聊天，也不要写进配置、命令参数或 URL。
-- **以 `LP_ADMIN_HASH=` 开头的一整行**包含随机盐和 scrypt 校验值。用它替换 `.env` 中原有的同名行。保留一行即可。开发时 `LP_ADMIN_TRUSTED_PROXY=` 留空，[Vite](../packages/client/vite.config.ts) 已转发管理请求，无需安装或配置 Nginx。
-
-保存后执行下列命令，粘贴刚才保存的登录口令，按回车。输入不回显。确认匹配后启动或重启开发服务。
-
-```bash
-node --env-file=.env scripts/admin-key.mjs verify
-pnpm dev
-```
-
-打开 [本地管理页](http://localhost:5173/admin)。如果 Vite 另选了端口，在终端显示的 Local 地址后加 `/admin`。遗失口令时重新生成并替换哈希，服务启动不会自动生成或重置口令。若要对密码管理器已有的随机口令计算哈希，运行 `node scripts/admin-key.mjs hash`，交互输入 24–256 个字符，将输出填到 `LP_ADMIN_HASH=` 后。直接注入环境变量时用 `node scripts/admin-key.mjs verify` 校验。
+遗失口令时重新生成并替换哈希。已有 24–256 字符的随机口令可用 [`node scripts/admin-key.mjs hash`](../scripts/admin-key.mjs) 生成校验值。直接注入环境变量时用 `node scripts/admin-key.mjs verify` 校验。
 
 ### 登录和反向代理
 
@@ -85,19 +61,34 @@ pnpm dev
 
 ### 通过 Nginx 访问管理后台
 
-**为什么要填可信代理？** 访客可以自行发送 `X-Forwarded-For`。Nginx 先用自己看到的访客 IP 覆盖这个请求头，后端再用 `LP_ADMIN_TRUSTED_PROXY` 核对请求是否来自指定代理。只有匹配时才按请求头中的最后一个 IP 计数，此时头缺失或无效会拒绝登录。留空或地址不匹配时按直接连接来源计数，多名访客可能一起被限制登录。更换手机或 Wi-Fi 不用改配置。
+以下适用于 Nginx 在 Docker 宿主机上直接接收访客 HTTPS 请求。前面还有 CDN 或其他代理时，先在受信入口核实访客 IP。
 
-下面适用于宿主机 Nginx 直接接收公网 HTTPS 请求，Compose 在同一台机器发布 3000 端口的情况。前面还有 CDN 或其他代理时，先在受信入口核实客户端地址。
+1. **配置 Nginx。** 保留 `/local-party/` 和 `/socket.io/`，把[管理接口规则](../deploy/nginx/local-party-admin.conf)放进同一个 HTTPS `server`。执行 `sudo nginx -t && sudo systemctl reload nginx`。不要记录请求体或 Cookie。
+2. **编辑服务器配置。** 在仓库根目录的 `.env` 写入以下三行。用[生成器](#本地开发登录)单独生成生产口令，替换第一行。第三行填后端实际看到的直接代理 IP。
 
-1. **先配置 Nginx。** 保留现有的 `/local-party/` 和 `/socket.io/`。把 [管理接口转发规则](../deploy/nginx/local-party-admin.conf) 的内容加到同一个 HTTPS `server { ... }` 里，与已有的 `location` 平级。页面在 `/local-party/admin`，登录和数据请求走 `/api/admin/`。只转发页面会导致接口 404。不要记录请求体或 Cookie。在使用 systemd 的服务器执行 `sudo nginx -t && sudo systemctl reload nginx`。
-2. **确认访问入口和代理地址。** 确认观众都从网站访问后，在[仓库根目录的 `.env`](#宿主机配置) 设置 `LP_BIND_ADDRESS=127.0.0.1`，让外部无法绕过 Nginx 直连 3000。原来直接用 IP 加 3000 访问的人需要改用网站。用下方命令查看 Docker 网桥网关。它是候选值，需与容器内后端实际看到的直接代理地址核对。网络重建后重新确认。不要填访客公网 IP、容器自身 IP 或照抄监听地址。
+   ```dotenv
+   LP_ADMIN_HASH=<生成的哈希>
+   LP_BIND_ADDRESS=127.0.0.1
+   LP_ADMIN_TRUSTED_PROXY=<直接代理 IP>
+   ```
+
+   `127.0.0.1` 限制整个站点只能从宿主机连接 3000，观众改用 HTTPS 网站。访客可以自填 `X-Forwarded-For`，所以 Nginx 必须覆盖该请求头，后端也只采信指定代理发来的地址。留空或地址不匹配时，多个访客可能共用登录限制。
+
+   直接代理地址可能是 Docker 网桥网关。用下方命令查看候选值，核对容器收到的连接来源后再填。重建网络后重新核对，个人换网无需修改。
 
    ```bash
    docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' local-party
    ```
 
-3. **再配置服务端。** 在私密终端重新运行 `node scripts/admin-key.mjs generate`，把生产口令另存到浏览器密码管理器。在服务器仓库根目录的 `.env` 中写入 `LP_ADMIN_HASH` 和确认过的 `LP_ADMIN_TRUSTED_PROXY`。核对前可先留空可信代理。切勿提交 `.env`。运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`，同名终端变量优先于文件。
-4. **应用配置并验证。** 首次上线按[部署流程](#从推送到上线)构建。仅更新配置时可沿用当前镜像标签执行 `TAG=<当前标签> docker compose up -d --no-build --force-recreate --wait`。先确认空闲，重建会结束活动房间和管理会话。单独执行 `docker compose restart` 不会读取新配置。打开网站的 `/local-party/admin`，输入生产口令，确认能进入实时看板并退出。未登录访问 `/api/admin/live` 应返回 401，503 表示管理未启用或配置格式有误。
+3. **检查并应用。** 运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`。首次上线走[部署流程](#从推送到上线)。仅改配置时，确认房间空闲后用当前镜像重建。重建会结束房间并注销管理会话，单独执行 `docker compose restart` 不会读取新配置。
+
+   ```bash
+   image=$(docker inspect --format '{{.Config.Image}}' local-party)
+   TAG="${image#local-party-next:}" docker compose up -d --no-build --force-recreate --wait
+   docker compose port local-party 4000
+   ```
+
+4. **验证。** 打开网站的 `/local-party/admin`，用生产口令登录。未登录访问 `/api/admin/live` 应返回 401。404 时检查转发路径和应用版本，503 时检查口令哈希及代理地址格式。
 
 ## SQLite 数据、备份与恢复
 
