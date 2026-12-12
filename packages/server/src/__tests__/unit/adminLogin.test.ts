@@ -23,6 +23,19 @@ it('直连忽略转发头，只允许指定的单跳代理，折叠 IPv4 映射�
   expect(clientAddress('true')).toBeUndefined()
 })
 
+it('管理配置错误日志只记录分类，不包含哈希或代理输入', () => {
+  createLogin('private-hash')
+  clientAddress('private-proxy')
+  const entries = vi
+    .mocked(console.error)
+    .mock.calls.map(([line]) => JSON.parse(line))
+  expect(entries).toMatchObject([
+    { event: 'admin.disabled', code: 'invalid_admin_hash' },
+    { event: 'admin.disabled', code: 'invalid_trusted_proxy' },
+  ])
+  expect(JSON.stringify(entries)).not.toContain('private')
+})
+
 it('成功清空失败记录，滑动窗口淘汰旧记录，并发验证不能绕过限制', async () => {
   const login = createLogin(hash)!
   const first = login('one', password)

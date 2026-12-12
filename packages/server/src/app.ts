@@ -2,33 +2,55 @@ import 'dotenv/config'
 import { isMainThread } from 'node:worker_threads'
 import { runWorker } from './admin/worker'
 import { createPartyServer } from './application'
+import { log } from './logger'
+import { roomStore } from './state/roomStore'
 export { createPartyServer }
 export { Journal } from './admin/journal'
 
 async function main() {
-  const service = await createPartyServer(process.env.CLIENT_DIST)
+  const { httpServer, close } = await createPartyServer(process.env.CLIENT_DIST)
   const port = Number(process.env.PORT || 4000)
-  service.httpServer.listen(
+  httpServer.once('error', (error: NodeJS.ErrnoException) => {
+    log('server.listen_failed', { code: error.code })
+    stop(1)
+  })
+  httpServer.listen(
     port,
     process.env.LP_TEST_LOOPBACK ? '127.0.0.1' : undefined,
-    () => console.log(`Server 正在运行在 http://localhost:${port}`),
+    () => {
+      const address = httpServer.address()
+      const commit = process.env.GIT_COMMIT_HASH ?? ''
+      log('server.listening', {
+        port: typeof address === 'object' ? address?.port : undefined,
+        commit: /^[a-f0-9]{40}$/.test(commit) ? commit : undefined,
+        client: !!process.env.CLIENT_DIST,
+      })
+    },
   )
   let stopping = false
-  const stop = () => {
+  function stop(code: number) {
     if (stopping) return
     stopping = true
-    setTimeout(() => process.exit(1), 5000).unref()
-    void service.close().then(
-      () => process.exit(0),
+    roomStore.setDraining(true)
+    log('server.stopping', { activeRooms: roomStore.activeRoomCount() })
+    setTimeout(() => {
+      log('server.stop_timeout')
+      process.exit(1)
+    }, 5000).unref()
+    void close().then(
+      () => {
+        log('server.stopped')
+        process.stdout.write('', () => process.exit(code))
+      },
       () => process.exit(1),
     )
   }
-  process.once('SIGTERM', stop)
-  process.once('SIGINT', stop)
+  process.once('SIGTERM', () => stop(0))
+  process.once('SIGINT', () => stop(0))
 }
 if (!isMainThread) runWorker()
 else if (require.main === module)
   main().catch(error => {
-    console.error('场次记录服务启动失败', error.message)
-    process.exit(1)
+    log('server.start_failed', { code: error.code })
+    process.exitCode = 1
   })

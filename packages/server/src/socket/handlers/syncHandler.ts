@@ -16,6 +16,7 @@ import {
   resetMedia,
   snapshotMedia,
 } from '../../state/media'
+import { log, logRef, logRejections, memberNumber } from '../../logger'
 import {
   MAX_SUBTITLE_BYTES,
   roomFile,
@@ -139,6 +140,12 @@ export function registerSyncHandlers(
     )
       return
     user.followState = status
+    log('media.follow', {
+      room: logRef(room),
+      member: memberNumber(room, user.clientId),
+      revision: room.media.revision,
+      state: status,
+    })
     io.to(room.id).emit('user_updated', publicUser(user))
   })
 
@@ -149,6 +156,14 @@ export function registerSyncHandlers(
     if (!playback) return
     screening(room).playback()
     io.to(room.id).emit('playback_updated', playback)
+    if (playback.kind !== 'heartbeat')
+      log('media.playback', {
+        room: logRef(room),
+        revision: playback.revision,
+        sequence: playback.sequence,
+        action: playback.kind,
+        state: playback.state,
+      })
     if (!['play', 'pause', 'seek'].includes(command.kind)) return
     const user = room.users.find(member => member.id === socket.id)
     const content =
@@ -169,9 +184,10 @@ export function registerSyncHandlers(
     if (typeof reply === 'function') reply(Date.now())
   })
 
-  socket.on('sync_subtitle', (data, reply) => {
-    if (typeof reply !== 'function') return
+  socket.on('sync_subtitle', (data, ack) => {
+    if (typeof ack !== 'function') return
     const room = currentRoom()
+    const reply = logRejections('sync_subtitle', room, ack)
     const subtitle = data?.subtitle
     if (
       !room ||

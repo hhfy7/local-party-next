@@ -5,6 +5,9 @@ export class SourceError extends Error {
   constructor(
     readonly code: Failure['code'],
     message: string,
+    readonly diagnostic?:
+      | { reason: 'missing_api_key' }
+      | { reason: 'upstream_http'; status: number },
   ) {
     super(message)
   }

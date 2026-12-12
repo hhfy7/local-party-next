@@ -295,6 +295,13 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
     ...Array(6).fill('transfer_ended'),
     'room_closed',
   ])
+  const ended = vi
+    .mocked(console.info)
+    .mock.calls.map(([line]) => JSON.parse(line))
+    .filter(entry => entry.event === 'transfer.ended')
+  expect(ended.map(entry => entry.trigger)).toEqual(
+    Array(3).fill('admin_close'),
+  )
   expect(socketsLeave).toHaveBeenCalledOnce()
   expect(roomStore.findRoomByUserSocketId(users[0].id)).toBeUndefined()
   const next = setup()

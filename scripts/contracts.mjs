@@ -13,19 +13,19 @@ function calls(files) {
       ts.isPropertyAccessExpression(node.expression)
     ) {
       const method = node.expression.name.text
+      const target = node.expression.expression
       const arg = node.arguments[0]
       if (arg && ts.isStringLiteralLike(arg)) {
         if (method === 'emit' || method === 'emitWithAck') sent.add(arg.text)
         if (method === 'on') {
-          // Node worker messages never cross the Socket.IO boundary.
-          const receiver = node.expression.expression
-          const worker =
-            (ts.isPropertyAccessExpression(receiver) &&
-              receiver.name.text === 'worker') ||
-            (ts.isNonNullExpression(receiver) &&
-              ts.isIdentifier(receiver.expression) &&
-              receiver.expression.text === 'parentPort')
-          if (!worker) heard.add(arg.text)
+          // Engine.IO and the SQLite worker report local events outside the room protocol.
+          const local =
+            (ts.isPropertyAccessExpression(target) &&
+              ['worker', 'engine'].includes(target.name.text)) ||
+            (ts.isNonNullExpression(target) &&
+              ts.isIdentifier(target.expression) &&
+              target.expression.text === 'parentPort')
+          if (!local) heard.add(arg.text)
         }
       }
     }
