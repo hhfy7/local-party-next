@@ -68,7 +68,23 @@ async function resolveStream(aid: number, cid: number) {
   return url
 }
 
+function coverUrl(pic?: string) {
+  const url = typeof pic === 'string' && URL.parse(pic)
+  if (
+    !url ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !/^i[0-9]+\.hdslb\.com$/.test(url.hostname)
+  )
+    return
+  url.protocol = 'https:'
+  return url.href
+}
+
 interface View {
+  pic?: string
   title: string
   aid: number
   pages: { page: number; cid: number; duration: number; part: string }[]
@@ -81,9 +97,10 @@ export async function identifyBilibili(
 ): Promise<VideoDetails> {
   const { bvid, page } = parseBilibili(link)
   onRequest?.()
-  const { title, aid, pages, rights } = await api<View>('web-interface/view', {
-    bvid,
-  })
+  const { title, aid, pages, rights, pic } = await api<View>(
+    'web-interface/view',
+    { bvid },
+  )
   if (rights?.pay || rights?.is_stein_gate)
     throw new SourceError('unsupported_source', '暂不支持付费或互动视频')
   if (
@@ -114,6 +131,7 @@ export async function identifyBilibili(
     )
   return {
     videoId: bvid,
+    coverUrl: coverUrl(pic),
     title: title.slice(0, 300),
     partLabel: '分 P',
     selectedPartId: 'p' + selected.page,

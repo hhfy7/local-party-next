@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import {
   failureKinds,
   isReady,
+  mediaReadiness,
   playbackIssues,
   transferSteps,
 } from '@local-party/shared'
@@ -192,11 +193,7 @@ class Screening {
     this.attempt = undefined
     for (const user of this.room.users) {
       // A host reconnect does not fix a viewer's failed stream.
-      if (
-        user.onlinePlayback?.revision === this.room.media.revision &&
-        user.onlinePlayback.status === 'failed'
-      )
-        continue
+      if (mediaReadiness(user, this.room.media) === 'failed') continue
       this.clear(user)
     }
     this.waitingAt = undefined
@@ -534,11 +531,7 @@ class Screening {
     if (room.users.length && now - this.lastSaved >= 60000) this.save()
     for (const user of room.users) {
       // A failed online source suspends heartbeats until the next decoded frame.
-      if (
-        user.onlinePlayback?.revision === room.media.revision &&
-        user.onlinePlayback.status === 'failed'
-      )
-        continue
+      if (mediaReadiness(user, room.media) === 'failed') continue
       const f = this.feedback.get(user.id) ?? { playing: false }
       if (
         user.id === room.hostId &&
@@ -590,17 +583,18 @@ class Screening {
     const members = room.users.map(user => {
       const f = this.feedback.get(user.id)
       const host = room.hostId === user.id
+      const ready = isReady(user, room.media)
       return {
         alias: this.alias(user.clientId),
         name: user.username,
         host,
-        ready: isReady(user, room.media),
+        ready,
         issueSince: f?.issueSince,
         recovery: f?.recovery,
         error: f?.error,
         mode: host
           ? ('host' as const)
-          : isReady(user, room.media)
+          : ready
             ? (user.followState ?? 'following')
             : ('unmatched' as const),
         playing: f?.playing ?? false,

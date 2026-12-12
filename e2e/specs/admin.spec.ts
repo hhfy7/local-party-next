@@ -24,6 +24,11 @@ test('管理接口独立鉴权，退出即失效，管理页无观影连接', as
         ).status,
     )
   await page.goto('/admin')
+  await page.getByRole('button', { name: '外观' }).click()
+  await page.getByRole('button', { name: '夜场' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.getByText('候场背景')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   expect(await post()).toBe(401)
   await page.getByLabel('管理口令').fill('wrong')
   await page.getByRole('button', { name: '登录' }).click()
@@ -57,12 +62,16 @@ test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢�
   page,
   browser,
 }) => {
-  const host = await browser.newPage(),
-    guest = await browser.newPage()
+  const hostContext = await browser.newContext()
+  const host = await hostContext.newPage()
+  const home = await hostContext.newPage()
+  const guest = await browser.newPage()
   try {
     const { roomId, url } = await new RoomHelper(host).createRoom('专场房主')
     const sessionId = new URL(url).searchParams.get('session')!
     await new RoomHelper(guest).joinRoom(url, '专场访客', true)
+    await home.goto('/')
+    await expect(home.getByText(/回到房间/)).toBeVisible()
     await loginAdmin(page)
     await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
     const detail = page.getByRole('article')
@@ -97,6 +106,7 @@ test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢�
         ),
       ).toBeNull()
     }
+    await expect(home.getByText(/回到房间/)).toHaveCount(0)
     await host.goto(url)
     await expect(host).toHaveURL('/')
     const history = await (
@@ -126,7 +136,7 @@ test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢�
       sessionId,
     )
   } finally {
-    await host.close()
+    await hostContext.close()
     await guest.close()
   }
 })
@@ -199,7 +209,7 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
     await loginAdmin(page)
     await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
     for (const batch of [[1, 2], [3]]) {
-      await host.shareVideo()
+      await host.shareVideo(false)
       const picker = host.page.getByRole('dialog', { name: '分享影片' })
       for (const n of batch) await picker.getByLabel('邀请 接收者' + n).check()
       await picker

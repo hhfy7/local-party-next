@@ -129,7 +129,7 @@ export const registerAuthHandlers = (
       media: newRoom.media,
     })
 
-    callback({ success: true, roomId })
+    callback({ success: true, roomId, sessionId: session.id })
   })
 
   // --- 加入房间 ---
@@ -349,7 +349,7 @@ export const registerAuthHandlers = (
 
     socket.to(roomId).emit('user_joined', newUser)
 
-    callback({ success: true, roomId })
+    callback({ success: true, roomId, sessionId: session.id })
   })
 
   socket.on('update_nickname', (nickname, callback) => {

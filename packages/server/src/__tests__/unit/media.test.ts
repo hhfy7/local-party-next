@@ -1,3 +1,4 @@
+import { isReady, mediaReadiness } from '@local-party/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { resetMedia, recordPlayback, snapshotMedia } from '../../state/media'
 import { buildMockRoom, buildMockUser } from '../utils/testUtils'
@@ -12,6 +13,16 @@ import type {
 const file = { fileName: 'film.mp4', fileSize: 10, fileHash: 'a'.repeat(64) }
 
 describe('房间领域状态', () => {
+  it('房主短暂掉线时按房间影片核对成员状态，文件同名不代表已匹配', () => {
+    const guest = buildMockUser({ ...file, id: 'guest' })
+    const room = buildMockRoom({ hostId: 'offline', users: [guest] })
+    expect(mediaReadiness(guest, room.media)).toBe('idle')
+    resetMedia(room, { kind: 'file', file })
+    expect(isReady(guest, room.media)).toBe(true)
+    guest.fileSize = file.fileSize + 1
+    expect(mediaReadiness(guest, room.media)).toBe('unmatched')
+    expect(isReady(guest, room.media)).toBe(false)
+  })
   it('换片增加版本，清除字幕，旧版本的播放命令不能改变新片', () => {
     const room = buildMockRoom()
     resetMedia(room, { kind: 'file', file })

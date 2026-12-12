@@ -1,6 +1,4 @@
-import { ControlIcon } from '@/components/icons/ControlIcon'
-import { useState, type ComponentProps, type ReactNode } from 'react'
-import { getTheme, setTheme, type ThemePreference } from './theme'
+import { type ComponentProps, type ReactNode } from 'react'
 
 export function Brand() {
   return (
@@ -14,31 +12,6 @@ export function Brand() {
       </span>
       <strong>Local Party</strong>
     </div>
-  )
-}
-
-export function ThemeControl() {
-  const [theme, changeTheme] = useState(getTheme)
-  return (
-    <label className="theme-control" title="放映室主题">
-      <ControlIcon
-        key={theme}
-        name={theme === 'system' ? 'system' : theme === 'dark' ? 'moon' : 'sun'}
-      />
-      <select
-        aria-label="放映室主题"
-        value={theme}
-        onChange={event => {
-          const value = event.currentTarget.value as ThemePreference
-          setTheme(value)
-          changeTheme(value)
-        }}
-      >
-        <option value="system">跟随系统</option>
-        <option value="light">日场</option>
-        <option value="dark">夜场</option>
-      </select>
-    </label>
   )
 }
 

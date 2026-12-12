@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { KickConfirmModal } from '@/features/room/KickConfirmModal'
-import { formatDuration, type User } from '@local-party/shared'
+import { formatDuration, mediaReadiness, type User } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { EditNameButton } from './NameEditor'
@@ -9,21 +9,21 @@ import { KickIcon } from '@/components/icons'
 function status(
   user: User,
   isHost: boolean,
-  onlineRevision?: number,
-  host?: User,
+  readiness: ReturnType<typeof mediaReadiness>,
 ) {
-  if (onlineRevision !== undefined) {
-    if (user.onlinePlayback?.revision !== onlineRevision)
-      return { color: 'bg-attention', text: '加载中' }
-    if (user.onlinePlayback.status === 'failed')
-      return { color: 'bg-attention', text: '加载异常' }
-  } else if (!user.fileHash) return { color: 'bg-disabled', text: '等待选择' }
-  if (
-    !isHost &&
-    host?.fileHash &&
-    (user.fileHash !== host.fileHash || user.fileSize !== host.fileSize)
-  )
+  if (readiness === 'loading') return { color: 'bg-attention', text: '加载中' }
+  if (readiness === 'failed') return { color: 'bg-attention', text: '加载异常' }
+  if (readiness === 'unmatched' && user.fileHash)
     return { color: 'bg-attention', text: '视频不匹配' }
+  if (readiness !== 'ready' && !user.fileHash)
+    return {
+      color: 'bg-disabled',
+      text: isHost
+        ? '正在选片'
+        : readiness === 'unmatched'
+          ? '需要同一文件'
+          : '等待房主选片',
+    }
   if (!isHost && user.followState === 'local')
     return { color: 'bg-attention', text: '本地观看' }
   if (!isHost && user.followState === 'blocked')
@@ -34,7 +34,7 @@ function status(
     color: 'bg-ready',
     text: isHost
       ? '已选片'
-      : host?.fileHash || onlineRevision !== undefined
+      : readiness === 'ready'
         ? '已就绪'
         : '已选择本地视频',
   }
@@ -46,24 +46,14 @@ interface Props {
   isHost: boolean
   isMe: boolean
   amIHost: boolean
-  host?: User
 }
 
-export function UserItem({
-  user,
-  isHost,
-  isMe,
-  amIHost,
-  host,
-  editName,
-}: Props) {
+export function UserItem({ user, isHost, isMe, amIHost, editName }: Props) {
   const socket = useAppStore(s => s.socket)
   const [confirm, setConfirm] = useState(false)
   const [pending, setPending] = useState(false)
-  const onlineRevision = useAppStore(s =>
-    s.media.source?.kind === 'online' ? s.media.revision : undefined,
-  )
-  const info = status(user, isHost, onlineRevision, host)
+  const readiness = useAppStore(s => mediaReadiness(user, s.media))
+  const info = status(user, isHost, readiness)
   const duration =
     user.videoDuration === undefined ? '' : formatDuration(user.videoDuration)
   const kick = async () => {

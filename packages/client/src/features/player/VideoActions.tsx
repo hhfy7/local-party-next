@@ -1,78 +1,103 @@
-import { useState } from 'react'
-import { SourcePicker } from './SourcePicker'
+import { activeShareFor, isReady } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { Button } from '@/components/ui/CinemaUI'
 import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
+import { formatFileSize } from '@/utils/fileHelpers'
 
 interface Props {
-  isHost: boolean
-  hasVideo: boolean
+  file: File | null
   canShare: boolean
-  isP2PVideo: boolean
+  received: boolean
   subtitleName: string | null
   onRemoveSubtitle: () => void
-  onUploadSubtitle: (file: File) => void
-  fileObject: File | null
-  showSaveFilePicker: (file: File) => void
-  pickFile: () => void
+  onSubtitle: (file: File) => void
+  onSave: (file: File) => void
+  onChange: () => void
+  onShare: () => void
 }
 
 export function VideoActions({
-  isHost,
-  hasVideo,
+  file,
   canShare,
-  isP2PVideo,
+  received,
   subtitleName,
-  onUploadSubtitle,
+  onSubtitle,
   onRemoveSubtitle,
-  fileObject,
-  showSaveFilePicker,
-  pickFile,
+  onSave,
+  onChange,
+  onShare,
 }: Props) {
-  const [changing, setChanging] = useState(false)
-  const memberId = useAppStore(s => s.currentUser?.id)
-  const online = useAppStore(s => s.media.source?.kind === 'online')
-  if (!hasVideo || (online && !isHost)) return null
+  const host = useAppStore(s => s.currentUser?.id === s.hostId)
+  const online = useAppStore(s =>
+    s.media.source?.kind === 'online' ? s.media.source : null,
+  )
+  const target = useAppStore(
+    s =>
+      s.connected &&
+      s.users.some(
+        peer =>
+          peer.id !== s.hostId &&
+          !isReady(peer, s.media) &&
+          !activeShareFor(s.messages, peer.clientId),
+      ),
+  )
+  const title = online?.title ?? file?.name
   return (
     <section aria-label="视频操作" className="media-tools">
-      {isHost && (
+      <div className="stage-filename">
+        <h1 className="truncate" title={title}>
+          {title}
+        </h1>
+        <p className="text-muted truncate text-xs">
+          {online
+            ? online.provider.name + ' · ' + online.part.label
+            : file && '本地视频 · ' + formatFileSize(file.size)}
+        </p>
+      </div>
+      {host && (
         <SubtitlePicker
           name={subtitleName}
-          onSelect={onUploadSubtitle}
+          onSelect={onSubtitle}
           disabled={!online && !canShare}
         />
       )}
-      {isHost && subtitleName && (
-        <button type="button" className="media-tool" onClick={onRemoveSubtitle}>
-          移除字幕
+      {host && subtitleName && (
+        <button
+          className="media-tool"
+          title="移除字幕"
+          aria-label="移除字幕"
+          onClick={onRemoveSubtitle}
+        >
+          <ControlIcon name="close" />
         </button>
       )}
-      {isP2PVideo && fileObject && (
-        <button
-          type="button"
-          onClick={() => showSaveFilePicker(fileObject)}
-          className="media-tool"
-        >
+      {received && file && (
+        <button className="media-tool" onClick={() => onSave(file)}>
           <ControlIcon name="download" />
           保存视频
         </button>
       )}
-      <button
-        type="button"
-        onClick={isHost ? () => setChanging(true) : pickFile}
-        title="更换视频"
-        aria-label="更换视频"
-        className="media-tool"
-      >
-        <ControlIcon name="replace" />
-        换片
-      </button>
-      {isHost && changing && (
-        <SourcePicker
-          key={memberId}
-          onPick={pickFile}
-          onClose={() => setChanging(false)}
-        />
+      {host && canShare && target && (
+        <Button
+          className="share-tool"
+          variant="primary"
+          aria-label="分享当前视频给成员"
+          onClick={onShare}
+        >
+          分享影片
+        </Button>
+      )}
+      {(host || !online) && (
+        <button
+          className="media-tool replace-tool"
+          title="更换视频"
+          aria-label="更换视频"
+          onClick={onChange}
+        >
+          <ControlIcon name="replace" />
+          换片
+        </button>
       )}
     </section>
   )

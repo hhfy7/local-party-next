@@ -1,3 +1,5 @@
+import { roomQuery } from './roomLink'
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
@@ -23,10 +25,8 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       }
 
       const url = new URL(window.location.href)
-      url.search = ''
+      url.search = roomQuery(sessionId, reply.token)
       url.hash = ''
-      if (reply.token) url.searchParams.set('token', reply.token)
-      url.searchParams.set('session', sessionId)
       try {
         await navigator.clipboard.writeText(url.href)
         toast.success(
@@ -55,24 +55,11 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
         onClick={copyInvite}
         className="header-icon invite-icon"
       >
-        <svg
-          aria-hidden="true"
-          className="h-5 w-5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"
-          />
-        </svg>
+        <ControlIcon name="invite" />
         <span>邀请</span>
       </button>
       {manualLink && (
-        <label className="bg-panel text-body ring-line absolute top-full right-0 z-30 mt-2 block w-64 rounded-xl p-3 text-sm shadow-lg ring-1">
+        <label className="bg-panel text-body ring-line fixed top-14 right-3 z-30 mt-2 block w-64 rounded-xl p-3 text-sm shadow-lg ring-1">
           {manualLink.searchParams.has('token')
             ? '手动复制免密邀请链接（3 分钟有效）'
             : '手动复制房间链接（房间关闭前有效）'}

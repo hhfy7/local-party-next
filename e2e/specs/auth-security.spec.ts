@@ -7,7 +7,7 @@ test.describe('Authentication & Security', () => {
 
   test('TC-01: 强制 4 位数字密码', async ({ page }) => {
     await page.goto('/')
-    await page.getByText('创建房间').click()
+    await page.getByRole('button', { name: /房间名和密码/ }).click()
 
     const pwdInput = page.locator('input[type="password"]')
 
@@ -26,7 +26,7 @@ test.describe('Authentication & Security', () => {
 
   test('TC-02: 密码可见性切换', async ({ page }) => {
     await page.goto('/')
-    await page.getByText('创建房间').click()
+    await page.getByRole('button', { name: /房间名和密码/ }).click()
 
     // 修正选择器：使用 label 关联或者直接找 password input
     const pwdInput = page.locator('input[type="password"]')
@@ -63,21 +63,98 @@ test.describe('Authentication & Security', () => {
   })
 
   test('访客可从首页输入小写房间号加入', async ({ page, browser }) => {
-    const { roomId } = await new RoomHelper(page).createRoom('房主')
+    const { roomId, url } = await new RoomHelper(page).createRoom('房主')
     expect(roomId).toMatch(/^[A-Z0-9]{5}$/)
     const guest = await browser.newPage()
     try {
       await guest.goto('/')
       await guest.getByText('加入房间', { exact: true }).click()
-      await guest.getByPlaceholder('例如: Rose').fill('房号访客')
-      await guest.getByPlaceholder('输入5位代码').fill(roomId.toLowerCase())
-      await guest.getByRole('button', { name: '加入房间', exact: true }).click()
-      await expect(guest).toHaveURL(
-        new RegExp('/room/' + roomId + '[?]session='),
-      )
+      await guest.getByPlaceholder('例如: Jack').fill('房号访客')
+      await guest
+        .getByPlaceholder('5 位房间号或邀请链接')
+        .fill(roomId.toLowerCase())
+      await guest.getByRole('button', { name: '进入房间', exact: true }).click()
+      await expect(guest).toHaveURL(url)
       await expect(
         page.getByText('房号访客', { exact: true }).first(),
       ).toBeVisible()
+    } finally {
+      await guest.close()
+    }
+  })
+
+  test('首页粘贴邀请核对场次，回房沿用同一场次和代号', async ({
+    page,
+    browser,
+  }) => {
+    const { roomId, url } = await new RoomHelper(page).createRoom('房主')
+    const old = new URL(url)
+    const sessionId = old.searchParams.get('session')
+    expect(sessionId).toMatch(/^[a-f0-9]{20}$/)
+    old.searchParams.set('session', '0'.repeat(20))
+    const guest = await browser.newPage({
+      viewport: { width: 375, height: 812 },
+    })
+    try {
+      await guest.goto('/')
+      await guest.getByRole('button', { name: '加入房间' }).click()
+      await guest.getByLabel('你的昵称').fill('来宾')
+      await expect(guest.getByText(/入房后自动上报/)).toBeVisible()
+      const field = guest.getByLabel('房间号或邀请链接')
+      const enter = guest.getByRole('button', { name: '进入房间' })
+      for (const link of [old.href, old.href + '&token=expired']) {
+        await field.fill(link)
+        await enter.click()
+        await expect(guest.getByRole('alert')).toContainText('本场放映已结束')
+      }
+      await expect(page.getByRole('article')).toHaveCount(1)
+      await field.fill(url)
+      await enter.click()
+      await expect(guest).toHaveURL(url)
+      const verifySession = async () => {
+        await guest.getByRole('button', { name: '成员', exact: true }).click()
+        await guest.getByText('场次与诊断说明').click()
+        await expect(guest.getByLabel('场次编号与代号')).toHaveValue(
+          sessionId + ' · B',
+        )
+      }
+      await verifySession()
+      await guest.getByRole('button', { name: '离开房间' }).click()
+      await guest.getByRole('button', { name: '回到房间 ' + roomId }).click()
+      await expect(guest).toHaveURL(url)
+      await verifySession()
+    } finally {
+      await guest.close()
+    }
+  })
+
+  test('从创建切到加入保留昵称，只接受本站邀请，失效时可补密码', async ({
+    page,
+    browser,
+  }) => {
+    const { url } = await new AuthHelper(page).createProtectedRoom(
+      '房主',
+      '8888',
+    )
+    const guest = await browser.newPage()
+    try {
+      await guest.goto('/')
+      await guest.getByLabel('你的昵称').fill('来宾')
+      await guest.getByRole('button', { name: '加入房间' }).click()
+      await expect(guest.getByLabel('你的昵称')).toHaveValue('来宾')
+      const field = guest.getByLabel('房间号或邀请链接')
+      const enter = guest.getByRole('button', { name: '进入房间' })
+      await field.fill('https://example.com/room/ABCDE?token=invalid')
+      await enter.click()
+      await expect(guest.getByRole('alert')).toContainText('本站的邀请链接')
+      await field.fill(url + '&token=invalid')
+      await expect(guest.getByText('使用免密邀请')).toBeVisible()
+      await enter.click()
+      await expect(guest.getByRole('alert')).toContainText('免密邀请已失效')
+      await guest.getByLabel('房间密码', { exact: true }).fill('8888')
+      await enter.click()
+      await expect(guest).toHaveURL(url)
+      await expect(page.getByText('来宾', { exact: true })).toBeVisible()
     } finally {
       await guest.close()
     }
@@ -96,7 +173,7 @@ test.describe('Authentication & Security', () => {
       await guest.goto(url + '&token=invalid')
       const name = guest.getByPlaceholder('例如: Jack')
       await name.fill('邀请访客')
-      const join = guest.getByRole('button', { name: '进入聚会' })
+      const join = guest.getByRole('button', { name: '进入房间' })
       await join.click()
       await expect(guest.getByRole('alert')).toHaveText(
         '免密邀请已失效，请输入房间密码',
@@ -131,21 +208,18 @@ test.describe('Authentication & Security', () => {
     await expect(pwdInput).toBeVisible()
 
     await pwdInput.fill('0000') // 错误密码
-    await guest.page.getByRole('button', { name: '进入聚会' }).click()
+    await guest.page.getByRole('button', { name: '进入房间' }).click()
 
     // 验证报错
     await expect(guest.page.getByText('密码错误')).toBeVisible()
 
-    // 确保还在当前页面 (通过检查 URL 是否还在 Landing 也就是 /room/id 但没有进入房间状态?)
-    // 实际上加入失败 URL 也是 /room/id，区别是 UI 状态
-    // 我们检查 JoinModal 是否还存在
     await expect(
-      guest.page.getByRole('button', { name: '进入聚会' }),
+      guest.page.getByRole('button', { name: '进入房间' }),
     ).toBeVisible()
 
     // 3. 访客加入 (密码正确)
     await pwdInput.fill('8888')
-    await guest.page.getByRole('button', { name: '进入聚会' }).click()
+    await guest.page.getByRole('button', { name: '进入房间' }).click()
 
     // 验证成功
     await expect(guest.page).toHaveURL(/\/room\/\w+/)
@@ -196,7 +270,7 @@ test.describe('Authentication & Security', () => {
 
     // 输入昵称直接加入
     await guest.page.getByPlaceholder('例如: Jack').fill('GuestToken')
-    await guest.page.getByRole('button', { name: '进入聚会' }).click()
+    await guest.page.getByRole('button', { name: '进入房间' }).click()
 
     // 验证成功
     await expect(guest.page).toHaveURL(/\/room\/\w+/)
@@ -218,7 +292,6 @@ test.describe('Authentication & Security', () => {
     // 我们的 Session ID 机制应该让它直接通过
 
     // 预期：不需要输密码
-    // 如果有 JoinModal，它应该自动填好或者跳过
     // 实际上目前的逻辑是：LandingPage -> autoJoin -> join_room(with clientId) -> Success
 
     // 等待进入房间
