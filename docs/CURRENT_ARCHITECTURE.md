@@ -52,7 +52,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 ## 文件传输与资源生命周期
 
-[transferInbox](../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。经确认交付后，[useFileHandler](../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
+[transferInbox](../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。关闭写入器后若回读大小不符，保留用户文件并提示写入不完整。经确认交付后，[useFileHandler](../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
 
 房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端通过 STUN 尝试直接 ICE 路径；没有 TURN 中继、服务端视频上传或断点续传。受限 UDP、代理、NAT 或网络切换失败时，可重试分享或各自打开同一文件。
 
@@ -64,7 +64,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 ## 存储与界面
 
 - 浏览器 localStorage 保存昵称（7 天）、最近访问房间、稳定客户端标识与各场次恢复凭据。存储受限时提示限制并保留本标签会话，旧标签不能清除较新凭据。
-- 支持且获授权的本地文件句柄在 IndexedDB 按场次缓存 24 小时，无法判断场次的旧记录隔离保留。普通文件输入没有持久句柄；刷新后需要重新选择。视频内容不写入句柄缓存。
+- 支持且获授权的本地文件句柄在 IndexedDB 按场次缓存 24 小时，无法判断场次的旧记录隔离保留。取消选片或授权保留上次的句柄。换片后，旧选择的读取和缓存写入、清除错误不再弹出提示。普通文件输入没有持久句柄，刷新后需要重新选择。视频内容不写入句柄缓存。
 - [RoomEntry](../packages/client/src/features/room/RoomEntry.tsx) 提供首页和邀请页表单，首页接受五位房间号或同源、同部署路径的邀请链接。邀请页由 `useRoomLogic` 展示恢复结果并提交手动操作。
 - 桌面侧栏、平板双栏和手机标签共用一个房间面板。切换布局不重新创建聊天或播放器。媒体操作归属画面下方，分享须由房主确认接收名单。邀请、接受、拒绝、取消和完成状态都保存在同一张聊天卡片上。两端的圆环读取各自已写入或已确认的字节数，完整校验并得到房间确认后显示勾。当前影片上的分享标记可展开聊天并聚焦卡片。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
 
