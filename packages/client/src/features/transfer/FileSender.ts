@@ -2,15 +2,16 @@ import { RECEIVE_WINDOW } from './FileReceiver'
 
 // Bound both the browser queue and bytes not yet written by the receiver.
 const HIGH_WATER_MARK = 512 * 1024
-const DEFAULT_CHUNK_SIZE = 64 * 1024
+const DEFAULT_CHUNK_SIZE = 16 * 1024
 const MAX_NEGOTIATED_CHUNK_SIZE = 256 * 1024
 
 export class FileSender {
+  firstChunk?: number
   private offset = 0
   private stopped = false
   private acknowledged = 0
   private reader = new FileReader()
-  private readonly chunkSize: number
+  private chunkSize: number
 
   constructor(
     private file: File,
@@ -18,9 +19,10 @@ export class FileSender {
     maxMessageSize: number | undefined,
     private onError: (message: string) => void,
   ) {
-    this.chunkSize = maxMessageSize
-      ? Math.min(MAX_NEGOTIATED_CHUNK_SIZE, maxMessageSize)
-      : DEFAULT_CHUNK_SIZE
+    this.chunkSize =
+      maxMessageSize && maxMessageSize >= 1
+        ? Math.min(MAX_NEGOTIATED_CHUNK_SIZE, Math.floor(maxMessageSize))
+        : DEFAULT_CHUNK_SIZE
   }
 
   acknowledge(bytes: number) {
@@ -48,10 +50,20 @@ export class FileSender {
         this.onError('无法读取视频分片')
         return
       }
+      this.firstChunk ??= chunk.byteLength
       try {
         this.channel.send(chunk)
-      } catch {
-        this.onError('发送失败，请重新分享')
+      } catch (error) {
+        // A synchronous size rejection did not enqueue any bytes. Retry this offset.
+        if (error instanceof TypeError && chunk.byteLength > 1024) {
+          this.chunkSize = Math.max(1024, Math.floor(chunk.byteLength / 2))
+          this.readNext()
+          return
+        }
+        const name = error instanceof Error ? error.name : 'UnknownError'
+        this.onError(
+          `通道拒绝发送 ${chunk.byteLength} B 分片（${name}），请重新分享`,
+        )
         return
       }
       this.offset += chunk.byteLength

@@ -57,7 +57,7 @@ describe('媒体协议服务端权限', () => {
       file: { ...film, fileHash: 'b'.repeat(64) },
       duration: 30,
     })
-    expect(room.media.file).toEqual(film)
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
     expect(room.media.revision).toBe(revision)
     expect(notify).toHaveBeenCalledWith(
       'playback_updated',

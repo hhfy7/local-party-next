@@ -1,3 +1,4 @@
+import { cleanIndexedTransfers, indexedSink } from './indexedSink'
 import { createSHA256, type IHasher } from 'hash-wasm'
 import type { FileIdentity, TransferFileInfo } from '@local-party/shared'
 
@@ -10,8 +11,8 @@ export interface ReceivedVideo {
   release: () => Promise<void>
 }
 
-interface Sink {
-  append: (bytes: ArrayBuffer) => Promise<void>
+export interface Sink {
+  append: (bytes: ArrayBuffer) => Promise<number>
   finish: () => Promise<File>
   dispose: () => Promise<void>
 }
@@ -21,6 +22,7 @@ function memorySink(info: TransferFileInfo): Sink {
   return {
     async append(bytes) {
       chunks.push(bytes)
+      return bytes.byteLength
     },
     async finish() {
       const file = new File(chunks, info.name, { type: info.type })
@@ -50,13 +52,15 @@ async function holdEntry(id: string): Promise<() => void> {
   })
 }
 
-async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
-  if (!navigator.storage?.getDirectory || !navigator.locks)
-    throw new Error('此浏览器不支持大文件安全暂存，请在双方分别打开同一视频')
+// Run on room entry, even if the next visit never receives another large file.
+export async function cleanTemporaryTransfers() {
+  await Promise.allSettled([cleanIndexedTransfers(), cleanDiskTransfers()])
+}
+
+async function cleanDiskTransfers() {
+  if (!navigator.storage?.getDirectory || !navigator.locks) return
   const root = await navigator.storage.getDirectory()
-  const directory = await root.getDirectoryHandle('local-party-transfers', {
-    create: true,
-  })
+  const directory = await root.getDirectoryHandle('local-party-transfers')
   // An exclusive Web Lock lives as long as the staged or playable file. A browser
   // crash drops its lock, so a later transfer can clean abandoned entries safely.
   for await (const entry of directory.values()) {
@@ -69,23 +73,44 @@ async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
       },
     )
   }
-  const estimate = await navigator.storage.estimate()
-  if (
-    estimate.quota !== undefined &&
-    estimate.usage !== undefined &&
-    estimate.quota - estimate.usage < info.size
-  )
-    throw new Error('浏览器可用存储空间不足')
+}
+
+async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
+  if (!navigator.storage?.getDirectory || !navigator.locks)
+    throw new Error('此浏览器不支持大文件安全暂存，请在双方分别打开同一视频')
+  const root = await navigator.storage.getDirectory()
+  const directory = await root.getDirectoryHandle('local-party-transfers', {
+    create: true,
+  })
   const name = id
   const unlock = await holdEntry(name)
-  let handle: FileSystemFileHandle
-  let writer: FileSystemWritableFileStream
+  const cleanup = async () => {
+    try {
+      await directory.removeEntry(name).catch(() => {})
+    } finally {
+      unlock()
+    }
+  }
   try {
-    handle = await directory.getFileHandle(name, { create: true })
-    writer = await handle.createWritable()
+    const handle = await directory.getFileHandle(name, { create: true })
+    return await writableSink(info, handle, cleanup)
   } catch (error) {
-    await directory.removeEntry(name).catch(() => {})
-    unlock()
+    await cleanup()
+    throw error
+  }
+}
+
+async function writableSink(
+  info: TransferFileInfo,
+  handle: FileSystemFileHandle,
+  cleanup?: () => Promise<void>,
+): Promise<Sink> {
+  const writer = await handle.createWritable()
+  try {
+    await writer.write(new Uint8Array(1))
+    await writer.truncate(0)
+  } catch (error) {
+    await writer.abort().catch(() => {})
     throw error
   }
   let closed = false
@@ -93,8 +118,10 @@ async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
   return {
     async append(bytes) {
       await writer.write(bytes)
+      return bytes.byteLength
     },
     async finish() {
+      // Native writable streams stage changes until close. The caller checks the digest first.
       await writer.close()
       closed = true
       return new File([await handle.getFile()], info.name, { type: info.type })
@@ -103,16 +130,41 @@ async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
       if (disposed) return
       disposed = true
       if (!closed) await writer.abort().catch(() => {})
-      try {
-        await directory.removeEntry(name).catch(() => {})
-      } finally {
-        unlock()
-      }
+      await cleanup?.()
     },
   }
 }
 
+function storageError(error: unknown) {
+  const name = error instanceof Error ? error.name : 'UnknownError'
+  if (name === 'SecurityError' || name === 'NotSupportedError')
+    return new Error(
+      `此页面不支持大文件暂存（${name}），请在可信 HTTPS 中打开房间，或在本机选择同一影片`,
+    )
+  return new Error(
+    name === 'QuotaExceededError'
+      ? `接收设备的临时存储空间不足（QuotaExceededError），${window.showSaveFilePicker ? '请释放空间，或重新分享时选择保存位置' : '请释放空间后重试，或通过系统传送文件后在房间选片'}`
+      : `无法写入浏览器临时存储（${name}），请检查可用空间或在本机打开同一影片`,
+  )
+}
+
+async function temporarySink(info: TransferFileInfo, id: string) {
+  try {
+    return await diskSink(info, id)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'QuotaExceededError')
+      throw storageError(error)
+    // Some browsers have IndexedDB but no OPFS writable streams or Web Locks.
+    try {
+      return await indexedSink(info, id)
+    } catch (fallbackError) {
+      throw storageError(fallbackError)
+    }
+  }
+}
+
 export class FileReceiver {
+  private processed = 0
   private received = 0
   private handedOff = false
 
@@ -120,35 +172,59 @@ export class FileReceiver {
     private info: TransferFileInfo,
     private sink: Sink,
     private hash: IHasher,
+    private signal?: AbortSignal,
   ) {}
 
-  static async open(info: TransferFileInfo, id: string) {
+  static async open(
+    info: TransferFileInfo,
+    id: string,
+    destination?: FileSystemFileHandle,
+    signal?: AbortSignal,
+  ) {
     const hash = await createSHA256()
-    const sink =
-      info.size <= MEMORY_TRANSFER_LIMIT
+    signal?.throwIfAborted()
+    const sink = destination
+      ? await writableSink(info, destination).catch(error => {
+          throw storageError(error)
+        })
+      : info.size <= MEMORY_TRANSFER_LIMIT
         ? memorySink(info)
-        : await diskSink(info, id)
-    return new FileReceiver(info, sink, hash)
+        : await temporarySink(info, id)
+    return new FileReceiver(info, sink, hash, signal)
   }
 
   get bytesReceived() {
     return this.received
   }
 
-  async append(chunk: ArrayBuffer): Promise<ReceivedVideo | undefined> {
-    if (
-      !(chunk instanceof ArrayBuffer) ||
-      !chunk.byteLength ||
-      this.received + chunk.byteLength > this.info.size
-    )
-      throw new Error('收到的分片与文件大小不符，请重新分享')
-    await this.sink.append(chunk)
+  async append(
+    chunk: ArrayBuffer,
+    onVerifying?: () => void,
+  ): Promise<ReceivedVideo | undefined> {
+    if (!(chunk instanceof ArrayBuffer))
+      throw new Error('收到非二进制分片，请重新分享')
+    if (!chunk.byteLength) throw new Error('收到空分片，请重新分享')
+    if (this.processed + chunk.byteLength > this.info.size)
+      throw new Error(
+        `收到的字节超过声明的文件大小（${this.info.size} B），请重新分享`,
+      )
+    try {
+      this.received += await this.sink.append(chunk)
+    } catch (error) {
+      throw storageError(error)
+    }
+    this.signal?.throwIfAborted()
     this.hash.update(new Uint8Array(chunk))
-    this.received += chunk.byteLength
-    if (this.received !== this.info.size) return
+    this.processed += chunk.byteLength
+    if (this.processed !== this.info.size) return
+    onVerifying?.()
     const sha256 = this.hash.digest()
     if (sha256 !== this.info.sha256) throw new Error('视频校验失败，请重新分享')
-    const file = await this.sink.finish()
+    const file = await this.sink.finish().catch(error => {
+      throw storageError(error)
+    })
+    if (file.size !== this.info.size)
+      throw new Error('临时文件写入不完整，请检查接收设备空间后重新分享')
     this.handedOff = true
     return {
       file,

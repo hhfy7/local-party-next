@@ -1,4 +1,9 @@
-import { ROOM_CAPACITY, MAX_USERNAME_LEN } from '@local-party/shared'
+import { videoSiteNames } from '@local-party/shared/videoLinks'
+import {
+  ROOM_CAPACITY,
+  MAX_USERNAME_LEN,
+  normalizeNickname,
+} from '@local-party/shared'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
@@ -50,17 +55,27 @@ export function LandingPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!connected || pending || !username.trim() || view === 'menu') return
+    if (
+      !connected ||
+      pending ||
+      !normalizeNickname(username) ||
+      view === 'menu'
+    )
+      return
     setPending(true)
     setError('')
     const reply = await (view === 'create'
       ? requestRoom({
           kind: 'create',
-          input: { username: username.trim(), roomName, password },
+          input: { username: normalizeNickname(username), roomName, password },
         })
       : requestRoom({
           kind: 'join',
-          input: { username: username.trim(), roomId: roomCode, password },
+          input: {
+            username: normalizeNickname(username),
+            roomId: roomCode,
+            password,
+          },
         }))
     setPending(false)
     if (reply.success) navigate(`/room/${reply.roomId}`)
@@ -87,7 +102,7 @@ export function LandingPage() {
                 <em>cinema.</em>
               </h1>
               <p className="home-description">
-                选一部本地影片，和朋友同步观看。
+                和朋友同步观看本地影片或{videoSiteNames}视频。
               </p>
               <div className="home-actions">
                 <Button variant="primary" onClick={() => switchView('create')}>
@@ -234,7 +249,9 @@ export function LandingPage() {
                 )}
                 <button
                   type="submit"
-                  disabled={pending || !connected || !username.trim()}
+                  disabled={
+                    pending || !connected || !normalizeNickname(username)
+                  }
                   className="bg-accent text-on-accent hover:bg-accent-hover min-h-12 w-full rounded-xl px-4 font-semibold transition-colors disabled:opacity-50"
                 >
                   {pending ? '正在进入…' : creating ? '立即创建' : '加入房间'}

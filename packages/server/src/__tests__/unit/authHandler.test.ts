@@ -951,14 +951,16 @@ describe('认证处理器', () => {
       expect.objectContaining({ success: false }),
     )
     expect(room.users[1].username).toBe('成员')
+    rename('1234567890123', callback)
+    expect(room.users[1].username).toBe('123456789012')
     rename(' 新昵称 ', callback)
     expect(callback).toHaveBeenLastCalledWith({ success: true })
     expect(room.users.map(user => user.username)).toEqual(['房主', '新昵称'])
     expect(mockServer.to).toHaveBeenCalledWith(room.id)
-    expect(mockServer.to.mock.results[0].value.emit).toHaveBeenCalledWith(
-      'user_updated',
-      room.users[1],
-    )
+    expect(
+      mockServer.to.mock.results[mockServer.to.mock.results.length - 1].value
+        .emit,
+    ).toHaveBeenCalledWith('user_updated', room.users[1])
   })
 
   // ==================== 生成邀请令牌测试 ====================

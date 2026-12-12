@@ -1,7 +1,9 @@
-import { useState, useSyncExternalStore } from 'react'
+import { activeShareFor, isReady, roomFile } from '@local-party/shared'
+import { useContext, useState, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
-import { MobileTabs } from '@/features/room/MobileTabs'
+import { ShareContext } from '@/features/transfer/shareContext'
+import { MobileTabs, type PanelTab } from '@/features/room/MobileTabs'
 import { UserList } from './UserList'
 import { NameEditor, EditNameButton } from './NameEditor'
 import { VideoActions } from '@/features/player/VideoActions'
@@ -14,7 +16,6 @@ function subscribeDesktop(change: () => void) {
 }
 const isDesktop = () => window.matchMedia(desktopQuery).matches
 
-type PanelTab = 'chat' | 'users' | 'info'
 interface Props {
   tab: PanelTab
   onTabChange: (tab: PanelTab) => void
@@ -52,6 +53,31 @@ export function RoomPanel({
   const user = useAppStore(s => s.currentUser)
   const host = useAppStore(s => s.hostId)
   const isHost = !!user && user.id === host
+  const share = useContext(ShareContext)
+  const latest = useAppStore(s =>
+    s.messages.reduce<string | undefined>(
+      (last, item) => (item.type === 'text' ? item.id : last),
+      undefined,
+    ),
+  )
+  const [lastRead, setLastRead] = useState(latest)
+  const activeShare = useAppStore(s =>
+    activeShareFor(s.messages, isHost ? undefined : user?.clientId),
+  )
+  const hasTarget = useAppStore(
+    s =>
+      roomFile(s.media) &&
+      s.users.some(
+        peer =>
+          peer.id !== host &&
+          !isReady(peer, s.media) &&
+          !activeShareFor(s.messages, peer.clientId),
+      ),
+  )
+  const changeTab = (next: PanelTab) => {
+    if (tab === 'chat' || next === 'chat') setLastRead(latest)
+    onTabChange(next)
+  }
   const showInfo = tab === 'info'
   return (
     <aside
@@ -60,7 +86,39 @@ export function RoomPanel({
       className={`cinema-room-panel md:ease-smooth bg-panel relative z-20 flex min-h-0 flex-1 flex-col md:absolute md:inset-y-0 md:right-0 md:w-[var(--sidebar-width)] md:transition-transform md:duration-200 ${open ? 'md:translate-x-0' : 'md:translate-x-full'}`}
     >
       <div className="md:hidden">
-        <MobileTabs activeTab={tab} onTabChange={onTabChange} />
+        {tab === 'room' && activeShare && (!isHost || !hasTarget) && (
+          <button
+            className="mobile-room-action"
+            onClick={() => share?.showMessage(activeShare.id)}
+          >
+            {!isHost && activeShare.state.status === 'offered'
+              ? '查看影片邀请'
+              : '查看分享进度'}{' '}
+            · {activeShare.content}
+          </button>
+        )}
+        {tab === 'room' && isHost && hasTarget && canShare && (
+          <button
+            className="mobile-room-action"
+            aria-label="分享当前视频给成员"
+            onClick={onShare}
+          >
+            分享当前影片
+          </button>
+        )}
+        <MobileTabs
+          activeTab={tab}
+          notice={
+            tab !== 'chat'
+              ? activeShare && tab !== 'room'
+                ? '影片分享'
+                : latest && latest !== lastRead
+                  ? '新消息'
+                  : undefined
+              : undefined
+          }
+          onTabChange={changeTab}
+        />
       </div>
       <div
         className={`panel-content pb-safe flex min-h-0 flex-1 flex-col ${tab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'} md:overflow-y-auto`}

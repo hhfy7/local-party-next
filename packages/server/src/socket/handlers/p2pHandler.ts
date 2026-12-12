@@ -1,5 +1,6 @@
 import {
   MAX_TRANSFER_BYTES,
+  roomFile,
   MAX_SHARE_RECIPIENTS,
   type User,
 } from '@local-party/shared'
@@ -84,10 +85,8 @@ export const registerP2PHandlers = (
         code: 'invalid_media',
         error: '文件信息无效',
       })
-    if (
-      room.media.file?.fileHash !== file.sha256 ||
-      room.media.file.fileSize !== file.size
-    )
+    const published = roomFile(room.media)
+    if (published?.fileHash !== file.sha256 || published.fileSize !== file.size)
       return reply({
         success: false,
         code: 'invalid_media',
@@ -213,7 +212,26 @@ export const registerP2PHandlers = (
       (transfer.phase !== 'invited' || socket.id !== transfer.receiverId)
     )
       return
-    finishTransfer(io, transfer, result)
+    if (result.status === 'failed') {
+      const build = (id: string) => {
+        const hash = io.sockets.sockets.get(id)?.handshake.auth?.build
+        return typeof hash === 'string' && /^[0-9a-f]{7,64}$/.test(hash)
+          ? hash.slice(0, 12)
+          : '未知'
+      }
+      finishTransfer(io, transfer, {
+        status: 'failed',
+        reason: result.reason.slice(0, 500),
+        details: [
+          typeof result.details === 'string'
+            ? result.details.slice(0, 300)
+            : '',
+          `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      })
+    } else finishTransfer(io, transfer, { status: result.status })
   }
   socket.on('end_transfer', finish)
 }

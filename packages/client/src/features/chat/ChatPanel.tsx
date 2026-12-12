@@ -142,8 +142,11 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const retry = useRef<{ id: string; content: string } | null>(null)
-  const isHost = useAppStore(
-    s => !!s.currentUser && s.currentUser.id === s.hostId,
+  const showShare = useAppStore(
+    s =>
+      !!s.currentUser &&
+      s.currentUser.id === s.hostId &&
+      s.media.source?.kind !== 'online',
   )
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
@@ -190,7 +193,7 @@ function ChatComposer({ canShare, onShare, followRef }: ComposerProps) {
       className="border-line bg-panel shrink-0 border-t p-4"
     >
       <div className="relative flex items-center gap-2">
-        {isHost && (
+        {showShare && (
           <button
             type="button"
             onClick={onShare}

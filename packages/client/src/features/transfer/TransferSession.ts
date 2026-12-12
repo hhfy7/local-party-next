@@ -39,6 +39,7 @@ export interface TransferView {
   bytes: number
   bytesPerSecond?: number
   reason?: string
+  details?: string
 }
 
 export class TransferSession {
@@ -47,9 +48,11 @@ export class TransferSession {
   private sender?: FileSender
   private timer?: ReturnType<typeof setTimeout>
   private pendingCandidates: TransferIceCandidate[] = []
+  private readonly receiveLife = new AbortController()
   private receiver?: FileReceiver
   private receivedFile?: ReceivedVideo
   private writeQueue = Promise.resolve()
+  private firstChunk?: number
   private pendingBytes = 0
   private progressTimer?: ReturnType<typeof setTimeout>
   private lastUpdate = 0
@@ -78,11 +81,39 @@ export class TransferSession {
     this.startTimer(120_000, '分享邀请已超时')
   }
 
-  async accept() {
+  async accept(chooseDestination = false) {
     if (this.view.phase !== 'invited' || this.stopped) return
-    this.update({ phase: 'preparing' })
+    this.update({ phase: 'preparing', reason: undefined })
     try {
-      const receiver = await FileReceiver.open(this.view.file, createRandomId())
+      let destination: FileSystemFileHandle | undefined
+      if (chooseDestination) {
+        if (!window.showSaveFilePicker)
+          throw new Error('当前浏览器无法选择保存位置，可使用普通接收')
+        try {
+          destination = await window.showSaveFilePicker({
+            suggestedName: this.view.file.name,
+          })
+        } catch (error) {
+          if (!this.stopped) {
+            const name = error instanceof Error ? error.name : 'UnknownError'
+            this.update({
+              phase: 'invited',
+              reason:
+                name === 'AbortError'
+                  ? undefined
+                  : `无法选择保存位置（${name}），可点“接受”使用浏览器存储`,
+            })
+          }
+          return
+        }
+      }
+      if (this.stopped) return
+      const receiver = await FileReceiver.open(
+        this.view.file,
+        createRandomId(),
+        destination,
+        this.receiveLife.signal,
+      )
       if (this.stopped) {
         await receiver.dispose()
         return
@@ -102,7 +133,13 @@ export class TransferSession {
 
   startReceiving() {
     if (this.stopped || this.view.phase !== 'queued' || !this.receiver) return
-    this.openPeer()
+    try {
+      this.openPeer()
+    } catch {
+      this.fail(
+        '接收设备无法建立 WebRTC 连接，请换用支持直连的浏览器或打开同一影片',
+      )
+    }
   }
 
   async startSending() {
@@ -188,19 +225,34 @@ export class TransferSession {
         channel.onmessage = event => {
           if (this.stopped) return
           const chunk = event.data
-          if (
-            !(chunk instanceof ArrayBuffer) ||
-            !chunk.byteLength ||
-            this.pendingBytes + chunk.byteLength > RECEIVE_WINDOW
-          ) {
-            this.fail('接收分片无效')
+          if (!(chunk instanceof ArrayBuffer || chunk instanceof Blob)) {
+            this.fail('收到非二进制分片，请重新分享')
             return
           }
-          this.pendingBytes += chunk.byteLength
+          const length = chunk instanceof Blob ? chunk.size : chunk.byteLength
+          this.firstChunk ??= length
+          if (!length || this.pendingBytes + length > RECEIVE_WINDOW) {
+            this.fail(
+              length
+                ? '未写入的分片超过接收窗口，请重新分享'
+                : '收到空分片，请重新分享',
+            )
+            return
+          }
+          this.pendingBytes += length
           this.writeQueue = this.writeQueue.then(async () => {
             if (this.stopped) return
             try {
-              const received = await receiver.append(chunk)
+              const received = await receiver.append(
+                chunk instanceof Blob ? await chunk.arrayBuffer() : chunk,
+                () => {
+                  if (!this.stopped)
+                    this.update({
+                      bytes: receiver.bytesReceived,
+                      phase: 'confirming',
+                    })
+                },
+              )
               if (this.stopped) {
                 if (received) await received.release()
                 return
@@ -209,13 +261,12 @@ export class TransferSession {
               if (received) {
                 this.receivedFile = received
                 clearTimeout(this.progressTimer)
-                this.update({ bytes: received.file.size, phase: 'confirming' })
                 this.requestEnd({ status: 'completed' })
               } else this.reportProgress(channel, receiver)
             } catch (error) {
               this.fail(error instanceof Error ? error.message : '接收文件失败')
             } finally {
-              this.pendingBytes -= chunk.byteLength
+              this.pendingBytes -= length
             }
           })
         }
@@ -344,11 +395,34 @@ export class TransferSession {
   }
 
   private fail(reason: string) {
-    this.requestEnd({ status: 'failed', reason })
+    if (this.stopped) return
+    const stages: Partial<Record<TransferPhase, string>> = {
+      invited: '邀请',
+      waiting: '等待接受',
+      preparing: '准备存储',
+      queued: '排队',
+      connecting: '建立直连',
+      transferring: '传输',
+      confirming: '校验',
+    }
+    const side = this.view.direction === 'receive' ? '接收端' : '发送端'
+    const bytes = this.receiver?.bytesReceived ?? this.view.bytes
+    const first = this.firstChunk ?? this.sender?.firstChunk
+    const limit = this.pc?.sctp?.maxMessageSize
+    const diagnostic = [
+      `${side} · ${stages[this.view.phase] ?? '传输'} · 已确认 ${bytes} / ${this.view.file.size} B`,
+      `首片 ${first === undefined ? '未观察到' : first + ' B'} · 通道上限 ${limit ? limit + ' B' : '未知'}`,
+    ]
+    this.requestEnd({
+      status: 'failed',
+      reason,
+      details: diagnostic.join('\n'),
+    })
   }
 
   requestEnd(result: TransferResult) {
     if (this.stopped) return
+    if (result.status !== 'completed') this.receiveLife.abort()
     this.update({ phase: 'settling' })
     clearTimeout(this.timer)
     clearTimeout(this.progressTimer)
@@ -370,6 +444,7 @@ export class TransferSession {
 
   settle(result: TransferResult) {
     if (this.terminal) return
+    if (result.status !== 'completed') this.receiveLife.abort()
     clearTimeout(this.timer)
     clearTimeout(this.progressTimer)
     this.sender?.stop()
@@ -396,6 +471,7 @@ export class TransferSession {
       bytes:
         result.status === 'completed' ? this.view.file.size : this.view.bytes,
       reason: result.status === 'failed' ? result.reason : undefined,
+      details: result.status === 'failed' ? result.details : undefined,
     })
     void this.writeQueue.then(() => this.receiver?.dispose()).catch(() => {})
     this.onEnd()

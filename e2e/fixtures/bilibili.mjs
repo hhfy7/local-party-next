@@ -1,0 +1,36 @@
+// Preloaded only in Playwright's Node server. The browser still fetches and
+// decodes the MP4 itself, using the test's own route for the simulated CDN.
+const originalFetch = globalThis.fetch
+let serial = 0
+globalThis.fetch = async (input, init) => {
+  const url = new URL(input)
+  if (url.hostname !== 'api.bilibili.com') return originalFetch(input, init)
+  if (url.pathname === '/x/web-interface/view')
+    return Response.json({
+      code: 0,
+      data: {
+        aid: 123,
+        title: '放映室测试短片',
+        pages: [
+          { page: 1, cid: 101, part: '第一集', duration: 21 },
+          { page: 2, cid: 102, part: '第二集', duration: 32 },
+          { page: 3, cid: 103, part: '分离音轨', duration: 45 },
+        ],
+      },
+    })
+  if (url.pathname === '/x/player/playurl') {
+    const cid = url.searchParams.get('cid')
+    return Response.json({
+      code: 0,
+      data: {
+        format: cid === '103' ? 'dash' : 'mp4',
+        durl: [
+          {
+            url: 'https://test.bilivideo.com/' + cid + '/' + ++serial + '.mp4',
+          },
+        ],
+      },
+    })
+  }
+  return new Response(null, { status: 404 })
+}

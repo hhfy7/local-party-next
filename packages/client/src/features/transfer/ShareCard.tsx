@@ -1,7 +1,8 @@
 import './share-card.css'
-import { memo, useContext } from 'react'
+import { memo, useContext, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import {
+  roomFile,
   formatDuration,
   isActiveShare,
   type ShareMessage,
@@ -12,6 +13,30 @@ import { formatFileSize } from '@/utils/fileHelpers'
 import { MEMORY_TRANSFER_LIMIT } from './FileReceiver'
 import { ShareContext } from './shareContext'
 
+function StorageHint({ size }: { size: number }) {
+  const [available, setAvailable] = useState<number>()
+  useEffect(() => {
+    let mounted = true
+    void navigator.storage
+      ?.estimate?.()
+      .then(({ quota, usage }) => {
+        if (mounted && quota !== undefined && usage !== undefined)
+          setAvailable(Math.max(0, quota - usage))
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [])
+  return (
+    <p className="text-muted text-xs">
+      {available !== undefined && available < size
+        ? `浏览器估计可用 ${formatFileSize(available)}，小于影片大小。${window.showSaveFilePicker ? '建议选择保存位置。' : '可以释放空间，或通过系统传送后在房间选片。'}`
+        : '普通接收需要足够的浏览器临时存储空间。'}
+    </p>
+  )
+}
+
 export const ShareCard = memo(function ShareCard({
   message,
   time,
@@ -19,6 +44,7 @@ export const ShareCard = memo(function ShareCard({
   message: ShareMessage
   time: string
 }) {
+  const [copyStatus, setCopyStatus] = useState('')
   const context = useContext(ShareContext)!
   const { viewStore, actions } = context.p2p
   const view = useStore(viewStore, state =>
@@ -38,7 +64,7 @@ export const ShareCard = memo(function ShareCard({
       user =>
         user.clientId === message.recipientClientId &&
         user.id !== s.hostId &&
-        (user.fileHash !== s.media.file?.fileHash ||
+        (user.fileHash !== roomFile(s.media)?.fileHash ||
           user.fileSize !== message.size),
     )?.id
   })
@@ -68,8 +94,9 @@ export const ShareCard = memo(function ShareCard({
   const percent = measured
     ? Math.min(99, Math.floor((100 * view.bytes) / message.size))
     : undefined
-  const reason =
-    message.state.status === 'failed' ? message.state.reason : view?.reason
+  const failure = message.state.status === 'failed' ? message.state : view
+  const reason = failure?.reason
+  const details = failure?.details
   const canCancel =
     view &&
     isActiveShare(message) &&
@@ -151,11 +178,19 @@ export const ShareCard = memo(function ShareCard({
       </div>
       {phase === 'invited' && (
         <div className="share-decision">
+          {view?.reason && <p role="alert">{view.reason}</p>}
           {message.size > MEMORY_TRANSFER_LIMIT && (
-            <p className="text-muted text-xs">
-              接收此视频需要足够的浏览器临时存储空间。
-            </p>
+            <StorageHint size={message.size} />
           )}
+          {message.size > MEMORY_TRANSFER_LIMIT &&
+            window.showSaveFilePicker && (
+              <button
+                className="mb-2 w-full"
+                onClick={() => actions.acceptTransfer(message.transferId, true)}
+              >
+                选择保存位置并接收
+              </button>
+            )}
           <div className="flex gap-2">
             <button
               className="share-accept"
@@ -168,6 +203,11 @@ export const ShareCard = memo(function ShareCard({
             </button>
           </div>
         </div>
+      )}
+      {measured && (
+        <p className="text-muted text-xs">
+          已确认 {formatFileSize(view.bytes)} / {formatFileSize(message.size)}
+        </p>
       )}
       {canCancel && (
         <div className="share-actions">
@@ -193,6 +233,27 @@ export const ShareCard = memo(function ShareCard({
       {phase === 'failed' && (
         <div className="share-failure">
           {reason && <p>{reason}</p>}
+          {details && (
+            <details>
+              <summary>传输详情</summary>
+              <p className="whitespace-pre-wrap select-text">{details}</p>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      [reason, details].filter(Boolean).join('\n'),
+                    )
+                    setCopyStatus('已复制')
+                  } catch {
+                    setCopyStatus('可长按选择并复制详情')
+                  }
+                }}
+              >
+                复制详情
+              </button>
+              <span role="status">{copyStatus}</span>
+            </details>
+          )}
           {peer && (
             <button onClick={() => context.retry(peer)}>
               重新分享当前视频
