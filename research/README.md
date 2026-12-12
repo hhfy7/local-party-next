@@ -2,6 +2,12 @@
 
 从问题查原始证据和决定过程。当前实现见[架构](../docs/CURRENT_ARCHITECTURE.md)，已确认的取舍和待验证问题见[讨论历史](../docs/history/README.md)，需求范围和验收条件见[提案目录](../docs/proposals/README.md)。
 
+## 2026-12-12 · 项目深度调研
+
+[优先问题与待补回归](2026-12-12-project-review/README.md) · [完整报告](2026-12-12-project-review/Local-Party-Next-Review.md) · [图文 PDF](2026-12-12-project-review/Local-Party-Next-Review.pdf) · [逐项测试](2026-12-12-project-review/tests.md) · [实测数据](2026-12-12-project-review/Local-Party-Next-Evidence.json)
+
+基于 `master@88cf395`，从误选文件、进出房、邀请、换片和同步偏差追到对应测试，另附依赖审计、八个竞品、管理分支和工程改进建议。报告记录调研时的状态，优先问题待修复。
+
 ## 多视频源同屏
 
 2026-12-12 的[讨论回顾](../docs/history/2026-12-12-video-sources.md)说明哪些设想被采用、哪些已被取代，以及合并 YouTube 后原有用户能看到什么变化。[分项调研](multi-video-sources/README.md)保留接入前的证据。

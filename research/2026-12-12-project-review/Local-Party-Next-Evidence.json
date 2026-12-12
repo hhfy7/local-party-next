@@ -1,0 +1,3316 @@
+{
+  "schemaVersion": 1,
+  "project": "Local Party Next",
+  "asOf": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "commit": "88cf395d944d7dbd42dd320cdf1123c272b31419",
+  "compareOnlyAdmin": "1398394951f6d27dfa382a72ffbebdfa97f3d84b",
+  "repo": "https://github.com/hhfy7/local-party-next",
+  "readme": "随审查报告交付的可复核数据。所有测试在独立环境运行，未部署。未记录房间号、凭据、用户文件、IP 或平台临时地址。时长只代表本机样本。",
+  "toolchain": {
+    "pnpm": "10.34.9",
+    "playwright": "1.65.1",
+    "node": "v24.22.3",
+    "browser": "159.0.8154.6",
+    "os": "linux",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 5,
+    "ramGiB": 18,
+    "viewport": "1440x900",
+    "cpuRate": 4,
+    "repeat": 5
+  },
+  "verification": {
+    "pnpmVerify": {
+      "exit": 0,
+      "serverUnit": 104,
+      "clientUnit": 141,
+      "browserRegular": 52,
+      "browserP2P": 15,
+      "steadyP95MsByRate": {
+        "1": 42,
+        "1.25": 1,
+        "1.75": 16,
+        "2": 23
+      },
+      "smokeProduction": true
+    },
+    "isolatedContainerSmoke": {
+      "passed": true,
+      "usesTemporaryBuildCA": true,
+      "usesStockUnmodifiedBuildEnvironment": false
+    },
+    "vitestCoveragePct": {
+      "client": {
+        "statements": 44.16,
+        "branches": 39.99,
+        "functions": 34.17,
+        "lines": 46.15,
+        "exit": 1
+      },
+      "server": {
+        "statements": 78.86,
+        "branches": 77.92,
+        "functions": 74.14,
+        "lines": 82.3,
+        "exit": 0
+      },
+      "globalThreshold": 70,
+      "includesBrowserTests": false
+    },
+    "extraTscDiagnostics": {
+      "client": {
+        "exactOptionalPropertyTypes": {
+          "all": 25,
+          "excludingTests": 25,
+          "list": [
+            {
+              "at": "packages/client/src/features/player/SourcePicker.tsx:240:14",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/VideoStage.tsx:135:12",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/VideoStage.tsx:186:14",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/playback/PlaybackController.ts:287:5",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/playback/PlaybackController.ts:296:7",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/playback/StreamRecovery.ts:67:5",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/playback/StreamRecovery.ts:81:5",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/useFileHandler.ts:109:7",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/useSourcePicker.ts:20:28",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/youtube/YouTubePlayback.ts:115:7",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/youtube/YouTubePlayback.ts:122:7",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/youtube/YouTubePlayback.ts:129:7",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/youtube/YouTubePlayback.ts:158:27",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/youtube/YouTubePlayback.ts:314:5",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/room/RoomEntry.tsx:75:7",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/room/UserList.tsx:27:10",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/room/roomRequests.ts:48:69",
+              "code": "TS2379",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/room/useRoomLogic.ts:60:9",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/TransferSession.ts:86:17",
+              "code": "TS2379",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/TransferSession.ts:99:25",
+              "code": "TS2379",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/TransferSession.ts:354:7",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/TransferSession.ts:467:5",
+              "code": "TS2412",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/TransferSession.ts:469:17",
+              "code": "TS2379",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/pages/RoomPage.tsx:335:16",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/pages/RoomPage.tsx:367:18",
+              "code": "TS2375",
+              "test": false
+            }
+          ]
+        },
+        "noImplicitReturns + noImplicitOverride": {
+          "all": 5,
+          "excludingTests": 5,
+          "list": [
+            {
+              "at": "packages/client/src/features/player/PlayerControls.tsx:88:15",
+              "code": "TS7030",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/useP2PManager.ts:190:5",
+              "code": "TS7030",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/pages/RoomPage.tsx:124:5",
+              "code": "TS7030",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/pages/RoomPage.tsx:265:29",
+              "code": "TS7030",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/pages/RoomPage.tsx:284:5",
+              "code": "TS7030",
+              "test": false
+            }
+          ]
+        },
+        "noUncheckedIndexedAccess": {
+          "all": 23,
+          "excludingTests": 20,
+          "list": [
+            {
+              "at": "packages/client/src/features/player/PlayerControls.tsx:71:35",
+              "code": "TS2532",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/ShareMarkers.tsx:55:28",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/ShareMarkers.tsx:57:13",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/ShareMarkers.tsx:62:20",
+              "code": "TS2532",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/ShareMarkers.tsx:66:50",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/playback/PlaybackController.ts:426:5",
+              "code": "TS2722",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/useFileHandler.ts:180:26",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/useFileHandler.ts:184:29",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/useFileHandler.ts:186:41",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/player/youtube/YouTubePlayer.tsx:72:19",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:9:9",
+              "code": "TS2538",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:19:15",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:19:25",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:19:36",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:19:48",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:20:12",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:87:31",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:88:29",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/subtitle/assToVtt.ts:90:63",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/SharePicker.tsx:30:27",
+              "code": "TS2532",
+              "test": false
+            },
+            {
+              "at": "packages/client/src/features/transfer/__tests__/FileSender.test.ts:82:10",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/client/src/stores/__tests__/useAppStore.test.ts:58:12",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/client/src/stores/__tests__/useAppStore.test.ts:148:12",
+              "code": "TS2532",
+              "test": true
+            }
+          ]
+        }
+      },
+      "server": {
+        "exactOptionalPropertyTypes": {
+          "all": 6,
+          "excludingTests": 6,
+          "list": [
+            {
+              "at": "packages/server/src/socket/handlers/authHandler.ts:74:11",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/socket/handlers/sourceHandler.ts:107:9",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/socket/handlers/syncHandler.ts:141:29",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/socket/handlers/syncHandler.ts:183:29",
+              "code": "TS2345",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/sources/bilibili.ts:130:3",
+              "code": "TS2375",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/sources/youtube.ts:103:3",
+              "code": "TS2375",
+              "test": false
+            }
+          ]
+        },
+        "noImplicitReturns + noImplicitOverride": {
+          "all": 1,
+          "excludingTests": 1,
+          "list": [
+            {
+              "at": "packages/server/src/sources/youtube.ts:20:10",
+              "code": "TS7030",
+              "test": false
+            }
+          ]
+        },
+        "noUncheckedIndexedAccess": {
+          "all": 25,
+          "excludingTests": 11,
+          "list": [
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:82:14",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:203:14",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:717:41",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:721:9",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:741:22",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:750:16",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:953:12",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:955:12",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:961:7",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:1296:14",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:1362:14",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/authHandler.test.ts:1632:24",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/media.test.ts:88:12",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/__tests__/unit/sourceHandler.test.ts:482:12",
+              "code": "TS2532",
+              "test": true
+            },
+            {
+              "at": "packages/server/src/socket/handlers/authHandler.ts:392:9",
+              "code": "TS2322",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/socket/handlers/sourceHandler.ts:48:29",
+              "code": "TS2532",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/sources/youtube.ts:41:10",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/sources/youtube.ts:41:25",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/sources/youtube.ts:41:40",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/sources/youtube.ts:41:55",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/state/roomMembership.ts:57:22",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/state/roomMembership.ts:58:28",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/state/roomMembership.ts:75:44",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/state/roomMembership.ts:80:26",
+              "code": "TS18048",
+              "test": false
+            },
+            {
+              "at": "packages/server/src/utils/token.ts:33:32",
+              "code": "TS2345",
+              "test": false
+            }
+          ]
+        }
+      },
+      "shared": {
+        "exactOptionalPropertyTypes": {
+          "all": 0,
+          "excludingTests": 0,
+          "list": []
+        },
+        "noImplicitReturns + noImplicitOverride": {
+          "all": 0,
+          "excludingTests": 0,
+          "list": []
+        },
+        "noUncheckedIndexedAccess": {
+          "all": 0,
+          "excludingTests": 0,
+          "list": []
+        }
+      }
+    },
+    "axeCore4.14.1": {
+      "home-light": [],
+      "home-dark": [],
+      "lobby-dark": [
+        {
+          "rule": "page-has-heading-one",
+          "impact": "moderate",
+          "nodes": 1
+        }
+      ],
+      "lobby-mobile": [
+        {
+          "rule": "aria-prohibited-attr",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "page-has-heading-one",
+          "impact": "moderate",
+          "nodes": 1
+        }
+      ],
+      "share-mobile": [
+        {
+          "rule": "aria-prohibited-attr",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "page-has-heading-one",
+          "impact": "moderate",
+          "nodes": 1
+        }
+      ],
+      "native-watch-dark": [
+        {
+          "rule": "heading-order",
+          "impact": "moderate",
+          "nodes": 1
+        },
+        {
+          "rule": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "landmark-unique",
+          "impact": "moderate",
+          "nodes": 1
+        }
+      ],
+      "mobile-watch": [
+        {
+          "rule": "aria-prohibited-attr",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 2
+        },
+        {
+          "rule": "landmark-unique",
+          "impact": "moderate",
+          "nodes": 1
+        }
+      ],
+      "native-watch-light": [
+        {
+          "rule": "heading-order",
+          "impact": "moderate",
+          "nodes": 1
+        },
+        {
+          "rule": "label-content-name-mismatch",
+          "impact": "serious",
+          "nodes": 1
+        },
+        {
+          "rule": "landmark-unique",
+          "impact": "moderate",
+          "nodes": 1
+        }
+      ]
+    }
+  },
+  "protocol": {
+    "events": {
+      "room_joined": {
+        "declaration": "packages/shared/src/types.ts:198",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/authHandler.ts:92",
+          "packages/server/src/socket/handlers/authHandler.ts:286"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:86"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:32",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:90",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:901"
+        ],
+        "protocolLines": [
+          7,
+          28
+        ]
+      },
+      "user_joined": {
+        "declaration": "packages/shared/src/types.ts:207",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/authHandler.ts:296"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:110"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:56"
+        ],
+        "protocolLines": [
+          9
+        ]
+      },
+      "user_left": {
+        "declaration": "packages/shared/src/types.ts:208",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/authHandler.ts:255",
+          "packages/server/src/state/roomMembership.ts:28"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:140"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:61"
+        ],
+        "protocolLines": [
+          9
+        ]
+      },
+      "user_updated": {
+        "declaration": "packages/shared/src/types.ts:209",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/authHandler.ts:322",
+          "packages/server/src/socket/handlers/sourceHandler.ts:175",
+          "packages/server/src/socket/handlers/sourceHandler.ts:202",
+          "packages/server/src/socket/handlers/syncHandler.ts:95",
+          "packages/server/src/socket/handlers/syncHandler.ts:102",
+          "packages/server/src/socket/handlers/syncHandler.ts:124"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:111"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:57",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:67",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:963"
+        ],
+        "protocolLines": [
+          9,
+          25,
+          33
+        ]
+      },
+      "host_updated": {
+        "declaration": "packages/shared/src/types.ts:210",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/authHandler.ts:273",
+          "packages/server/src/state/roomMembership.ts:75"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:109"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:59"
+        ],
+        "protocolLines": [
+          9
+        ]
+      },
+      "media_updated": {
+        "declaration": "packages/shared/src/types.ts:211",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/sourceHandler.ts:174",
+          "packages/server/src/socket/handlers/syncHandler.ts:96",
+          "packages/server/src/socket/handlers/syncHandler.ts:99",
+          "packages/server/src/socket/handlers/syncHandler.ts:182",
+          "packages/server/src/state/roomMembership.ts:76"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:126"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:74",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:98",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:120",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:130"
+        ],
+        "protocolLines": [
+          25,
+          28,
+          33
+        ]
+      },
+      "playback_updated": {
+        "declaration": "packages/shared/src/types.ts:212",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/syncHandler.ts:132",
+          "packages/server/src/state/roomMembership.ts:45"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:149"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:90",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:91",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:96",
+          "packages/server/src/__tests__/unit/syncHandler.test.ts:63"
+        ],
+        "protocolLines": [
+          26
+        ]
+      },
+      "receive_message": {
+        "declaration": "packages/shared/src/types.ts:213",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/state/chat.ts:26",
+          "packages/server/src/state/transferState.ts:36"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:143"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:139",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:159"
+        ],
+        "protocolLines": [
+          43
+        ]
+      },
+      "chat_cleared": {
+        "declaration": "packages/shared/src/types.ts:214",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/syncHandler.ts:242"
+        ],
+        "listen": [
+          "packages/client/src/stores/useAppStore.ts:146"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:165",
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:169"
+        ],
+        "protocolLines": [
+          11
+        ]
+      },
+      "kicked": {
+        "declaration": "packages/shared/src/types.ts:215",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/authHandler.ts:252",
+          "packages/server/src/socket/handlers/authHandler.ts:405"
+        ],
+        "listen": [
+          "packages/client/src/features/room/useRoomLogic.ts:44",
+          "packages/client/src/stores/useAppStore.ts:84"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/authHandler.test.ts:631",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1288"
+        ],
+        "protocolLines": []
+      },
+      "receive_transfer_offer": {
+        "declaration": "packages/shared/src/types.ts:218",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:161"
+        ],
+        "listen": [
+          "packages/client/src/features/transfer/useP2PManager.ts:166",
+          "packages/client/src/pages/RoomPage.tsx:118"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          43
+        ]
+      },
+      "transfer_queued": {
+        "declaration": "packages/shared/src/types.ts:223",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:175",
+          "packages/server/src/socket/handlers/p2pHandler.ts:176"
+        ],
+        "listen": [
+          "packages/client/src/features/transfer/useP2PManager.ts:167"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          44
+        ]
+      },
+      "transfer_accepted": {
+        "declaration": "packages/shared/src/types.ts:224",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/state/transferState.ts:59",
+          "packages/server/src/state/transferState.ts:60"
+        ],
+        "listen": [
+          "packages/client/src/features/transfer/useP2PManager.ts:168"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:220"
+        ],
+        "protocolLines": [
+          44
+        ]
+      },
+      "transfer_description": {
+        "declaration": "packages/shared/src/types.ts:225",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:186"
+        ],
+        "listen": [
+          "packages/client/src/features/transfer/useP2PManager.ts:169"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          45
+        ]
+      },
+      "ice_candidate": {
+        "declaration": "packages/shared/src/types.ts:226",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:192"
+        ],
+        "listen": [
+          "packages/client/src/features/transfer/useP2PManager.ts:170"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          45
+        ]
+      },
+      "transfer_ended": {
+        "declaration": "packages/shared/src/types.ts:227",
+        "direction": "ServerToClientEvents",
+        "send": [
+          "packages/server/src/state/transferState.ts:72",
+          "packages/server/src/state/transferState.ts:73"
+        ],
+        "listen": [
+          "packages/client/src/features/transfer/useP2PManager.ts:171"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:117",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:157"
+        ],
+        "protocolLines": [
+          47
+        ]
+      },
+      "join_room": {
+        "declaration": "packages/shared/src/types.ts:259",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/room/roomRequests.ts:48"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/authHandler.ts:107"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/room/__tests__/useRoomLogic.test.ts:57",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:243",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:291",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:339",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:384",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:430",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:476",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:508",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:546",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:616",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:683",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:746",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:785",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:834",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:887",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1537"
+        ],
+        "protocolLines": [
+          7
+        ]
+      },
+      "generate_invite_token": {
+        "declaration": "packages/shared/src/types.ts:270",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/room/RoomInviteButton.tsx:19"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/authHandler.ts:327"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/room/__tests__/RoomInviteButton.test.tsx:49",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:996",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1035",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1075"
+        ],
+        "protocolLines": [
+          8
+        ]
+      },
+      "create_room": {
+        "declaration": "packages/shared/src/types.ts:274",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/room/roomRequests.ts:47"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/authHandler.ts:29"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/authHandler.test.ts:68",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:118",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:137",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:165",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:199",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:222",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:710",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:737",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1616"
+        ],
+        "protocolLines": [
+          7
+        ]
+      },
+      "leave_room": {
+        "declaration": "packages/shared/src/types.ts:283",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/stores/useAppStore.ts:166"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/authHandler.ts:420"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/stores/__tests__/useAppStore.test.ts:181"
+        ],
+        "protocolLines": []
+      },
+      "update_nickname": {
+        "declaration": "packages/shared/src/types.ts:284",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/room/NameEditor.tsx:57"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/authHandler.ts:304"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/authHandler.test.ts:921"
+        ],
+        "protocolLines": [
+          9
+        ]
+      },
+      "send_message": {
+        "declaration": "packages/shared/src/types.ts:285",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/chat/ChatPanel.tsx:168"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:192"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/syncHandler.test.ts:85"
+        ],
+        "protocolLines": [
+          11
+        ]
+      },
+      "update_media": {
+        "declaration": "packages/shared/src/types.ts:289",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/playback/PlaybackController.ts:203",
+          "packages/client/src/features/player/useVideoSync.ts:32"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:60"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:282",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:535",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:245",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:246",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:247",
+          "packages/server/src/__tests__/unit/syncHandler.test.ts:43",
+          "packages/server/src/__tests__/unit/syncHandler.test.ts:56"
+        ],
+        "protocolLines": [
+          24
+        ]
+      },
+      "identify_video": {
+        "declaration": "packages/shared/src/types.ts:294",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/SourcePicker.tsx:157"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/sourceHandler.ts:78"
+        ],
+        "testLiteralRefs": [
+          "e2e/specs/online-video.spec.ts:84",
+          "packages/client/src/features/player/__tests__/SourcePicker.test.tsx:59",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:74",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:123",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:175",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:183",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:195",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:349",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:376",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:397",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:413",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:416",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:444",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:456",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:461",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:466"
+        ],
+        "protocolLines": [
+          32
+        ]
+      },
+      "select_video": {
+        "declaration": "packages/shared/src/types.ts:298",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/SourcePicker.tsx:186"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/sourceHandler.ts:122"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:129",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:201",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:205",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:214",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:219",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:229",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:236",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:279",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:284",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:291",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:385",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:420",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:489"
+        ],
+        "protocolLines": [
+          33
+        ]
+      },
+      "online_ready": {
+        "declaration": "packages/shared/src/types.ts:302",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/playback/StreamRecovery.ts:68",
+          "packages/client/src/features/player/playback/StreamRecovery.ts:84",
+          "packages/client/src/features/player/youtube/YouTubePlayback.ts:127",
+          "packages/client/src/features/player/youtube/YouTubePlayback.ts:326",
+          "packages/client/src/features/player/youtube/YouTubePlayer.tsx:40"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/sourceHandler.ts:184"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:505",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:510",
+          "packages/client/src/features/player/youtube/YouTubePlayback.test.ts:150",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:248",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:250",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:252"
+        ],
+        "protocolLines": [
+          34
+        ]
+      },
+      "refresh_stream": {
+        "declaration": "packages/shared/src/types.ts:303",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/playback/StreamRecovery.ts:108"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/sourceHandler.ts:205"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:531",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:297",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:298",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:302",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:310",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:501"
+        ],
+        "protocolLines": [
+          35
+        ]
+      },
+      "update_follow_state": {
+        "declaration": "packages/shared/src/types.ts:307",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/playback/PlaybackController.ts:273",
+          "packages/client/src/features/player/youtube/YouTubePlayback.ts:103"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:105"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          37
+        ]
+      },
+      "playback_command": {
+        "declaration": "packages/shared/src/types.ts:308",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/playback/PlaybackController.ts:139",
+          "packages/client/src/features/player/playback/PlaybackController.ts:393",
+          "packages/client/src/features/player/youtube/YouTubePlayback.ts:148",
+          "packages/client/src/features/player/youtube/YouTubePlayback.ts:260",
+          "packages/client/src/features/player/youtube/YouTubePlayer.tsx:42"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:127"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:135",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:262",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:287",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:318",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:330",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:378",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:385",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:389",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:402",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:412",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:417",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:555",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:567",
+          "packages/client/src/features/player/playback/PlaybackController.test.ts:576",
+          "packages/client/src/features/player/youtube/YouTubePlayback.test.ts:120",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:386",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:519",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:521",
+          "packages/server/src/__tests__/unit/syncHandler.test.ts:52",
+          "packages/server/src/__tests__/unit/syncHandler.test.ts:54"
+        ],
+        "protocolLines": [
+          26
+        ]
+      },
+      "sync_subtitle": {
+        "declaration": "packages/shared/src/types.ts:309",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/subtitle/useSubtitle.ts:49",
+          "packages/client/src/features/subtitle/useSubtitle.ts:70"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:153"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:504"
+        ],
+        "protocolLines": [
+          28
+        ]
+      },
+      "measure_latency": {
+        "declaration": "packages/shared/src/types.ts:313",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/player/playback/PlaybackController.ts:158",
+          "packages/client/src/features/player/youtube/YouTubePlayback.ts:133"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:149"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          27
+        ]
+      },
+      "kick_user": {
+        "declaration": "packages/shared/src/types.ts:314",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/room/UserItem.tsx:96"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/authHandler.ts:347"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1096",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1144",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1186",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1228",
+          "packages/server/src/__tests__/unit/authHandler.test.ts:1281"
+        ],
+        "protocolLines": [
+          10
+        ]
+      },
+      "clear_chat_history": {
+        "declaration": "packages/shared/src/types.ts:318",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/room/ClearChatDialog.tsx:73"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/syncHandler.ts:238"
+        ],
+        "testLiteralRefs": [],
+        "protocolLines": [
+          11
+        ]
+      },
+      "send_transfer_offer": {
+        "declaration": "packages/shared/src/types.ts:320",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/transfer/useP2PManager.ts:241"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:45"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:90",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:98",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:125",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:133",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:144",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:171",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:262",
+          "packages/server/src/__tests__/unit/sourceHandler.test.ts:272"
+        ],
+        "protocolLines": [
+          43
+        ]
+      },
+      "accept_transfer": {
+        "declaration": "packages/shared/src/types.ts:326",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/transfer/TransferSession.ts:122"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:166"
+        ],
+        "testLiteralRefs": [
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:107"
+        ],
+        "protocolLines": [
+          44
+        ]
+      },
+      "send_transfer_description": {
+        "declaration": "packages/shared/src/types.ts:327",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/transfer/TransferSession.ts:308"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:180"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:94",
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:115"
+        ],
+        "protocolLines": [
+          45
+        ]
+      },
+      "send_ice_candidate": {
+        "declaration": "packages/shared/src/types.ts:331",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/transfer/TransferSession.ts:202"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:189"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:100"
+        ],
+        "protocolLines": [
+          45
+        ]
+      },
+      "end_transfer": {
+        "declaration": "packages/shared/src/types.ts:332",
+        "direction": "ClientToServerEvents",
+        "send": [
+          "packages/client/src/features/transfer/TransferSession.ts:431",
+          "packages/client/src/features/transfer/useP2PManager.ts:92"
+        ],
+        "listen": [
+          "packages/server/src/socket/handlers/p2pHandler.ts:236"
+        ],
+        "testLiteralRefs": [
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:134",
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:155",
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:160",
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:183",
+          "packages/client/src/features/transfer/__tests__/TransferSession.test.ts:201",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:108",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:112",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:113",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:131",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:139",
+          "packages/server/src/__tests__/unit/p2pHandler.test.ts:141"
+        ],
+        "protocolLines": [
+          47
+        ]
+      }
+    },
+    "sourceStats": {
+      "client": {
+        "files": 76,
+        "lines": 8592
+      },
+      "server": {
+        "files": 18,
+        "lines": 2072
+      },
+      "shared": {
+        "files": 2,
+        "lines": 451
+      }
+    },
+    "cycles": [],
+    "lineBase": 1,
+    "protocolPath": "docs/COMMUNICATION_PROTOCOL.md",
+    "method": "TypeScript 语法树，send 统计 emit、emitWithAck、send，listen 统计 on、once 的首个字面量实参。测试引用含 e2e、fixtures 及测试工具。协议按完整事件名匹配。位置基于本次 master。引用数不等于行为覆盖。sourceStats 仅含 src 内排除单测和声明文件后的 TS 与 JS，行数按换行计。cycles 为直接静态导入的近似扫描，不含动态加载。"
+  },
+  "dependencies": {
+    "scope": "仅列 npm 的 40 个非 workspace 直接依赖。latest 只是查询快照，建议目标见报告。审计基于当前锁，不代表实际生产可达性。",
+    "direct": {
+      "@eslint/js": {
+        "installed": "10.0.1",
+        "group": "devDependencies",
+        "registryLatest": "10.0.1",
+        "metadata": "https://registry.npmjs.org/@eslint%2fjs/latest"
+      },
+      "@playwright/test": {
+        "installed": "1.65.1",
+        "group": "devDependencies",
+        "registryLatest": "1.66.0",
+        "metadata": "https://registry.npmjs.org/@playwright%2ftest/latest"
+      },
+      "@types/node": {
+        "installed": "24.19.4",
+        "group": "devDependencies",
+        "registryLatest": "26.6.12",
+        "metadata": "https://registry.npmjs.org/@types%2fnode/latest"
+      },
+      "eslint": {
+        "installed": "10.15.0",
+        "group": "devDependencies",
+        "registryLatest": "10.17.0",
+        "metadata": "https://registry.npmjs.org/eslint/latest"
+      },
+      "eslint-config-prettier": {
+        "installed": "10.1.8",
+        "group": "devDependencies",
+        "registryLatest": "10.2.0",
+        "metadata": "https://registry.npmjs.org/eslint-config-prettier/latest"
+      },
+      "eslint-plugin-react-hooks": {
+        "installed": "7.1.1",
+        "group": "devDependencies",
+        "registryLatest": "7.1.1",
+        "metadata": "https://registry.npmjs.org/eslint-plugin-react-hooks/latest"
+      },
+      "eslint-plugin-react-refresh": {
+        "installed": "0.5.8",
+        "group": "devDependencies",
+        "registryLatest": "0.5.8",
+        "metadata": "https://registry.npmjs.org/eslint-plugin-react-refresh/latest"
+      },
+      "globals": {
+        "installed": "17.14.0",
+        "group": "devDependencies",
+        "registryLatest": "17.15.0",
+        "metadata": "https://registry.npmjs.org/globals/latest"
+      },
+      "prettier": {
+        "installed": "3.10.1",
+        "group": "devDependencies",
+        "registryLatest": "3.10.2",
+        "metadata": "https://registry.npmjs.org/prettier/latest"
+      },
+      "prettier-plugin-tailwindcss": {
+        "installed": "0.8.1",
+        "group": "devDependencies",
+        "registryLatest": "0.8.1",
+        "metadata": "https://registry.npmjs.org/prettier-plugin-tailwindcss/latest"
+      },
+      "typescript": {
+        "installed": "6.0.3",
+        "group": "devDependencies",
+        "registryLatest": "7.0.2",
+        "metadata": "https://registry.npmjs.org/typescript/latest"
+      },
+      "typescript-eslint": {
+        "installed": "8.74.0",
+        "group": "devDependencies",
+        "registryLatest": "8.75.0",
+        "metadata": "https://registry.npmjs.org/typescript-eslint/latest"
+      },
+      "vite": {
+        "installed": "8.4.0",
+        "group": "devDependencies",
+        "registryLatest": "8.4.2",
+        "metadata": "https://registry.npmjs.org/vite/latest"
+      },
+      "hash-wasm": {
+        "installed": "4.13.0",
+        "group": "dependencies",
+        "registryLatest": "4.13.0",
+        "metadata": "https://registry.npmjs.org/hash-wasm/latest"
+      },
+      "idb-keyval": {
+        "installed": "6.3.0",
+        "group": "dependencies",
+        "registryLatest": "6.3.0",
+        "metadata": "https://registry.npmjs.org/idb-keyval/latest"
+      },
+      "react": {
+        "installed": "19.3.1",
+        "group": "dependencies",
+        "registryLatest": "19.3.1",
+        "metadata": "https://registry.npmjs.org/react/latest"
+      },
+      "react-dom": {
+        "installed": "19.3.1",
+        "group": "dependencies",
+        "registryLatest": "19.3.1",
+        "metadata": "https://registry.npmjs.org/react-dom/latest"
+      },
+      "react-error-boundary": {
+        "installed": "6.1.6",
+        "group": "dependencies",
+        "registryLatest": "6.1.7",
+        "metadata": "https://registry.npmjs.org/react-error-boundary/latest"
+      },
+      "react-hot-toast": {
+        "installed": "2.6.1",
+        "group": "dependencies",
+        "registryLatest": "2.6.1",
+        "metadata": "https://registry.npmjs.org/react-hot-toast/latest"
+      },
+      "react-router": {
+        "installed": "8.5.3",
+        "group": "dependencies",
+        "registryLatest": "8.5.4",
+        "metadata": "https://registry.npmjs.org/react-router/latest"
+      },
+      "socket.io-client": {
+        "installed": "4.8.4",
+        "group": "dependencies",
+        "registryLatest": "4.8.4",
+        "metadata": "https://registry.npmjs.org/socket.io-client/latest"
+      },
+      "zustand": {
+        "installed": "5.1.0",
+        "group": "dependencies",
+        "registryLatest": "5.1.0",
+        "metadata": "https://registry.npmjs.org/zustand/latest"
+      },
+      "@tailwindcss/vite": {
+        "installed": "4.3.5",
+        "group": "devDependencies",
+        "registryLatest": "4.3.5",
+        "metadata": "https://registry.npmjs.org/@tailwindcss%2fvite/latest"
+      },
+      "@testing-library/jest-dom": {
+        "installed": "8.0.0",
+        "group": "devDependencies",
+        "registryLatest": "8.0.0",
+        "metadata": "https://registry.npmjs.org/@testing-library%2fjest-dom/latest"
+      },
+      "@testing-library/react": {
+        "installed": "16.3.3",
+        "group": "devDependencies",
+        "registryLatest": "16.3.3",
+        "metadata": "https://registry.npmjs.org/@testing-library%2freact/latest"
+      },
+      "@types/react": {
+        "installed": "19.3.3",
+        "group": "devDependencies",
+        "registryLatest": "19.3.3",
+        "metadata": "https://registry.npmjs.org/@types%2freact/latest"
+      },
+      "@types/react-dom": {
+        "installed": "19.3.0",
+        "group": "devDependencies",
+        "registryLatest": "19.3.0",
+        "metadata": "https://registry.npmjs.org/@types%2freact-dom/latest"
+      },
+      "@vitejs/plugin-react": {
+        "installed": "6.3.0",
+        "group": "devDependencies",
+        "registryLatest": "6.3.1",
+        "metadata": "https://registry.npmjs.org/@vitejs%2fplugin-react/latest"
+      },
+      "@vitest/coverage-v8": {
+        "installed": "5.1.2",
+        "group": "devDependencies",
+        "registryLatest": "5.1.2",
+        "metadata": "https://registry.npmjs.org/@vitest%2fcoverage-v8/latest"
+      },
+      "jsdom": {
+        "installed": "31.0.1",
+        "group": "devDependencies",
+        "registryLatest": "31.2.0",
+        "metadata": "https://registry.npmjs.org/jsdom/latest"
+      },
+      "tailwindcss": {
+        "installed": "4.3.5",
+        "group": "devDependencies",
+        "registryLatest": "4.3.5",
+        "metadata": "https://registry.npmjs.org/tailwindcss/latest"
+      },
+      "vitest": {
+        "installed": "5.1.2",
+        "group": "devDependencies",
+        "registryLatest": "5.1.2",
+        "metadata": "https://registry.npmjs.org/vitest/latest"
+      },
+      "compression": {
+        "installed": "1.8.2",
+        "group": "dependencies",
+        "registryLatest": "1.8.2",
+        "metadata": "https://registry.npmjs.org/compression/latest"
+      },
+      "dotenv": {
+        "installed": "18.0.10",
+        "group": "dependencies",
+        "registryLatest": "18.0.10",
+        "metadata": "https://registry.npmjs.org/dotenv/latest"
+      },
+      "express": {
+        "installed": "5.3.0",
+        "group": "dependencies",
+        "registryLatest": "5.3.0",
+        "metadata": "https://registry.npmjs.org/express/latest"
+      },
+      "socket.io": {
+        "installed": "4.8.4",
+        "group": "dependencies",
+        "registryLatest": "4.8.4",
+        "metadata": "https://registry.npmjs.org/socket.io/latest"
+      },
+      "@types/compression": {
+        "installed": "1.8.1",
+        "group": "devDependencies",
+        "registryLatest": "1.8.1",
+        "metadata": "https://registry.npmjs.org/@types%2fcompression/latest"
+      },
+      "@types/express": {
+        "installed": "5.0.6",
+        "group": "devDependencies",
+        "registryLatest": "5.0.6",
+        "metadata": "https://registry.npmjs.org/@types%2fexpress/latest"
+      },
+      "esbuild": {
+        "installed": "0.28.2",
+        "group": "devDependencies",
+        "registryLatest": "0.28.2",
+        "metadata": "https://registry.npmjs.org/esbuild/latest"
+      },
+      "tsx": {
+        "installed": "4.23.15",
+        "group": "devDependencies",
+        "registryLatest": "4.23.15",
+        "metadata": "https://registry.npmjs.org/tsx/latest"
+      }
+    },
+    "audit": {
+      "counts": {
+        "info": 0,
+        "low": 1,
+        "moderate": 0,
+        "high": 3,
+        "critical": 1
+      },
+      "advisories": [
+        {
+          "github_advisory_id": "GHSA-ghv9-86vm-4v8m",
+          "severity": "critical",
+          "module_name": "cross-spawn",
+          "cves": [
+            "CVE-2026-137199"
+          ],
+          "vulnerable_versions": ">=7.0.0 <7.1.0",
+          "patched_versions": ">=7.1.0",
+          "findings": [
+            {
+              "version": "7.0.6",
+              "paths": [
+                ".>eslint>cross-spawn"
+              ]
+            }
+          ],
+          "url": "https://github.com/advisories/GHSA-ghv9-86vm-4v8m"
+        },
+        {
+          "github_advisory_id": "GHSA-37g9-w4hg-h9qr",
+          "severity": "high",
+          "module_name": "ws",
+          "cves": [
+            "CVE-2026-140009"
+          ],
+          "vulnerable_versions": ">=8.0.0 <8.23.0",
+          "patched_versions": ">=8.23.0",
+          "findings": [
+            {
+              "version": "8.21.3",
+              "paths": [
+                "packages__client>socket.io-client>engine.io-client>ws"
+              ]
+            }
+          ],
+          "url": "https://github.com/advisories/GHSA-37g9-w4hg-h9qr"
+        },
+        {
+          "github_advisory_id": "GHSA-m6qr-m48x-3xhh",
+          "severity": "high",
+          "module_name": "cross-spawn",
+          "cves": [
+            "CVE-2026-137198"
+          ],
+          "vulnerable_versions": ">=7.0.4 <7.1.0",
+          "patched_versions": ">=7.1.0",
+          "findings": [
+            {
+              "version": "7.0.6",
+              "paths": [
+                ".>eslint>cross-spawn"
+              ]
+            }
+          ],
+          "url": "https://github.com/advisories/GHSA-m6qr-m48x-3xhh"
+        },
+        {
+          "github_advisory_id": "GHSA-w3gc-668g-rf8f",
+          "severity": "high",
+          "module_name": "cross-spawn",
+          "cves": [
+            "CVE-2026-137197"
+          ],
+          "vulnerable_versions": ">=7.0.0 <7.1.1",
+          "patched_versions": ">=7.1.1",
+          "findings": [
+            {
+              "version": "7.0.6",
+              "paths": [
+                ".>eslint>cross-spawn"
+              ]
+            }
+          ],
+          "url": "https://github.com/advisories/GHSA-w3gc-668g-rf8f"
+        },
+        {
+          "github_advisory_id": "GHSA-3924-r96c-gp9w",
+          "severity": "low",
+          "module_name": "minimatch",
+          "cves": [
+            "CVE-2026-141514"
+          ],
+          "vulnerable_versions": ">=11.0.6 <=11.0.9",
+          "patched_versions": ">=11.0.10",
+          "findings": [
+            {
+              "version": "11.0.9",
+              "paths": [
+                ".>eslint>minimatch"
+              ]
+            }
+          ],
+          "url": "https://github.com/advisories/GHSA-3924-r96c-gp9w"
+        }
+      ]
+    },
+    "productionAudit": {
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 1,
+        "critical": 0
+      },
+      "advisories": [
+        {
+          "github_advisory_id": "GHSA-37g9-w4hg-h9qr",
+          "severity": "high",
+          "module_name": "ws",
+          "cves": [
+            "CVE-2026-140009"
+          ],
+          "vulnerable_versions": ">=8.0.0 <8.23.0",
+          "patched_versions": ">=8.23.0",
+          "findings": [
+            {
+              "version": "8.21.3",
+              "paths": [
+                "packages__client>socket.io-client>engine.io-client>ws"
+              ]
+            }
+          ],
+          "url": "https://github.com/advisories/GHSA-37g9-w4hg-h9qr"
+        }
+      ]
+    }
+  },
+  "roomPerformance": {
+    "environment": {
+      "node": "v24.22.3",
+      "browser": "159.0.8154.6",
+      "os": "linux",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "logicalCpus": 5,
+      "ramGiB": 18,
+      "viewport": "1440x900",
+      "cpuRate": 4,
+      "repeat": 5
+    },
+    "runs": [
+      {
+        "cpuRate": 4,
+        "dom": {
+          "inputs": 1,
+          "messages": 100,
+          "elements": 516
+        },
+        "typing": {
+          "formatCalls": 0,
+          "longTasks": 0,
+          "scriptMs": 7,
+          "taskMs": 123
+        },
+        "video": [
+          {
+            "bytes": 987616,
+            "previewMs": 162,
+            "firstFrameMs": 173,
+            "verifiedMs": 251,
+            "longTasks": 0
+          },
+          {
+            "bytes": 268435456,
+            "previewMs": 279,
+            "firstFrameMs": 293,
+            "verifiedMs": 2161,
+            "longTasks": 3
+          },
+          {
+            "bytes": 536870912,
+            "previewMs": 147,
+            "firstFrameMs": 156,
+            "verifiedMs": 3596,
+            "longTasks": 1
+          },
+          {
+            "bytes": 134217728,
+            "previewMs": 87,
+            "firstFrameMs": 136,
+            "verifiedMs": 944,
+            "longTasks": 0
+          },
+          {
+            "bytes": 138412032,
+            "previewMs": 51,
+            "firstFrameMs": 62,
+            "verifiedMs": 1196,
+            "longTasks": 2
+          }
+        ],
+        "sidebar": {
+          "layouts": 1,
+          "styles": 6,
+          "jsHeapMiB": 6,
+          "frames": 33,
+          "longestFrameMs": 83,
+          "p95FrameMs": 17,
+          "p99FrameMs": 83,
+          "missed60Hz": 1
+        },
+        "pageErrors": []
+      },
+      {
+        "cpuRate": 4,
+        "dom": {
+          "inputs": 1,
+          "messages": 100,
+          "elements": 516
+        },
+        "typing": {
+          "formatCalls": 0,
+          "longTasks": 1,
+          "scriptMs": 48,
+          "taskMs": 360
+        },
+        "video": [
+          {
+            "bytes": 987616,
+            "previewMs": 143,
+            "firstFrameMs": 144,
+            "verifiedMs": 211,
+            "longTasks": 0
+          },
+          {
+            "bytes": 268435456,
+            "previewMs": 180,
+            "firstFrameMs": 362,
+            "verifiedMs": 1667,
+            "longTasks": 1
+          },
+          {
+            "bytes": 536870912,
+            "previewMs": 74,
+            "firstFrameMs": 151,
+            "verifiedMs": 3149,
+            "longTasks": 1
+          },
+          {
+            "bytes": 134217728,
+            "previewMs": 87,
+            "firstFrameMs": 87,
+            "verifiedMs": 965,
+            "longTasks": 1
+          },
+          {
+            "bytes": 138412032,
+            "previewMs": 106,
+            "firstFrameMs": 253,
+            "verifiedMs": 935,
+            "longTasks": 1
+          }
+        ],
+        "sidebar": {
+          "layouts": 1,
+          "styles": 6,
+          "jsHeapMiB": 6,
+          "frames": 33,
+          "longestFrameMs": 17,
+          "p95FrameMs": 17,
+          "p99FrameMs": 17,
+          "missed60Hz": 0
+        },
+        "pageErrors": []
+      },
+      {
+        "cpuRate": 4,
+        "dom": {
+          "inputs": 1,
+          "messages": 100,
+          "elements": 516
+        },
+        "typing": {
+          "formatCalls": 0,
+          "longTasks": 0,
+          "scriptMs": 16,
+          "taskMs": 153
+        },
+        "video": [
+          {
+            "bytes": 987616,
+            "previewMs": 131,
+            "firstFrameMs": 131,
+            "verifiedMs": 195,
+            "longTasks": 0
+          },
+          {
+            "bytes": 268435456,
+            "previewMs": 118,
+            "firstFrameMs": 161,
+            "verifiedMs": 1547,
+            "longTasks": 1
+          },
+          {
+            "bytes": 536870912,
+            "previewMs": 80,
+            "firstFrameMs": 360,
+            "verifiedMs": 3044,
+            "longTasks": 1
+          },
+          {
+            "bytes": 134217728,
+            "previewMs": 92,
+            "firstFrameMs": 166,
+            "verifiedMs": 951,
+            "longTasks": 1
+          },
+          {
+            "bytes": 138412032,
+            "previewMs": 84,
+            "firstFrameMs": 206,
+            "verifiedMs": 962,
+            "longTasks": 0
+          }
+        ],
+        "sidebar": {
+          "layouts": 1,
+          "styles": 6,
+          "jsHeapMiB": 6,
+          "frames": 34,
+          "longestFrameMs": 17,
+          "p95FrameMs": 17,
+          "p99FrameMs": 17,
+          "missed60Hz": 0
+        },
+        "pageErrors": []
+      },
+      {
+        "cpuRate": 4,
+        "dom": {
+          "inputs": 1,
+          "messages": 100,
+          "elements": 516
+        },
+        "typing": {
+          "formatCalls": 0,
+          "longTasks": 0,
+          "scriptMs": 13,
+          "taskMs": 150
+        },
+        "video": [
+          {
+            "bytes": 987616,
+            "previewMs": 122,
+            "firstFrameMs": 132,
+            "verifiedMs": 186,
+            "longTasks": 0
+          },
+          {
+            "bytes": 268435456,
+            "previewMs": 169,
+            "firstFrameMs": 309,
+            "verifiedMs": 1484,
+            "longTasks": 1
+          },
+          {
+            "bytes": 536870912,
+            "previewMs": 97,
+            "firstFrameMs": 218,
+            "verifiedMs": 3018,
+            "longTasks": 1
+          },
+          {
+            "bytes": 134217728,
+            "previewMs": 88,
+            "firstFrameMs": 134,
+            "verifiedMs": 894,
+            "longTasks": 1
+          },
+          {
+            "bytes": 138412032,
+            "previewMs": 101,
+            "firstFrameMs": 240,
+            "verifiedMs": 864,
+            "longTasks": 1
+          }
+        ],
+        "sidebar": {
+          "layouts": 1,
+          "styles": 6,
+          "jsHeapMiB": 6,
+          "frames": 34,
+          "longestFrameMs": 17,
+          "p95FrameMs": 17,
+          "p99FrameMs": 17,
+          "missed60Hz": 0
+        },
+        "pageErrors": []
+      },
+      {
+        "cpuRate": 4,
+        "dom": {
+          "inputs": 1,
+          "messages": 100,
+          "elements": 516
+        },
+        "typing": {
+          "formatCalls": 0,
+          "longTasks": 0,
+          "scriptMs": 8,
+          "taskMs": 142
+        },
+        "video": [
+          {
+            "bytes": 987616,
+            "previewMs": 137,
+            "firstFrameMs": 137,
+            "verifiedMs": 213,
+            "longTasks": 0
+          },
+          {
+            "bytes": 268435456,
+            "previewMs": 76,
+            "firstFrameMs": 284,
+            "verifiedMs": 1456,
+            "longTasks": 0
+          },
+          {
+            "bytes": 536870912,
+            "previewMs": 90,
+            "firstFrameMs": 257,
+            "verifiedMs": 2798,
+            "longTasks": 2
+          },
+          {
+            "bytes": 134217728,
+            "previewMs": 71,
+            "firstFrameMs": 213,
+            "verifiedMs": 849,
+            "longTasks": 2
+          },
+          {
+            "bytes": 138412032,
+            "previewMs": 88,
+            "firstFrameMs": 266,
+            "verifiedMs": 840,
+            "longTasks": 1
+          }
+        ],
+        "sidebar": {
+          "layouts": 1,
+          "styles": 6,
+          "jsHeapMiB": 6,
+          "frames": 33,
+          "longestFrameMs": 33,
+          "p95FrameMs": 17,
+          "p99FrameMs": 33,
+          "missed60Hz": 1
+        },
+        "pageErrors": []
+      }
+    ],
+    "note": "CDP 四倍 CPU 降速，5 轮。时间起点为选片，previewMs 取元数据，firstFrameMs 取 loadeddata，verifiedMs 取字幕按钮可用。均为合法 MP4 测试片。",
+    "medians": [
+      {
+        "bytes": 987616,
+        "previewMs": 137,
+        "firstFrameMs": 137,
+        "verifiedMs": 211
+      },
+      {
+        "bytes": 134217728,
+        "previewMs": 87,
+        "firstFrameMs": 136,
+        "verifiedMs": 944
+      },
+      {
+        "bytes": 138412032,
+        "previewMs": 88,
+        "firstFrameMs": 240,
+        "verifiedMs": 935
+      },
+      {
+        "bytes": 268435456,
+        "previewMs": 169,
+        "firstFrameMs": 293,
+        "verifiedMs": 1547
+      },
+      {
+        "bytes": 536870912,
+        "previewMs": 90,
+        "firstFrameMs": 218,
+        "verifiedMs": 3044
+      }
+    ]
+  },
+  "hostUplink": {
+    "method": "生产包同机双页同片，停在第 2 秒，WebSocket 升级完成后仅对房主上行增加 0 或 150 ms 定时等待。成员开始播放后每约 400 ms 同时采集两页 currentTime。间隔并非固定实时调度。gapMs 为房主播放位置减成员位置，sampleSkewMs 为采样时刻之差，均未作二次补偿。",
+    "summary": [
+      {
+        "rate": 1,
+        "addedDelayMs": 0,
+        "samples": 32,
+        "medianMs": 11.0,
+        "minMs": 1,
+        "maxMs": 23,
+        "above250ms": 0
+      },
+      {
+        "rate": 1,
+        "addedDelayMs": 150,
+        "samples": 32,
+        "medianMs": 155.5,
+        "minMs": 141,
+        "maxMs": 163,
+        "above250ms": 0
+      },
+      {
+        "rate": 2,
+        "addedDelayMs": 0,
+        "samples": 32,
+        "medianMs": 18.0,
+        "minMs": 2,
+        "maxMs": 40,
+        "above250ms": 0
+      },
+      {
+        "rate": 2,
+        "addedDelayMs": 150,
+        "samples": 32,
+        "medianMs": 312.0,
+        "minMs": 273,
+        "maxMs": 366,
+        "above250ms": 32
+      }
+    ],
+    "runs": [
+      {
+        "rate": 1,
+        "hostUplinkDelayMs": 0,
+        "frames": 5,
+        "medianMs": 20.5,
+        "sample": [
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 18,
+            "sampleSkewMs": -2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 21,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 19,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 19,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 20,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 23,
+            "sampleSkewMs": 3,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 20,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 15,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 19,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 20,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 21,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 23,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          }
+        ]
+      },
+      {
+        "rate": 1,
+        "hostUplinkDelayMs": 150,
+        "frames": 6,
+        "medianMs": 160,
+        "sample": [
+          {
+            "gapMs": 161,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 161,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 159,
+            "sampleSkewMs": -2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 160,
+            "sampleSkewMs": -3,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 160,
+            "sampleSkewMs": -2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 159,
+            "sampleSkewMs": -2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 160,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 156,
+            "sampleSkewMs": -5,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 155,
+            "sampleSkewMs": -6,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 161,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 161,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 160,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 160,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 160,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 163,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 161,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          }
+        ]
+      },
+      {
+        "rate": 2,
+        "hostUplinkDelayMs": 150,
+        "frames": 6,
+        "medianMs": 347.5,
+        "sample": [
+          {
+            "gapMs": 352,
+            "sampleSkewMs": 4,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 348,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 336,
+            "sampleSkewMs": -6,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 365,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 349,
+            "sampleSkewMs": -2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 349,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 347,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 327,
+            "sampleSkewMs": -13,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 353,
+            "sampleSkewMs": 2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 344,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 345,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 350,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 347,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 346,
+            "sampleSkewMs": -2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 344,
+            "sampleSkewMs": -2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 366,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          }
+        ]
+      },
+      {
+        "rate": 2,
+        "hostUplinkDelayMs": 0,
+        "frames": 6,
+        "medianMs": 21.5,
+        "sample": [
+          {
+            "gapMs": 40,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 21,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 17,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 23,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 24,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 19,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 18,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 18,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 16,
+            "sampleSkewMs": -3,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 40,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 19,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 21,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 22,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          }
+        ]
+      },
+      {
+        "rate": 2,
+        "hostUplinkDelayMs": 0,
+        "frames": 5,
+        "medianMs": 14,
+        "sample": [
+          {
+            "gapMs": 31,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 20,
+            "sampleSkewMs": 2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 12,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 10,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 2,
+            "sampleSkewMs": -4,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 11,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 16,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 15,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 14,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 14,
+            "sampleSkewMs": 2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 8,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 17,
+            "sampleSkewMs": 2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 13,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 18,
+            "sampleSkewMs": 2,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 17,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 7,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          }
+        ]
+      },
+      {
+        "rate": 2,
+        "hostUplinkDelayMs": 150,
+        "frames": 6,
+        "medianMs": 294,
+        "sample": [
+          {
+            "gapMs": 294,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 294,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 291,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 297,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 293,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 290,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 279,
+            "sampleSkewMs": -8,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 295,
+            "sampleSkewMs": 0,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 294,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 294,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 273,
+            "sampleSkewMs": -1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 296,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 295,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 296,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 295,
+            "sampleSkewMs": 1,
+            "followerRate": 2
+          },
+          {
+            "gapMs": 289,
+            "sampleSkewMs": -2,
+            "followerRate": 2
+          }
+        ]
+      },
+      {
+        "rate": 1,
+        "hostUplinkDelayMs": 150,
+        "frames": 6,
+        "medianMs": 144,
+        "sample": [
+          {
+            "gapMs": 142,
+            "sampleSkewMs": -2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 144,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 143,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 143,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 157,
+            "sampleSkewMs": 13,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 145,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 143,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 143,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 143,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 144,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 146,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 145,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 144,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 148,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 141,
+            "sampleSkewMs": -3,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 144,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          }
+        ]
+      },
+      {
+        "rate": 1,
+        "hostUplinkDelayMs": 0,
+        "frames": 5,
+        "medianMs": 5,
+        "sample": [
+          {
+            "gapMs": 5,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 2,
+            "sampleSkewMs": -3,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 6,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 3,
+            "sampleSkewMs": -3,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 5,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 3,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 2,
+            "sampleSkewMs": -3,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 3,
+            "sampleSkewMs": 0,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 5,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 5,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 4,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 5,
+            "sampleSkewMs": -1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 6,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 1,
+            "sampleSkewMs": -4,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 6,
+            "sampleSkewMs": 1,
+            "followerRate": 1
+          },
+          {
+            "gapMs": 7,
+            "sampleSkewMs": 2,
+            "followerRate": 1
+          }
+        ]
+      }
+    ]
+  },
+  "largeTransfer": {
+    "note": "同机 Chromium 常规临时接收配置。用例含完整 SHA-256、文件尺寸和成员换片回收。backingStorageSize 为接收页 CDP 每秒观察一次，非总内存。",
+    "samples": [
+      {
+        "bytes": 1073741824,
+        "duration": "57.2s",
+        "baselineBytes": 7725929,
+        "peakBytes": 48335625,
+        "passed": true
+      },
+      {
+        "bytes": 4294967297,
+        "duration": "3.2m",
+        "baselineBytes": 7725948,
+        "peakBytes": 63018906,
+        "passed": true
+      }
+    ]
+  },
+  "combined": {
+    "method": "PERF_STRESS_ALL=1 pnpm perf:combined，每种条件一次。受限档两个页面 CPU 四倍降速，CDP 网络延迟 80 ms，上下行 2 / 5 MiB/s，未另设 UDP 整形。受限档与独立浏览器或编译检查部分重叠。",
+    "completed": [
+      {
+        "width": 1920,
+        "height": 1080,
+        "mib": 132,
+        "cpu": 1,
+        "latency": 0,
+        "encodedBytes": 14330862,
+        "bytes": 138412032,
+        "firstFrameMs": 85,
+        "verifiedMs": 951,
+        "transferMs": 5460,
+        "mibPerSecond": 24.2,
+        "chatAckP95Ms": 79,
+        "frameP95Ms": 17,
+        "frameP99Ms": 17,
+        "framesOver25ms": 1,
+        "longTasks": 0,
+        "peakSampledJSHeapMiB": {
+          "host": 8,
+          "guest": 6
+        },
+        "hostDecode": {
+          "total": 258,
+          "dropped": 2
+        },
+        "guestDecode": {
+          "total": 249,
+          "dropped": 1
+        },
+        "decodeStart": 5,
+        "opfsReleased": true,
+        "pageErrors": []
+      },
+      {
+        "width": 3840,
+        "height": 2160,
+        "mib": 516,
+        "cpu": 1,
+        "latency": 0,
+        "encodedBytes": 55698525,
+        "bytes": 541065216,
+        "firstFrameMs": 72,
+        "verifiedMs": 4049,
+        "transferMs": 22209,
+        "mibPerSecond": 23.2,
+        "chatAckP95Ms": 87,
+        "frameP95Ms": 17,
+        "frameP99Ms": 17,
+        "framesOver25ms": 5,
+        "longTasks": 0,
+        "peakSampledJSHeapMiB": {
+          "host": 7,
+          "guest": 6
+        },
+        "hostDecode": {
+          "total": 767,
+          "dropped": 3
+        },
+        "guestDecode": {
+          "total": 152,
+          "dropped": 3
+        },
+        "decodeStart": 5,
+        "opfsReleased": true,
+        "pageErrors": []
+      },
+      {
+        "width": 3840,
+        "height": 2160,
+        "mib": 132,
+        "cpu": 4,
+        "latency": 80,
+        "encodedBytes": 55698525,
+        "bytes": 138412032,
+        "firstFrameMs": 485,
+        "verifiedMs": 1057,
+        "transferMs": 185929,
+        "mibPerSecond": 0.7,
+        "chatAckP95Ms": 289,
+        "frameP95Ms": 17,
+        "frameP99Ms": 33,
+        "framesOver25ms": 173,
+        "longTasks": 24,
+        "peakSampledJSHeapMiB": {
+          "host": 7,
+          "guest": 6
+        },
+        "hostDecode": {
+          "total": 5594,
+          "dropped": 99
+        },
+        "guestDecode": {
+          "total": 260,
+          "dropped": 3
+        },
+        "decodeStart": 5,
+        "opfsReleased": true,
+        "pageErrors": []
+      }
+    ],
+    "stress4K516MiB": {
+      "status": "timeout",
+      "confirmedProgressMiB": [
+        19.8,
+        33.7,
+        47.2,
+        64.9,
+        92.4,
+        129.0,
+        159.5,
+        192.7,
+        220.0,
+        251.9,
+        284.1,
+        314.0,
+        353.2
+      ],
+      "assertionTimeoutMs": 420000,
+      "note": "每约 30 秒观察一次界面展示值。超时时不能从最后一次采样推断实际最终字节数。"
+    }
+  },
+  "smallTransfer": {
+    "method": "12 MiB 文件，暂停，成员点击接受至卡片显示完成。network 表示额外模拟延迟毫秒数，80 时同时采用上述带宽设置。有其他负载，探索性数据。",
+    "samples": [
+      {
+        "cpu": 1,
+        "network": 0,
+        "bytes": 12582912,
+        "durationMs": 2962,
+        "effectiveMiBps": 4.05
+      },
+      {
+        "cpu": 4,
+        "network": 0,
+        "bytes": 12582912,
+        "durationMs": 1535,
+        "effectiveMiBps": 7.82
+      },
+      {
+        "cpu": 1,
+        "network": 80,
+        "bytes": 12582912,
+        "durationMs": 10795,
+        "effectiveMiBps": 1.11
+      },
+      {
+        "cpu": 4,
+        "network": 80,
+        "bytes": 12582912,
+        "durationMs": 19967,
+        "effectiveMiBps": 0.6
+      },
+      {
+        "cpu": 4,
+        "network": 80,
+        "bytes": 12582912,
+        "durationMs": 13777,
+        "effectiveMiBps": 0.87
+      },
+      {
+        "cpu": 1,
+        "network": 80,
+        "bytes": 12582912,
+        "durationMs": 13582,
+        "effectiveMiBps": 0.88
+      },
+      {
+        "cpu": 4,
+        "network": 0,
+        "bytes": 12582912,
+        "durationMs": 1077,
+        "effectiveMiBps": 11.14
+      },
+      {
+        "cpu": 1,
+        "network": 0,
+        "bytes": 12582912,
+        "durationMs": 878,
+        "effectiveMiBps": 13.67
+      }
+    ]
+  },
+  "flows": {
+    "exitEvents": [
+      {
+        "who": "host",
+        "frames": {
+          "a": [
+            "↑leave_room",
+            "↑join_room",
+            "↓room_joined",
+            "↑leave_room"
+          ],
+          "b": [
+            "↓user_left",
+            "↓host_updated",
+            "↓media_updated",
+            "↓receive_message",
+            "↓user_joined",
+            "↓user_left"
+          ]
+        },
+        "visitorCached": true,
+        "remaining": 1,
+        "home": true
+      },
+      {
+        "who": "guest",
+        "frames": {
+          "a": [
+            "↓user_left",
+            "↓user_joined",
+            "↓user_left"
+          ],
+          "b": [
+            "↑leave_room",
+            "↑join_room",
+            "↓room_joined",
+            "↑leave_room"
+          ]
+        },
+        "visitorCached": true,
+        "remaining": 1,
+        "home": true
+      },
+      {
+        "who": "host",
+        "frames": {
+          "a": [
+            "↑leave_room",
+            "↑join_room",
+            "↓room_joined",
+            "↑leave_room"
+          ],
+          "b": [
+            "↓user_left",
+            "↓host_updated",
+            "↓media_updated",
+            "↓receive_message",
+            "↓user_joined",
+            "↓user_left"
+          ]
+        },
+        "visitorCached": true,
+        "remaining": 1,
+        "home": true
+      },
+      {
+        "who": "guest",
+        "frames": {
+          "a": [
+            "↓user_left",
+            "↓user_joined",
+            "↓user_left"
+          ],
+          "b": [
+            "↑leave_room",
+            "↑join_room",
+            "↓room_joined",
+            "↑leave_room"
+          ]
+        },
+        "visitorCached": true,
+        "remaining": 1,
+        "home": true
+      }
+    ],
+    "exitLegend": "a 是房主，b 是从首页加入的成员。↑ 为发送，↓ 为接收。visitorCached 缓存仅表是否存在，保留最近房间本身不判为缺陷。",
+    "lateJoin": {
+      "delayMs": 8450,
+      "delayedMessages": 2,
+      "deadlineMs": 8000,
+      "otherPartySeesOccupant": true,
+      "visitorStayedOnEntryPage": true
+    },
+    "lazyInvitation": {
+      "activeAcceptButtonsWhileRoomChunkDelayedThenReleased": 0,
+      "actionsAfterResend": [
+        "接受",
+        "拒绝"
+      ]
+    },
+    "opfsAfterTransfer": [
+      {
+        "step": "complete",
+        "fileBytes": 138412032,
+        "locks": 1,
+        "canSave": true
+      },
+      {
+        "step": "hostReplaced",
+        "fileBytes": 138412032,
+        "locks": 1,
+        "canSave": false
+      },
+      {
+        "step": "guestReplaced",
+        "fileBytes": 0,
+        "locks": 0,
+        "canSave": false
+      }
+    ],
+    "firefox159": {
+      "receiveSmallVideo": true,
+      "playingSample": [
+        6.0128,
+        6.040884
+      ]
+    },
+    "linuxWebKit27.2": {
+      "directTransferTimedOut": true,
+      "afterSelectingSameFile": [
+        6.071788422,
+        6.072141938
+      ],
+      "localPairWithoutApp": {
+        "logs": [
+          [
+            0,
+            "host",
+            "mdns"
+          ],
+          [
+            1,
+            "host",
+            "mdns"
+          ]
+        ],
+        "result": "timeout",
+        "final": [
+          [
+            "new",
+            "complete",
+            "new"
+          ],
+          [
+            "new",
+            "complete",
+            "new"
+          ]
+        ]
+      }
+    },
+    "bilibili": {
+      "video": "BV1B7411m7LV",
+      "singleSample": true,
+      "afterSeek": [
+        {
+          "width": 1920,
+          "height": 1080,
+          "paused": false,
+          "ready": 4,
+          "duration": 589.6745,
+          "time": 485.174197,
+          "frames": 260,
+          "audio": 360532,
+          "buffered": [
+            [
+              0,
+              20.272
+            ],
+            [
+              474.965,
+              503.926
+            ]
+          ]
+        },
+        {
+          "width": 1920,
+          "height": 1080,
+          "paused": false,
+          "ready": 4,
+          "duration": 589.6745,
+          "time": 485.149067,
+          "frames": 262,
+          "audio": 363071,
+          "buffered": [
+            [
+              0,
+              19.19
+            ],
+            [
+              474.965,
+              504.622
+            ]
+          ]
+        }
+      ]
+    },
+    "realYouTubeVerified": false,
+    "physicalPhonesVerified": false
+  }
+}
