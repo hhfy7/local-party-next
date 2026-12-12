@@ -1,9 +1,5 @@
-/**
- * fileHelpers 单元测试
- * 测试文件大小格式化相关的纯函数
- */
-
-import { describe, it, expect, vi } from 'vitest'
+import toast from 'react-hot-toast'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { formatFileSize, showSaveFilePicker } from '../fileHelpers'
 
 describe('formatFileSize', () => {
@@ -166,20 +162,59 @@ describe('formatFileSize', () => {
   })
 })
 
-it('收到的视频缺少 MIME 类型时仍可通过文件选择器保存', async () => {
+describe('导出收到的视频', () => {
   const file = new File(['video'], 'movie.mkv')
-  const write = vi.fn()
-  const close = vi.fn()
-  const picker = vi
-    .fn()
-    .mockResolvedValue({ createWritable: async () => ({ write, close }) })
-  vi.stubGlobal('showSaveFilePicker', picker)
-  try {
-    await showSaveFilePicker(file)
-    expect(picker).toHaveBeenCalledWith({ suggestedName: 'movie.mkv' })
-    expect(write).toHaveBeenCalledWith(file)
-    expect(close).toHaveBeenCalledOnce()
-  } finally {
-    vi.unstubAllGlobals()
+
+  function destination() {
+    const writer = {
+      write: vi.fn(async (_file: File) => {}),
+      close: vi.fn(async () => {}),
+      abort: vi.fn(async () => {}),
+    }
+    const picker = vi.fn(async () => ({ createWritable: async () => writer }))
+    vi.stubGlobal('showSaveFilePicker', picker)
+    return { picker, writer }
   }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+  })
+
+  it('缺少 MIME 类型时仍可通过文件选择器保存', async () => {
+    const { picker, writer } = destination()
+    await expect(showSaveFilePicker(file)).resolves.toBe('saved')
+    expect(picker).toHaveBeenCalledWith({ suggestedName: file.name })
+    expect(writer.write).toHaveBeenCalledExactlyOnceWith(file)
+    expect(writer.close).toHaveBeenCalledOnce()
+    expect(writer.abort).not.toHaveBeenCalled()
+    expect(toast.success).toHaveBeenCalledOnce()
+  })
+
+  it.each(['write', 'close'] as const)(
+    '%s 失败后中止写入，只提示失败',
+    async stage => {
+      const { writer } = destination()
+      writer[stage].mockRejectedValueOnce(
+        new DOMException('空间不足', 'QuotaExceededError'),
+      )
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await expect(showSaveFilePicker(file)).resolves.toBe('cancelled')
+      expect(writer.write).toHaveBeenCalledWith(file)
+      expect(writer.close).toHaveBeenCalledTimes(stage === 'write' ? 0 : 1)
+      expect(writer.abort).toHaveBeenCalledOnce()
+      expect(toast.error).toHaveBeenCalledOnce()
+      expect(toast.success).not.toHaveBeenCalled()
+    },
+  )
+
+  it('主动取消选择保存位置时不报错', async () => {
+    const { picker, writer } = destination()
+    picker.mockRejectedValueOnce(new DOMException('', 'AbortError'))
+    await expect(showSaveFilePicker(file)).resolves.toBe('cancelled')
+    expect(writer.write).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
 })
