@@ -225,6 +225,7 @@ export function emptyMedia(revision = 0): RoomMedia {
 
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
+  client_build: (buildTime: string) => void
   confirm_room: (requestId: string, reply: (current: boolean) => void) => void
   user_joined: (user: User) => void
   user_left: (userId: string) => void

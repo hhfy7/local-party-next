@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { verifyClientUpdate } from './client-update.mjs'
 import { verifyDelayedOffer } from './delayed-offer.mjs'
 import { chromium, expect } from '@playwright/test'
 import { startProductionServer } from '../fixtures/production-server.mjs'
@@ -99,6 +100,7 @@ try {
     assert.equal(build.dirty, false)
   }
   assert.deepEqual(errors, [])
+  await verifyClientUpdate(browser, base, build.buildTime)
   console.log(
     JSON.stringify(
       {
@@ -108,6 +110,7 @@ try {
         ...(server && { youtubeWithoutKey: true }),
         chat: true,
         deepRouteReload: true,
+        clientUpdate: true,
         build,
         browser: browser.version(),
       },
