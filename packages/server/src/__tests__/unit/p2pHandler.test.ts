@@ -11,6 +11,7 @@ import { roomStore } from '../../state/roomStore'
 import {
   buildMockRoom,
   buildMockUser,
+  createMockServer,
   createMockSocket,
 } from '../utils/testUtils'
 
@@ -46,9 +47,12 @@ function setup(guests = ['guest'], size = file.size) {
     emit: (name: keyof ServerToClientEvents, ...args: unknown[]) =>
       sent(id, name, ...structuredClone(args)),
   })
-  const io = { to } as unknown as Parameters<typeof registerP2PHandlers>[0]
+  const server = createMockServer()
+  server.to.mockImplementation(to)
+  const io = server as unknown as Parameters<typeof registerP2PHandlers>[0]
   function connect(id: string) {
     const socket = createMockSocket({ id })
+    server.sockets.sockets.set(id, socket)
     socket.emit.mockImplementation(to(id).emit)
     registerP2PHandlers(
       io,
@@ -83,6 +87,11 @@ function setup(guests = ['guest'], size = file.size) {
     offer,
     room,
     sent,
+    setBuild(id: string, build: string) {
+      Object.assign(server.sockets.sockets.get(id)!.handshake, {
+        auth: { build },
+      })
+    },
     leave: (id: string) =>
       leaveRoom(
         io,
@@ -98,6 +107,57 @@ afterEach(() => {
 })
 
 describe('两人房间的文件分享', () => {
+  it('失败原因和诊断限长，双方收到同一份结果，只附加有效版本号', () => {
+    const { guest, host, offer, sent, room, setBuild } = setup()
+    setBuild('host', '0123456789abcdef')
+    setBuild('guest', '1234567 extra')
+    offer('guest')
+    guest('accept_transfer', 't-guest')
+    sent.mockClear()
+    const reason = '错'.repeat(500)
+    const details = '详'.repeat(300)
+    guest('end_transfer', 't-guest', {
+      status: 'failed',
+      reason: reason + '超长',
+      details: details + '超长',
+    })
+    host('end_transfer', 't-guest', { status: 'cancelled' })
+    const result = {
+      status: 'failed',
+      reason,
+      details: details + '\n发送端版本 0123456789ab · 接收端版本 未知',
+    }
+    for (const id of ['host', 'guest'])
+      expect(sent).toHaveBeenCalledWith(id, 'transfer_ended', 't-guest', result)
+    expect(room.messages).toMatchObject([{ state: result }])
+    expect(activeTransfers.size).toBe(0)
+  })
+
+  it('缺少失败原因不能结束传输，发送端可在没有可选诊断或版本时报告失败', () => {
+    const { offer, host, guest, sent, room } = setup()
+    offer('guest')
+    guest('accept_transfer', 't-guest')
+    sent.mockClear()
+    // @ts-expect-error Socket.IO 收到的事件可能缺少必填字段
+    host('end_transfer', 't-guest', { status: 'failed' })
+    expect(sent).not.toHaveBeenCalled()
+    expect(activeTransfers.get('t-guest')?.phase).toBe('active')
+
+    host('end_transfer', 't-guest', { status: 'failed', reason: '读文件失败' })
+    const result = {
+      status: 'failed',
+      reason: '读文件失败',
+      details: '发送端版本 未知 · 接收端版本 未知',
+    }
+    expect(sent).toHaveBeenCalledWith(
+      'guest',
+      'transfer_ended',
+      't-guest',
+      result,
+    )
+    expect(room.messages).toMatchObject([{ state: result }])
+  })
+
   it('一条分享记录从邀请更新至确认完成，发送者无法提前标记成功', () => {
     const r = setup()
     r.guest(
@@ -173,6 +233,51 @@ describe('两人房间的文件分享', () => {
       expect.objectContaining({ status: 'failed' }),
     )
   })
+})
+
+it('影片已换版或内容与已发布影片不一致时拒绝邀请，不通知接收者', () => {
+  const { host, room, sent } = setup()
+  const targets = [{ id: 'stale', receiverId: 'guest' }]
+  for (const [scenario, revision, candidate] of [
+    ['旧版本', 0, file],
+    ['大小不符', 1, { ...file, size: file.size + 1 }],
+    ['哈希不符', 1, { ...file, sha256: 'b'.repeat(64) }],
+  ] as const) {
+    const reply = vi.fn()
+    host('send_transfer_offer', candidate, revision, targets, reply)
+    expect(reply, scenario).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ success: false, code: 'invalid_media' }),
+    )
+  }
+  expect(sent).not.toHaveBeenCalled()
+  expect(activeTransfers.size).toBe(0)
+  expect(room.messages).toEqual([])
+})
+
+it('同一成员已有邀请时整批退回，拒绝后可重邀但不能复用历史卡片 ID', () => {
+  const { peers, offer, room, sent } = setup(['a', 'b'])
+  expect(offer('a')).toEqual({ success: true })
+  const targets = [
+    { id: 'next-b', receiverId: 'b' },
+    { id: 'next-a', receiverId: 'a' },
+  ]
+  const reply = vi.fn()
+  sent.mockClear()
+  peers.host('send_transfer_offer', file, 1, targets, reply)
+  expect(reply).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ success: false, code: 'busy' }),
+  )
+  expect(sent).not.toHaveBeenCalled()
+  expect([...activeTransfers.keys()]).toEqual(['t-a'])
+  peers.a('end_transfer', 't-a', { status: 'rejected' })
+  expect(offer('a')).toMatchObject({ success: false, code: 'invalid_input' })
+  peers.host('send_transfer_offer', file, 1, targets, reply)
+  expect(reply).toHaveBeenLastCalledWith({ success: true })
+  expect(room.messages).toMatchObject([
+    { transferId: 't-a', state: { status: 'rejected' } },
+    { transferId: 'next-b', state: { status: 'offered' } },
+    { transferId: 'next-a', state: { status: 'offered' } },
+  ])
 })
 
 it('单次最多邀请两位，整批校验后才建卡；之后可继续分享', () => {

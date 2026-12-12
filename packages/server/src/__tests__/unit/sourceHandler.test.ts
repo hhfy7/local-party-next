@@ -195,6 +195,58 @@ describe('哔哩哔哩输入边界', () => {
 })
 
 describe('在线选片权限与版本', () => {
+  it('较早的识别最后才返回时，房主仍能提交最新候选', async () => {
+    const { owner, identify, fetch, emit, room } = setup()
+    const earlier = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(earlier.promise)
+    const pending = owner.request('identify_video', link + '?p=1')
+    const latest = await identify()
+    earlier.resolve(json({ ...view, title: '旧候选' }))
+    expect(await pending).toMatchObject({ code: 'invalid_media' })
+    expect(emit).not.toHaveBeenCalled()
+    expect(await owner.request('select_video', latest)).toEqual({
+      success: true,
+    })
+    expect(room.media.source).toMatchObject({
+      title: view.title,
+      part: { id: 'p2' },
+    })
+  })
+  it('分集取址期间拒绝重复确认和重新识别，只切换一次影片', async () => {
+    const { owner, identify, fetch, room, emit } = setup()
+    const choice = await identify()
+    const address = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(address.promise)
+    const pending = owner.request('select_video', choice)
+    expect(await owner.request('select_video', choice)).toMatchObject({
+      code: 'busy',
+    })
+    expect(await owner.request('identify_video', link)).toMatchObject({
+      code: 'busy',
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
+    expect(emit).not.toHaveBeenCalled()
+    address.resolve(json(stream))
+    expect(await pending).toEqual({ success: true })
+    expect(room.media.revision).toBe(choice.revision + 1)
+    expect(
+      emit.mock.calls.filter(([event]) => event === 'media_updated'),
+    ).toHaveLength(1)
+  })
+  it('没有回执的选片与换址请求不会丢弃候选、请求平台或修改放映', async () => {
+    const { owner, member, identify, fetch, emit, room } = setup()
+    const choice = await identify()
+    owner.send('identify_video', link)
+    owner.send('select_video', choice)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(emit).not.toHaveBeenCalled()
+    expect(await owner.request('select_video', choice)).toEqual({
+      success: true,
+    })
+    member.send('refresh_stream', { revision: room.media.revision, version: 1 })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
   it('同一平台的识别和选片共用每分钟 12 次额度，满一分钟后可重试选片', async () => {
     vi.useFakeTimers()
     const { owner, identify, fetch } = setup()
@@ -400,6 +452,56 @@ describe('在线选片权限与版本', () => {
     resetMedia(room, { kind: 'file', file: film })
     expect(await late).toMatchObject({ code: 'invalid_media' })
     expect(room.media.source?.kind).toBe('file')
+  })
+  it('两端共同换址失败只返回通用错误，下一次刷新仍能取到新地址', async () => {
+    const { owner, member, identify, fetch, room, emit } = setup()
+    await owner.request('select_video', await identify())
+    const data = { revision: room.media.revision, version: 1 }
+    const before = structuredClone(room.media)
+    emit.mockClear()
+    fetch.mockRejectedValueOnce(new Error('network error: private-signed-url'))
+    const replies = await Promise.all([
+      owner.request('refresh_stream', data),
+      member.request('refresh_stream', data),
+    ])
+    expect(replies[0]).toMatchObject({
+      success: false,
+      code: 'source_unavailable',
+    })
+    expect(replies[1]).toEqual(replies[0])
+    expect(JSON.stringify(replies)).not.toContain('private-signed-url')
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(room.media).toEqual(before)
+    const url = 'https://test.bilivideo.com/new.mp4'
+    fetch.mockResolvedValueOnce(json({ ...stream, durl: [{ url }] }))
+    expect(await member.request('refresh_stream', data)).toEqual({
+      success: true,
+      stream: { version: 2, url },
+    })
+    expect(emit).not.toHaveBeenCalled()
+  })
+  it('同一影片的换址额度由全房共享，耗尽后仍可复用已刷新的地址', async () => {
+    vi.useFakeTimers()
+    const { owner, member, identify, fetch, room } = setup()
+    await owner.request('select_video', await identify())
+    const { revision } = room.media
+    const refresh = (version: number) =>
+      member.request('refresh_stream', { revision, version })
+    for (let version = 1; version <= 12; version++)
+      expect(await refresh(version)).toMatchObject({
+        stream: { version: version + 1 },
+      })
+    vi.advanceTimersByTime(59_999)
+    expect(
+      await owner.request('refresh_stream', { revision, version: 13 }),
+    ).toMatchObject({
+      code: 'busy',
+    })
+    expect(await refresh(12)).toMatchObject({ stream: { version: 13 } })
+    expect(fetch).toHaveBeenCalledTimes(14)
+    vi.advanceTimersByTime(1)
+    expect(await refresh(13)).toMatchObject({ stream: { version: 14 } })
+    expect(fetch).toHaveBeenCalledTimes(15)
   })
 })
 
