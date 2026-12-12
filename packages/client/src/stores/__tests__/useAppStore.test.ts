@@ -59,6 +59,29 @@ describe('房间 Socket 状态', () => {
     useAppStore.setState(useAppStore.getInitialState(), true)
     useAppStore.getState().connect()
   })
+  it('页面按每次连接的构建时间检查更新，稍后提醒不影响房间，回滚到同版后清除提示', () => {
+    vi.stubGlobal('getAppVersion', () => ({ buildTime: 'current' }))
+    try {
+      const report = listeners.get('client_build')!
+      report('current')
+      expect(useAppStore.getState().clientUpdate).toBeNull()
+      joinRoom()
+      report('new')
+      expect(useAppStore.getState().clientUpdate).toBe('available')
+      useAppStore.getState().deferUpdate()
+      expect(useAppStore.getState().currentUser).toEqual(user)
+      useAppStore.getState().leaveRoom()
+      expect(useAppStore.getState().clientUpdate).toBe('deferred')
+      listeners.get('disconnect')?.()
+      listeners.get('connect')?.()
+      report('new')
+      expect(useAppStore.getState().clientUpdate).toBe('available')
+      report('current')
+      expect(useAppStore.getState().clientUpdate).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it('保存本人的恢复凭据与房间成员', () => {
     joinRoom()
     expect(useAppStore.getState().currentUser).toEqual(user)

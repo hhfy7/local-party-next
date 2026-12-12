@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router'
 import { Toaster } from 'react-hot-toast'
 import { LandingPage } from '@/pages/LandingPage'
 import { AppErrorBoundary } from '@/components/ui/ErrorBoundary'
+import { ClientUpdateNotice } from '@/components/ui/ClientUpdateNotice'
 import { LoadingScreen } from '@/components/ui/StatusScreens'
 import { GlobalConnectionAlert } from '@/components/ui/GlobalConnectionAlert'
 
@@ -30,6 +31,7 @@ export function App() {
       />
       <GlobalConnectionAlert />
       <AppErrorBoundary>
+        <ClientUpdateNotice />
         <Suspense fallback={<LoadingScreen />}>
           <Routes>
             <Route path="/" element={<LandingPage />} />
