@@ -17,16 +17,16 @@
 
 ## 管理入口与口令
 
-开发地址为 [localhost:5173/admin](http://localhost:5173/admin)，容器地址为 [localhost:3000/local-party/admin](http://localhost:3000/local-party/admin)。只有部署者持有管理口令，房主与观众无需配置。未设置或哈希格式错误时，管理接口返回 503，场次记录照常写入。
+开发地址为 [localhost:5173/admin](http://localhost:5173/admin)，容器地址为 [localhost:3000/local-party/admin](http://localhost:3000/local-party/admin)。只有部署者持有管理口令，房主与观众无需配置。未设置口令、哈希格式错误或受信代理 IP 配置错误时，管理接口返回 503，场次记录照常写入。
 
 1. 用 Node.js 24 在私密终端运行 `node scripts/admin-key.mjs generate`。[生成器](../scripts/admin-key.mjs)用 32 字节安全随机数生成带 `lp_` 前缀的口令。把仅显示一次的明文保存到密码管理器，登录时粘贴。启动服务不会生成、打印或重置口令。不要将明文发到聊天、写入命令参数、URL、日志或前端变量。
 2. 将另一行 `LP_ADMIN_HASH=...` 注入部署服务的运行环境，也可使用下表中的配置文件。哈希含随机盐和 scrypt 校验值。已有文件直接编辑，保留 YouTube 等其他配置。限制文件权限，例如 `chmod 600 .env`。同名进程环境变量优先于文件，切换前确认没有旧值。
 3. 使用下表命令验证原口令与配置是否匹配。交互输入不回显，校验失败返回非零退出码。直接注入环境变量的终端可执行 `node scripts/admin-key.mjs verify`。如果已有密码管理器生成的随机口令，也可执行 `node scripts/admin-key.mjs hash` 输入 24–256 字符的原口令，仅把输出填入 `LP_ADMIN_HASH`。
 4. 首次部署按下文构建启动。仅轮换或停用口令时，修改或清空哈希后重启开发后端，或沿用当前镜像标签执行 `TAG=<当前标签> docker compose up -d --no-build --force-recreate --wait`。重建会结束活动房间并注销所有管理会话，建议先确认空闲。仅执行 `docker compose restart` 不会重新读取环境。遗失明文时重新生成并轮换。
 
-| 方式 | 首次准备 | 离线校验 |
-| --- | --- | --- |
-| [Compose](../.env.example) | `cp -n .env.example .env` | `node --env-file=.env scripts/admin-key.mjs verify` |
+| 方式                                    | 首次准备                                                  | 离线校验                                                            |
+| --------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| [Compose](../.env.example)              | `cp -n .env.example .env`                                 | `node --env-file=.env scripts/admin-key.mjs verify`                 |
 | [开发](../packages/server/.env.example) | `cp -n packages/server/.env.example packages/server/.env` | `node --env-file=packages/server/.env scripts/admin-key.mjs verify` |
 
 ### 登录和反向代理
@@ -40,11 +40,11 @@
 
 Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数据库，无需安装 SQLite CLI、额外 npm 依赖或数据库服务。**挂载整个目录**，让数据库和事务日志在同一可写文件系统。不要共用同一个库运行多个副本。
 
-| 环境 | 配置 | 实际位置 |
-| --- | --- | --- |
-| Compose 默认 | 保持 `LP_DATA_DIR` 为空 | 项目的 `party-data` 命名卷挂到 `/app/data`，库为 `local-party.sqlite` |
-| Compose 宿主机目录 | 例如 `LP_DATA_DIR=/srv/local-party/data` | `/srv/local-party/data/local-party.sqlite` |
-| 直接启动 | `LP_DATABASE` 可指定完整绝对文件名 | 默认 `~/.local/share/local-party/local-party.sqlite` |
+| 环境               | 配置                                     | 实际位置                                                              |
+| ------------------ | ---------------------------------------- | --------------------------------------------------------------------- |
+| Compose 默认       | 保持 `LP_DATA_DIR` 为空                  | 项目的 `party-data` 命名卷挂到 `/app/data`，库为 `local-party.sqlite` |
+| Compose 宿主机目录 | 例如 `LP_DATA_DIR=/srv/local-party/data` | `/srv/local-party/data/local-party.sqlite`                            |
+| 直接启动           | `LP_DATABASE` 可指定完整绝对文件名       | 默认 `~/.local/share/local-party/local-party.sqlite`                  |
 
 首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。原双容器沿用相同项目与卷时先停旧后端，避免同时持锁。
 
@@ -72,8 +72,8 @@ docker compose start local-party
 
 ## 从推送到上线
 
-1. [GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 执行代码检查、单测、浏览器测试、生产构建和冒烟、真实 P2P，再用完整提交哈希标记镜像并执行[单容器冒烟](../e2e/smoke/container.sh)。PR 只验证。
-2. `master` 通过后，Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定通过验证的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。提交与通过检查的哈希不一致就跳过。
+1. [GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 并行运行 `verify` 和 `p2p`。`verify` 完成常规验证后，用完整提交哈希标记镜像并执行[单容器冒烟](../e2e/smoke/container.sh)。`p2p` 独立验证真实 WebRTC 直传。PR 只验证。
+2. `master` 的两项验证都通过后，Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定通过验证的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。提交与通过检查的哈希不一致就跳过。
 3. **服务器在本地重新构建镜像**。CI 和服务器分别构建同一提交，镜像不在两者之间传输，构建时间和镜像 ID 可以不同。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
 4. 手动发布、Actions 发布和回滚默认都允许在有人观影时替换容器。替换会断开当前连接，内存中的房间和聊天记录随之清空。需要保护会话时运行 `ALLOW_ACTIVE_ROOMS=0 ./deploy.sh`，脚本会暂停建房并检查当前服务，有活动房间或无法确认空闲时取消切换并请求恢复接入。
 5. [Compose](../docker-compose.yml) 用本机镜像替换单个容器，同时检查 `/health` 和 `/local-party/`。失败时尝试恢复上一个单容器标签，保留有标签的历史镜像。切换期间连接会短暂中断。

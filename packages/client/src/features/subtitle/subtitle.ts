@@ -39,8 +39,15 @@ function seconds(time: string) {
   return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3])
 }
 
-// Native WebVTT silently skips malformed blocks. Validate each timing line
-// before creating the track, keeping original line numbers for diagnostics.
+// A missing blank line can hide a cue in the header, a comment or the
+// preceding dialogue. The browser may silently discard that cue too.
+function rejectEmbeddedTiming(lines: string[], start: number, end: number) {
+  for (let i = start; i < end; i++)
+    if (lines[i].includes('-->'))
+      throw new SubtitleError('字幕第 ' + (i + 1) + ' 行前缺少空行')
+}
+
+// Validate timing before creating the track, keeping original line numbers.
 function timedCues(source: string, srt: boolean) {
   const lines = source.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
   let count = 0
@@ -55,8 +62,10 @@ function timedCues(source: string, srt: boolean) {
     if (
       !srt &&
       (first === 0 || /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(lines[first]))
-    )
+    ) {
+      rejectEmbeddedTiming(lines, first, index)
       continue
+    }
     const hasId = srt
       ? /^\d+$/.test(lines[first].trim())
       : !lines[first].includes('-->')
@@ -68,9 +77,7 @@ function timedCues(source: string, srt: boolean) {
       throw new SubtitleError('字幕第 ' + (line + 1) + ' 行的时间无效')
     if (line + 1 >= index)
       throw new SubtitleError('字幕第 ' + (line + 1) + ' 行缺少对白')
-    for (let i = line + 1; i < index; i++)
-      if (lines[i].includes('-->'))
-        throw new SubtitleError('字幕第 ' + (i + 1) + ' 行前缺少空行')
+    rejectEmbeddedTiming(lines, line + 1, index)
     lines[line] = start + ' --> ' + end + timing[3]
     count++
   }

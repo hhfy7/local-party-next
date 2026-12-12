@@ -6,14 +6,14 @@ import { fileURLToPath } from 'node:url'
 
 export const root = fileURLToPath(new URL('../../', import.meta.url))
 
-export async function startProductionServer() {
+export async function startProductionServer(database = ':memory:') {
   const dist = join(root, 'packages/server/dist')
   assert.deepEqual(await readdir(dist), ['app.cjs'])
   const require = createRequire(import.meta.url)
   const { createPartyServer } = require(join(dist, 'app.cjs'))
   const { httpServer, close } = await createPartyServer(
     join(root, 'packages/client/dist'),
-    ':memory:',
+    database,
     '',
   )
   await new Promise((resolve, reject) => {

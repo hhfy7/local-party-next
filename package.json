@@ -18,6 +18,7 @@
     "test:install": "playwright install --with-deps chromium",
     "test:no-p2p": "playwright test --grep-invert P2P",
     "test:unit": "pnpm -r run test:unit:run",
+    "test:coverage": "pnpm test:unit --coverage --coverage.reportsDirectory=node_modules/.cache/coverage",
     "perf:sync": "node e2e/benchmarks/sync.mjs",
     "perf:opening": "node e2e/benchmarks/opening.mjs",
     "perf:room": "node e2e/benchmarks/room-performance.mjs",

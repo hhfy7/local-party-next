@@ -9,9 +9,10 @@ import { chromium, expect } from '@playwright/test'
 import { startProductionServer } from '../fixtures/production-server.mjs'
 
 const work = await mkdtemp(join(tmpdir(), 'local-party-combined-'))
-const server = await startProductionServer()
+const server = await startProductionServer(join(work, 'local-party.sqlite'))
 const browser = await chromium.launch({
   args: rtcBrowserArgs,
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM,
   channel: 'chromium',
   headless: true,
 })
@@ -112,8 +113,26 @@ try {
           guestContexts.map(context => context.newPage()),
         )
       const errors = []
-      for (const page of [host, ...guests])
+      const traffic = {
+        events: 0,
+        bytes: 0,
+        diagnostics: 0,
+        diagnosticBytes: 0,
+      }
+      for (const page of [host, ...guests]) {
         page.on('pageerror', e => errors.push(e.message))
+        page.on('websocket', ws => {
+          ws.on('framesent', ({ payload }) => {
+            if (typeof payload !== 'string' || !payload.startsWith('42')) return
+            traffic.events++
+            traffic.bytes += Buffer.byteLength(payload)
+            if (/^42\d*\["diagnostic",/.test(payload)) {
+              traffic.diagnostics++
+              traffic.diagnosticBytes += Buffer.byteLength(payload)
+            }
+          })
+        })
+      }
       await host.goto(server.base)
       await host.getByPlaceholder('例如: Jack').fill('性能房主')
       await host.getByRole('button', { name: '创建并进入' }).click()
@@ -356,6 +375,7 @@ try {
         hostDecode,
         guestDecode,
         otherDecode,
+        traffic,
         decodeStart,
         opfsReleased: true,
         pageErrors: errors,

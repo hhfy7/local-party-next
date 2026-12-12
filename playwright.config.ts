@@ -18,6 +18,7 @@ export default defineConfig({
       env: {
         PORT: '4310',
         LP_DATABASE: ':memory:',
+        LP_ADMIN_TRUSTED_PROXY: '',
         LP_TEST_LOOPBACK: '1',
         LP_ADMIN_HASH:
           '0123456789abcdef0123456789abcdef:' +

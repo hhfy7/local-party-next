@@ -118,8 +118,10 @@ it('P1-05 小写邀请入房去除令牌，收起侧栏再退出只发送本次�
   expect(emit.mock.calls).toEqual([['leave_room', 'entered']])
 })
 
-it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放不重开邀请', () => {
-  enter()
+it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放不重开邀请', async () => {
+  await act(async () => {
+    enter()
+  })
   const peer = { ...member, matchedRevision: 2 }
   const change = (state: Partial<User>) =>
     act(() =>

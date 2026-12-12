@@ -37,6 +37,27 @@ describe('FileSender', () => {
     channel.onbufferedamountlow?.()
     await vi.waitFor(() => expect(channel.send).toHaveBeenCalledTimes(2))
   })
+  it('只接受已入队字节的递增整数确认，过早的整片确认不影响后续发送', async () => {
+    const { sender, channel } = makeSender(4, 2)
+    channel.send.mockImplementationOnce(() => {
+      channel.bufferedAmount = 512 * 1024
+    })
+    sender.start()
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+    for (const bytes of [-1, 0, NaN, 1.5, 3, 4])
+      expect(sender.acknowledge(bytes)).toBe(false)
+    expect(sender.acknowledge(2)).toBe(true)
+    expect(sender.acknowledge(2)).toBe(false)
+    expect(sender.acknowledge(1)).toBe(false)
+    expect(sender.allQueued).toBe(false)
+
+    channel.bufferedAmount = 0
+    channel.onbufferedamountlow?.()
+    await vi.waitFor(() => expect(sender.allQueued).toBe(true))
+    expect(channel.send).toHaveBeenCalledTimes(2)
+    expect(sender.acknowledge(4)).toBe(true)
+    sender.stop()
+  })
   it('取消后不再继续，发送异常也不会报告进度', async () => {
     const cancelled = makeSender(3, 2)
     cancelled.sender.start()
