@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>Local Party · 选片交互稿</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --paper: #f8f7f2;
+      --ink: #21251f;
+      --panel: #fff;
+      --muted: #5c6259;
+      --line: #d9dad1;
+      --accent: #283c33;
+      --on: #fff;
+      --soft: #e8eee6;
+      --danger: #a32b29;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #141613;
+        --panel: #1c1f1b;
+        --ink: #f5f2ed;
+        --muted: #bdc2b8;
+        --line: #454a42;
+        --accent: #e6e7d6;
+        --on: #1c251d;
+        --soft: #323d33;
+        --danger: #ffa49f;
+      }
+    }
+    body {
+      margin: 0 auto;
+      padding: 0 clamp(16px, 4vw, 60px) 30px;
+      max-width: 1500px;
+      background: var(--paper);
+      color: var(--ink);
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    header,
+    .row,
+    .field,
+    .actions,
+    .person,
+    footer,
+    .identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+      flex-wrap: wrap;
+      padding: 24px 0;
+    }
+    .identity strong,
+    h1,
+    h2,
+    .brand {
+      font-family: Georgia, 'Noto Serif CJK SC', serif;
+    }
+    .brand {
+      font-size: 24px;
+      font-weight: bold;
+      letter-spacing: -1px;
+    }
+    header small {
+      border-left: 1px solid var(--line);
+      padding-left: 16px;
+    }
+    small,
+    footer,
+    p {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+      min-height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 8px 16px;
+      font-weight: 600;
+      transition: filter 0.15s;
+    }
+    button:hover {
+      filter: brightness(0.94);
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    :focus-visible {
+      outline: 3px solid #dc9154;
+      outline-offset: 3px;
+    }
+    button.primary,
+    [aria-pressed='true'] {
+      background: var(--accent);
+      color: var(--on);
+      border-color: transparent;
+    }
+    .roles {
+      display: flex;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 3px;
+      border-radius: 50px;
+    }
+    .roles button {
+      border: 0;
+      font-size: 14px;
+      min-height: 38px;
+      border-radius: 40px;
+      padding: 7px 18px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(255px, 26%);
+      background: var(--panel);
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 14px 45px #2730250e;
+      border: 1px solid var(--line);
+    }
+    .stage {
+      min-height: clamp(500px, 69vh, 800px);
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: end;
+      gap: 18px;
+      position: relative;
+      background:
+        linear-gradient(
+          0deg,
+          #091812fa,
+          rgba(11, 27, 24, 0.8) 28%,
+          rgba(8, 21, 18, 0.01) 83%
+        ),
+        url(../../packages/client/src/assets/stills/afterglow.webp) center/cover;
+      color: white;
+      padding: clamp(25px, 4vw, 65px);
+    }
+    .stage:has(#home:not([hidden]) #result:not([hidden])) {
+      background-image:
+        linear-gradient(0deg, #091812fa, #0b1b18a8 65%, #0b1b1873),
+        url(../../packages/client/src/assets/stills/afterglow.webp);
+    }
+    .stage.active {
+      background-image:
+        linear-gradient(0deg, #091812fa, #0b1b18b0 34%, transparent),
+        url(../../packages/client/src/assets/stills/first-light.webp);
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(30px, 3.2vw, 50px);
+      line-height: 1.3;
+      letter-spacing: 0.01em;
+      text-wrap: balance;
+    }
+    h2 {
+      font-size: 20px;
+    }
+    .stage p,
+    .stage small {
+      color: #f3f5ea;
+    }
+    .stage p {
+      margin-top: 10px;
+      font-size: 15px;
+    }
+    .kicker {
+      letter-spacing: 3px;
+      font-size: 12px;
+      display: block;
+      margin-bottom: 12px;
+      font-weight: bold;
+    }
+    #picker {
+      max-width: 660px;
+      width: 100%;
+    }
+    .field {
+      padding: 6px;
+      background: #fff;
+      color: #283c33;
+      border-radius: 15px;
+      gap: 7px;
+      box-shadow: 0 4px 18px #0001;
+    }
+    .field svg {
+      flex-shrink: 0;
+      margin-left: 10px;
+    }
+    .field:focus-within {
+      box-shadow: 0 0 0 3px #e9ba72;
+    }
+    .field input {
+      padding: 5px 2px;
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+      border: 0;
+      background: white;
+      color: #21251f;
+      outline: none;
+    }
+    .field button {
+      padding: 9px 22px;
+      background: #283c33;
+      color: white;
+    }
+    .actions {
+      flex-wrap: wrap;
+      margin-top: 12px;
+      gap: 8px 16px;
+    }
+    .actions button {
+      background: none;
+      border: none;
+      padding: 3px 0;
+      color: inherit;
+      font-size: 14px;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .actions .local {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      padding: 7px 14px;
+      border: 1px solid #ffffff94;
+      border-radius: 30px;
+    }
+    #result,
+    #message {
+      border-radius: 15px;
+      background: var(--panel);
+      color: var(--ink);
+      padding: 16px 18px;
+      margin-top: 12px;
+    }
+    #result small,
+    #message small {
+      color: var(--muted);
+    }
+    #message {
+      font-size: 14px;
+    }
+    #error {
+      color: var(--danger);
+      font-size: 14px;
+    }
+    #result strong {
+      display: block;
+      margin: 5px 0 12px;
+      overflow-wrap: anywhere;
+    }
+    #result .row {
+      flex-wrap: wrap;
+      justify-content: space-between;
+    }
+    #result select {
+      max-width: 100%;
+      font-size: 14px;
+    }
+    #result button {
+      margin-left: auto;
+    }
+    aside {
+      display: flex;
+      flex-direction: column;
+      padding: 26px;
+      gap: 22px;
+    }
+    aside .row {
+      justify-content: space-between;
+    }
+    .person {
+      font-size: 14px;
+    }
+    .avatar {
+      background: var(--soft);
+      border-radius: 50%;
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+      font-weight: bold;
+    }
+    .person small {
+      margin-left: auto;
+      text-align: right;
+    }
+    .tool {
+      border-top: 1px solid var(--line);
+      padding-top: 20px;
+      margin-top: auto;
+      display: grid;
+      gap: 10px;
+    }
+    .tool strong {
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+    #timeline {
+      width: 100%;
+      accent-color: #e9ba72;
+      cursor: pointer;
+    }
+    #screen button {
+      background: #faf9ef;
+      color: #21251f;
+      border-radius: 32px;
+      margin-top: 15px;
+    }
+    #screen h1 {
+      font-size: clamp(24px, 2.4vw, 36px);
+    }
+    #clock {
+      font:
+        13px ui-monospace,
+        monospace;
+      white-space: nowrap;
+    }
+    aside button {
+      width: 100%;
+    }
+    footer {
+      gap: 12px;
+      font-size: 13px;
+    }
+    footer .row {
+      flex-wrap: wrap;
+    }
+    footer button {
+      font-size: 13px;
+      background: transparent;
+      min-height: 40px;
+      padding: 6px 12px;
+    }
+    dialog {
+      background: var(--paper);
+      color: var(--ink);
+      padding: 26px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      width: min(610px, 94%);
+      max-height: 90dvh;
+    }
+    dialog::backdrop {
+      background: #0a1614a3;
+    }
+    dialog .row {
+      justify-content: space-between;
+    }
+    dialog p {
+      margin: 10px 0 18px;
+    }
+    dialog .actions .local {
+      border-color: var(--line);
+    }
+    dialog .field {
+      border: 1px solid var(--line);
+    }
+    @media (max-width: 820px) {
+      main {
+        display: flex;
+        flex-direction: column;
+        border-radius: 18px;
+      }
+      header,
+      footer {
+        padding: 17px 0;
+      }
+      header small {
+        display: none;
+      }
+      .brand {
+        font-size: 20px;
+      }
+      .roles button {
+        padding: 8px 14px;
+      }
+      .stage {
+        min-height: clamp(350px, 54svh, 540px);
+        padding: 22px 16px;
+        gap: 15px;
+      }
+      .stage p {
+        font-size: 13px;
+      }
+      .field svg {
+        display: none;
+      }
+      .field input {
+        padding-left: 7px;
+      }
+      .field button {
+        padding: 8px 14px;
+      }
+      .actions {
+        gap: 4px 12px;
+      }
+      .actions button {
+        font-size: 13px;
+      }
+      aside {
+        gap: 12px;
+        padding: 18px;
+      }
+      .tool {
+        padding-top: 12px;
+      }
+      dialog {
+        width: 100%;
+        max-width: none;
+        border-radius: 20px 20px 0 0;
+        margin: auto 0 0;
+        padding: 18px 16px max(20px, env(safe-area-inset-bottom));
+      }
+    }
+    @media (max-width: 390px) {
+      .identity {
+        gap: 6px;
+      }
+      .brand {
+        font-size: 17px;
+      }
+      .roles button {
+        font-size: 13px;
+        padding: 6px 11px;
+      }
+      .field input {
+        font-size: 16px;
+      }
+      .actions .local {
+        padding: 5px 10px;
+      }
+      .actions {
+        gap: 4px 9px;
+      }
+      #result .row button {
+        width: 100%;
+      }
+    }
+  </style>
+  <header>
+    <div class="identity">
+      <img
+        width="34"
+        height="30"
+        alt=""
+        src="../../packages/client/public/favicon.svg"
+      /><span class="brand">Local Party</span><small>海岸放映室</small>
+    </div>
+    <div class="roles" role="group" aria-label="切换原型视角">
+      <button id="host" aria-pressed="true">房主</button
+      ><button id="guest" aria-pressed="false">成员</button>
+    </div>
+  </header>
+  <main>
+    <section class="stage" id="stage">
+      <div id="idle">
+        <span class="kicker">海岸放映室　/　候场</span>
+        <h1 id="heading">今天看什么？</h1>
+        <p id="hint">粘贴哔哩哔哩视频链接，核对影片后放入房间。</p>
+      </div>
+      <div id="home">
+        <form id="picker">
+          <div class="field">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2"
+              fill="none"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l2-2"
+              />
+            </svg>
+            <input
+              id="url"
+              aria-label="哔哩哔哩视频链接"
+              inputmode="url"
+              required
+              maxlength="2048"
+              placeholder="粘贴哔哩哔哩视频链接"
+              spellcheck="false"
+              autocorrect="off"
+              autocapitalize="none"
+              autocomplete="off"
+              enterkeyhint="go"
+            />
+            <button class="primary" id="recognize">识别</button>
+          </div>
+          <div id="message" role="status" hidden><span id="error"></span></div>
+          <div id="result" aria-live="polite" hidden>
+            <small id="provider"></small><strong id="title"></strong>
+            <div class="row">
+              <select id="parts" aria-label="选择分 P"></select
+              ><button type="button" class="primary" id="confirm">
+                放入房间
+              </button>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="local" class="local">
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                stroke-width="1.8"
+                fill="none"
+              >
+                <path
+                  d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"
+                /></svg
+              >本地文件
+            </button>
+            <button id="sample" type="button">填入示例</button>
+            <button id="series" type="button">多分 P 示例</button>
+          </div>
+        </form>
+      </div>
+      <div id="screen" hidden>
+        <span class="kicker" id="origin"></span>
+        <h1 id="movie"></h1>
+        <p id="notice" role="status"></p>
+        <button id="recover" hidden>重试</button>
+        <div class="row">
+          <input
+            type="range"
+            id="timeline"
+            min="0"
+            max="590"
+            value="0"
+            aria-label="模拟播放进度"
+          /><output id="clock">00:00</output>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <div class="row">
+        <h2>成员</h2>
+        <small id="ready">2 人在线</small>
+      </div>
+      <div class="person">
+        <span class="avatar">林</span><b>小林</b> 房主<small id="hs"></small>
+      </div>
+      <div class="person">
+        <span class="avatar">禾</span><b>阿禾</b> 成员<small id="gs"></small>
+      </div>
+      <div class="tool">
+        <small>当前影片</small><strong id="current">等待房主选片</strong>
+        <p id="detail"></p>
+        <button id="replace" hidden>换片</button>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <span>离线交互稿 · 示例数据与静帧，仅演示选片和进度</span>
+    <div class="row">
+      <button id="interrupt" hidden>模拟成员加载失败</button
+      ><button id="reset">重置演示</button>
+    </div>
+  </footer>
+  <dialog id="dialog" aria-labelledby="change">
+    <div class="row">
+      <h2 id="change">换片</h2>
+      <button id="cancel">取消</button>
+    </div>
+    <p>确认前继续放映当前影片。换片后全员从头开始，原字幕会清除。</p>
+    <div id="mount"></div>
+  </dialog>
+  <script>
+    const $ = id => document.getElementById(id)
+    const sample = 'BV1B7411m7LV'
+    const partDemo = '多分 P 示例'
+    let guest = false,
+      film = null,
+      draft = null,
+      pos = 0,
+      own = null,
+      fault = '',
+      timer
+    const time = s =>
+      String(Math.floor(s / 60)).padStart(2, '0') +
+      ':' +
+      String(s % 60).padStart(2, '0')
+    function render() {
+      $('host').setAttribute('aria-pressed', String(!guest))
+      $('guest').setAttribute('aria-pressed', String(guest))
+      $('idle').hidden = !!film
+      $('home').hidden = !!film || guest
+      $('heading').textContent = guest ? '等待房主选片' : '今天看什么？'
+      $('hint').textContent = guest
+        ? '房主选好在线视频后，会在这里自动加载。'
+        : '粘贴哔哩哔哩视频链接，核对影片后放入房间。'
+      $('stage').classList.toggle('active', !!film)
+      $('screen').hidden = !film
+      $('hs').textContent = film ? '已就绪' : '选片中'
+      const member = film
+        ? fault || (own !== null ? '本地观看' : '已就绪')
+        : '候场中'
+      $('gs').textContent = member
+      $('ready').textContent = film
+        ? fault
+          ? '1/2 就绪'
+          : '2/2 就绪'
+        : '2 人在线'
+      $('current').textContent = film?.title || '等待房主选片'
+      $('detail').textContent = film
+        ? film.label + ' · ' + time(pos)
+        : '支持本地文件、哔哩哔哩'
+      $('replace').hidden = !film || guest
+      $('interrupt').hidden = !film?.online || !!fault
+      if (!film) return
+      $('origin').textContent = film.label
+      $('movie').textContent = film.title
+      $('notice').textContent = guest
+        ? fault ||
+          (own === null ? '跟随房主' : '本地观看 · 房主在 ' + time(pos))
+        : '拖动进度，跟随中的成员会一起跳转。'
+      $('recover').hidden =
+        !guest || (!!fault && fault !== '加载失败') || (!fault && own === null)
+      $('recover').textContent = fault ? '重试' : '追赶房主'
+      $('timeline').disabled = guest && !!fault
+      $('timeline').value = guest && own !== null ? own : pos
+      $('clock').value = time(Number($('timeline').value)) + ' / 09:50'
+    }
+    function clearDraft() {
+      $('message').hidden = $('result').hidden = true
+      draft = null
+    }
+    function preview(item) {
+      clearDraft()
+      draft = item
+      $('result').hidden = false
+      $('provider').textContent = item.source + ' · 09:50'
+      $('title').textContent = item.title
+      $('parts').replaceChildren(
+        ...item.parts.map((name, i) => new Option(name, i)),
+      )
+      $('parts').hidden = item.parts.length <= 1
+      $('confirm').textContent = film ? '确认换片' : '放入房间'
+    }
+    function commit() {
+      if (!draft || guest) return
+      const part = draft.parts[Number($('parts').value)]
+      film = { ...draft, label: draft.source + (part ? ' · ' + part : '') }
+      clearTimeout(timer)
+      own = null
+      pos = 0
+      fault = ''
+      $('dialog').close()
+      clearDraft()
+      $('url').value = ''
+      render()
+      $('timeline').focus()
+    }
+    function fail(msg) {
+      clearDraft()
+      $('message').hidden = false
+      $('error').textContent = msg
+    }
+    $('picker').onsubmit = e => {
+      e.preventDefault()
+      if (guest) return
+      const val = $('url').value.trim()
+      if (val === partDemo)
+        return preview({
+          online: true,
+          source: '哔哩哔哩 · 演示',
+          title: '海岸手记',
+          parts: ['P1 潮汐', 'P2 灯塔', 'P3 归航'],
+        })
+      const url = URL.parse(val)
+      if (!url || !/^https?:$/.test(url.protocol))
+        return fail('请粘贴完整的哔哩哔哩视频链接。')
+      if (
+        !['www.bilibili.com', 'm.bilibili.com', 'bilibili.com'].includes(
+          url.hostname,
+        ) ||
+        url.username ||
+        url.password ||
+        url.port
+      )
+        return fail('暂不支持这个来源。试试哔哩哔哩视频链接或本地文件。')
+      const id = url.pathname.match(/^[/]video[/](BV[A-Za-z0-9]{10})[/]?$/)?.[1]
+      if (!id) return fail('请粘贴视频详情页链接。')
+      if (id === sample && (url.searchParams.get('p') ?? '1') !== '1')
+        return fail('此离线样本仅有第 1 P。可点「多分 P 示例」体验分集。')
+      if (id !== sample)
+        return fail(
+          '已识别为哔哩哔哩。离线稿没有此视频的资料，请用「填入示例」继续体验。',
+        )
+      preview({
+        online: true,
+        source: '哔哩哔哩',
+        title: '四月番毒奶安利！四月看这八部动画就够了！！',
+        parts: ['P1'],
+      })
+    }
+    $('url').onkeydown = e => {
+      if (e.key === 'Enter' && e.isComposing) e.preventDefault()
+    }
+    $('url').oninput = clearDraft
+    $('sample').onclick = () => {
+      clearDraft()
+      $('url').value = 'https://www.bilibili.com/video/' + sample + '/'
+      $('url').focus()
+    }
+    $('series').onclick = () => {
+      $('url').value = partDemo
+      $('picker').requestSubmit()
+    }
+    $('local').onclick = () => {
+      $('url').value = ''
+      preview({
+        source: '本地文件 · 演示双方已有同一文件',
+        title: '海岸余晖.mp4',
+        online: false,
+        parts: [''],
+      })
+      if (!film) commit()
+    }
+    $('confirm').onclick = commit
+    $('host').onclick = () => {
+      guest = false
+      render()
+    }
+    $('guest').onclick = () => {
+      guest = true
+      render()
+    }
+    $('replace').onclick = () => {
+      $('mount').append($('picker'))
+      $('dialog').showModal()
+      $('url').focus()
+    }
+    $('cancel').onclick = () => $('dialog').close()
+    $('dialog').onclose = () => {
+      clearDraft()
+      $('url').value = ''
+      $('home').append($('picker'))
+    }
+    $('timeline').oninput = () => {
+      if (guest) own = Number($('timeline').value)
+      else pos = Number($('timeline').value)
+      render()
+    }
+    $('interrupt').onclick = () => {
+      guest = true
+      fault = '正在重新获取播放地址…'
+      render()
+      timer = setTimeout(() => {
+        fault = '加载失败'
+        render()
+      }, 1100)
+    }
+    $('recover').onclick = () => {
+      if (fault) {
+        fault = '正在重试…'
+        render()
+        timer = setTimeout(() => {
+          fault = ''
+          render()
+        }, 650)
+      } else {
+        own = null
+        render()
+      }
+    }
+    $('reset').onclick = () => {
+      clearTimeout(timer)
+      film = draft = own = null
+      pos = 0
+      guest = false
+      fault = ''
+      clearDraft()
+      $('url').value = ''
+      render()
+    }
+    render()
+  </script>
+</html>

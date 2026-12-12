@@ -74,6 +74,7 @@ test('短屏成员可加入，手机可改昵称且聊天草稿保留', async ({
     const chat = mobile
       .getByPlaceholder('聊点什么...')
       .filter({ visible: true })
+    await mobile.getByRole('button', { name: '聊天', exact: true }).tap()
     await chat.fill('尚未发送的草稿')
     await mobile.getByRole('button', { name: '设置', exact: true }).click()
     const edit = mobile.getByRole('button', { name: '修改昵称' })
@@ -83,7 +84,10 @@ test('短屏成员可加入，手机可改昵称且聊天草稿保留', async ({
     await field.fill('手机成员')
     await mobile.getByRole('button', { name: '保存昵称' }).click()
     await expect(page.getByText('手机成员', { exact: true })).toBeVisible()
-    await mobile.getByRole('button', { name: '聊天', exact: true }).click()
+    const hostChat = page.getByRole('textbox', { name: '聊天消息' })
+    await hostChat.fill('回到聊天再看')
+    await hostChat.press('Enter')
+    await mobile.getByRole('button', { name: /聊天 · 新消息/ }).tap()
     await expect(chat).toHaveValue('尚未发送的草稿')
   } finally {
     connection.resolve()
@@ -168,5 +172,6 @@ test('单实例聊天在切换布局和刷新后保持消息归属', async ({ pa
   await page.getByRole('button', { name: '聊天', exact: true }).click()
   await expect(chat).toHaveValue('尚未发送')
   await page.reload()
+  await page.getByRole('button', { name: '聊天', exact: true }).click()
   await expect(message).toBeVisible()
 })

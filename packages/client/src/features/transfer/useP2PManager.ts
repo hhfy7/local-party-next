@@ -3,10 +3,12 @@ import { createStore } from 'zustand/vanilla'
 import toast from 'react-hot-toast'
 import {
   MAX_TRANSFER_BYTES,
+  roomFile,
+  sameFile,
   MAX_SHARE_RECIPIENTS,
   isActiveShare,
 } from '@local-party/shared'
-import type { ReceivedVideo } from './FileReceiver'
+import { cleanTemporaryTransfers, type ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
   TransferFileInfo,
@@ -56,6 +58,9 @@ export const useP2PManager = (
     },
     [viewStore],
   )
+  useEffect(() => {
+    void cleanTemporaryTransfers()
+  }, [])
   const active = useRef(new Map<string, TransferSession>())
   const receivedCallback = useRef(onFileReceived)
   const previous = useRef({ videoUrl, revision })
@@ -107,8 +112,7 @@ export const useP2PManager = (
             getGeneration() === sourceGeneration &&
             state.roomId === roomId &&
             state.media.revision === revision &&
-            state.media.file?.fileHash === video.identity.fileHash &&
-            state.media.file.fileSize === video.identity.fileSize
+            sameFile(video.identity, roomFile(state.media))
           )
             receivedCallback.current(video)
           else void video.release()
@@ -189,7 +193,8 @@ export const useP2PManager = (
       const { currentUser, hostId, users, media } = useAppStore.getState()
       if (!socket?.connected || !currentUser) return toast.error('房间尚未连接')
       if (currentUser.id !== hostId) return toast.error('只有房主可以分享视频')
-      if (!media.file || media.file.fileSize !== share.size)
+      const published = roomFile(media)
+      if (!published || published.fileSize !== share.size)
         return toast.error('请先完成视频验证')
       if (!targets.length || targets.length > MAX_SHARE_RECIPIENTS)
         return toast.error('每次请选择一至两位接收成员')
@@ -197,7 +202,7 @@ export const useP2PManager = (
         name: share.name,
         size: share.size,
         type: share.type,
-        sha256: media.file.fileHash,
+        sha256: published.fileHash,
       }
       const peers = users.filter(
         user =>
@@ -247,7 +252,8 @@ export const useP2PManager = (
       viewStore,
       actions: {
         shareFile,
-        acceptTransfer: (id: string) => active.current.get(id)?.accept(),
+        acceptTransfer: (id: string, chooseDestination = false) =>
+          active.current.get(id)?.accept(chooseDestination),
         rejectTransfer: (id: string) =>
           active.current.get(id)?.requestEnd({ status: 'rejected' }),
         cancelTransfer: (id: string) =>

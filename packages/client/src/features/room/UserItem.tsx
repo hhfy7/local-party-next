@@ -6,8 +6,18 @@ import toast from 'react-hot-toast'
 import { EditNameButton } from './NameEditor'
 import { KickIcon } from '@/components/icons'
 
-function status(user: User, isHost: boolean, host?: User) {
-  if (!user.fileHash) return { color: 'bg-disabled', text: '等待选择' }
+function status(
+  user: User,
+  isHost: boolean,
+  onlineRevision?: number,
+  host?: User,
+) {
+  if (onlineRevision !== undefined) {
+    if (user.onlinePlayback?.revision !== onlineRevision)
+      return { color: 'bg-attention', text: '加载中' }
+    if (user.onlinePlayback.status === 'failed')
+      return { color: 'bg-attention', text: '加载异常' }
+  } else if (!user.fileHash) return { color: 'bg-disabled', text: '等待选择' }
   if (
     !isHost &&
     host?.fileHash &&
@@ -22,7 +32,11 @@ function status(user: User, isHost: boolean, host?: User) {
     return { color: 'bg-attention', text: '缓冲等待' }
   return {
     color: 'bg-ready',
-    text: isHost ? '已选片' : host?.fileHash ? '已就绪' : '已选择本地视频',
+    text: isHost
+      ? '已选片'
+      : host?.fileHash || onlineRevision !== undefined
+        ? '已就绪'
+        : '已选择本地视频',
   }
 }
 
@@ -46,7 +60,10 @@ export function UserItem({
   const socket = useAppStore(s => s.socket)
   const [confirm, setConfirm] = useState(false)
   const [pending, setPending] = useState(false)
-  const info = status(user, isHost, host)
+  const onlineRevision = useAppStore(s =>
+    s.media.source?.kind === 'online' ? s.media.revision : undefined,
+  )
+  const info = status(user, isHost, onlineRevision, host)
   const duration =
     user.videoDuration === undefined ? '' : formatDuration(user.videoDuration)
   const kick = async () => {

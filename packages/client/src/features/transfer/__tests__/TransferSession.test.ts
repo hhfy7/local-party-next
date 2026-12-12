@@ -160,6 +160,7 @@ describe('TransferSession', () => {
     expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
       status: 'failed',
       reason: '传输长时间没有进展，请重新分享',
+      details: expect.stringContaining('发送端 · 传输 · 已确认 2 /'),
     })
   })
   it('接收满额后只确认一次，并传出文件给播放器', async () => {

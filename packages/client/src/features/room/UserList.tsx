@@ -1,4 +1,4 @@
-import { ROOM_CAPACITY } from '@local-party/shared'
+import { ROOM_CAPACITY, isReady } from '@local-party/shared'
 import { UserItem } from '@/features/room/UserItem'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -6,12 +6,9 @@ export function UserList({ editName }: { editName?: () => void }) {
   const users = useAppStore(s => s.users)
   const currentUserId = useAppStore(s => s.currentUser?.id)
   const hostId = useAppStore(s => s.hostId)
-  const file = useAppStore(s => s.media.file)
-  const matched =
-    file &&
-    users.filter(
-      u => u.fileHash === file.fileHash && u.fileSize === file.fileSize,
-    ).length
+  const matched = useAppStore(
+    s => s.media.source && s.users.filter(u => isReady(u, s.media)).length,
+  )
   const host = users.find(user => user.id === hostId)
   return (
     <div
@@ -21,7 +18,7 @@ export function UserList({ editName }: { editName?: () => void }) {
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">成员</h3>
         <span className="text-muted text-xs">
-          {file
+          {matched !== null
             ? `${matched}/${users.length} 就绪`
             : `${users.length}/${ROOM_CAPACITY}`}
         </span>

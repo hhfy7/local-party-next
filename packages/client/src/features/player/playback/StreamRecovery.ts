@@ -1,0 +1,123 @@
+import type {
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from '@local-party/shared'
+import type { Socket } from 'socket.io-client'
+import { matchesRoomVideo, type OnlineSession } from '../videoIdentity'
+import { useAppStore } from '@/stores/useAppStore'
+
+export type StreamStatus = 'refreshing' | 'failed' | null
+
+// One automatic replacement per failure. A second error before the new
+// stream has stayed playable requires explicit user action.
+export class StreamRecovery {
+  private version: number
+  private automatic = true
+  private stableTimer?: ReturnType<typeof setTimeout>
+  private status: StreamStatus = null
+  private disposed = false
+  private loading = false
+  private readySocket?: string
+
+  constructor(
+    private video: HTMLVideoElement,
+    private session: OnlineSession,
+    private socket: Socket<ServerToClientEvents, ClientToServerEvents>,
+    private notify: (value: StreamStatus) => void,
+  ) {
+    this.version = session.initialStreamVersion
+  }
+
+  get suspended() {
+    return this.status !== null
+  }
+
+  dispose() {
+    this.disposed = true
+    clearTimeout(this.stableTimer)
+  }
+
+  private current() {
+    const { media, currentUser } = useAppStore.getState()
+    return (
+      !this.disposed &&
+      this.socket.connected &&
+      currentUser?.id === this.socket.id &&
+      matchesRoomVideo(this.session, media)
+    )
+  }
+
+  private setStatus(status: StreamStatus) {
+    this.status = status
+    if (
+      !this.disposed &&
+      matchesRoomVideo(this.session, useAppStore.getState().media)
+    )
+      this.notify(status)
+  }
+
+  ready() {
+    if (
+      !this.current() ||
+      this.suspended ||
+      this.video.readyState < 2 ||
+      this.readySocket === this.socket.id
+    )
+      return
+    this.readySocket = this.socket.id
+    this.socket.emit('online_ready', {
+      revision: useAppStore.getState().media.revision,
+      duration: this.video.duration,
+    })
+    clearTimeout(this.stableTimer)
+    this.stableTimer = setTimeout(() => {
+      this.automatic = true
+    }, 5000)
+  }
+
+  failed() {
+    if (this.status === 'refreshing' && !this.loading) return
+    clearTimeout(this.stableTimer)
+    this.readySocket = undefined
+    this.loading = false
+    if (this.current())
+      this.socket.emit('online_ready', {
+        revision: useAppStore.getState().media.revision,
+        duration: null,
+      })
+    if (!this.automatic || this.video.error?.code === 3)
+      this.setStatus('failed')
+    else void this.retry()
+  }
+
+  metadata() {
+    if (!this.loading) return
+    this.loading = false
+    this.setStatus(null)
+  }
+
+  async retry() {
+    if (this.status === 'refreshing') return
+    this.automatic = false
+    if (!this.current()) return this.setStatus('failed')
+    this.setStatus('refreshing')
+    const { revision } = useAppStore.getState().media
+    try {
+      const result = await this.socket
+        .timeout(12000)
+        .emitWithAck('refresh_stream', { revision, version: this.version })
+      if (this.disposed) return
+      if (
+        !this.current() ||
+        !result.success ||
+        result.stream.version <= this.version
+      )
+        return this.setStatus('failed')
+      this.version = result.stream.version
+      this.loading = true
+      this.video.src = result.stream.url
+    } catch {
+      if (!this.disposed) this.setStatus('failed')
+    }
+  }
+}

@@ -7,6 +7,7 @@
     "lint": "eslint src"
   },
   "exports": {
-    ".": "./src/types.ts"
+    ".": "./src/types.ts",
+    "./videoLinks": "./src/videoLinks.ts"
   }
 }

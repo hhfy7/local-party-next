@@ -53,13 +53,13 @@ export class RoomHelper {
 
     const nameInput = this.page.getByPlaceholder('例如: Jack')
 
-    const composer = this.page.getByRole('textbox', { name: '聊天消息' })
-    await expect(nameInput.or(composer)).toBeVisible()
+    const invite = this.page.getByRole('button', { name: '复制房间邀请链接' })
+    await expect(nameInput.or(invite)).toBeVisible()
     if (await nameInput.isVisible()) {
       await nameInput.fill(username)
       await this.page.getByRole('button', { name: '进入聚会' }).click()
     }
-    await expect(composer).toBeVisible({ timeout: 10000 })
+    await expect(invite).toBeVisible({ timeout: 10000 })
 
     // 确认已进入房间 (验证侧边栏看到房主用户 - 支持中英文用户名)
     // Mobile 端由于布局不同，可能看不到 Sidebar，所以允许跳过验证
@@ -90,7 +90,7 @@ export class RoomHelper {
   /**
    * 注入视频文件 (绕过系统弹窗)
    */
-  async injectVideoFile(filePath: string) {
+  async injectVideoFile(filePath: string, timeout = 10_000) {
     // 确保隐藏的 input 存在
     // RoomPage/VideoEmptyState.tsx 里应该有一个 hidden input
     const fileInput = this.page.locator('#hidden-file-input')
@@ -103,7 +103,9 @@ export class RoomHelper {
         video.evaluate((element: HTMLVideoElement) => element.readyState),
       )
       .toBeGreaterThanOrEqual(1)
-    await expect(this.page.getByText(/^正在验证视频 · /)).toBeHidden()
+    await expect(this.page.getByText(/^正在验证视频 · /)).toBeHidden({
+      timeout,
+    })
     const share = this.page.getByRole('button', { name: '分享当前视频给成员' })
     if (await share.isVisible()) await expect(share).toBeEnabled()
   }

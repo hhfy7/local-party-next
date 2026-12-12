@@ -1,16 +1,27 @@
 import {
   emptyMedia,
-  type FileIdentity,
+  type MediaSource,
   type PlaybackCommand,
   type RoomMedia,
 } from '@local-party/shared'
 import type { RoomState } from './RoomState'
 
-export function resetMedia(room: RoomState, file: FileIdentity | null) {
+export function resetMedia(room: RoomState, source: MediaSource | null) {
   const revision = room.media.revision + 1
+  if (source?.kind === 'online' || room.media.source?.kind === 'online') {
+    for (const user of room.users) {
+      delete user.fileName
+      delete user.fileHash
+      delete user.fileSize
+      delete user.videoDuration
+      delete user.onlinePlayback
+      delete user.followState
+    }
+  }
   room.media = emptyMedia(revision)
-  room.media.file = file
-  if (file)
+  room.media.source = source
+  delete room.stream
+  if (source)
     room.media.playback = {
       revision,
       sequence: 0,
@@ -24,7 +35,8 @@ export function resetMedia(room: RoomState, file: FileIdentity | null) {
 }
 
 export function recordPlayback(room: RoomState, command: PlaybackCommand) {
-  if (!room.media.file || command.revision !== room.media.revision) return null
+  if (!room.media.source || command.revision !== room.media.revision)
+    return null
   const duration = room.users.find(
     user => user.id === room.hostId,
   )?.videoDuration

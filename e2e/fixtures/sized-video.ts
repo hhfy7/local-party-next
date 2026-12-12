@@ -7,10 +7,10 @@ export const testVideo = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
-export async function sizedVideo(mib: number) {
+export async function sizedVideo(mib: number, extraBytes = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'local-party-video-'))
   const path = join(directory, `${mib}MiB.mp4`)
-  const size = mib * 1024 ** 2
+  const size = mib * 1024 ** 2 + extraBytes
   await copyFile(testVideo, path)
   const length = (await stat(path)).size
   const header = Buffer.alloc(8)

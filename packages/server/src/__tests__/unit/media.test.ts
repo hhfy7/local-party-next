@@ -14,7 +14,7 @@ const file = { fileName: 'film.mp4', fileSize: 10, fileHash: 'a'.repeat(64) }
 describe('房间领域状态', () => {
   it('换片增加版本，清除字幕，旧版本的播放命令不能改变新片', () => {
     const room = buildMockRoom()
-    resetMedia(room, file)
+    resetMedia(room, { kind: 'file', file })
     const revision = room.media.revision
     room.media.subtitle = { name: 'film.vtt', content: 'WEBVTT' }
     expect(
@@ -35,7 +35,10 @@ describe('房间领域状态', () => {
         timestamp: 20,
       })?.sequence,
     ).toBe(2)
-    resetMedia(room, { ...file, fileHash: 'b'.repeat(64) })
+    resetMedia(room, {
+      kind: 'file',
+      file: { ...file, fileHash: 'b'.repeat(64) },
+    })
     expect(room.media.subtitle).toBeNull()
     expect(room.media.playback).toMatchObject({
       revision: revision + 1,
@@ -57,7 +60,7 @@ describe('房间领域状态', () => {
   it('播放快照按单调时钟前进，但不超出视频长度', () => {
     const user = buildMockUser({ id: 'host', videoDuration: 15 })
     const room = buildMockRoom({ users: [user], hostId: user.id })
-    resetMedia(room, file)
+    resetMedia(room, { kind: 'file', file })
     recordPlayback(room, {
       revision: room.media.revision,
       kind: 'play',
@@ -102,7 +105,7 @@ describe('房间领域状态', () => {
 
 it.each([1, 1.25, 1.75, 2])('按基础倍速 %s 外推且缓冲不外推', rate => {
   const room = buildMockRoom()
-  resetMedia(room, file)
+  resetMedia(room, { kind: 'file', file })
   recordPlayback(room, {
     revision: room.media.revision,
     kind: 'play',

@@ -11,10 +11,21 @@ export interface User {
   fileName?: string // 文件名
   fileSize?: number
   fileHash?: string
+  onlinePlayback?: { revision: number; status: 'ready' | 'failed' }
 }
 
 export const MAX_MESSAGES = 100
 export const MAX_USERNAME_LEN = 12
+
+export function normalizeNickname(value: unknown): string {
+  return typeof value === 'string'
+    ? value
+        .trim()
+        .slice(0, MAX_USERNAME_LEN)
+        .replace(/[\uD800-\uDBFF]$/u, '')
+        .trimEnd()
+    : ''
+}
 export const MAX_CONTENT_LEN = 200
 export const ROOM_CAPACITY = 7
 export const MAX_SHARE_RECIPIENTS = 2
@@ -54,6 +65,15 @@ export function isActiveShare(message: ChatMessage) {
   )
 }
 
+export function activeShareFor(history: ChatMessage[], clientId?: string) {
+  return history.find(
+    (item): item is ShareMessage =>
+      item.type === 'share' &&
+      isActiveShare(item) &&
+      (clientId === undefined || item.recipientClientId === clientId),
+  )
+}
+
 // Keep an invitation actionable even when the room fills or clears its history.
 export function mergeChatMessage(history: ChatMessage[], message: ChatMessage) {
   const index = history.findIndex(item => item.id === message.id)
@@ -71,6 +91,55 @@ export interface FileIdentity {
   fileName: string
   fileSize: number
   fileHash: string
+}
+
+export interface VideoPart {
+  id: string
+  label: string
+  durationSeconds: number
+}
+
+export interface VideoCandidate {
+  candidateId: string
+  provider: { id: string; name: string }
+  title: string
+  partLabel: string
+  parts: VideoPart[]
+  selectedPartId: string
+}
+
+export interface StreamAddress {
+  version: number
+  url: string
+}
+
+export interface OnlineVideo {
+  kind: 'online'
+  provider: VideoCandidate['provider']
+  videoId: string
+  title: string
+  part: VideoPart
+  stream: StreamAddress
+}
+
+export type MediaSource = { kind: 'file'; file: FileIdentity } | OnlineVideo
+
+export function roomFile(media: RoomMedia) {
+  return media.source?.kind === 'file' ? media.source.file : null
+}
+
+export function sameFile(
+  a: Partial<FileIdentity> | null,
+  b: FileIdentity | null,
+) {
+  return !!a && !!b && a.fileHash === b.fileHash && a.fileSize === b.fileSize
+}
+
+export function isReady(user: User, media: RoomMedia) {
+  return media.source?.kind === 'online'
+    ? user.onlinePlayback?.revision === media.revision &&
+        user.onlinePlayback.status === 'ready'
+    : sameFile(user, roomFile(media))
 }
 
 export interface PlaybackCommand {
@@ -101,13 +170,27 @@ export interface Subtitle {
 
 export interface RoomMedia {
   revision: number
-  file: FileIdentity | null
+  source: MediaSource | null
   playback: PlaybackSnapshot | null
   subtitle: Subtitle | null
 }
 
+// Scoped to one room. A new address or title never changes the playback session.
+// An array encoding avoids separator collisions between platform-defined IDs.
+export function onlineSessionKey(media: RoomMedia) {
+  const source = media.source
+  return source?.kind === 'online'
+    ? JSON.stringify([
+        media.revision,
+        source.provider.id,
+        source.videoId,
+        source.part.id,
+      ])
+    : null
+}
+
 export function emptyMedia(revision = 0): RoomMedia {
-  return { revision, file: null, playback: null, subtitle: null }
+  return { revision, source: null, playback: null, subtitle: null }
 }
 
 // Socket 服务端事件 (Server -> Client)
@@ -161,6 +244,9 @@ export type ErrorCode =
   | 'cancelled'
   | 'timeout'
   | 'invalid_media'
+  | 'unsupported_source'
+  | 'part_missing'
+  | 'source_unavailable'
   | 'maintenance'
 
 export type Failure = { success: false; code: ErrorCode; error: string }
@@ -200,7 +286,24 @@ export interface ClientToServerEvents {
     data: { id: string; content: string },
     reply: (result: { success: boolean }) => void,
   ) => void
-  update_media: (data: { file: FileIdentity | null; duration?: number }) => void
+  update_media: (
+    data:
+      | { file: FileIdentity; duration: number }
+      | { file: null; revision: number },
+  ) => void
+  identify_video: (
+    input: string,
+    reply: (result: Reply<{ candidate: VideoCandidate }>) => void,
+  ) => void
+  select_video: (
+    data: { candidateId: string; partId: string; revision: number },
+    reply: (result: Reply) => void,
+  ) => void
+  online_ready: (data: { revision: number; duration: number | null }) => void
+  refresh_stream: (
+    data: { revision: number; version: number },
+    reply: (result: Reply<{ stream: StreamAddress }>) => void,
+  ) => void
   update_follow_state: (status: FollowState) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (
@@ -252,7 +355,7 @@ export interface TransferFileInfo {
 
 export type TransferResult =
   | { status: 'completed' | 'rejected' | 'cancelled' }
-  | { status: 'failed'; reason: string }
+  | { status: 'failed'; reason: string; details?: string }
 
 export const formatDuration = (seconds: number) => {
   const h = Math.floor(seconds / 3600)

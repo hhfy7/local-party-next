@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { FileSender } from '../FileSender'
 import { RECEIVE_WINDOW } from '../FileReceiver'
 
-function makeSender(size: number, maxMessageSize: number) {
+function makeSender(size: number, maxMessageSize: number | undefined) {
   const channel = {
     send: vi.fn(),
     bufferedAmount: 0,
@@ -81,4 +81,36 @@ it('在协商支持时用 256 KiB 减少读取和写入任务，同时保持接�
   await vi.waitFor(() => expect(sender.allQueued).toBe(true))
   expect(channel.send.mock.calls[16][0].byteLength).toBe(3)
   sender.stop()
+})
+
+it('协商值缺失时从 16 KiB 开始', async () => {
+  const { sender, channel } = makeSender(16385, undefined)
+  sender.start()
+  await vi.waitFor(() => expect(sender.allQueued).toBe(true))
+  expect(channel.send.mock.calls.map(([chunk]) => chunk.byteLength)).toEqual([
+    16384, 1,
+  ])
+})
+
+it('通道拒绝长度时从相同偏移缩小重读，最后一字节只发一次', async () => {
+  const source = Uint8Array.from({ length: 32769 }, (_, i) => i % 251)
+  const accepted: number[] = []
+  const channel = {
+    bufferedAmount: 0,
+    send(chunk: ArrayBuffer) {
+      if (chunk.byteLength > 8192) throw new TypeError('Message too large')
+      accepted.push(...new Uint8Array(chunk))
+    },
+  }
+  const failed = vi.fn()
+  const sender = new FileSender(
+    new File([source], 'video'),
+    channel as unknown as RTCDataChannel,
+    65536,
+    failed,
+  )
+  sender.start()
+  await vi.waitFor(() => expect(sender.allQueued).toBe(true))
+  expect(failed).not.toHaveBeenCalled()
+  expect(Uint8Array.from(accepted)).toEqual(source)
 })
