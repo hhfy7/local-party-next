@@ -40,7 +40,7 @@ export function StageFrame({
               <ControlIcon name="folder" /> 松开以打开文件
             </span>
             <p className="mt-2 text-sm text-white/90">
-              视频在本机打开。房主也可拖入 SRT、VTT 或 ASS 字幕。
+              视频在本机打开。房主可为本地或哔哩哔哩影片拖入字幕。
             </p>
           </div>
         </div>

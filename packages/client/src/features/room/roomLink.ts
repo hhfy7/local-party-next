@@ -1,28 +1,24 @@
-import type { RoomRef } from '@local-party/shared'
-
-export function roomQuery(sessionId: string, token?: string) {
-  const params = new URLSearchParams()
-  if (token) params.set('token', token)
-  params.set('session', sessionId)
-  return params.toString()
+// Fragments stay in the browser, outside request paths and Referer headers.
+export function invitationToken(hash: string) {
+  if (!hash.startsWith('#token=')) return
+  return new URLSearchParams(hash.slice(1)).get('token') || undefined
 }
 
-export function roomPath({ roomId, sessionId }: RoomRef) {
-  return `/room/${roomId}?${roomQuery(sessionId)}`
-}
-
-export function invitationParams(params: URLSearchParams) {
-  return {
-    sessionId: params.get('session') ?? undefined,
-    token: params.get('token') || undefined,
-  }
-}
-
-export function parseRoomLink(value: string): {
+export function roomPath({
+  roomId,
+  instanceId,
+}: {
   roomId: string
-  sessionId?: string
-  token?: string
-} | null {
+  instanceId?: string
+}) {
+  return (
+    '/room/' +
+    roomId +
+    (instanceId ? '?session=' + encodeURIComponent(instanceId) : '')
+  )
+}
+
+export function parseRoomLink(value: string) {
   const input = value.trim()
   if (/^[a-z0-9]{5}$/i.test(input)) return { roomId: input.toUpperCase() }
   try {
@@ -35,7 +31,8 @@ export function parseRoomLink(value: string): {
     if (url.origin === location.origin && !url.username && !url.password && id)
       return {
         roomId: id.toUpperCase(),
-        ...invitationParams(url.searchParams),
+        instanceId: url.searchParams.get('session') ?? undefined,
+        token: invitationToken(url.hash),
       }
   } catch {
     // Incomplete links are expected while typing.

@@ -1,4 +1,3 @@
-import { roomQuery } from './roomLink'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
@@ -6,13 +5,13 @@ import { useAppStore } from '@/stores/useAppStore'
 
 export function RoomInviteButton({ roomId }: { roomId: string }) {
   const socket = useAppStore(state => state.socket)
-  const sessionId = useAppStore(s => s.sessionId)
+  const instanceId = useAppStore(state => state.instanceId)
   const connected = useAppStore(state => state.connected)
   const [pending, setPending] = useState(false)
   const [manualLink, setManualLink] = useState<URL | null>(null)
 
   const copyInvite = async () => {
-    if (!socket) return
+    if (!socket || !instanceId) return
     setManualLink(null)
     setPending(true)
     try {
@@ -25,8 +24,10 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       }
 
       const url = new URL(window.location.href)
-      url.search = roomQuery(sessionId, reply.token)
+      url.search = new URLSearchParams({ session: instanceId }).toString()
       url.hash = ''
+      if (reply.token)
+        url.hash = new URLSearchParams({ token: reply.token }).toString()
       try {
         await navigator.clipboard.writeText(url.href)
         toast.success(
@@ -60,7 +61,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
       </button>
       {manualLink && (
         <label className="bg-panel text-body ring-line fixed top-14 right-3 z-30 mt-2 block w-64 rounded-xl p-3 text-sm shadow-lg ring-1">
-          {manualLink.searchParams.has('token')
+          {manualLink.hash
             ? '手动复制免密邀请链接（3 分钟有效）'
             : '手动复制房间链接（房间关闭前有效）'}
           <input

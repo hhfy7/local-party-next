@@ -14,7 +14,9 @@ import { ShareMarkers } from './ShareMarkers'
 export function PlayerTimeline({
   playerRef,
   mediaRef,
+  canSeek,
 }: {
+  canSeek: boolean
   playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
 }) {
@@ -60,6 +62,7 @@ export function PlayerTimeline({
   )
 
   useEffect(() => {
+    if (!canSeek) return
     const player = playerRef.current
     const slider = sliderRef.current
     const video = mediaRef.current
@@ -136,7 +139,7 @@ export function PlayerTimeline({
       { signal },
     )
     return () => listeners.abort()
-  }, [playerRef, mediaRef, seek, cancel])
+  }, [playerRef, mediaRef, seek, cancel, canSeek])
 
   const time = preview ?? clock.time
   return (
@@ -150,41 +153,57 @@ export function PlayerTimeline({
       }
     >
       <div className="player-rail">
-        <input
-          ref={sliderRef}
-          type="range"
-          aria-label="播放进度"
-          aria-valuetext={
-            formatDuration(time) + ' / ' + formatDuration(clock.duration)
-          }
-          min={0}
-          max={clock.duration}
-          step="any"
-          disabled={!clock.duration}
-          value={time}
-          onPointerDown={event => {
-            if (!event.isPrimary || event.button !== 0) return
-            event.preventDefault()
-            event.currentTarget.focus({ preventScroll: true })
-            event.currentTarget.setPointerCapture(event.pointerId)
-            pointer.current = event.pointerId
-            setPreview(position(event))
-          }}
-          onPointerMove={event => {
-            if (pointer.current === event.pointerId) setPreview(position(event))
-          }}
-          onPointerUp={event => {
-            if (pointer.current !== event.pointerId) return
-            seek(position(event))
-            cancel()
-          }}
-          onLostPointerCapture={cancel}
-          onPointerCancel={cancel}
-          onChange={event => {
-            if (pointer.current === null)
-              seek(event.currentTarget.valueAsNumber)
-          }}
-        />
+        {canSeek ? (
+          <input
+            ref={sliderRef}
+            type="range"
+            aria-label="播放进度"
+            aria-valuetext={
+              formatDuration(time) + ' / ' + formatDuration(clock.duration)
+            }
+            min={0}
+            max={clock.duration}
+            step="any"
+            disabled={!clock.duration}
+            value={time}
+            onPointerDown={event => {
+              if (!event.isPrimary || event.button !== 0) return
+              event.preventDefault()
+              event.currentTarget.focus({ preventScroll: true })
+              event.currentTarget.setPointerCapture(event.pointerId)
+              pointer.current = event.pointerId
+              setPreview(position(event))
+            }}
+            onPointerMove={event => {
+              if (pointer.current === event.pointerId)
+                setPreview(position(event))
+            }}
+            onPointerUp={event => {
+              if (pointer.current !== event.pointerId) return
+              seek(position(event))
+              cancel()
+            }}
+            onLostPointerCapture={cancel}
+            onPointerCancel={cancel}
+            onChange={event => {
+              if (pointer.current === null)
+                seek(event.currentTarget.valueAsNumber)
+            }}
+          />
+        ) : (
+          <div
+            role="progressbar"
+            aria-label="播放进度"
+            aria-valuemin={0}
+            aria-valuemax={clock.duration || undefined}
+            aria-valuenow={clock.duration ? clock.time : undefined}
+            aria-valuetext={
+              formatDuration(clock.time) +
+              ' / ' +
+              formatDuration(clock.duration)
+            }
+          />
+        )}
         <ShareMarkers duration={clock.duration} />
         {preview !== null && (
           <span className="player-scrub-time" aria-hidden="true">

@@ -1,5 +1,7 @@
+import compression from 'compression'
 import express from 'express'
 import { createServer } from 'node:http'
+import { resolve, sep } from 'node:path'
 import { Server } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -8,15 +10,57 @@ import type {
 import { registerRoomHandlers } from './socket/roomHandler'
 import { roomStore } from './state/roomStore'
 
-import { openJournal, closeJournal } from './admin/journal'
+import { openJournal, closeJournal, databasePath } from './admin/journal'
 import { adminRouter } from './admin/router'
 import { tick, shutdownRooms } from './admin/rooms'
 
-export async function createApplication(file?: string, hash?: string) {
+function serveClient(app: express.Express, dir: string) {
+  app.get('/', (_req, res) => res.redirect(301, '/local-party/'))
+  app.use('/local-party', compression())
+  app.use(
+    '/local-party/assets',
+    express.static(resolve(dir, 'assets'), { immutable: true, maxAge: '1y' }),
+  )
+  app.use('/local-party', (_req, res, next) => {
+    res.set('Cache-Control', 'no-cache')
+    next()
+  })
+  app.use('/local-party', express.static(dir))
+  app.get(['/local-party/room/:roomId', '/local-party/admin'], (_req, res) =>
+    res.sendFile(resolve(dir, 'index.html')),
+  )
+}
+
+export async function createPartyServer(
+  clientDir?: string,
+  file = databasePath(),
+  hash?: string,
+) {
+  if (
+    clientDir &&
+    file !== ':memory:' &&
+    resolve(file).startsWith(resolve(clientDir) + sep)
+  )
+    throw Error('数据库必须存放在前端静态目录以外')
   await openJournal(file)
   roomStore.setDraining(false)
   const app = express()
-  app.get('/', (_req, res) => res.type('text').send('Local Party Server'))
+  app.disable('x-powered-by')
+  if (clientDir) serveClient(app, clientDir)
+  else app.get('/', (_req, res) => res.type('text').send('Local Party Server'))
+
+  app.use(['/health', '/maintenance'], (req, res, next) => {
+    // Only the container itself can inspect room counts or control draining.
+    if (
+      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
+        req.socket.remoteAddress ?? '',
+      )
+    ) {
+      res.sendStatus(403)
+      return
+    }
+    next()
+  })
   app.get('/health', (_req, res) =>
     res.json({
       ready: true,
@@ -25,35 +69,28 @@ export async function createApplication(file?: string, hash?: string) {
     }),
   )
   for (const action of ['drain', 'resume'] as const) {
-    app.post('/maintenance/' + action, (req, res) => {
-      // Deployment control is available only to the backend container itself.
-      if (
-        !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
-          req.socket.remoteAddress ?? '',
-        )
-      ) {
-        res.sendStatus(403)
-        return
-      }
+    app.post('/maintenance/' + action, (_req, res) => {
       roomStore.setDraining(action === 'drain')
       res.json({ activeRooms: roomStore.activeRoomCount() })
     })
   }
 
   const httpServer = createServer(app)
-  const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer)
+  const io = new Server<ClientToServerEvents, ServerToClientEvents>(
+    httpServer,
+    {
+      serveClient: false,
+    },
+  )
   io.on('connection', socket => registerRoomHandlers(io, socket))
 
   app.use('/api/admin', adminRouter(io, hash))
   const timer = setInterval(tick, 1000)
-  return {
-    app,
-    httpServer,
-    async close() {
-      clearInterval(timer)
-      await shutdownRooms(io)
-      await new Promise<void>(resolve => io.close(() => resolve()))
-      await closeJournal()
-    },
+  async function close() {
+    clearInterval(timer)
+    await shutdownRooms(io)
+    await io.close()
+    await closeJournal()
   }
+  return { httpServer, close }
 }

@@ -1,11 +1,22 @@
 import { report } from '@/features/room/diagnostics'
 import type { StreamStatus } from './playback/StreamRecovery'
-import { useState, useCallback, memo, type Ref } from 'react'
+import {
+  lazy,
+  Suspense,
+  useRef,
+  useState,
+  useCallback,
+  memo,
+  type Ref,
+} from 'react'
 import type { Subtitle, FollowState } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
 import { VideoEmptyState } from '@/features/player/VideoEmptyState'
 
+const YouTubePlayer = lazy(() => import('./youtube/YouTubePlayer'))
+
 interface VideoStageProps {
+  youtubeId?: string
   videoUrl: string | null
   onlineKey: string | null
   streamStatus: StreamStatus
@@ -28,6 +39,7 @@ interface VideoStageProps {
 
 export const VideoStage = memo(function VideoStage({
   videoUrl,
+  youtubeId,
   onlineKey,
   streamStatus,
   retryStream,
@@ -46,6 +58,7 @@ export const VideoStage = memo(function VideoStage({
   subtitle,
   ref,
 }: VideoStageProps) {
+  const consent = useRef(false)
   const showVideo = videoUrl && !requiredVideo
 
   const [mediaError, setMediaError] = useState<{
@@ -78,28 +91,25 @@ export const VideoStage = memo(function VideoStage({
     [videoUrl, isReading],
   )
 
+  if (youtubeId && onlineKey)
+    return (
+      <div className="youtube-stage">
+        <Suspense fallback={<p role="status">正在加载 YouTube…</p>}>
+          <YouTubePlayer
+            key={onlineKey}
+            sessionKey={onlineKey}
+            videoId={youtubeId}
+            consent={consent}
+          />
+        </Suspense>
+      </div>
+    )
+
   return (
     <div
       className={`video-stage relative ${showVideo ? 'video-stage-active bg-black' : ''}`}
     >
       <div className="relative flex h-full w-full items-center justify-center">
-        {/* --- 掉队提示按钮 (仅在手动暂停掉队时显示) --- */}
-        {(followState === 'local' || followState === 'blocked') &&
-          showVideo &&
-          !streamStatus && (
-            <button
-              onClick={triggerResync}
-              className="border-line bg-attention-soft text-attention hover:bg-attention-soft absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold shadow-sm transition-colors md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
-            >
-              <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
-                <span className="bg-attention relative inline-flex h-1.5 w-1.5 rounded-full md:h-2 md:w-2"></span>
-              </span>
-              {followState === 'blocked'
-                ? '点击播放并追赶'
-                : '本地观看 · 追赶房主'}
-            </button>
-          )}
-
         {showVideo &&
           !streamStatus &&
           (followState === 'waiting' || followState === 'offline') && (
@@ -168,6 +178,7 @@ export const VideoStage = memo(function VideoStage({
               subtitle={subtitle}
               onError={onlineKey === null ? handleVideoError : undefined}
               followState={followState}
+              triggerResync={triggerResync}
             />
           </div>
         )}

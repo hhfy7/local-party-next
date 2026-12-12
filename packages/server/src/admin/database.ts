@@ -146,8 +146,8 @@ export function database(file: string) {
       (SELECT group_concat(DISTINCT kind) FROM events WHERE sessionId=s.sessionId AND kind IN (${problems.map(() => '?').join(',')})) issues,
       (SELECT group_concat(DISTINCT source) FROM events WHERE sessionId=s.sessionId AND kind='media') sources,
       (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='media') selections,
-      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source='bilibili' AND outcome='started') loadFailures,
-      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source='bilibili' AND outcome='recovered') loadRecovered,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source IN ('bilibili','youtube') AND outcome='started') loadFailures,
+      (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='playError' AND source IN ('bilibili','youtube') AND outcome='recovered') loadRecovered,
       (SELECT count(*) FROM events WHERE sessionId=s.sessionId AND kind='sourceFailed') sourceFailures,
       (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId) total,
       (SELECT count(*) FROM tasks WHERE sessionId=s.sessionId AND status='completed') completed
@@ -245,6 +245,7 @@ export function database(file: string) {
             r.tasks,
             'pending',
           )
+          return undefined
         })
       case 'history':
         return history(request.filters)

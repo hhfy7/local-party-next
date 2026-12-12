@@ -24,22 +24,6 @@ const primary =
 const secondary =
   'min-h-11 rounded-xl border border-line px-4 font-semibold text-body transition-colors hover:bg-page'
 
-export function ErrorScreen({
-  message,
-  onBack,
-}: {
-  message: string
-  onBack: () => void
-}) {
-  return (
-    <Screen title="无法进入房间" detail={message}>
-      <button type="button" onClick={onBack} className={primary}>
-        返回首页
-      </button>
-    </Screen>
-  )
-}
-
 export function RoomNotFoundScreen({
   roomId,
   onCreateNew,

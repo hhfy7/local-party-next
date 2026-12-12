@@ -35,7 +35,11 @@ export function livePlayback(
   const duration =
     measured || (online ? source.part.durationSeconds : undefined)
   return {
-    source: online ? 'bilibili' : 'file',
+    source: online
+      ? source.player === 'youtube'
+        ? 'youtube'
+        : 'bilibili'
+      : 'file',
     part,
     duration,
     estimated: !measured && !!duration,

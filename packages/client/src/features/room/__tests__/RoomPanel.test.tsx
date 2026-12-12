@@ -1,0 +1,294 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import toast from 'react-hot-toast'
+import { emptyMedia, type ChatMessage, type User } from '@local-party/shared'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
+import { RoomPanel } from '../RoomPanel'
+
+const me: User = {
+  id: 'self',
+  roomId: 'room',
+  username: '放映员',
+  clientId: 'stable',
+}
+const guest: User = {
+  id: 'guest',
+  roomId: 'room',
+  username: '来宾',
+  clientId: 'other',
+}
+const message: ChatMessage = {
+  type: 'text',
+  id: 'one',
+  username: '旧昵称',
+  memberId: 'stable',
+  timestamp: 1000,
+  content: '上一条',
+}
+const socket = {
+  id: me.id,
+  connected: true,
+  timeout: vi.fn().mockReturnThis(),
+  emit: vi.fn(),
+  emitWithAck: vi.fn(),
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  socket.connected = true
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false
+    },
+  })
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  useAppStore.setState({
+    socket: socket as unknown as AppState['socket'],
+    currentUser: me,
+    hostId: me.id,
+    users: [me, guest],
+    connected: true,
+    messages: [message],
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+})
+
+function panel() {
+  const onTabChange = vi.fn()
+  const view = render(<RoomPanel open tab="chat" onTabChange={onTabChange} />)
+  const draft = screen.getByRole('textbox', { name: '聊天消息' })
+  const send = screen.getByRole('button', { name: '发送消息' })
+  const write = (value: string) =>
+    fireEvent.change(draft, { target: { value } })
+  return { draft, send, write, onTabChange, rerender: view.rerender }
+}
+
+it('重连和切换面板后保留草稿和已有消息，按稳定身份辨认自己的旧昵称', () => {
+  const { draft, send, write, onTabChange, rerender } = panel()
+  const old = screen.getByText('上一条')
+  expect(old.closest('[data-own]')).toHaveAttribute('data-own', 'true')
+  write('未发出的草稿')
+  fireEvent.click(screen.getByRole('button', { name: '成员 · 2' }))
+  expect(onTabChange).toHaveBeenCalledWith('users')
+  rerender(<RoomPanel tab="users" open={false} onTabChange={onTabChange} />)
+  act(() => useAppStore.setState({ connected: false }))
+  expect(send).toBeDisabled()
+  act(() =>
+    useAppStore.setState({
+      connected: true,
+      currentUser: { ...me, id: 'old' },
+    }),
+  )
+  expect(send).toBeDisabled()
+  act(() =>
+    useAppStore.setState({
+      currentUser: me,
+      messages: [
+        message,
+        {
+          ...message,
+          id: 'other',
+          memberId: guest.clientId,
+          username: '来宾曾用名',
+          content: '下一条',
+        },
+      ],
+    }),
+  )
+  expect(screen.getByRole('button', { name: /聊天.*新消息/ })).toBeEnabled()
+  expect(screen.getByText('来宾曾用名')).toBeVisible()
+  expect(screen.getByText('上一条')).toBe(old)
+  expect(screen.getByRole('textbox', { name: '聊天消息' })).toBe(draft)
+  expect(draft).toHaveValue('未发出的草稿')
+  expect(send).toBeEnabled()
+})
+
+it('确认丢失保留草稿，原文重试使用相同 ID，成功后只清除已发内容', async () => {
+  const { draft, send, write } = panel()
+  socket.emitWithAck
+    .mockRejectedValueOnce(new Error('失联'))
+    .mockResolvedValueOnce({ success: true })
+  write('你好')
+  fireEvent.click(send)
+  expect(await screen.findByRole('alert')).toHaveTextContent('草稿已保留')
+  expect(draft).toHaveValue('你好')
+  fireEvent.click(send)
+  await waitFor(() => expect(draft).toHaveValue(''))
+  expect(socket.emitWithAck.mock.calls[0]).toEqual([
+    'send_message',
+    { id: expect.stringMatching(/^[a-f0-9]{32}$/), content: '你好' },
+  ])
+  expect(socket.emitWithAck.mock.calls[1]).toEqual(
+    socket.emitWithAck.mock.calls[0],
+  )
+})
+
+it('拼音组合与等待回执期间不重复提交，回执不会清空下一条草稿', async () => {
+  const { draft, send, write } = panel()
+  const form = draft.closest('form')
+  if (!form) throw new Error('缺少输入表单')
+  write('    ')
+  expect(send).toBeDisabled()
+  fireEvent.compositionStart(draft)
+  write('你好')
+  expect(fireEvent.keyDown(draft, { key: 'Enter' })).toBe(false)
+  fireEvent.submit(form)
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+  fireEvent.compositionEnd(draft)
+  let complete: (result: { success: boolean }) => void = () => {}
+  socket.emitWithAck.mockReturnValueOnce(
+    new Promise(resolve => {
+      complete = resolve
+    }),
+  )
+  fireEvent.click(send)
+  fireEvent.submit(form)
+  expect(socket.emitWithAck).toHaveBeenCalledOnce()
+  expect(send).toBeDisabled()
+  write('下一句')
+  await act(async () => complete({ success: true }))
+  expect(send).toBeEnabled()
+  expect(draft).toHaveValue('下一句')
+})
+
+it('向上翻阅时新消息不强制滚到底部，重新接近底部后继续跟随', () => {
+  panel()
+  const log = screen.getByRole('log')
+  Object.defineProperties(log, {
+    clientHeight: { value: 100 },
+    scrollHeight: { value: 500 },
+  })
+  log.scrollTop = 50
+  fireEvent.scroll(log)
+  act(() =>
+    useAppStore.setState({
+      messages: [
+        message,
+        {
+          type: 'system',
+          kind: 'host',
+          id: 'sys',
+          timestamp: 2000,
+          content: '房主变更',
+        },
+      ],
+    }),
+  )
+  expect(log.scrollTop).toBe(50)
+  log.scrollTop = 380
+  fireEvent.scroll(log)
+  act(() => useAppStore.setState({ messages: [message] }))
+  expect(log.scrollTop).toBe(500)
+})
+
+it('P1-08 成员临时暂停仍可播放，出错后撤销可播，未匹配独立显示', () => {
+  const file = { fileName: 'video', fileHash: 'hash', fileSize: 123 }
+  const host = { ...me, matchedRevision: 1, playbackStatus: 'ready' as const }
+  const peer: User = {
+    ...guest,
+    matchedRevision: 1,
+    playbackStatus: 'ready',
+    followState: 'paused',
+  }
+  useAppStore.setState({
+    media: { ...emptyMedia(1), source: { kind: 'file', file } },
+    users: [host, peer],
+  })
+  panel()
+  const list = within(screen.getByRole('group', { name: '房间成员' }))
+  expect(list.getByText('2/2 可播放')).toBeVisible()
+  expect(list.getByText('临时暂停')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      users: [host, { ...peer, playbackStatus: 'failed' }],
+    }),
+  )
+  expect(list.getByText('1/2 可播放')).toBeVisible()
+  expect(list.getByText('加载异常')).toBeVisible()
+  act(() => useAppStore.setState({ users: [host, guest] }))
+  expect(list.getByText('需要同一文件')).toBeVisible()
+})
+
+it('清聊仅由房主确认发出，等待房间广播才清空历史并保留草稿', () => {
+  const { write, draft } = panel()
+  write('草稿')
+  fireEvent.click(screen.getByRole('button', { name: '清空聊天记录' }))
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(socket.emit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '清空聊天记录' }))
+  fireEvent.click(screen.getByRole('button', { name: '清空' }))
+  expect(socket.emit).toHaveBeenCalledWith('clear_chat_history')
+  expect(screen.getByText('上一条')).toBeVisible()
+  act(() => useAppStore.setState({ messages: [] }))
+  expect(screen.getByText(/暂无消息/)).toBeVisible()
+  expect(draft).toHaveValue('草稿')
+  act(() => useAppStore.setState({ messages: [message], hostId: guest.id }))
+  expect(screen.queryByRole('button', { name: '清空聊天记录' })).toBeNull()
+})
+
+it('移除只针对当前目标，必须确认，拒绝时仍保留成员', async () => {
+  socket.emitWithAck.mockResolvedValueOnce({
+    success: false,
+    error: '权限不足',
+  })
+  panel()
+  const kick = screen.getByRole('button', { name: '移除成员 来宾' })
+  fireEvent.click(kick)
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+  fireEvent.click(kick)
+  fireEvent.click(screen.getByRole('button', { name: '确认移除' }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('权限不足'))
+  expect(socket.emitWithAck).toHaveBeenCalledWith('kick_user', {
+    targetUserId: guest.id,
+  })
+  expect(screen.getByRole('article', { name: guest.username })).toBeVisible()
+})
+
+it('改名校验、连接中断、服务端拒绝与重试都不提前改写身份', async () => {
+  panel()
+  fireEvent.click(screen.getByRole('button', { name: '修改昵称' }))
+  const input = screen.getByLabelText('昵称')
+  const save = screen.getByRole('button', { name: '保存昵称' })
+  fireEvent.change(input, { target: { value: '  ' } })
+  fireEvent.click(save)
+  expect(screen.getByRole('alert')).toHaveTextContent('请输入昵称')
+  socket.connected = false
+  fireEvent.change(input, { target: { value: '  新昵称  ' } })
+  fireEvent.click(save)
+  expect(screen.getByRole('alert')).toHaveTextContent('连接已断开')
+  socket.connected = true
+  socket.emitWithAck
+    .mockResolvedValueOnce({ success: false, error: '拒绝修改' })
+    .mockResolvedValueOnce({ success: true })
+  fireEvent.click(save)
+  expect(await screen.findByRole('alert')).toHaveTextContent('拒绝修改')
+  fireEvent.click(save)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(socket.emitWithAck).toHaveBeenLastCalledWith(
+    'update_nickname',
+    '新昵称',
+  )
+  expect(useAppStore.getState().currentUser?.username).toBe('放映员')
+})

@@ -3,7 +3,7 @@ import {
   MAX_PARALLEL_TRANSFERS,
   MAX_SHARE_RECIPIENTS,
   activeShareFor,
-  sameFile,
+  isMatched,
   type FileIdentity,
   type User,
 } from '@local-party/shared'
@@ -23,7 +23,8 @@ export function SharePicker({
   onShare: (targets: string[]) => void
   onCancel: () => void
 }) {
-  const matched = (u: User) => sameFile(u, file)
+  const media = useAppStore(s => s.media)
+  const matched = (u: User) => isMatched(u, media)
   const messages = useAppStore(s => s.messages)
   const busy = (user: User) => !!activeShareFor(messages, user.clientId)
   const [selected, setSelected] = useState<string[]>(() =>

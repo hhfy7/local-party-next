@@ -1,10 +1,10 @@
 import { screening } from '../../admin/screening'
 import {
   failureKinds,
-  isReady,
   transferSteps,
   MAX_TRANSFER_BYTES,
   roomFile,
+  isMatched,
   MAX_SHARE_RECIPIENTS,
   type User,
 } from '@local-party/shared'
@@ -17,6 +17,7 @@ import type {
 import { roomStore } from '../../state/roomStore'
 import {
   activeTransfers,
+  inviteTransfer,
   finishTransfer,
   promoteTransfers,
   enqueueTransfer,
@@ -132,7 +133,7 @@ export const registerP2PHandlers = (
           code: 'busy',
           error: '该成员已有文件分享',
         })
-      if (isReady(receiver, room.media))
+      if (isMatched(receiver, room.media))
         return reply({
           success: false,
           code: 'invalid_media',
@@ -143,7 +144,7 @@ export const registerP2PHandlers = (
     const position = snapshotMedia(room).playback?.timestamp ?? 0
     for (const { id, receiver } of batch) {
       screening(room).transfers.invite(id, host, receiver, file.size)
-      activeTransfers.set(id, {
+      inviteTransfer(io, {
         roomId: room.id,
         revision,
         id,
@@ -157,13 +158,23 @@ export const registerP2PHandlers = (
         sender: host.username,
         recipient: receiver.username,
         recipientClientId: receiver.clientId,
-        content: file.name,
+        content: published.fileName,
         size: file.size,
         revision,
         position,
         state: { status: 'offered' },
       })
-      io.to(receiver.id).emit('receive_transfer_offer', id, file, revision)
+      io.to(receiver.id).emit(
+        'receive_transfer_offer',
+        id,
+        {
+          name: published.fileName,
+          type: file.type,
+          size: published.fileSize,
+          sha256: published.fileHash,
+        },
+        revision,
+      )
     }
     reply({ success: true })
   })
@@ -176,6 +187,9 @@ export const registerP2PHandlers = (
       session.transfer.phase !== 'invited'
     )
       return
+    const receiver = session.room.users.find(user => user.id === socket.id)
+    if (!receiver || isMatched(receiver, session.room.media))
+      return finishTransfer(io, session.transfer, { status: 'cancelled' })
     enqueueTransfer(io, session.transfer)
     io.to(session.peerId).emit('transfer_queued', id)
     socket.emit('transfer_queued', id)

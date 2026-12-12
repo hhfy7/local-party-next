@@ -5,12 +5,16 @@ import { BackIcon, EyeIcon, EyeOffIcon, RejoinIcon } from '@/components/icons'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Brand, Button, fieldClass } from '@/components/ui/CinemaUI'
 import { useAppStore } from '@/stores/useAppStore'
-import { clearLastRoom, getLastRoom, getNickname } from '@/utils/storage'
+import {
+  clearLastRoom,
+  getLastRoom,
+  getNickname,
+  getRoomSession,
+} from '@/utils/storage'
 import { RoomAppearance } from './RoomAppearance'
 import { useScene } from './screeningScenes'
 import { DiagnosticNotice } from './DiagnosticNotice'
 import { parseRoomLink, roomPath } from './roomLink'
-import { requestRoom } from './roomRequests'
 
 interface Invitation {
   roomId: string
@@ -22,6 +26,7 @@ interface Invitation {
 
 export function RoomEntry({ invitation }: { invitation?: Invitation }) {
   const navigate = useNavigate()
+  const requestRoom = useAppStore(s => s.requestRoom)
   const connected = useAppStore(s => s.connected)
   const scene = useScene(s => s.scene)
   const [creating, setCreating] = useState(!invitation)
@@ -86,7 +91,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
             input: {
               username,
               roomId: target.roomId,
-              sessionId: target.sessionId,
+              instanceId: target.instanceId,
               token: token ? target.token : undefined,
               password: token ? undefined : password,
             },
@@ -294,17 +299,24 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() => navigate(roomPath(last))}
+                  onClick={() =>
+                    navigate(
+                      roomPath({
+                        roomId: last,
+                        instanceId: getRoomSession(last)?.instanceId,
+                      }),
+                    )
+                  }
                 >
                   <RejoinIcon className="h-4 w-4" />
-                  回到房间 <strong>{last.roomId}</strong>
+                  回到房间 <strong>{last}</strong>
                 </button>
                 <button
                   type="button"
                   aria-label="移除上次房间记录"
                   title="移除本地记录"
                   onClick={() => {
-                    clearLastRoom(last.sessionId)
+                    clearLastRoom()
                     setLast(getLastRoom())
                   }}
                 >

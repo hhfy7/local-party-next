@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FileIdentity } from '@local-party/shared'
+import { useAppStore } from '@/stores/useAppStore'
+import {
+  beginReplacement,
+  publicationIntent,
+  type Publication,
+} from './localMedia'
+import { sameFile, roomFile, type FileIdentity } from '@local-party/shared'
 import { readVideoIdentity } from '@/features/player/videoIdentity'
 import {
   clearVideoHandle,
@@ -8,7 +14,10 @@ import {
 } from '@/utils/storage'
 import toast from 'react-hot-toast'
 import { showSaveFilePicker } from '@/utils/fileHelpers'
-import { MEMORY_TRANSFER_LIMIT } from '@/features/transfer/FileReceiver'
+import {
+  MEMORY_TRANSFER_LIMIT,
+  type ReceivedVideo,
+} from '@/features/transfer/FileReceiver'
 
 export const VIDEO_EXTENSIONS = [
   '.mp4',
@@ -25,19 +34,24 @@ interface Source {
   file: File
   url: string
   received: boolean
+  publication: Publication
   verification:
     | { status: 'reading' }
     | { status: 'failed' }
     | { status: 'ready'; identity: FileIdentity }
 }
 
-function retire(resource: {
+interface Resource {
+  file: File
+  receivedIdentity?: FileIdentity
   url: string
   controller: AbortController
   release?: () => Promise<void>
   saves: number
   retired: boolean
-}) {
+}
+
+function retire(resource: Resource) {
   if (resource.retired) return
   resource.retired = true
   resource.controller.abort()
@@ -45,21 +59,15 @@ function retire(resource: {
   if (!resource.saves) void resource.release?.()
 }
 
-export function useFileHandler(sessionId?: string) {
+export function useFileHandler(instanceId?: string) {
   const [source, setSource] = useState<Source | null>(null)
   const [verifiedBytes, setVerifiedBytes] = useState(0)
   const [cachedFileHandle, setCachedFileHandle] =
     useState<FileSystemFileHandle | null>(null)
-  const resource = useRef<{
-    file: File
-    url: string
-    controller: AbortController
-    release?: () => Promise<void>
-    saves: number
-    retired: boolean
-  } | null>(null)
+  const resource = useRef<Resource | null>(null)
   const mounted = useRef(false)
   const intent = useRef(0)
+  const inputSelection = useRef<{ publication: Publication } | null>(null)
   const generation = useRef(0)
   const getGeneration = useCallback(() => generation.current, [])
   const invalidateSource = useCallback(() => {
@@ -72,7 +80,6 @@ export function useFileHandler(sessionId?: string) {
     return () => {
       mounted.current = false
       invalidateSource()
-      resource.current?.controller.abort()
       if (resource.current) retire(resource.current)
       resource.current = null
     }
@@ -80,37 +87,32 @@ export function useFileHandler(sessionId?: string) {
 
   useEffect(() => {
     let active = true
-    if (sessionId)
-      void getVideoHandle(sessionId).then(handle => {
+    if (instanceId)
+      void getVideoHandle(instanceId).then(handle => {
         if (active && !resource.current) setCachedFileHandle(handle)
       })
     return () => {
       active = false
     }
-  }, [sessionId])
+  }, [instanceId])
 
   const load = useCallback(
-    async (
-      file: File,
-      received: boolean,
-      knownIdentity?: FileIdentity,
-      release?: () => Promise<void>,
-    ) => {
+    async (file: File, selection: Publication, received?: ReceivedVideo) => {
       if (!mounted.current || !file.size) {
-        void release?.()
+        void received?.release()
         if (!file.size) toast.error('请选择非空视频文件')
         return false
       }
       generation.current++
       const previous = resource.current
-      previous?.controller.abort()
       const controller = new AbortController()
       const url = URL.createObjectURL(file)
       resource.current = {
         file,
         url,
         controller,
-        release,
+        receivedIdentity: received?.identity,
+        release: received?.release,
         saves: 0,
         retired: false,
       }
@@ -119,13 +121,14 @@ export function useFileHandler(sessionId?: string) {
       const preview: Source = {
         file,
         url,
-        received,
+        received: !!received,
+        publication: beginReplacement(selection, !!previous),
         verification: { status: 'reading' },
       }
       setSource(preview)
       try {
         const identity =
-          knownIdentity ??
+          received?.identity ??
           (await readVideoIdentity(file, controller.signal, bytes => {
             if (!controller.signal.aborted) setVerifiedBytes(bytes)
           }))
@@ -146,26 +149,32 @@ export function useFileHandler(sessionId?: string) {
   const setVideoFile = useCallback(
     async (
       file: File,
-      received = false,
-      identity?: FileIdentity,
-      release?: () => Promise<void>,
+      selection = publicationIntent(useAppStore.getState()),
+      received?: ReceivedVideo,
     ) => {
       intent.current++
-      const result = load(file, received, identity, release)
+      const result = load(file, selection, received)
       if (mounted.current && file.size) {
         setCachedFileHandle(null)
-        if (sessionId)
-          void clearVideoHandle(sessionId).catch(() =>
+        if (instanceId)
+          void clearVideoHandle(instanceId).catch(() =>
             toast.error('无法更新上次的文件记录'),
           )
       }
       await result
     },
-    [sessionId, load],
+    [instanceId, load],
+  )
+
+  const receiveFile = useCallback(
+    (received: ReceivedVideo) => setVideoFile(received.file, null, received),
+    [setVideoFile],
   )
 
   const pickFile = useCallback(async () => {
+    const publication = publicationIntent(useAppStore.getState())
     if (!('showOpenFilePicker' in window)) {
+      inputSelection.current = { publication }
       document.getElementById('hidden-file-input')?.click()
       return
     }
@@ -179,11 +188,11 @@ export function useFileHandler(sessionId?: string) {
       })
       const file = await handle.getFile()
       if (!mounted.current || selection !== intent.current) return
-      const result = load(file, false)
+      const result = load(file, publication)
       if (file.size) {
         setCachedFileHandle(handle)
-        if (sessionId)
-          await saveVideoHandle(sessionId, handle).catch(() =>
+        if (instanceId)
+          await saveVideoHandle(instanceId, handle).catch(() =>
             toast.error('文件已打开，但无法记住本次选择'),
           )
       }
@@ -192,10 +201,11 @@ export function useFileHandler(sessionId?: string) {
       if (!(error instanceof Error && error.name === 'AbortError'))
         toast.error('无法打开所选文件')
     }
-  }, [sessionId, load])
+  }, [instanceId, load])
 
   const restoreCachedVideo = useCallback(async () => {
     if (!cachedFileHandle) return
+    const publication = publicationIntent(useAppStore.getState())
     const selection = ++intent.current
     try {
       const options = { mode: 'read' as const }
@@ -205,19 +215,24 @@ export function useFileHandler(sessionId?: string) {
       )
         throw new Error('Permission denied')
       const file = await cachedFileHandle.getFile()
-      if (selection === intent.current) await load(file, false)
+      if (selection === intent.current) await load(file, publication)
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
       if (selection !== intent.current || !mounted.current) return
       toast.error('无法访问上次的文件，可能已被移动或删除。')
-      if (sessionId) void clearVideoHandle(sessionId).catch(() => {})
+      if (instanceId)
+        void clearVideoHandle(instanceId).catch(() =>
+          toast.error('无法更新上次的文件记录'),
+        )
       setCachedFileHandle(null)
     }
-  }, [cachedFileHandle, load, sessionId])
+  }, [cachedFileHandle, load, instanceId])
 
   const handleInputSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0]
-    if (file) void setVideoFile(file)
+    const selection = inputSelection.current
+    inputSelection.current = null
+    if (file) void setVideoFile(file, selection?.publication)
     event.currentTarget.value = ''
   }
 
@@ -228,6 +243,25 @@ export function useFileHandler(sessionId?: string) {
     setSource(null)
     setVerifiedBytes(0)
   }, [invalidateSource])
+  useEffect(
+    () =>
+      useAppStore.subscribe((state, previous) => {
+        if (
+          state.media.revision === previous.media.revision &&
+          state.instanceId === previous.instanceId
+        )
+          return
+        const received = resource.current?.receivedIdentity
+        if (
+          state.instanceId !== previous.instanceId ||
+          state.media.source?.kind === 'online' ||
+          (received && !sameFile(received, roomFile(state.media)))
+        )
+          cancelVerification()
+      }),
+    [cancelVerification],
+  )
+
   const saveFile = useCallback(async (file: File) => {
     const current = resource.current
     if (!current || current.file !== file) return
@@ -253,6 +287,7 @@ export function useFileHandler(sessionId?: string) {
     cancelVerification,
     verifiedBytes,
     saveFile,
+    publication: source?.publication ?? null,
     videoUrl: source?.url ?? null,
     cachedFileHandle,
     fileObject: source?.file ?? null,
@@ -266,6 +301,7 @@ export function useFileHandler(sessionId?: string) {
     pickFile,
     restoreCachedVideo,
     handleInputSelect,
+    receiveFile,
     setVideoFile,
   }
 }

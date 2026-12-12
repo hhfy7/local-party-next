@@ -1,6 +1,37 @@
 import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 
+test('移除后同一网络的新成员暂时受限，其他已有成员仍可恢复', async ({
+  browser,
+  page,
+}) => {
+  const removed = await browser.newPage()
+  const returning = await browser.newPage()
+  const newcomer = await browser.newPage()
+  try {
+    const { url } = await new RoomHelper(page).createRoom('房主用户')
+    await new RoomHelper(returning).joinRoom(url, '保留成员')
+    await new RoomHelper(removed).joinRoom(url, '被移除成员')
+    await page.getByRole('button', { name: '移除成员 被移除成员' }).click()
+    await page.getByRole('button', { name: '确认移除' }).click()
+    await expect(removed.getByText(/已被房主移出/)).toBeVisible()
+    await newcomer.goto(url)
+    await newcomer.getByLabel('你的昵称').fill('同网新人')
+    await newcomer.getByRole('button', { name: '进入房间' }).click()
+    await expect(newcomer.getByRole('alert')).toContainText(
+      /请等待 \d+ 分钟后重试/,
+    )
+    await returning.reload()
+    await expect(
+      returning.getByRole('article', { name: '保留成员' }),
+    ).toBeVisible()
+    await expect(page.getByRole('article')).toHaveCount(2)
+    await expect(page.getByRole('article', { name: '同网新人' })).toHaveCount(0)
+  } finally {
+    await Promise.all([removed.close(), returning.close(), newcomer.close()])
+  }
+})
+
 for (const scenario of [
   { name: '桌面', viewport: { width: 1280, height: 800 }, touch: false },
   { name: '手机', viewport: { width: 375, height: 667 }, touch: true },
@@ -19,7 +50,7 @@ for (const scenario of [
       const { url } = await helper.createRoom('HostUser')
       await new RoomHelper(guest).joinRoom(url, 'GuestUser', true)
       if (scenario.viewport.width < 768)
-        await host.getByRole('button', { name: '成员', exact: true }).click()
+        await host.getByRole('button', { name: /^成员 · \d+$/ }).click()
       const kick = host.getByRole('button', { name: '移除成员 GuestUser' })
       await expect(kick).toBeInViewport()
       await (scenario.touch ? kick.tap() : kick.click())

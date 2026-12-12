@@ -1,6 +1,18 @@
-import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
+import {
+  memo,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ContextType,
+} from 'react'
+import { useStore } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
-import { formatDuration, type ShareMessage } from '@local-party/shared'
+import {
+  formatDuration,
+  isActiveShare,
+  type ShareMessage,
+} from '@local-party/shared'
 import { ShareContext } from '@/features/transfer/shareContext'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -10,6 +22,17 @@ export const ShareMarkers = memo(function ShareMarkers({
   duration: number
 }) {
   const context = useContext(ShareContext)
+  if (!context?.matchesVideo || duration <= 0) return null
+  return <ShareRail duration={duration} context={context} />
+})
+
+function ShareRail({
+  duration,
+  context,
+}: {
+  duration: number
+  context: NonNullable<ContextType<typeof ShareContext>>
+}) {
   const shares = useAppStore(
     useShallow(s =>
       s.messages.filter(
@@ -18,12 +41,16 @@ export const ShareMarkers = memo(function ShareMarkers({
       ),
     ),
   )
-  const member = useAppStore(s => s.currentUser?.clientId)
+  const invite = useStore(
+    context.p2p.viewStore,
+    s =>
+      s.views.find(
+        item => item.direction === 'receive' && item.phase === 'invited',
+      )?.id,
+  )
   const rail = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
-  const visible = Boolean(
-    context?.matchesVideo && duration > 0 && shares.length,
-  )
+  const visible = shares.length > 0
   useLayoutEffect(() => {
     const el = rail.current
     if (!el) return
@@ -33,8 +60,7 @@ export const ShareMarkers = memo(function ShareMarkers({
     observer.observe(el)
     return () => observer.disconnect()
   }, [visible])
-  if (!visible || !context) return null
-  // Invitations sent together occupy a single target. Prefer the viewer's own card.
+  if (!visible) return null
   const groups: { x: number; cards: ShareMessage[] }[] = []
   for (const card of [...shares].sort((a, b) => a.position - b.position)) {
     const x = Math.max(
@@ -49,11 +75,23 @@ export const ShareMarkers = memo(function ShareMarkers({
     <div className="share-markers" ref={rail}>
       {width > 0 &&
         groups.map(({ x, cards }) => {
+          // Timeline order groups nearby markers, but chat order breaks ties,
+          // including repeats sent in the same millisecond.
+          const newest = cards.sort(
+            (a, b) => shares.indexOf(b) - shares.indexOf(a),
+          )
           const card =
-            cards.find(item => item.recipientClientId === member) ?? cards[0]
+            newest.find(
+              item =>
+                item.transferId === invite && item.state.status === 'offered',
+            ) ??
+            newest.find(isActiveShare) ??
+            newest[0]
           const label =
             formatDuration(card.position) +
-            ' · 查看分享：' +
+            ' · 查看分享 · ' +
+            card.recipient +
+            ' · ' +
             card.content +
             (cards.length > 1 ? '（' + cards.length + '笔）' : '')
           return (
@@ -63,6 +101,7 @@ export const ShareMarkers = memo(function ShareMarkers({
               style={{ left: x }}
               title={label}
               aria-label={label}
+              aria-controls={'share-' + card.id}
               onClick={() => context.showMessage(card.id)}
             >
               <span aria-hidden="true" />
@@ -71,4 +110,4 @@ export const ShareMarkers = memo(function ShareMarkers({
         })}
     </div>
   )
-})
+}

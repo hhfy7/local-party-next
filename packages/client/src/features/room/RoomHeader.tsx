@@ -26,7 +26,7 @@ export function RoomHeader({
           <Brand />
         </div>
         <div className="room-name">
-          <h2 className="truncate font-bold">{roomName}</h2>
+          <h1 className="truncate font-bold">{roomName}</h1>
           <p className="text-muted text-xs">
             房间号{' '}
             <span className="text-accent font-mono font-semibold">

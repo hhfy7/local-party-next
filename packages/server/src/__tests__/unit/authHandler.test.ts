@@ -1,1642 +1,645 @@
-import { screening } from '../../admin/screening'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import type {
+  ClientToServerEvents,
+  RoomReply,
+  RoomSession,
+  Reply,
+} from '@local-party/shared'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
-import { roomStore } from '../../state/roomStore'
-import { hostTransferTimers } from '../../state/roomStore'
+import { roomStore, hostTransferTimers } from '../../state/roomStore'
+import {
+  allocateSeat,
+  authorizeJoin,
+  roomSnapshot,
+} from '../../state/roomAdmission'
 import { generateToken, verifyToken } from '../../utils/token'
-import { generateRoomId } from '../../utils/idGenerator'
-import { emptyMedia, type User } from '@local-party/shared'
-import type { RoomState } from '../../state/RoomState'
 import {
   buildMockRoom,
+  buildMockUser,
   createMockSocket,
   createMockServer,
 } from '../utils/testUtils'
-import type { MockSocket, MockServer } from '../utils/testUtils'
 
-describe('认证处理器', () => {
-  let mockServer: MockServer
-  let mockSocket: MockSocket
+type Create = Parameters<ClientToServerEvents['create_room']>[0]
+type Join = Parameters<ClientToServerEvents['join_room']>[0]
+type Events = ClientToServerEvents & { disconnect: () => void }
+type Confirm = (err: Error | null, current: boolean) => void
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.clearAllTimers()
+function success<T extends object>(reply: Reply<T>) {
+  if (!reply.success) throw new Error(reply.error)
+  return reply
+}
 
-    // 重置房间存储
-    const rooms = roomStore as any
-    Object.keys(rooms.getAllRooms()).forEach(roomId => {
-      rooms.deleteRoom(roomId)
-    })
-
-    // 清空房主转移计时器
-    hostTransferTimers.clear()
+function browser(server: ReturnType<typeof createMockServer>, id: string) {
+  const socket = Object.assign(createMockSocket({ id }), {
+    timeout: vi.fn().mockReturnThis(),
   })
-
-  afterEach(() => {
-    vi.clearAllMocks()
-    vi.clearAllTimers()
-
-    // 重置房间存储
-    const rooms = roomStore as any
-    Object.keys(rooms.getAllRooms()).forEach(roomId => {
-      rooms.deleteRoom(roomId)
-    })
-
-    // 清空房主转移计时器
-    hostTransferTimers.clear()
-  })
-
-  // ==================== 创建房间测试 ====================
-
-  describe('创建房间', () => {
-    it('应该成功创建无密码房间', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomName = 'Test Room'
-      const username = 'HostUser'
-      const clientId = 'client-123'
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore - 调用事件处理器
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'create_room',
-      )[1]({ roomName, username, clientId }, callback)
-
-      expect(callbackResult?.success).toBe(true)
-      expect(callbackResult?.roomId).toBeDefined()
-      expect(callbackResult?.sessionId).toMatch(/^[a-f0-9]{20}$/)
-      expect(callbackResult?.roomId).toMatch(/^[A-Z0-9]{5}$/)
-
-      // 验证房间已创建到存储中
-      const room = roomStore.getRoom(callbackResult!.roomId)
-      expect(room).toBeDefined()
-      expect(room?.name).toBe(roomName)
-      expect(room?.password).toBeUndefined()
-      expect(room?.hostId).toBe(mockSocket.id)
-      expect(room?.users).toHaveLength(1)
-      expect(room?.users[0].username).toBe(username)
-      expect(room?.resumeTokens.has(clientId)).toBe(true)
-
-      // 验证 socket 加入房间
-      expect(mockSocket.join).toHaveBeenCalledWith(callbackResult?.roomId)
-
-      // 验证 room_joined 事件
-      expect(mockSocket.emit).toHaveBeenCalledWith(
-        'room_joined',
-        expect.objectContaining({
-          roomId: callbackResult?.roomId,
-          sessionId: callbackResult?.sessionId,
-          roomName,
-          hostId: mockSocket.id,
-          users: expect.any(Array),
-        }),
-      )
-    })
-
-    it('应该成功创建带有效4位数字密码的房间', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomName = 'Private Room'
-      const username = 'HostUser'
-      const password = '1234'
-      const clientId = 'client-123'
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'create_room',
-      )[1]({ roomName, username, password, clientId }, callback)
-
-      expect(callbackResult?.success).toBe(true)
-
-      const room = roomStore.getRoom(callbackResult!.roomId)
-      expect(room?.password).toBe(password)
-    })
-
-    it('应该拒绝无效密码格式（不是4位数字）', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'create_room',
-      )[1](
-        {
-          roomName: 'Test',
-          username: 'User',
-          password: '123',
-          clientId: 'c1',
-        },
-        callback,
-      )
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'invalid_password',
-        error: '密码必须是4位数字',
-      })
-    })
-
-    it('应该拒绝包含字母的密码', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'create_room',
-      )[1](
-        {
-          roomName: 'Test',
-          username: 'User',
-          password: '12ab',
-          clientId: 'c1',
-        },
-        callback,
-      )
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'invalid_password',
-        error: '密码必须是4位数字',
-      })
-    })
-
-    it('应该截断用户名到最大长度12', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const longUsername = 'A'.repeat(20)
-      const clientId = 'client-123'
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'create_room',
-      )[1]({ roomName: 'Test', username: longUsername, clientId }, callback)
-
-      const room = roomStore.getRoom(callbackResult!.roomId)
-      expect(room?.users[0].username).toHaveLength(12)
-    })
-
-    it('应该截断房间名到30个字符', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const longRoomName = 'B'.repeat(50)
-      const clientId = 'client-123'
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'create_room',
-      )[1]({ roomName: longRoomName, username: 'Host', clientId }, callback)
-
-      const room = roomStore.getRoom(callbackResult!.roomId)
-      expect(room?.name).toHaveLength(30)
-    })
-  })
-
-  // ==================== 加入房间测试 ====================
-
-  describe('加入房间', () => {
-    it('应该拒绝不存在的房间', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId: 'nonexistent',
-          username: 'User',
-          clientId: 'c1',
-        },
-        callback,
-      )
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'room_missing',
-        error: '房间不存在',
-      })
-    })
-
-    it('应该拒绝房间已满（7人上限）', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      // 创建已满的房间（7个用户）
-      const roomId = generateRoomId()
-      const existingUsers: User[] = Array.from({ length: 7 }, (_, i) => ({
-        id: `user-${i + 1}`,
-        username: `User${i + 1}`,
-        clientId: `client-${i + 1}`,
-        roomId,
-      }))
-      const room: RoomState = {
-        id: roomId,
-        name: 'Full Room',
-        users: existingUsers,
-        hostId: 'user-1',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'NewUser',
-          clientId: 'client-9',
-        },
-        callback,
-      )
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'room_full',
-        error: '房间已满 (上限7人)',
-      })
-    })
-
-    it('应该使用正确密码成功加入', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const password = '1234'
-      const room: RoomState = {
-        id: roomId,
-        name: 'Private Room',
-        users: [],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-
-        password,
-      }
-      roomStore.createRoom(room)
-
-      const clientId = 'client-new'
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'NewUser',
-          password,
-          clientId,
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(1)
-      expect(roomAfter?.resumeTokens.has(clientId)).toBe(true)
-    })
-
-    it('应该拒绝错误密码', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const password = '1234'
-      const room: RoomState = {
-        id: roomId,
-        name: 'Private Room',
-        users: [],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-
-        password,
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'NewUser',
-          password: '5678',
-          clientId: 'client-new',
-        },
-        callback,
-      )
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'wrong_password',
-        error: '密码错误',
-      })
-    })
-
-    it('应该无密码时成功加入公开房间', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Public Room',
-        users: [],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      const clientId = 'client-new'
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'NewUser',
-          clientId,
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-    })
-
-    it('应该使用有效令牌成功加入', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = 'AB12C'
-      const password = '1234'
-      const room: RoomState = {
-        id: roomId,
-        name: 'Private Room',
-        users: [],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-
-        password,
-      }
-      roomStore.createRoom(room)
-
-      const token = generateToken(screening(room).id)
-      const clientId = 'client-new'
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId: 'aB12c',
-          username: 'NewUser',
-          token,
-          clientId,
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-      expect(callbackResult?.roomId).toBe(roomId)
-      expect(mockSocket.join).toHaveBeenCalledWith(roomId)
-      expect(roomStore.getRoom(roomId)?.resumeTokens.has(clientId)).toBe(true)
-    })
-
-    it('免密邀请在三分钟到期时返回可改用密码的错误', () => {
-      const room = buildMockRoom({ id: 'AB12C', password: '1234' })
-      roomStore.createRoom(room)
-      const guest = createMockSocket()
-      registerAuthHandlers(
-        createMockServer() as unknown as Parameters<
-          typeof registerAuthHandlers
-        >[0],
-        guest as unknown as Parameters<typeof registerAuthHandlers>[1],
-      )
-      const token = generateToken(screening(room).id)
-      vi.advanceTimersByTime(179_999)
-      expect(verifyToken(token, screening(room).id)).toBe(true)
-      vi.advanceTimersByTime(1)
-      const join = guest.on.mock.calls.find(
-        ([name]) => name === 'join_room',
-      )?.[1]
-      const ack = vi.fn()
-      const member = { roomId: room.id, username: '成员', clientId: 'guest' }
-      join({ ...member, token }, ack)
-      expect(ack).toHaveBeenLastCalledWith(
-        expect.objectContaining({ success: false, code: 'invalid_invite' }),
-      )
-      expect(room.users).toHaveLength(0)
-      join({ ...member, password: '1234' }, ack)
-      expect(ack).toHaveBeenLastCalledWith({
-        success: true,
-        roomId: room.id,
-        sessionId: screening(room).id,
-      })
-    })
-
-    it('应该拒绝在黑名单中的 clientId', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const bannedClientId = 'banned-client'
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set([bannedClientId]),
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'User',
-          clientId: bannedClientId,
-        },
-        callback,
-      )
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'banned',
-        error: '您已被禁止进入此房间',
-      })
-    })
-
-    it('持有恢复凭据的新标签页只替换自己，保留另一位成员', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const clientId = 'same-client'
-      const oldSocketId = 'old-socket-id'
-
-      // 将旧 socket 添加到服务器的 socket 映射中
-      const oldSocket = createMockSocket({ id: oldSocketId })
-      mockServer.sockets.sockets.set(oldSocketId, oldSocket)
-
-      registerAuthHandlers(
-        mockServer as unknown as Parameters<typeof registerAuthHandlers>[0],
-        oldSocket as unknown as Parameters<typeof registerAuthHandlers>[1],
-      )
-      oldSocket.disconnect.mockImplementation(() =>
-        oldSocket.on.mock.calls.find(
-          ([event]) => event === 'disconnect',
-        )?.[1](),
-      )
-      const peer = {
-        id: 'peer',
-        username: 'Peer',
-        clientId: 'peer-client',
-        roomId,
-      }
-
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          { id: oldSocketId, username: 'OldUser', clientId, roomId },
-          peer,
-        ],
-        hostId: oldSocketId,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map([[clientId, 'resume-key']]),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'NewUser',
-          resumeToken: 'resume-key',
-          clientId,
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-
-      // 验证旧 socket 被踢并断开连接
-      expect(oldSocket.emit).toHaveBeenCalledWith(
-        'kicked',
-        '您已在其他标签页或设备登录',
-        'replaced',
-      )
-      expect(oldSocket.disconnect).toHaveBeenCalledWith(true)
-
-      // 验证房间中用户被替换
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users.map(user => user.id)).toEqual([
-        mockSocket.id,
-        peer.id,
-      ])
-      expect(roomAfter?.hostId).toBe(mockSocket.id)
-    })
-
-    it('应该在保护期内通过 clientId 恢复房主身份', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const clientId = 'host-client'
-      const hostSocketId = 'host-socket'
-
-      // 创建带房主的房间
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [],
-        hostId: hostSocketId,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map([[clientId, 'resume-key']]),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 模拟房主断开连接和保护计时器
-      const timer = setTimeout(() => {}, 5000)
-      hostTransferTimers.set(roomId, {
-        timer,
-        expectedHostClientId: clientId,
-      })
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'HostUser',
-          resumeToken: 'resume-key',
-          clientId,
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-
-      // 验证房主已恢复
-      expect(hostTransferTimers.has(roomId)).toBe(false)
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.hostId).toBe(mockSocket.id)
-    })
-
-    it('同一连接创建另一个房间时先离开旧房间', () => {
-      const io = createMockServer()
-      const browser = createMockSocket()
-      registerAuthHandlers(
-        io as unknown as Parameters<typeof registerAuthHandlers>[0],
-        browser as unknown as Parameters<typeof registerAuthHandlers>[1],
-      )
-      const create = browser.on.mock.calls.find(
-        ([name]) => name === 'create_room',
-      )?.[1]
-      const first = vi.fn()
-      const second = vi.fn()
-      const options = { roomName: '房间', username: '房主', clientId: 'client' }
-      create(options, first)
-      create(options, second)
-      const oldRoom = roomStore.getRoom(first.mock.calls[0][0].roomId)
-      expect(oldRoom?.users).toEqual([])
-      expect(browser.leave).toHaveBeenCalledWith(oldRoom?.id)
-      expect(roomStore.findRoomByUserSocketId(browser.id)?.id).toBe(
-        second.mock.calls[0][0].roomId,
-      )
-    })
-
-    it('保护期留一个房主席位，五秒内未归则把房主交给后来加入的成员', () => {
-      const io = createMockServer()
-      const host = createMockSocket()
-      const guest = createMockSocket()
-      const another = createMockSocket()
-      for (const browser of [host, guest, another]) {
-        registerAuthHandlers(
-          io as unknown as Parameters<typeof registerAuthHandlers>[0],
-          browser as unknown as Parameters<typeof registerAuthHandlers>[1],
-        )
-      }
-      const create = vi.fn()
-      host.on.mock.calls.find(([name]) => name === 'create_room')?.[1](
-        { roomName: 'room', username: 'Host', clientId: 'host-client' },
-        create,
-      )
-      const roomId = create.mock.calls[0][0].roomId
-      host.on.mock.calls.find(([name]) => name === 'disconnect')?.[1]()
-      const room = roomStore.getRoom(roomId)
-      const enter = (browser: MockSocket) => {
-        const ack = vi.fn()
-        browser.on.mock.calls.find(([name]) => name === 'join_room')?.[1](
-          { roomId, username: browser.id, clientId: browser.id },
-          ack,
-        )
-        return ack.mock.calls[0][0]
-      }
-      expect(enter(guest).success).toBe(true)
-      expect(enter(another).success).toBe(true)
-      expect(room?.hostId).toBe(host.id)
-      vi.advanceTimersByTime(5000)
-      expect(room?.hostId).toBe(guest.id)
-      expect(room?.users).toHaveLength(2)
-    })
-
-    it('密码房恢复需要本人的房间凭据，缺失凭据不替换已有成员', () => {
-      const io = createMockServer()
-      const browser = createMockSocket()
-      registerAuthHandlers(
-        io as unknown as Parameters<typeof registerAuthHandlers>[0],
-        browser as unknown as Parameters<typeof registerAuthHandlers>[1],
-      )
-      const roomId = generateRoomId()
-      const host = {
-        id: 'active-host',
-        username: 'Host',
-        clientId: 'browser-id',
-        roomId,
-      }
-      const room = buildMockRoom({
-        id: roomId,
-        password: '1234',
-        users: [host],
-        hostId: host.id,
-        hostMemberId: '',
-        resumeTokens: new Map([[host.clientId, 'private-key']]),
-      })
-      roomStore.createRoom(room)
-      const ack = vi.fn()
-      const join = browser.on.mock.calls.find(
-        ([name]) => name === 'join_room',
-      )?.[1]
-      join({ roomId, username: 'Host', clientId: host.clientId }, ack)
-      expect(ack).toHaveBeenCalledWith({
-        success: false,
-        code: 'identity_conflict',
-        error: '无法恢复原成员身份',
-      })
-      expect(room.users).toEqual([host])
-      expect(room.hostId).toBe(host.id)
-    })
-
-    it('相同昵称的新用户在保护期内无法取得房主身份', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const clientId = 'new-client' // 不同 clientId 但相同用户名
-      const hostSocketId = 'host-socket'
-
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [],
-        hostId: hostSocketId,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 原房主正处于保护期。
-      const timer = setTimeout(() => {}, 5000)
-      hostTransferTimers.set(roomId, {
-        timer,
-        expectedHostClientId: 'host-client',
-      })
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'HostUser',
-          clientId,
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-      expect(hostTransferTimers.has(roomId)).toBe(true)
-      expect(room.hostId).toBe(hostSocketId)
-    })
-
-    it('应该添加用户到房间并向其他人广播 user_joined', () => {
-      mockServer = createMockServer()
-      const hostSocket = createMockSocket({ id: 'host-socket' })
-      const newUserSocket = createMockSocket({ id: 'new-user-socket' })
-
-      // 创建带房主的房间
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: 'host-socket',
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-        ],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map([['host-client', 'resume-key']]),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      registerAuthHandlers(mockServer as any, hostSocket as any)
-      registerAuthHandlers(mockServer as any, newUserSocket as any)
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      newUserSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'NewUser',
-          clientId: 'new-client',
-        },
-        callback,
-      )
-
-      expect(callbackResult?.success).toBe(true)
-
-      // 验证新用户收到 room_joined
-      expect(newUserSocket.emit).toHaveBeenCalledWith(
-        'room_joined',
-        expect.objectContaining({
-          users: expect.arrayContaining([
-            expect.objectContaining({ username: 'Host' }),
-            expect.objectContaining({ username: 'NewUser' }),
-          ]),
-        }),
-      )
-
-      // 验证用户已添加到房间
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(2)
-    })
-  })
-
-  it('校验昵称并只更新当前成员，向整个房间广播结果', () => {
-    mockServer = createMockServer()
-    mockSocket = createMockSocket()
-    registerAuthHandlers(mockServer as any, mockSocket as any)
-    const rename = mockSocket.on.mock.calls.find(
-      ([event]) => event === 'update_nickname',
-    )![1]
-    const callback = vi.fn()
-    rename('新昵称', callback)
-    expect(callback).toHaveBeenLastCalledWith(
-      expect.objectContaining({ success: false }),
-    )
-
-    const room = roomStore.createRoom(
-      buildMockRoom({
-        hostId: 'host',
-        hostMemberId: '',
-        users: [
-          {
-            id: 'host',
-            username: '房主',
-            clientId: 'host-client',
-            roomId: 'room-123',
-          },
-          {
-            id: mockSocket.id,
-            username: '成员',
-            clientId: 'member-client',
-            roomId: 'room-123',
-          },
-        ],
-      }),
-    )
-    rename('   ', callback)
-    expect(callback).toHaveBeenLastCalledWith(
-      expect.objectContaining({ success: false }),
-    )
-    expect(room.users[1].username).toBe('成员')
-    rename('1234567890123', callback)
-    expect(room.users[1].username).toBe('123456789012')
-    rename(' 新昵称 ', callback)
-    expect(callback).toHaveBeenLastCalledWith({ success: true })
-    expect(room.users.map(user => user.username)).toEqual(['房主', '新昵称'])
-    expect(mockServer.to).toHaveBeenCalledWith(room.id)
+  server.sockets.sockets.set(id, socket)
+  registerAuthHandlers(
+    server as unknown as Parameters<typeof registerAuthHandlers>[0],
+    socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+  )
+  function handler<K extends keyof Events>(event: K): Events[K] {
+    const call = socket.on.mock.calls.find(([name]) => name === event)
+    if (!call) throw new Error('未绑定事件 ' + event)
+    return call[1] as Events[K]
+  }
+  socket.disconnect.mockImplementation(handler('disconnect'))
+  socket.emit.mockImplementation(
+    (name: string, _id: string, confirm?: Confirm) => {
+      if (name === 'confirm_room') confirm?.(null, true)
+    },
+  )
+  function perform(
+    action: (reply: (value: RoomReply) => void) => void,
+    received = true,
+  ) {
+    const ack = vi.fn<(value: RoomReply) => void>()
+    action(ack)
+    expect(ack).toHaveBeenCalledOnce()
+    const reply = ack.mock.calls[0][0]
+    if (received && reply.success)
+      handler('room_received')(reply.requestId, true)
+    return reply
+  }
+  const user = { username: id, clientId: 'client-' + id }
+  return {
+    socket,
+    handler,
+    user,
+    create: (data: Partial<Create> = {}) =>
+      perform(callback =>
+        handler('create_room')(
+          { ...user, roomName: '房间', requestId: randomUUID(), ...data },
+          callback,
+        ),
+      ),
+    join: (roomId: string, data: Partial<Join> = {}, received = true) =>
+      perform(
+        callback =>
+          handler('join_room')(
+            { ...user, roomId, requestId: randomUUID(), ...data },
+            callback,
+          ),
+        received,
+      ),
+    invite: (roomId: string) => {
+      const ack = vi.fn<(reply: Reply<{ token?: string }>) => void>()
+      handler('generate_invite_token')({ roomId }, ack)
+      return ack.mock.calls[0][0]
+    },
+    kick: (targetUserId: string) => {
+      const ack = vi.fn<(reply: Reply) => void>()
+      handler('kick_user')({ targetUserId }, ack)
+      return ack.mock.calls[0][0]
+    },
+    disconnect: handler('disconnect'),
+    leave: handler('leave_room'),
+  }
+}
+
+function fixture(password?: string) {
+  const io = createMockServer()
+  const host = browser(io, 'host')
+  const created = success(host.create({ password }))
+  const room = roomStore.getRoom(created.roomId)
+  if (!room) throw new Error('房间未创建')
+  return { io, host, room, created, guest: browser(io, 'guest') }
+}
+
+afterEach(() => {
+  for (const id of Object.keys(roomStore.getAllRooms()))
+    roomStore.deleteRoom(id)
+  roomStore.setDraining(false)
+})
+
+describe('认证和席位规则', () => {
+  it('凭据须同时匹配场次和成员，不能仅凭房号继承旧房身份', () => {
+    const input = {
+      roomId: 'ROOM1',
+      requestId: 'request',
+      clientId: 'visitor',
+      username: '成员',
+    }
+    const previous: RoomSession = {
+      instanceId: 'old',
+      resumeToken: 'old-token',
+    }
+    const room = buildMockRoom({ id: input.roomId, instanceId: 'new' })
     expect(
-      mockServer.to.mock.results[mockServer.to.mock.results.length - 1].value
-        .emit,
-    ).toHaveBeenCalledWith('user_updated', room.users[1])
+      authorizeJoin(room, { ...input, session: previous }, 'ip', Date.now())
+        ?.code,
+    ).toBe('identity_conflict')
+    expect(authorizeJoin(room, input, 'ip', Date.now())).toBeUndefined()
+    room.resumeTokens.set(input.clientId, {
+      token: previous.resumeToken,
+      requestId: 'prior',
+    })
+    expect(
+      authorizeJoin(room, { ...input, session: previous }, 'ip', Date.now())
+        ?.code,
+    ).toBe('identity_conflict')
+    expect(
+      authorizeJoin(
+        room,
+        { ...input, session: { ...previous, instanceId: 'new' } },
+        'ip',
+        Date.now(),
+      ),
+    ).toBeUndefined()
   })
-
-  // ==================== 生成邀请令牌测试 ====================
-
-  describe('生成邀请令牌', () => {
-    it('应该拒绝不在房间中的用户', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [], // 空房间，socket 不在房间中
-        hostId: 'other-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-
-        password: '1234',
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'generate_invite_token',
-      )[1]({ roomId }, callback)
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'forbidden',
-        error: '无权操作',
-      })
-    })
-
-    it('无密码房间直接生成普通链接', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          { id: mockSocket.id, username: 'User', clientId: 'c1', roomId },
-        ],
-        hostId: mockSocket.id,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-
-        // 无密码
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'generate_invite_token',
-      )[1]({ roomId }, callback)
-
-      expect(callback).toHaveBeenCalledWith({
-        success: true,
-      })
-    })
-
-    it('应该成功生成令牌', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          { id: mockSocket.id, username: 'User', clientId: 'c1', roomId },
-        ],
-        hostId: mockSocket.id,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-
-        password: '1234',
-      }
-      roomStore.createRoom(room)
-
-      let callbackResult: any = null
-      const callback = (result: any) => {
-        callbackResult = result
-      }
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'generate_invite_token',
-      )[1]({ roomId }, callback)
-
-      expect(callbackResult?.success).toBe(true)
-      expect(callbackResult?.token).toBeDefined()
+  it('席位独立检查连接身份和空房接管', () => {
+    const user = buildMockUser()
+    const room = buildMockRoom()
+    expect(allocateSeat(room, user)).toMatchObject({ host: true, reset: true })
+    room.users.push(user)
+    expect(allocateSeat(room, { ...user, clientId: 'other' })).toMatchObject({
+      code: 'identity_conflict',
     })
   })
-
-  // ==================== 踢出用户测试 ====================
-
-  describe('踢出用户', () => {
-    it('应该拒绝不存在的房间', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'kick_user',
-      )[1]({ targetUserId: 'target' }, callback)
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'room_missing',
-        error: '房间不存在',
-      })
+  it('个人快照不包含私有成员数据、房间密码或其他成员凭据', () => {
+    const member = buildMockUser()
+    const room = buildMockRoom({
+      password: '1234',
+      users: [{ ...member, videoDuration: 33 }],
     })
-
-    it('应该拒绝非房主用户', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: 'host-socket',
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-          {
-            id: mockSocket.id,
-            username: 'User',
-            clientId: 'user-client',
-            roomId,
-          },
-        ],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'kick_user',
-      )[1]({ targetUserId: 'host-socket' }, callback)
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'forbidden',
-        error: '权限不足：只有房主可以踢人',
-      })
+    room.resumeTokens.set(member.clientId, {
+      token: 'other-secret',
+      requestId: 'other',
     })
-
-    it('应该拒绝不存在的目标用户', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: mockSocket.id,
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-        ],
-        hostId: mockSocket.id,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'kick_user',
-      )[1]({ targetUserId: 'nonexistent' }, callback)
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'member_missing',
-        error: '目标用户不存在',
-      })
-    })
-
-    it('应该拒绝踢自己', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: mockSocket.id,
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-        ],
-        hostId: mockSocket.id,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'kick_user',
-      )[1]({ targetUserId: mockSocket.id }, callback)
-
-      expect(callback).toHaveBeenCalledWith({
-        success: false,
-        code: 'forbidden',
-        error: '不能踢自己',
-      })
-    })
-
-    it('应该成功踢出用户并断开 socket', () => {
-      mockServer = createMockServer()
-      const hostSocket = createMockSocket({ id: 'host-socket' })
-      const targetSocket = createMockSocket({ id: 'target-socket' })
-
-      registerAuthHandlers(mockServer as any, hostSocket as any)
-      registerAuthHandlers(mockServer as any, targetSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: 'host-socket',
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-          {
-            id: 'target-socket',
-            username: 'Target',
-            clientId: 'target-client',
-            roomId,
-          },
-        ],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 将目标 socket 添加到服务器
-      mockServer.sockets.sockets.set('target-socket', targetSocket)
-
-      const callback = vi.fn()
-
-      // @ts-ignore
-      hostSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'kick_user',
-      )[1]({ targetUserId: 'target-socket' }, callback)
-
-      expect(callback).toHaveBeenCalledWith({ success: true })
-
-      // 验证目标被踢出
-      expect(targetSocket.emit).toHaveBeenCalledWith(
-        'kicked',
-        '您已被房主移出房间',
-        'removed',
-      )
-      expect(targetSocket.disconnect).toHaveBeenCalledWith(true)
-
-      // 验证目标从房间移除
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(1)
-      expect(roomAfter?.users[0].id).toBe('host-socket')
-
-      // 验证目标添加到 bannedClients
-      expect(roomAfter?.bannedClients.has('target-client')).toBe(true)
-
-      // 验证踢人后撤销恢复凭据
-      expect(roomAfter?.resumeTokens.has('target-client')).toBe(false)
-    })
-  })
-
-  // ==================== 断开连接测试 ====================
-
-  describe('断开连接', () => {
-    it('用户不在任何房间时应不执行任何操作', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )[1]()
-
-      // 不应抛出错误，也不应发出任何事件
-      expect(mockSocket.emit).not.toHaveBeenCalled()
-    })
-
-    it('应该从房间移除用户并通知其他人', () => {
-      mockServer = createMockServer()
-      const socket1 = createMockSocket({ id: 'socket-1' })
-      const socket2 = createMockSocket({ id: 'socket-2' })
-
-      registerAuthHandlers(mockServer as any, socket1 as any)
-      registerAuthHandlers(mockServer as any, socket2 as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          { id: 'socket-1', username: 'User1', clientId: 'client-1', roomId },
-          { id: 'socket-2', username: 'User2', clientId: 'client-2', roomId },
-        ],
-        hostId: 'socket-1',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 找到 socket1 的断开处理器并调用它
-      const disconnectHandler1 = socket1.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )?.[1]
-
-      // 模拟 socket1 断开连接
-      if (disconnectHandler1) {
-        disconnectHandler1()
-      }
-
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(1)
-      expect(roomAfter?.users[0].id).toBe('socket-2')
-    })
-
-    it('应该安排非房主离开时的房间清理', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          { id: mockSocket.id, username: 'User', clientId: 'client-1', roomId },
-        ],
-        hostId: 'other-host', // 非断开连接的用户
-        hostMemberId: '',
-
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )[1]()
-
-      // 用户应被移除
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.users).toHaveLength(0)
-    })
-
-    it('房主断开连接时应启动保护计时器', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: mockSocket.id,
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-        ],
-        hostId: mockSocket.id,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )[1]()
-
-      // 验证保护计时器已设置
-      expect(hostTransferTimers.has(roomId)).toBe(true)
-      const protection = hostTransferTimers.get(roomId)
-      expect(protection?.expectedHostClientId).toBe('host-client')
-    })
-
-    it('应该在保护计时器到期时转移房主给其他用户', () => {
-      mockServer = createMockServer()
-      const hostSocket = createMockSocket({ id: 'host-socket' })
-      const userSocket = createMockSocket({ id: 'user-socket' })
-
-      registerAuthHandlers(mockServer as any, hostSocket as any)
-      registerAuthHandlers(mockServer as any, userSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: 'host-socket',
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-          {
-            id: 'user-socket',
-            username: 'User',
-            clientId: 'user-client',
-            roomId,
-          },
-        ],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 房主断开连接
-      // @ts-ignore
-      hostSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )[1]()
-
-      // 前进计时器超过5秒保护期
-      vi.advanceTimersByTime(5001)
-
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.hostId).toBe('user-socket')
-
-      // 验证计时器已清除
-      expect(hostTransferTimers.has(roomId)).toBe(false)
-    })
-
-    it('原始房主在计时器到期前重连时不应转移房主', () => {
-      mockServer = createMockServer()
-      const hostSocket = createMockSocket({ id: 'host-socket' })
-      const userSocket = createMockSocket({ id: 'user-socket' })
-      const newHostSocket = createMockSocket({ id: 'new-host-socket' })
-
-      registerAuthHandlers(mockServer as any, hostSocket as any)
-      registerAuthHandlers(mockServer as any, userSocket as any)
-      registerAuthHandlers(mockServer as any, newHostSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: 'host-socket',
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-          {
-            id: 'user-socket',
-            username: 'User',
-            clientId: 'user-client',
-            roomId,
-          },
-        ],
-        hostId: 'host-socket',
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map([['host-client', 'resume-key']]),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 房主断开连接
-      // @ts-ignore
-      hostSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )[1]()
-
-      // 原始房主使用相同 clientId 在计时器到期前重连
-      // @ts-ignore
-      newHostSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'join_room',
-      )[1](
-        {
-          roomId,
-          username: 'Host',
-          clientId: 'host-client',
-          resumeToken: 'resume-key',
-        },
-        vi.fn(),
-      )
-
-      // 前进计时器超过保护期
-      vi.advanceTimersByTime(5001)
-
-      // 房主应恢复为原始房主，而非转移
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter?.hostId).toBe('new-host-socket')
-    })
-
-    it('应该删除房主离开且无其他用户的房间', () => {
-      mockServer = createMockServer()
-      mockSocket = createMockSocket()
-
-      registerAuthHandlers(mockServer as any, mockSocket as any)
-
-      const roomId = generateRoomId()
-      const room: RoomState = {
-        id: roomId,
-        name: 'Room',
-        users: [
-          {
-            id: mockSocket.id,
-            username: 'Host',
-            clientId: 'host-client',
-            roomId,
-          },
-        ],
-        hostId: mockSocket.id,
-        hostMemberId: '',
-        messages: [],
-        media: emptyMedia(),
-        bannedUsers: [],
-        resumeTokens: new Map(),
-        bannedClients: new Set(),
-      }
-      roomStore.createRoom(room)
-
-      // 房主断开连接
-      // @ts-ignore
-      mockSocket.on.mock.calls.find(
-        (call: any[]) => call[0] === 'disconnect',
-      )[1]()
-
-      // 前进计时器超过保护期（5秒房主保护）
-      vi.advanceTimersByTime(5001)
-
-      // 保护计时器到期后，房间应安排清理（5分钟宽限期）
-      const roomAfter = roomStore.getRoom(roomId)
-      expect(roomAfter).toBeDefined()
-      expect(roomAfter?.users).toHaveLength(0)
-
-      // 前进计时器超过清理宽限期（5分钟）
-      vi.advanceTimersByTime(5 * 60 * 1000 + 100)
-
-      // 现在房间应被删除
-      const finalRoom = roomStore.getRoom(roomId)
-      expect(finalRoom).toBeUndefined()
-    })
+    const reply = success(
+      roomSnapshot(room, 'entry', 'own-secret', member.clientId),
+    )
+    expect(reply.users).toEqual([member])
+    expect(reply).not.toHaveProperty('password')
+    expect(reply).not.toHaveProperty('resumeTokens')
+    expect(reply.resumeToken).toBe('own-secret')
   })
 })
 
-it('排空维护拒绝创建新房间且保留已存在的成员', () => {
-  const browser = createMockSocket()
-  const io = createMockServer()
-  registerAuthHandlers(
-    io as unknown as Parameters<typeof registerAuthHandlers>[0],
-    browser as unknown as Parameters<typeof registerAuthHandlers>[1],
-  )
-  const create = browser.on.mock.calls.find(
-    ([name]) => name === 'create_room',
-  )?.[1]
-  const ack = vi.fn()
-  roomStore.setDraining(true)
-  try {
-    create({ roomName: '新房间', username: '用户', clientId: 'id' }, ack)
-    expect(ack).toHaveBeenCalledWith(
-      expect.objectContaining({ success: false, code: 'maintenance' }),
+describe('创建与进入', () => {
+  it('创建公开房间并在同一回执中返回快照', () => {
+    const { room, created, host } = fixture()
+    expect(room.id).toMatch(/^[A-Z0-9]{5}$/)
+    expect(room.password).toBeUndefined()
+    expect(room.hostId).toBe(host.socket.id)
+    expect(room.users).toHaveLength(1)
+    expect(room.resumeTokens.get(host.user.clientId)?.token).toBe(
+      created.resumeToken,
     )
-  } finally {
+    expect(host.socket.join).toHaveBeenCalledWith(room.id)
+    expect(created).toMatchObject({
+      roomName: '房间',
+      hostId: host.socket.id,
+      instanceId: room.instanceId,
+      users: room.users,
+    })
+  })
+  it('合法密码仅存在服务器上', () => {
+    const { room, created } = fixture('1234')
+    expect(room.password).toBe('1234')
+    expect(created).not.toHaveProperty('password')
+  })
+  it.each(['123', 'ab12'])('拒绝不合规密码 %s', password => {
+    expect(
+      browser(createMockServer(), 'host').create({ password }),
+    ).toMatchObject({ code: 'invalid_password' })
+  })
+  it('限制昵称与房间名称，并拒绝畸形的请求标识和空昵称', () => {
+    const host = browser(createMockServer(), 'host')
+    expect(host.create({ username: '  ' })).toMatchObject({
+      code: 'invalid_input',
+    })
+    expect(host.create({ requestId: '' })).toMatchObject({
+      code: 'invalid_input',
+    })
+    const created = success(
+      host.create({ username: ' 1234567890123 ', roomName: 'a'.repeat(40) }),
+    )
+    expect(created.users[0].username).toBe('123456789012')
+    expect(created.roomName).toHaveLength(30)
+  })
+  it('拒绝不存在的房间与缺少连接身份的请求', () => {
+    const guest = browser(createMockServer(), 'guest')
+    expect(guest.join('WRONG')).toMatchObject({ code: 'room_missing' })
+    expect(guest.join('WRONG', { clientId: '' })).toMatchObject({
+      code: 'invalid_input',
+    })
+  })
+  it('公开房间允许直接进入，按规范化房号广播一次公开成员', () => {
+    const { guest, room } = fixture()
+    const reply = success(guest.join(room.id.toLowerCase()))
+    expect(guest.socket.join).toHaveBeenCalledWith(room.id)
+    expect(guest.socket.to).toHaveBeenCalledWith(room.id)
+    expect(guest.socket.to(room.id).emit).toHaveBeenCalledWith(
+      'user_joined',
+      reply.users[1],
+    )
+    expect(reply.users).toEqual(room.users)
+    expect(room.resumeTokens.get(guest.user.clientId)?.token).toBe(
+      reply.resumeToken,
+    )
+  })
+  it('缺少密码、密码错误和正确密码分别处理', () => {
+    const { room, guest } = fixture('1234')
+    expect(guest.join(room.id)).toMatchObject({ code: 'password_required' })
+    expect(guest.join(room.id, { password: '5678' })).toMatchObject({
+      code: 'wrong_password',
+    })
+    expect(guest.join(room.id, { password: '1234' }).success).toBe(true)
+  })
+  it('同一连接另行创建时退出旧房间', () => {
+    const { room, host } = fixture()
+    const next = success(host.create())
+    expect(host.socket.leave).toHaveBeenCalledWith(room.id)
+    expect(room.users).toHaveLength(0)
+    expect(roomStore.findRoomByUserSocketId(host.socket.id)?.id).toBe(
+      next.roomId,
+    )
+  })
+  it('维护时拒绝创建和空房重入，现有会话可继续加入', () => {
+    const { room, guest, host, io } = fixture()
+    roomStore.setDraining(true)
+    expect(host.create()).toMatchObject({ code: 'maintenance' })
+    expect(guest.join(room.id).success).toBe(true)
+    host.disconnect()
+    guest.disconnect()
+    vi.advanceTimersByTime(5000)
+    expect(browser(io, 'another').join(room.id)).toMatchObject({
+      code: 'maintenance',
+    })
     roomStore.setDraining(false)
-  }
-  create({ roomName: '新房间', username: '用户', clientId: 'id' }, ack)
-  expect(ack).toHaveBeenLastCalledWith(
-    expect.objectContaining({ success: true }),
+    expect(host.create().success).toBe(true)
+  })
+})
+
+describe('P1-04 超时和 P1-05 退出', () => {
+  it('没有通过当前连接的预确认就不能替换成员、占位或取得房主身份', () => {
+    const { room, host, created, guest } = fixture()
+    const confirms: Confirm[] = []
+    guest.socket.emit.mockImplementation(
+      (_name: string, _id: string, reply: Confirm) => confirms.push(reply),
+    )
+    const join = guest.handler('join_room')
+    const ack = vi.fn()
+    const data = {
+      ...host.user,
+      roomId: room.id,
+      requestId: 'old',
+      session: created,
+    }
+    join(data, ack)
+    guest.leave('old')
+    confirms[0](null, true)
+    expect(ack).not.toHaveBeenCalled()
+    join({ ...data, requestId: 'new' }, ack)
+    confirms[1](new Error('timeout'), false)
+    expect(ack).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'cancelled' }),
+    )
+    expect(host.socket.disconnect).not.toHaveBeenCalled()
+    expect(room.users.map(user => user.id)).toEqual(['host'])
+  })
+  it('同号重建与旧请求的迟到确认不能串场', () => {
+    const { room, guest } = fixture()
+    const confirms: Confirm[] = []
+    guest.socket.emit.mockImplementation(
+      (_name: string, _id: string, reply: Confirm) => confirms.push(reply),
+    )
+    const ack = vi.fn()
+    guest.handler('join_room')(
+      { ...guest.user, roomId: room.id, requestId: 'entry' },
+      ack,
+    )
+    const next = roomStore.createRoom(
+      buildMockRoom({ id: room.id, instanceId: 'new' }),
+    )
+    confirms[0](null, true)
+    expect(ack).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'room_missing' }),
+    )
+    expect(next.users).toHaveLength(0)
+  })
+  it('下行最终回执丢失时十秒收回第七席，原访客可重试', () => {
+    const { room, io, guest } = fixture()
+    for (let i = 1; i <= 5; i++)
+      success(browser(io, 'member' + i).join(room.id))
+    const lost = success(guest.join(room.id, {}, false))
+    guest.handler('room_received')('wrong', true)
+    vi.advanceTimersByTime(9999)
+    expect(browser(io, 'other').join(room.id)).toMatchObject({
+      code: 'room_full',
+    })
+    vi.advanceTimersByTime(1)
+    expect(room.users).toHaveLength(6)
+    expect(room.resumeTokens.has(guest.user.clientId)).toBe(false)
+    const retried = success(guest.join(room.id))
+    guest.leave(lost.requestId)
+    guest.handler('room_received')(lost.requestId, true)
+    vi.advanceTimersByTime(10000)
+    expect(room.users).toHaveLength(7)
+    expect(room.resumeTokens.get(guest.user.clientId)?.token).toBe(
+      retried.resumeToken,
+    )
+  })
+  it('客户端取消立即释放，迟到退出与旧场次的回收不影响新房', () => {
+    const { room, guest } = fixture()
+    const lost = success(guest.join(room.id, {}, false))
+    guest.leave(lost.requestId)
+    expect(room.users).toHaveLength(1)
+    const next = success(guest.create())
+    guest.leave(lost.requestId)
+    vi.advanceTimersByTime(10_001)
+    expect(roomStore.findRoomByUserSocketId('guest')?.id).toBe(next.roomId)
+    expect(guest.socket.leave).toHaveBeenCalledTimes(1)
+  })
+  it('移交跳过未确认席位，即使它排在正常成员前面', () => {
+    const { room, io, host, created, guest } = fixture()
+    const pending = success(guest.join(room.id, {}, false))
+    const healthy = browser(io, 'healthy')
+    success(healthy.join(room.id))
+    host.leave(created.requestId)
+    vi.advanceTimersByTime(0)
+    expect(room.hostId).toBe('healthy')
+    guest.handler('room_received')(pending.requestId, true)
+    expect(room.hostId).toBe('healthy')
+  })
+  it('全部成员尚未确认时，第一位确认者接任', () => {
+    const { room, host, created, guest } = fixture()
+    const pending = success(guest.join(room.id, {}, false))
+    host.leave(created.requestId)
+    vi.advanceTimersByTime(0)
+    expect(room.hostId).not.toBe('guest')
+    guest.handler('room_received')(pending.requestId, true)
+    expect(room.hostId).toBe('guest')
+  })
+  it('全部未确认席位超时后回收空房', () => {
+    const second = fixture()
+    success(second.guest.join(second.room.id, {}, false))
+    second.host.leave(second.created.requestId)
+    vi.advanceTimersByTime(10000)
+    expect(second.room.users).toHaveLength(0)
+    vi.advanceTimersByTime(300000)
+    expect(roomStore.getRoom(second.room.id)).toBeUndefined()
+  })
+  it('撤销未确认恢复后原凭据仍可使用', () => {
+    const { room, host, created, guest } = fixture()
+    host.disconnect()
+    const restore = success(
+      guest.join(room.id, { ...host.user, session: created }, false),
+    )
+    guest.leave(restore.requestId)
+    expect(room.resumeTokens.get(host.user.clientId)?.token).toBe(
+      created.resumeToken,
+    )
+    expect(
+      guest.join(room.id, { ...host.user, session: created }).success,
+    ).toBe(true)
+  })
+  it.each(['首次加入', '替换原凭据'])(
+    'P1-04 %s已落盘但 room_received 前断线，可凭本次快照恢复且不能再次抢占',
+    stage => {
+      const { room, io, guest } = fixture('1234')
+      const first = success(guest.join(room.id, { password: '1234' }, false))
+      let saved = first
+      if (stage === '替换原凭据') {
+        guest.handler('room_received')(first.requestId, true)
+        guest.disconnect()
+        const next = browser(io, 'next')
+        saved = success(
+          next.join(room.id, { ...guest.user, session: first }, false),
+        )
+        next.disconnect()
+      } else guest.disconnect()
+      expect(room.users).toHaveLength(1)
+      const retry = browser(io, 'retry')
+      const resume = {
+        ...guest.user,
+        session: saved,
+        previousRequestId: saved.requestId,
+      }
+      const joined = success(retry.join(room.id, resume))
+      expect(joined.resumeToken).not.toBe(saved.resumeToken)
+      const late = browser(io, 'late')
+      expect(late.join(room.id, resume)).toMatchObject({
+        code: 'identity_conflict',
+      })
+      expect(retry.socket.disconnect).not.toHaveBeenCalled()
+      retry.disconnect()
+      expect(late.join(room.id, resume)).toMatchObject({
+        code: 'identity_conflict',
+      })
+    },
   )
-  roomStore.deleteRoom(ack.mock.calls[ack.mock.calls.length - 1][0].roomId)
+  it('主动离开一次立即移交，旧房主退出不会踢走新房主', () => {
+    const { room, host, guest, created } = fixture()
+    success(guest.join(room.id))
+    host.leave(created.requestId)
+    host.leave(created.requestId)
+    vi.advanceTimersByTime(0)
+    expect(room.hostId).toBe('guest')
+    expect(host.socket.leave).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('恢复、替换、移交和清理', () => {
+  it('替换只影响本人，轮换凭据后旧标签不能抢回或删除新连接', () => {
+    const { room, host, guest, io, created } = fixture()
+    success(guest.join(room.id))
+    const next = browser(io, 'next')
+    const replacement = success(
+      next.join(room.id, { ...host.user, session: created }),
+    )
+    expect(host.socket.emit).toHaveBeenCalledWith(
+      'kicked',
+      '您已在其他标签页或设备登录',
+      'replaced',
+    )
+    expect(host.socket.disconnect).toHaveBeenCalledWith(true)
+    expect(room.users.map(user => user.id)).toEqual(['next', 'guest'])
+    expect(room.hostId).toBe('next')
+    expect(replacement.resumeToken).not.toBe(created.resumeToken)
+    host.leave(created.requestId)
+    expect(
+      browser(io, 'late').join(room.id, { ...host.user, session: created }),
+    ).toMatchObject({ code: 'identity_conflict' })
+    expect(room.resumeTokens.get(host.user.clientId)?.token).toBe(
+      replacement.resumeToken,
+    )
+    expect(next.socket.disconnect).not.toHaveBeenCalled()
+  })
+  it('P2-05 受限设备无法写入新凭据时旧凭据保留，旧连接自动恢复不能挤掉新连接', () => {
+    const { room, host, created, io } = fixture('1234')
+    host.disconnect()
+    const fresh = browser(io, 'fresh')
+    const next = success(
+      fresh.join(room.id, { ...host.user, session: created }, false),
+    )
+    fresh.handler('room_received')(next.requestId, false)
+    expect(room.resumeTokens.get(host.user.clientId)).toEqual({
+      requestId: next.requestId,
+      token: created.resumeToken,
+    })
+    const late = browser(io, 'late')
+    expect(
+      late.join(room.id, {
+        ...host.user,
+        session: created,
+        previousRequestId: created.requestId,
+      }),
+    ).toMatchObject({ code: 'identity_conflict' })
+    expect(fresh.socket.disconnect).not.toHaveBeenCalled()
+    fresh.disconnect()
+    expect(
+      late.join(room.id, {
+        ...host.user,
+        session: created,
+        previousRequestId: next.requestId,
+      }).success,
+    ).toBe(true)
+  })
+  it('密码房缺少凭据不能替换已有成员', () => {
+    const { room, guest, host } = fixture('1234')
+    expect(
+      guest.join(room.id, { ...host.user, password: '1234' }),
+    ).toMatchObject({ code: 'identity_conflict' })
+    expect(room.hostId).toBe(host.socket.id)
+  })
+  it('五秒保护期内只有本人可以恢复，未归则按顺序移交', () => {
+    const { room, io, host, guest } = fixture()
+    host.disconnect()
+    expect(hostTransferTimers.has(room.id)).toBe(true)
+    success(guest.join(room.id, { username: host.user.username }))
+    for (let i = 0; i < 5; i++) success(browser(io, 'peer' + i).join(room.id))
+    expect(browser(io, 'full').join(room.id)).toMatchObject({
+      code: 'room_full',
+    })
+    vi.advanceTimersByTime(4999)
+    expect(room.hostId).toBe(host.socket.id)
+    vi.advanceTimersByTime(1)
+    expect(room.hostId).toBe('guest')
+    expect(hostTransferTimers.has(room.id)).toBe(false)
+  })
+  it('保护期内携带凭据恢复后原计时器不再移交', () => {
+    const { room, io, host, guest, created } = fixture()
+    success(guest.join(room.id))
+    host.disconnect()
+    vi.advanceTimersByTime(4999)
+    const restored = success(
+      browser(io, 'new').join(room.id, { ...host.user, session: created }),
+    )
+    expect(hostTransferTimers.has(room.id)).toBe(false)
+    vi.advanceTimersByTime(5001)
+    expect(room.hostId).toBe('new')
+    expect(restored.hostId).toBe('new')
+  })
+  it('断开未入房连接没有副作用，房主短断后空房保留五分钟', () => {
+    const { room, host, guest } = fixture()
+    guest.disconnect()
+    expect(room.users).toHaveLength(1)
+    host.disconnect()
+    expect(room.users).toHaveLength(0)
+    vi.advanceTimersByTime(5000 + 300_000 - 1)
+    expect(roomStore.getRoom(room.id)).toBe(room)
+    vi.advanceTimersByTime(1)
+    expect(roomStore.getRoom(room.id)).toBeUndefined()
+  })
+  it('移除离开的成员并通知其他人，房主移交后清理空房', () => {
+    const { room, io, host, guest } = fixture()
+    success(guest.join(room.id))
+    guest.disconnect()
+    expect(room.users.map(user => user.id)).toEqual(['host'])
+    expect(io.to(room.id).emit).toHaveBeenCalledWith('user_left', 'guest')
+    host.disconnect()
+    vi.advanceTimersByTime(305_000)
+    expect(roomStore.getRoom(room.id)).toBeUndefined()
+  })
+})
+
+describe('昵称、邀请与移除', () => {
+  it('校验昵称并只更新当前成员，向全房广播公开字段', () => {
+    const { room, guest, io } = fixture()
+    const rename = guest.handler('update_nickname')
+    const ack = vi.fn()
+    rename('来宾', ack)
+    expect(ack).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: 'not_connected' }),
+    )
+    success(guest.join(room.id))
+    rename(' ', ack)
+    expect(ack).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: 'invalid_input' }),
+    )
+    expect(room.users[1].username).toBe('guest')
+    rename('1234567890123', ack)
+    expect(room.users[1].username).toBe('123456789012')
+    room.users[1].videoDuration = 30
+    rename(' 新昵称 ', ack)
+    expect(room.users.map(user => user.username)).toEqual(['host', '新昵称'])
+    expect(io.to(room.id).emit).toHaveBeenLastCalledWith('user_updated', {
+      ...guest.user,
+      id: 'guest',
+      username: '新昵称',
+      roomId: room.id,
+    })
+  })
+  it('非成员不能邀请，公开房无需凭据', () => {
+    const { room, guest, host } = fixture()
+    expect(guest.invite(room.id)).toMatchObject({ code: 'forbidden' })
+    expect(host.invite(room.id)).toEqual({ success: true })
+  })
+  it('密码房按场次签发，三分钟到期，旧邀请不能用于同号新房', () => {
+    const { room, guest, host, io } = fixture('1234')
+    const { token } = success(host.invite(room.id))
+    if (!token) throw new Error('缺少令牌')
+    expect(guest.join(room.id, { token }).success).toBe(true)
+    expect(verifyToken(token, room.id)).toBe(false)
+    expect(verifyToken(token, 'another-instance')).toBe(false)
+    vi.advanceTimersByTime(179999)
+    expect(verifyToken(token, room.instanceId)).toBe(true)
+    vi.advanceTimersByTime(1)
+    const visitor = browser(io, 'other')
+    expect(visitor.join(room.id, { token })).toMatchObject({
+      code: 'invalid_invite',
+    })
+    expect(visitor.join(room.id, { password: '1234' }).success).toBe(true)
+    expect(verifyToken(generateToken('other'), room.instanceId)).toBe(false)
+  })
+  it('仅允许房主移除其他已有成员', () => {
+    const { room, guest, host } = fixture()
+    expect(guest.kick(host.socket.id)).toMatchObject({ code: 'room_missing' })
+    success(guest.join(room.id))
+    expect(guest.kick(host.socket.id)).toMatchObject({ code: 'forbidden' })
+    expect(host.kick('unknown')).toMatchObject({ code: 'member_missing' })
+    expect(host.kick(host.socket.id)).toMatchObject({ code: 'forbidden' })
+  })
+  it('移除断开连接、撤销恢复资格且同网新人受限，持凭据者可正常恢复', () => {
+    const { room, guest, host, io } = fixture()
+    const peer = browser(io, 'peer')
+    const peerSession = success(peer.join(room.id))
+    success(guest.join(room.id))
+    expect(host.kick(guest.socket.id)).toEqual({ success: true })
+    expect(guest.socket.emit).toHaveBeenCalledWith(
+      'kicked',
+      '您已被房主移出房间',
+      'removed',
+    )
+    expect(guest.socket.disconnect).toHaveBeenCalledWith(true)
+    expect(room.users.map(user => user.id)).toEqual(['host', 'peer'])
+    expect(room.resumeTokens.has(guest.user.clientId)).toBe(false)
+    expect(room.bannedClients.has(guest.user.clientId)).toBe(true)
+    const fresh = browser(io, 'fresh')
+    expect(fresh.join(room.id)).toMatchObject({ code: 'banned' })
+    const recovered = browser(io, 'return')
+    expect(
+      recovered.join(room.id, { ...peer.user, session: peerSession }).success,
+    ).toBe(true)
+    vi.advanceTimersByTime(300_000)
+    expect(fresh.join(room.id).success).toBe(true)
+    expect(browser(io, 'removed').join(room.id, guest.user)).toMatchObject({
+      code: 'banned',
+    })
+    expect(console.log).not.toHaveBeenCalled()
+  })
 })

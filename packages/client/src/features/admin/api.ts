@@ -1,11 +1,15 @@
 export class RequestError extends Error {
   status: number
-  constructor(status: number) {
+  constructor(status: number, retryAfter = 0) {
     super(
       status === 401
         ? '口令有误或登录已过期'
         : status === 429
-          ? '登录尝试过多，请稍后重试'
+          ? retryAfter > 1
+            ? '此 IP 暂时无法登录，请在 ' +
+              Math.ceil(retryAfter / 60) +
+              ' 分钟后重试'
+            : '登录请求过于频繁，请稍后重试'
           : status === 409
             ? '成员或任务已变化，请刷新后重新确认。'
             : status === 400
@@ -31,6 +35,10 @@ export async function request<T>(
       ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
       : AbortSignal.timeout(8000),
   })
-  if (!response.ok) throw new RequestError(response.status)
+  if (!response.ok)
+    throw new RequestError(
+      response.status,
+      Number(response.headers.get('Retry-After')),
+    )
   return response.json()
 }

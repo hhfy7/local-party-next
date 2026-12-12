@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { srtToVtt } from '../subtitle'
+import { readSubtitle, srtToVtt } from '../subtitle'
 import { assToVtt } from '../assToVtt'
 
 describe('srtToVtt', () => {
@@ -44,14 +44,14 @@ describe('srtToVtt', () => {
   // ============================================
   describe('时间戳格式转换测试', () => {
     it('应将 SRT 时间戳转换为 VTT 格式', () => {
-      const input = '00:00:01,000 --> 00:00:04,000'
+      const input = '00:00:01,000 --> 00:00:04,000\nTest'
       const result = srtToVtt(input)
 
       expect(result).toContain('00:00:01.000 --> 00:00:04.000')
     })
 
     it('应将毫秒分隔符从逗号改为点', () => {
-      const input = '00:00:01,500 --> 00:00:04,500'
+      const input = '00:00:01,500 --> 00:00:04,500\nTest'
       const result = srtToVtt(input)
 
       expect(result).toContain('00:00:01.500 --> 00:00:04.500')
@@ -73,7 +73,7 @@ Second line`
     })
 
     it('应处理长视频时间戳（小时级别）', () => {
-      const input = '01:30:45,000 --> 01:30:48,000'
+      const input = '01:30:45,000 --> 01:30:48,000\nTest'
       const result = srtToVtt(input)
 
       expect(result).toContain('01:30:45.000 --> 01:30:48.000')
@@ -210,16 +210,68 @@ Dialogue: 1:02:04.05,1:02:03.04,Upper,{\i1}你好, World\N2 < 3 & 4\h> 0`
       'WEBVTT\n\n01:02:03.040 --> 01:02:04.050 line:5%\n你好, World\n2 &lt; 3 &amp; 4\u00a0&gt; 0\n',
     )
   })
-  it('跳过注释、无效时段和矢量绘图，并保留同一行内的对白', () => {
+  it('跳过注释和矢量绘图，并保留同一行内的对白', () => {
     const source = String.raw`[Events]
 Format: Start, End, Text
 Comment: 0:00:00.00,0:00:03.00,hidden
-Dialogue: invalid,0:00:03.00,bad
-Dialogue: 0:00:03.00,0:00:02.00,backwards
 Dialogue: 0:00:00.00,0:00:03.00,{\p1}m 0 0 l 25 25
 Dialogue: 0:00:02.00,0:00:03.00,{\an9\p1}m 0 0{\p0}文字`
     expect(assToVtt(source)).toBe(
       'WEBVTT\n\n00:00:02.000 --> 00:00:03.000 line:5% align:end position:95%\n文字\n',
     )
   })
+})
+
+describe('P2-02 SRT 整轨导入', () => {
+  it.each(['\r', '\n', '\r\n'])(
+    'BOM 和换行 %j 保留全部对白及正文时间',
+    newline => {
+      const source = [
+        '\uFEFF1',
+        '00:00:01,000 --> 00:00:02,000',
+        '第一句',
+        '',
+        '2',
+        '00:00:03,000  -->  00:00:05,000',
+        '第二句在 00:00:03,000',
+      ].join(newline)
+      const result = srtToVtt(source)
+      expect(result).toContain('00:00:03.000 --> 00:00:05.000')
+      expect(result).toContain('第二句在 00:00:03,000')
+      expect(result).not.toMatch(/[\r\uFEFF]/)
+    },
+  )
+  it.each([
+    '错误的时段',
+    '00:00:03,000 --> 00:00:02,000',
+    '00:00:60,000 --> 00:01:12,000',
+    '00:00:03,000 --> 00:00:05,00',
+  ])('损坏第二句 %s 指出原始行号', line => {
+    expect(() =>
+      srtToVtt(
+        '1\n00:00:01,000 --> 00:00:02,000\nGood\n\n2\n' + line + '\nBad',
+      ),
+    ).toThrow(/第 6 行/)
+  })
+})
+
+it('P2-02 ASS 对白混合损坏时整轨拒绝并标记行号', () => {
+  expect(() =>
+    assToVtt(
+      '[Events]\nFormat: Start, End, Text\nDialogue: 0:00:00.00,0:00:02.00,first\nDialogue: invalid,0:00:03.00,bad',
+    ),
+  ).toThrow(/第 4 行/)
+})
+it('P2-02 VTT 混合损坏时整轨拒绝，保留原始行号', async () => {
+  const text =
+    'WEBVTT\n\nNOTE ignore\n\na\n00:00:01.000 --> 00:00:02.000\nGood\n\nb\n00:00:02.000 --> broken\nBad'
+  await expect(readSubtitle(new File([text], 'x.vtt'), 'vtt')).rejects.toThrow(
+    /第 10 行/,
+  )
+})
+it('P2-02 SRT 转换后按 UTF-8 字节限制，中文和 WEBVTT 头均计入', async () => {
+  const text = '1\n00:00:01,000 --> 00:00:02,000\n' + '字'.repeat(166655)
+  const file = new File([text], 'x.srt')
+  expect(file.size).toBeLessThan(500000)
+  await expect(readSubtitle(file, 'srt')).rejects.toThrow(/超过 500 KB/)
 })

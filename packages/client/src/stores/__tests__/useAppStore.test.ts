@@ -15,6 +15,7 @@ const { listeners, socket } = vi.hoisted(() => {
     connected: true,
     active: true,
     emit: vi.fn(),
+    timeout: vi.fn().mockReturnThis(),
     connect: vi.fn(),
     on: (name: string, handler: (...args: unknown[]) => void) =>
       listeners.set(name, handler),
@@ -28,11 +29,21 @@ const user = {
   clientId: 'client',
   roomId: 'room',
 }
-function joinRoom(media: RoomMedia = emptyMedia(), sessionId = 'sid') {
-  listeners.get('room_joined')?.({
+function joinRoom(media: RoomMedia = emptyMedia()) {
+  void useAppStore.getState().requestRoom({
+    kind: 'create',
+    input: { username: user.username, roomName: '夜场放映' },
+  })
+  const call = socket.emit.mock.calls[socket.emit.mock.calls.length - 1]
+  const [, { requestId }, reply] = call
+  const confirm = vi.fn()
+  listeners.get('confirm_room')?.(requestId, confirm)
+  expect(confirm).toHaveBeenCalledWith(true)
+  reply(null, {
+    success: true,
+    requestId,
+    instanceId: 'instance',
     roomId: 'room',
-    sessionId,
-    alias: 'A',
     roomName: '夜场放映',
     hostId: user.id,
     users: [user],
@@ -52,12 +63,15 @@ describe('房间 Socket 状态', () => {
     joinRoom()
     expect(useAppStore.getState().currentUser).toEqual(user)
     expect(useAppStore.getState().roomName).toBe('夜场放映')
-    expect(getRoomSession('room')).toBe('private-token')
+    expect(getRoomSession('room')).toEqual({
+      instanceId: 'instance',
+      resumeToken: 'private-token',
+    })
     expect(getRoomSession('another-room')).toBeUndefined()
     const peer = { ...user, id: 'peer' }
     listeners.get('user_joined')?.(peer)
-    listeners.get('user_updated')?.({ ...peer, fileName: 'video.mp4' })
-    expect(useAppStore.getState().users[1].fileName).toBe('video.mp4')
+    listeners.get('user_updated')?.({ ...peer, matchedRevision: 5 })
+    expect(useAppStore.getState().users[1].matchedRevision).toBe(5)
     listeners.get('host_updated')?.(peer.id)
     expect(useAppStore.getState().hostId).toBe(peer.id)
     listeners.get('user_left')?.(peer.id)
@@ -83,6 +97,7 @@ describe('房间 Socket 状态', () => {
     const snapshot = {
       revision: 2,
       sequence: 3,
+      lastSeek: { sequence: 3, timestamp: 28 },
       kind: 'seek',
       rate: 1,
       state: 'playing',
@@ -103,6 +118,7 @@ describe('房间 Socket 状态', () => {
   it('字幕和重连快照只保留本次播放的地址，其他元数据仍能更新', () => {
     const source: OnlineVideo = {
       kind: 'online',
+      player: 'native',
       provider: { id: 'test', name: '视频' },
       title: '短片',
       videoId: 'movie',
@@ -133,10 +149,6 @@ describe('房间 Socket 状态', () => {
     const another = { ...source, part: { ...source.part, id: 'two' } }
     joinRoom({ ...emptyMedia(2), source: another })
     expect(useAppStore.getState().media.source).toEqual(another)
-    // A reused room code can have the same episode and revision in a new screening.
-    const next = { ...another, stream: newer.stream }
-    joinRoom({ ...emptyMedia(2), source: next }, 'new-session')
-    expect(useAppStore.getState().media.source).toEqual(next)
   })
   it('消息仅保存最近 100 条，身份字段不依赖连接', () => {
     joinRoom()
@@ -182,8 +194,15 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().currentUser).toEqual(user)
     listeners.get('connect')?.()
     expect(useAppStore.getState().connectionError).toBe(false)
+    const { requestId } = useAppStore.getState()
     useAppStore.getState().leaveRoom()
-    expect(socket.emit).toHaveBeenCalledWith('leave_room')
+    expect(socket.emit).toHaveBeenCalledWith('leave_room', requestId)
+    listeners.get('user_joined')?.(user)
+    listeners.get('host_updated')?.('expired')
+    listeners.get('media_updated')?.(emptyMedia(5))
+    expect(useAppStore.getState().users).toEqual([])
+    expect(useAppStore.getState().hostId).toBeNull()
+    expect(useAppStore.getState().media).toEqual(emptyMedia())
     expect(useAppStore.getState().currentUser).toBeNull()
   })
 })

@@ -1,3 +1,4 @@
+import type { IdentifiedVideo } from '../sources/types'
 import type {
   ChatMessage,
   RoomMedia,
@@ -5,13 +6,32 @@ import type {
   User,
 } from '@local-party/shared'
 
+export interface RoomMember extends User {
+  awaitingReceipt?: true
+  videoDuration?: number
+  candidate?: {
+    id: string
+    revision: number
+    identifyMs: number
+    expires: number
+    video: IdentifiedVideo
+    timer: NodeJS.Timeout
+  }
+}
+
+export interface RoomCredential {
+  token: string
+  requestId: string
+}
+
 export interface RoomState {
   id: string
+  instanceId: string
   name: string
   password?: string
   hostId: string
   hostMemberId: string
-  users: User[]
+  users: RoomMember[]
   messages: ChatMessage[]
   chatReceipts?: Map<string, number>
   memberOrder?: Map<string, number>
@@ -28,6 +48,13 @@ export interface RoomState {
     clientId?: string
     bannedAt: number
   }[]
-  resumeTokens: Map<string, string>
+  resumeTokens: Map<string, RoomCredential>
+  interruptedReceipts?: Map<string, RoomCredential>
   bannedClients: Set<string> // 黑名单 (Client IDs)
+}
+
+export function discardCandidate(user: RoomMember) {
+  if (!user.candidate) return
+  clearTimeout(user.candidate.timer)
+  delete user.candidate
 }

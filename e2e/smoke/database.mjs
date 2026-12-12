@@ -7,7 +7,9 @@ import { join } from 'node:path'
 import { root } from '../fixtures/production-server.mjs'
 
 const require = createRequire(import.meta.url)
-const { Journal } = require(join(root, 'packages/server/dist/admin/journal.js'))
+const { Journal, createPartyServer } = require(
+  join(root, 'packages/server/dist/app.cjs'),
+)
 const sessionId = 'b'.repeat(20)
 const operation = 'c'.repeat(32)
 const file =
@@ -45,6 +47,7 @@ try {
   const original = join(dir, 'original.sqlite')
   const snapshot = join(dir, 'snapshot.sqlite')
   const restored = join(dir, 'restored.sqlite')
+  await assert.rejects(createPartyServer(dir, original, ''), /静态目录/)
   execFileSync(
     process.execPath,
     [import.meta.filename, '--simulate-crash', original],

@@ -9,7 +9,7 @@ function Player() {
   return (
     <div ref={player} role="region" tabIndex={0}>
       <video ref={media} />
-      <PlayerTimeline playerRef={player} mediaRef={media} />
+      <PlayerTimeline playerRef={player} mediaRef={media} canSeek />
     </div>
   )
 }
@@ -56,4 +56,44 @@ it('失焦取消，丢失的抬键和后续重复事件不会提交；新手势�
   fireEvent.keyUp(slider, { key: 'Home' })
   fireEvent.keyUp(slider, { key: 'ArrowLeft' })
   expect(writes).toHaveBeenCalledExactlyOnceWith(0)
+})
+
+it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进度', () => {
+  const { slider, writes } = start()
+  const capture = vi.fn()
+  Object.defineProperty(slider, 'setPointerCapture', { value: capture })
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 100, 10),
+  )
+  const pointer = { pointerId: 5, isPrimary: true, button: 0, clientX: 50 }
+  fireEvent.pointerDown(slider, pointer)
+  expect(capture).toHaveBeenCalledWith(5)
+  fireEvent.pointerMove(slider, { ...pointer, clientX: 60 })
+  expect(slider).toHaveValue('18')
+  fireEvent.pointerUp(slider, { ...pointer, pointerId: 6 })
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.pointerCancel(slider, pointer)
+  fireEvent.pointerUp(slider, pointer)
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.pointerDown(slider, pointer)
+  fireEvent.pointerUp(slider, { ...pointer, clientX: 80 })
+  expect(writes).toHaveBeenCalledExactlyOnceWith(24)
+})
+
+it('按键与拖动交替时取消旧预览，Escape 和带修饰键的快捷键不提交', () => {
+  const { slider, writes } = start()
+  fireEvent.keyDown(slider, { key: 'ArrowUp' })
+  expect(slider).toHaveValue('17')
+  fireEvent.pointerDown(slider, { isPrimary: false, button: 0 })
+  fireEvent.keyUp(slider, { key: 'ArrowUp' })
+  fireEvent.keyDown(slider, { key: 'End' })
+  expect(slider).toHaveValue('30')
+  fireEvent.keyDown(slider, { key: 'Escape' })
+  fireEvent.keyUp(slider, { key: 'End' })
+  fireEvent.keyDown(slider, { key: 'ArrowDown', metaKey: true })
+  fireEvent.keyUp(slider, { key: 'ArrowDown' })
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.keyDown(slider, { key: 'ArrowDown' })
+  fireEvent.keyUp(slider, { key: 'ArrowDown' })
+  expect(writes).toHaveBeenCalledExactlyOnceWith(7)
 })

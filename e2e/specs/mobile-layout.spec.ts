@@ -19,7 +19,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
   await chat.tap()
   const draft = page.getByRole('textbox', { name: '聊天消息' })
   await draft.fill('稍后再发')
-  await page.getByRole('button', { name: '成员', exact: true }).tap()
+  await page.getByRole('button', { name: /^成员 · \d+$/ }).tap()
   await expect(draft).toBeHidden()
   await chat.tap()
   await expect(draft).toHaveValue('稍后再发')
@@ -39,7 +39,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
     contentType: 'image/png',
   })
 
-  await page.getByRole('button', { name: '成员', exact: true }).click()
+  await page.getByRole('button', { name: /^成员 · \d+$/ }).click()
   await expect(
     page.getByText('移动端用户', { exact: true }).filter({ visible: true }),
   ).toBeInViewport()
@@ -58,4 +58,35 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
     page.getByRole('button', { name: '复制房间邀请链接' }),
   ).toBeInViewport()
   await expect(page.getByRole('button', { name: '修改昵称' })).toBeInViewport()
+})
+
+test('P2-04 短屏减少动效，品牌、人数和换片可读，键盘关闭后焦点返回', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 550 })
+  const room = new RoomHelper(page)
+  await room.createRoom('放映员')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    '放映员的房间',
+  )
+  await expect(page.getByRole('img', { name: /Local Party/ })).toBeVisible()
+  const users = page.getByRole('button', { name: '成员 · 1' })
+  await expect(users).toBeInViewport()
+  await users.press('Enter')
+  const edit = page.getByRole('button', { name: '修改昵称' })
+  await edit.press('Enter')
+  await expect(page.getByRole('dialog', { name: '修改昵称' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeFocused()
+  await page
+    .locator('#hidden-file-input')
+    .setInputFiles('e2e/test-assets/small-video.mp4')
+  const change = page.getByRole('button', { name: /^换片/ })
+  await expect(change).toBeInViewport()
+  await expect(change).toHaveCSS('transition-duration', '0s')
+  await change.press('Enter')
+  await expect(page.getByRole('heading', { name: '选择新影片' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(change).toBeFocused()
 })

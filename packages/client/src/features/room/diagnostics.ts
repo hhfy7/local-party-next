@@ -13,7 +13,7 @@ export function report(
 ) {
   const state = useAppStore.getState()
   if (
-    !state.sessionId ||
+    !state.instanceId ||
     !state.connected ||
     !state.socket?.connected ||
     state.socket.id !== state.currentUser?.id ||
@@ -22,7 +22,7 @@ export function report(
     return
   state.socket.emit('diagnostic', {
     ...observation,
-    sessionId: state.sessionId,
+    sessionId: state.instanceId,
     revision: state.media.revision,
     seq: ++seq,
   })

@@ -14,6 +14,12 @@ import './admin.css'
 function Login({ success }: { success: () => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  if (!window.isSecureContext)
+    return (
+      <p role="alert" className="adm-notice">
+        请使用 HTTPS 或本机 localhost 打开管理页。
+      </p>
+    )
   return (
     <div className="adm-center">
       <form
@@ -122,6 +128,7 @@ function LiveList({
           }}
         >
           <option value="">全部来源</option>
+          <option value="youtube">YouTube</option>
           <option value="bilibili">哔哩哔哩</option>
           <option value="file">本地文件</option>
           <option value="lobby">候场</option>
@@ -155,7 +162,12 @@ function Stats({ rooms }: { rooms: LiveRoom[] }) {
       </div>
       <div>
         <dt>在线点播</dt>
-        <dd>{active.filter(r => r.playback?.source === 'bilibili').length}</dd>
+        <dd>
+          {
+            active.filter(r => r.playback && r.playback.source !== 'file')
+              .length
+          }
+        </dd>
       </div>
       <div>
         <dt>P2P 任务</dt>

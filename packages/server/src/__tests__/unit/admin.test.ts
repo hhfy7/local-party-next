@@ -10,6 +10,7 @@ import { closeRoom, dashboard, shutdownRooms } from '../../admin/rooms'
 import { receiveDiagnostic } from '../../admin/diagnostic'
 import { screening } from '../../admin/screening'
 import { roomStore } from '../../state/roomStore'
+import { generateRecordId } from '../../utils/idGenerator'
 import { resetMedia, recordPlayback } from '../../state/media'
 import { activeTransfers } from '../../state/transferState'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
@@ -19,6 +20,7 @@ import {
   createMockSocket,
 } from '../utils/testUtils'
 import type {
+  RoomReply,
   HistoryPage,
   CloseRequest,
   CloseRecord,
@@ -46,7 +48,12 @@ function setup() {
     buildMockUser({ roomId: 'ABCDE', followState: 'following' }),
   )
   const room = roomStore.createRoom(
-    buildMockRoom({ id: 'ABCDE', users, hostId: users[0].id }),
+    buildMockRoom({
+      instanceId: generateRecordId(),
+      id: 'ABCDE',
+      users,
+      hostId: users[0].id,
+    }),
   )
   const session = screening(room)
   const emit = vi.fn(),
@@ -157,10 +164,14 @@ it('只认同场同版本递增的本人反馈，房主等待只算一次，缺�
     room,
   } = setup()
   const file = { fileName: 'private', fileSize: 100, fileHash: 'h' }
-  Object.assign(host, file)
-  Object.assign(guest, file)
   resetMedia(room, { kind: 'file', file })
   const revision = room.media.revision
+  for (const user of [host, guest])
+    Object.assign(user, {
+      matchedRevision: revision,
+      playbackStatus: 'ready',
+      followState: 'following',
+    })
   const input = receiveDiagnostic(guest.id)
   const report = {
     kind: 'player' as const,
@@ -173,6 +184,7 @@ it('只认同场同版本递增的本人反馈，房主等待只算一次，缺�
   const playback = (state: 'playing' | 'waiting' | 'paused') => {
     recordPlayback(room, {
       kind: 'heartbeat',
+      afterSequence: room.media.playback!.sequence,
       timestamp: 0,
       rate: 1,
       revision,
@@ -319,16 +331,56 @@ it('意图落盘后即使人数未变，换人也需重新确认，同一人重�
   expect(roomStore.getRoom(room.id)).toBe(room)
 })
 
+function confirmedSocket(id?: string) {
+  const socket = Object.assign(createMockSocket(id ? { id } : {}), {
+    timeout: vi.fn().mockReturnThis(),
+  })
+  socket.emit.mockImplementation((name, _id, confirm) => {
+    if (name === 'confirm_room') confirm(null, true)
+  })
+  return socket
+}
 function failNextWrite() {
   vi.spyOn(Worker.prototype, 'postMessage').mockImplementationOnce(() => {
     throw Error('disk full')
   })
 }
+it('SQLite 正在提交时撤销建房，迟到的写入不能切换原场或占用新房', async () => {
+  await openJournal(':memory:')
+  const { session, room, users, io } = setup()
+  await session.create()
+  const socket = confirmedSocket(users[0].id)
+  registerAuthHandlers(
+    io,
+    socket as unknown as Parameters<typeof registerAuthHandlers>[1],
+  )
+  const create = socket.on.mock.calls.find(
+    args => args[0] === 'create_room',
+  )![1]
+  const leave = socket.on.mock.calls.find(args => args[0] === 'leave_room')![1]
+  const reply = new Promise<RoomReply>(resolve =>
+    create(
+      {
+        requestId: 'pending',
+        username: '名字',
+        clientId: 'host',
+        roomName: '新房',
+      },
+      resolve,
+    ),
+  )
+  leave('pending')
+  expect(await reply).toMatchObject({ code: 'cancelled' })
+  expect(socket.join).not.toHaveBeenCalled()
+  expect(roomStore.findRoomByUserSocketId(socket.id)).toBe(room)
+  expect(roomStore.activeRoomCount()).toBe(1)
+})
+
 it('建房提交失败不离开原场，故障期间观影继续，恢复后标记缺口', async () => {
   await openJournal(':memory:')
   const { session, room, users, io } = setup()
   await session.create()
-  const socket = createMockSocket({ id: users[0].id })
+  const socket = confirmedSocket(users[0].id)
   registerAuthHandlers(
     io,
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
@@ -338,11 +390,24 @@ it('建房提交失败不离开原场，故障期间观影继续，恢复后标�
   )![1]
   const reply = vi.fn()
   failNextWrite()
-  await create({ username: '名字', clientId: 'host', roomName: '新房' }, reply)
+  await new Promise<void>(resolve =>
+    create(
+      {
+        requestId: 'new',
+        username: '名字',
+        clientId: 'host',
+        roomName: '新房',
+      },
+      (result: unknown) => {
+        reply(result)
+        resolve()
+      },
+    ),
+  )
   expect(reply).toHaveBeenCalledWith(
     expect.objectContaining({ code: 'storage_unavailable' }),
   )
-  expect(socket.emit).not.toHaveBeenCalled()
+  expect(socket.join).not.toHaveBeenCalled()
   expect(roomStore.findRoomByUserSocketId(socket.id)).toBe(room)
   await journal!.retry()
   failNextWrite()
@@ -394,7 +459,7 @@ it('关房意图失败时不关房，结果提交失败只补写原结果', asyn
 it('同号新房不接受带原场次的普通邀请、免密邀请及重连', () => {
   const { session, room, io } = setup()
   const next = setup()
-  const socket = createMockSocket()
+  const socket = confirmedSocket()
   registerAuthHandlers(
     io,
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
@@ -403,14 +468,15 @@ it('同号新房不接受带原场次的普通邀请、免密邀请及重连', (
   const input = {
     username: '访客',
     clientId: 'guest',
+    requestId: 'entry',
     roomId: room.id,
-    sessionId: session.id,
+    instanceId: session.id,
   }
   const reply = vi.fn()
   for (const extra of [
     {},
     { token: 'old-token' },
-    { resumeToken: 'old-session' },
+    { session: { instanceId: session.id, resumeToken: 'old-session' } },
   ]) {
     join({ ...input, ...extra }, reply)
     expect(reply).toHaveBeenLastCalledWith(
@@ -418,12 +484,14 @@ it('同号新房不接受带原场次的普通邀请、免密邀请及重连', (
     )
   }
   expect(socket.join).not.toHaveBeenCalled()
-  join({ ...input, sessionId: next.session.id }, reply)
-  expect(reply).toHaveBeenLastCalledWith({
-    success: true,
-    roomId: room.id,
-    sessionId: next.session.id,
-  })
+  join({ ...input, instanceId: next.session.id }, reply)
+  expect(reply).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      success: true,
+      roomId: room.id,
+      instanceId: next.session.id,
+    }),
+  )
   expect(socket.join).toHaveBeenCalledOnce()
 })
 
@@ -498,6 +566,7 @@ it('只读房主快照按倍速推算并在等待、过期及断线时冻结，�
   const play = (state: 'playing' | 'waiting' | 'paused') => {
     recordPlayback(room, {
       kind: 'heartbeat',
+      afterSequence: room.media.playback!.sequence,
       rate: 1.5,
       timestamp: 10,
       state,
@@ -517,7 +586,7 @@ it('只读房主快照按倍速推算并在等待、过期及断线时冻结，�
   expect(JSON.stringify(first)).not.toMatch(/private-name|secret-hash/)
   expect(room.media.playback?.timestamp).toBe(10)
   expect(session.live(true).playback?.position).toBe(10)
-  host.videoDuration = 12
+  room.users[0].videoDuration = 12
   expect(session.live(false).playback?.position).toBe(12)
   vi.advanceTimersByTime(6100)
   session.tick(Date.now())

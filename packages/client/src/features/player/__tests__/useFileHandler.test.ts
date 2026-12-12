@@ -1,3 +1,5 @@
+import { useAppStore } from '@/stores/useAppStore'
+import { emptyMedia } from '@local-party/shared'
 import { act, renderHook } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { useFileHandler } from '../useFileHandler'
@@ -11,6 +13,18 @@ vi.mock('@/features/player/videoIdentity', () => ({
   })),
 }))
 
+function receivedVideo(file: File, release = async () => {}) {
+  return {
+    file,
+    identity: {
+      fileName: file.name,
+      fileSize: file.size,
+      fileHash: 'a'.repeat(64),
+    },
+    release,
+  }
+}
+
 it('取消更换会保留收到的视频，实际换片后导出状态才改变，并释放旧地址', async () => {
   const create = vi.fn((file: File) => 'blob:' + file.name)
   const revoke = vi.fn()
@@ -23,7 +37,7 @@ it('取消更换会保留收到的视频，实际换片后导出状态才改变�
     const { result, unmount } = renderHook(() => useFileHandler())
     const received = new File(['a'], 'received.mp4')
     const local = new File(['b'], 'local.mp4')
-    await act(() => result.current.setVideoFile(received, true))
+    await act(() => result.current.receiveFile(receivedVideo(received)))
     await act(async () => result.current.pickFile())
     expect(result.current.fileObject).toBe(received)
     expect(result.current.isP2PVideo).toBe(true)
@@ -94,9 +108,7 @@ it('更换影片不提前释放正在导出的临时文件', async () => {
   try {
     const { result, unmount } = renderHook(() => useFileHandler())
     const first = new File(['old'], 'old.mp4')
-    await act(() =>
-      result.current.setVideoFile(first, true, undefined, release),
-    )
+    await act(() => result.current.receiveFile(receivedVideo(first, release)))
     let saving!: Promise<void>
     act(() => {
       saving = result.current.saveFile(first)
@@ -134,4 +146,33 @@ it('仅实际换片与取消验证改变媒体意图版本', async () => {
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('P1-06 接任保留同片，只有房主换片时也立即释放收到的资源，离开不重复释放', async () => {
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', {
+    createObjectURL: () => 'blob:old',
+    revokeObjectURL: revoke,
+  })
+  const release = vi.fn(async () => {})
+  const received = receivedVideo(new File(['old'], 'old.mp4'), release)
+  const source = { kind: 'file' as const, file: received.identity }
+  useAppStore.setState({ media: { ...emptyMedia(1), source } })
+  const { result, unmount } = renderHook(() => useFileHandler())
+  try {
+    await act(() => result.current.receiveFile(received))
+    act(() => useAppStore.setState({ media: { ...emptyMedia(2), source } }))
+    expect(result.current.fileObject).toBe(received.file)
+    expect(release).not.toHaveBeenCalled()
+    act(() => useAppStore.setState({ media: emptyMedia(3) }))
+    expect(result.current.videoUrl).toBeNull()
+    expect(result.current.fileObject).toBeNull()
+    expect(revoke).toHaveBeenCalledWith('blob:old')
+  } finally {
+    unmount()
+    useAppStore.setState(useAppStore.getInitialState(), true)
+    vi.unstubAllGlobals()
+  }
+  expect(release).toHaveBeenCalledOnce()
+  expect(revoke).toHaveBeenCalledOnce()
 })

@@ -1,4 +1,5 @@
-import type { Failure, VideoCandidate, VideoPart } from '@local-party/shared'
+import type { VideoLink } from '@local-party/shared/videoLinks'
+import type { Failure, VideoPart } from '@local-party/shared'
 
 export class SourceError extends Error {
   constructor(
@@ -9,14 +10,17 @@ export class SourceError extends Error {
   }
 }
 
-// Each part owns its resolver. Only public part metadata is sent to the picker.
+// Only native streams need a server-side address (and renewal).
+type SourcePart = { part: VideoPart } & (
+  { player: 'native'; resolve: () => Promise<string> } | { player: 'youtube' }
+)
 export interface VideoDetails {
   coverUrl?: string
   videoId: string
   title: string
   partLabel: string
   selectedPartId: string
-  parts: { part: VideoPart; resolve: () => Promise<string> }[]
+  parts: SourcePart[]
 }
 
 export type VideoResolver = (
@@ -25,5 +29,5 @@ export type VideoResolver = (
 ) => Promise<VideoDetails>
 
 export interface IdentifiedVideo extends VideoDetails {
-  provider: VideoCandidate['provider']
+  provider: VideoLink['provider']
 }

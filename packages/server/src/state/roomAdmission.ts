@@ -1,0 +1,185 @@
+import { screening } from '../admin/screening'
+import {
+  ROOM_CAPACITY,
+  emptyMedia,
+  type ClientToServerEvents,
+  type Failure,
+  type RoomReply,
+  type User,
+} from '@local-party/shared'
+import { verifyToken } from '../utils/token'
+import { generateRecordId, generateRoomId } from '../utils/idGenerator'
+import { snapshotMedia } from './media'
+import { publicUser } from './publicUser'
+import type { RoomState } from './RoomState'
+import { roomStore, hostTransferTimers } from './roomStore'
+
+type Join = Parameters<ClientToServerEvents['join_room']>[0]
+type Create = Parameters<ClientToServerEvents['create_room']>[0]
+const BAN_MS = 5 * 60_000
+
+export function newRoom(
+  input: Create,
+  socketId: string,
+  reserved: ReadonlySet<string>,
+) {
+  let id = generateRoomId()
+  while (roomStore.getRoom(id) || reserved.has(id)) id = generateRoomId()
+  const host: User = {
+    id: socketId,
+    roomId: id,
+    username: input.username,
+    clientId: input.clientId,
+  }
+  const room: RoomState = {
+    id,
+    instanceId: generateRecordId(),
+    name: input.roomName.trim().substring(0, 30) || host.username + '的房间',
+    password: input.password,
+    hostId: host.id,
+    hostMemberId: host.clientId,
+    users: [host],
+    messages: [],
+    media: emptyMedia(),
+    bannedUsers: [],
+    resumeTokens: new Map(),
+    bannedClients: new Set(),
+  }
+  return { room, host }
+}
+
+export function authorizeJoin(
+  room: RoomState,
+  input: Join,
+  ip: string,
+  now: number,
+): Failure | undefined {
+  const { session, clientId, username, password, token } = input
+  if (room.bannedClients.has(clientId))
+    return { success: false, code: 'banned', error: '您已被禁止进入此房间' }
+
+  const issued = room.resumeTokens.get(clientId)
+  if (session?.instanceId === room.instanceId) {
+    const previous = input.previousRequestId
+    const confirmed = session.resumeToken === issued?.token
+    if (confirmed && (!previous || previous === issued.requestId)) return
+    // The browser may already have persisted the reply when its receipt
+    // was lost. A failed storage write leaves the confirmed token in use.
+    const lost = room.interruptedReceipts?.get(clientId)
+    if (
+      lost &&
+      !room.users.some(user => user.clientId === clientId) &&
+      (!previous || previous === lost.requestId) &&
+      (session.resumeToken === lost.token || confirmed)
+    )
+      return
+    if (confirmed)
+      return {
+        success: false,
+        code: 'identity_conflict',
+        error: '您已在其他标签页或设备登录',
+      }
+  }
+
+  room.bannedUsers = room.bannedUsers.filter(ban => now - ban.bannedAt < BAN_MS)
+  const ban = room.bannedUsers.find(
+    record =>
+      (ip && record.ip === ip) ||
+      record.username === username ||
+      record.clientId === clientId,
+  )
+  if (ban) {
+    const remaining = Math.ceil((BAN_MS - (now - ban.bannedAt)) / 60000)
+    return {
+      success: false,
+      code: 'banned',
+      error: `您已被移出房间，请等待 ${remaining} 分钟后重试`,
+    }
+  }
+  if (issued || session)
+    return {
+      success: false,
+      code: 'identity_conflict',
+      error: '无法恢复原成员身份，请确认房间后重新加入',
+    }
+  if (!room.password || password === room.password) return
+  if (!token)
+    return {
+      success: false,
+      code: password ? 'wrong_password' : 'password_required',
+      error: password ? '密码错误' : '请输入房间密码',
+    }
+  if (!verifyToken(token, room.instanceId))
+    return {
+      success: false,
+      code: 'invalid_invite',
+      error: '免密邀请已失效，请输入房间密码',
+    }
+  return undefined
+}
+
+export function allocateSeat(room: RoomState, member: User, resuming = false) {
+  const protection = hostTransferTimers.get(room.id)
+  if (roomStore.isDraining() && !room.users.length && !protection)
+    return {
+      success: false,
+      code: 'maintenance',
+      error: '放映室正在维护，请稍后加入',
+    } as const
+  const restoringHost =
+    resuming && protection?.expectedHostClientId === member.clientId
+  const duplicate = room.users.find(user => user.clientId === member.clientId)
+  if (
+    !duplicate &&
+    room.users.length >= ROOM_CAPACITY - (protection && !restoringHost ? 1 : 0)
+  )
+    return {
+      success: false,
+      code: 'room_full',
+      error: `房间已满 (上限${ROOM_CAPACITY}人)`,
+    } as const
+  if (
+    room.users.some(
+      user => user.id === member.id && user.clientId !== member.clientId,
+    )
+  )
+    return {
+      success: false,
+      code: 'identity_conflict',
+      error: '当前连接身份已变更，请重新连接',
+    } as const
+  const replacingHost = duplicate?.id === room.hostId
+  const host =
+    replacingHost || restoringHost || (!protection && !room.users.length)
+  return {
+    success: true,
+    duplicate,
+    host,
+    reset:
+      host &&
+      !replacingHost &&
+      !restoringHost &&
+      room.hostMemberId !== member.clientId,
+  } as const
+}
+
+export function roomSnapshot(
+  room: RoomState,
+  requestId: string,
+  resumeToken: string,
+  clientId: string,
+): RoomReply {
+  return {
+    success: true,
+    requestId,
+    roomId: room.id,
+    instanceId: room.instanceId,
+    alias: screening(room).alias(clientId),
+    roomName: room.name,
+    hostId: room.hostId,
+    users: room.users.map(publicUser),
+    history: room.messages,
+    media: snapshotMedia(room),
+    resumeToken,
+  }
+}

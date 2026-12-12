@@ -11,6 +11,7 @@ export const labels = {
   resolve: '取址',
   refresh: '换址',
   file: '本地文件',
+  youtube: 'YouTube',
   bilibili: '哔哩哔哩',
   network: '浏览器报告网络错误',
   decode: '视频解码失败',
@@ -73,7 +74,7 @@ export const labels = {
   unmatched: '未匹配影片',
   offline: '已离线',
   following: '跟随房主',
-  local: '本地观看',
+  unsupportedRate: '设备不支持当前倍速',
 }
 export function stage(room: LiveRoom) {
   if (room.stage === 'empty') return '等待回收'
@@ -129,7 +130,8 @@ export function condition(member: LiveMember, room: LiveRoom) {
   if (member.recovery === 'decoding') return '等待新地址首帧'
   if (member.recovery === 'retry') return labels.retry
   if (member.issue) return labels[member.issue]
-  if (room.playback?.source === 'bilibili' && !member.ready) return '等待首帧'
+  if (room.playback && room.playback.source !== 'file' && !member.ready)
+    return '等待首帧'
   if (member.host) return stage(room)
   if (member.mode === 'following' || member.mode === 'waiting') {
     if (room.stage === 'waiting' || room.stage === 'reconnecting')

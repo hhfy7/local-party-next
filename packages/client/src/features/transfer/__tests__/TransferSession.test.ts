@@ -258,3 +258,90 @@ it('结束请求无服务端确认也在有限时间内释放会话', async () =
   expect(session.view.phase).toBe('failed')
   expect(end).toHaveBeenCalledOnce()
 })
+
+describe('P1-07 目标文件提交与房间确认', () => {
+  beforeEach(() => vi.stubGlobal('RTCPeerConnection', Peer))
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  it.each(['写入时', '关闭过程中', '关闭后', '超时', '已确认'])(
+    '%s 只结算一次，不要覆盖已保存文件',
+    async stage => {
+      const { session, socket, received, end } = setup('receive')
+      let unblock!: () => void
+      const gate = new Promise<void>(resolve => {
+        unblock = resolve
+      })
+      const close = vi.fn(async () => {
+        if (stage === '关闭过程中') await gate
+      })
+      const abort = vi.fn(async () => {})
+      const write = vi.fn(async (chunk: ArrayBuffer) => {
+        if (stage === '写入时' && chunk.byteLength > 1) await gate
+      })
+      const getFile = vi.fn(async () => new File(['123'], 'chosen.mp4'))
+      vi.stubGlobal('showSaveFilePicker', async () => ({
+        getFile,
+        createWritable: async () => ({
+          write,
+          truncate: vi.fn(),
+          close,
+          abort,
+        }),
+      }))
+      await session.accept(true)
+      session.queue()
+      session.startReceiving()
+      const peer = Peer.last
+      peer.ondatachannel?.({ channel: peer.channel })
+      if (stage === '超时') vi.useFakeTimers()
+      peer.channel.onmessage?.({ data: Uint8Array.of(49, 50, 51).buffer })
+      if (stage === '写入时')
+        await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+      else if (stage === '关闭过程中')
+        await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+      else await vi.waitFor(() => expect(session.view.phase).toBe('settling'))
+      if (stage === '超时') vi.advanceTimersByTime(8_000)
+      else if (stage === '已确认') session.settle({ status: 'completed' })
+      else {
+        socket.connected = false
+        session.settle({ status: 'failed', reason: '断线，请重试' })
+      }
+      session.settle({ status: 'completed' })
+      unblock()
+      await vi.waitFor(() => expect(end).toHaveBeenCalledOnce())
+      expect(received).toHaveBeenCalledTimes(stage === '已确认' ? 1 : 0)
+      if (stage === '写入时') {
+        await vi.waitFor(() => expect(abort).toHaveBeenCalledOnce())
+        expect(close).not.toHaveBeenCalled()
+        expect(session.view.phase).toBe('failed')
+      } else {
+        expect(close).toHaveBeenCalledOnce()
+        expect(abort).not.toHaveBeenCalled()
+        if (stage === '已确认') expect(session.view.phase).toBe('completed')
+        else {
+          expect(session.view.phase).toBe('saved')
+          expect(session.view.reason).toContain('房间未确认')
+          expect(session.view.reason).toContain('自行打开')
+        }
+      }
+    },
+  )
+  it('迟到排队、接收端提前完成与重复终态不能跳过校验', async () => {
+    const { session, received, end } = setup('receive')
+    session.queue()
+    expect(session.view.phase).toBe('invited')
+    session.settle({ status: 'completed' })
+    expect(end).not.toHaveBeenCalled()
+    await session.accept()
+    session.queue()
+    session.startReceiving()
+    session.queue()
+    expect(session.view.phase).toBe('connecting')
+    session.settle({ status: 'cancelled' })
+    session.settle({ status: 'completed' })
+    expect(end).toHaveBeenCalledOnce()
+    expect(received).not.toHaveBeenCalled()
+  })
+})
