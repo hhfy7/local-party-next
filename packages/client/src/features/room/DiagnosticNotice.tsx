@@ -4,8 +4,9 @@ import { useState } from 'react'
 export function DiagnosticNotice() {
   return (
     <p className="text-muted text-xs leading-relaxed">
-      入房后自动上报播放与传输状态，用于排查卡顿和分享故障。场次记录保留 7
-      天，管理关房记录保留 30 天。视频不会上传至服务器。
+      入房后自动上报播放与传输状态，供管理员排查故障。管理员可实时查看片源、分 P
+      序号、时长和房主进度，看不到片名或链接。场次记录保留 7
+      天，不保存精确进度。关房记录保留 30 天。视频不会上传至服务器。
     </p>
   )
 }

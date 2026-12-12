@@ -444,3 +444,94 @@ it('空房保留五分钟，保留期不延长最后一次有人在场的时间'
     ended: lastActive + 300000,
   })
 })
+
+it('升级已有场次库时保留事件，写入探测不会改回旧版本', () => {
+  const file = tempFile()
+  const old = new DatabaseSync(file)
+  old.exec(`
+    CREATE TABLE sessions(sessionId TEXT PRIMARY KEY,started INTEGER,lastActive INTEGER,ended INTEGER,reason TEXT,peak INTEGER,together INTEGER,gap INTEGER,discovered INTEGER);
+    CREATE TABLE events(seq INTEGER PRIMARY KEY,sessionId TEXT,at INTEGER,member TEXT,kind TEXT,outcome TEXT,taskId TEXT,step TEXT);
+    CREATE TABLE tasks(taskId TEXT PRIMARY KEY,sessionId TEXT,sender TEXT,receiver TEXT,started INTEGER,updated INTEGER,status TEXT,step TEXT,side TEXT,failure TEXT);
+    CREATE TABLE operations(operation TEXT PRIMARY KEY,sessionId TEXT,at INTEGER,result TEXT);
+    PRAGMA user_version=1;
+  `)
+  old
+    .prepare("INSERT INTO sessions VALUES('old',1,2,?,'empty',3,NULL,0,NULL)")
+    .run(Date.now())
+  old.exec("INSERT INTO events VALUES(1,'old',2,'A','media',NULL,NULL,NULL)")
+  old.close()
+  const run = database(file)
+  run({ kind: 'start' })
+  run({ kind: 'probe' })
+  const page = run({
+    kind: 'history',
+    filters: { ...filters, selected: 'old' },
+  })
+  expect(page).toMatchObject({
+    rows: [{ sources: [], selections: 1, peak: 3 }],
+    events: [{ kind: 'media', member: 'A', source: null }],
+  })
+  run({ kind: 'stop' })
+  const migrated = new DatabaseSync(file)
+  expect(migrated.prepare('PRAGMA user_version').get()?.user_version).toBe(2)
+  migrated.close()
+})
+
+it('只读房主快照按倍速推算并在等待、过期及断线时冻结，不暴露本地文件名', () => {
+  const {
+    session,
+    room,
+    users: [host],
+  } = setup()
+  const file = {
+    fileName: 'private-name.mkv',
+    fileHash: 'secret-hash',
+    fileSize: 888,
+  }
+  Object.assign(host, file)
+  resetMedia(room, { kind: 'file', file })
+  session.media(host, true)
+  const play = (state: 'playing' | 'waiting' | 'paused') => {
+    recordPlayback(room, {
+      kind: 'heartbeat',
+      rate: 1.5,
+      timestamp: 10,
+      state,
+      revision: room.media.revision,
+    })
+    session.playback()
+  }
+  play('playing')
+  vi.advanceTimersByTime(2000)
+  const first = session.live(false)
+  expect(first.playback).toMatchObject({
+    source: 'file',
+    position: 13,
+    rate: 1.5,
+  })
+  expect(first.playback?.duration).toBeUndefined()
+  expect(JSON.stringify(first)).not.toMatch(/private-name|secret-hash/)
+  expect(room.media.playback?.timestamp).toBe(10)
+  expect(session.live(true).playback?.position).toBe(10)
+  host.videoDuration = 12
+  expect(session.live(false).playback?.position).toBe(12)
+  vi.advanceTimersByTime(6100)
+  session.tick(Date.now())
+  expect(session.live(false)).toMatchObject({
+    missing: true,
+    playback: { position: 10 },
+  })
+  play('waiting')
+  vi.advanceTimersByTime(2300)
+  session.tick(Date.now())
+  expect(session.live(false).playback?.position).toBe(10)
+  play('playing')
+  expect(session.events[session.events.length - 1]).toMatchObject({
+    kind: 'buffering',
+    outcome: 'recovered',
+    elapsed: 2300,
+  })
+  play('paused')
+  vi.advanceTimersByTime(3000)
+  expect(session.live(false).playback?.position).toBe(10)
+})

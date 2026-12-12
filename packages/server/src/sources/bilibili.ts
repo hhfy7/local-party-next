@@ -75,8 +75,12 @@ interface View {
   rights?: { pay?: number; is_stein_gate?: number }
 }
 
-export async function identifyBilibili(link: URL): Promise<VideoDetails> {
+export async function identifyBilibili(
+  link: URL,
+  onRequest?: () => void,
+): Promise<VideoDetails> {
   const { bvid, page } = parseBilibili(link)
+  onRequest?.()
   const { title, aid, pages, rights } = await api<View>('web-interface/view', {
     bvid,
   })

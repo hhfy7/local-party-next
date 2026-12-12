@@ -10,6 +10,7 @@ import { hostTransferTimers, roomStore } from '../state/roomStore'
 import type { RoomState } from '../state/RoomState'
 import { invalidateTransfers, activeTransfers } from '../state/transferState'
 import { journal } from './journal'
+import { platform } from './sourceQuality'
 import { screening } from './screening'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
@@ -17,14 +18,16 @@ const all = () => Object.values(roomStore.getAllRooms())
 const current = (room: RoomState) =>
   screening(room).live(hostTransferTimers.has(room.id))
 export function dashboard(): Dashboard {
+  const at = Date.now()
   return {
+    platform: platform.read(at),
     rooms: all()
       .map(current)
       .sort(
         (a, b) =>
           Number(b.attention) - Number(a.attention) || b.started - a.started,
       ),
-    at: Date.now(),
+    at,
     writable: !!journal?.writable,
   }
 }

@@ -6,6 +6,7 @@ import type {
   ServerToClientEvents,
   StreamAddress,
 } from '@local-party/shared'
+import { classifySourceError } from '../../admin/sourceQuality'
 import { screening } from '../../admin/screening'
 import { identifyVideo } from '../../sources/registry'
 import { SourceError, type IdentifiedVideo } from '../../sources/types'
@@ -54,6 +55,7 @@ interface Candidate {
   revision: number
   expires: number
   video: IdentifiedVideo
+  identifyMs: number
 }
 
 export function registerSourceHandlers(
@@ -74,16 +76,23 @@ export function registerSourceHandlers(
     const generation = ++request
     const revision = room.media.revision
     candidate = undefined
+    const monitor = screening(room)
+    let finish: ReturnType<typeof monitor.startRequest> | undefined
+    const current = () =>
+      generation === request &&
+      currentRoom() === room &&
+      room.hostId === socket.id &&
+      room.media.revision === revision
     try {
-      const video = await identifyVideo(input)
-      if (
-        generation !== request ||
-        currentRoom() !== room ||
-        room.hostId !== socket.id ||
-        room.media.revision !== revision
-      )
+      const video = await identifyVideo(input, () => {
+        finish = monitor.startRequest('identify')
+      })
+      if (!current()) {
+        finish?.()
         return reply(stale)
+      }
       candidate = {
+        identifyMs: finish?.('ok') ?? 0,
         id: randomUUID(),
         room,
         revision,
@@ -102,6 +111,11 @@ export function registerSourceHandlers(
         },
       })
     } catch (error) {
+      if (!current()) {
+        finish?.()
+        return reply(stale)
+      }
+      finish?.(classifySourceError(error))
       reply(failure(error))
     }
   })
@@ -130,18 +144,22 @@ export function registerSourceHandlers(
       })
     if (selecting || !allow(attempts)) return reply(busy)
     selecting = true
+    const monitor = screening(room)
+    const finish = monitor.startRequest('resolve')
+    const current = () =>
+      currentRoom() === room &&
+      room.hostId === socket.id &&
+      room.media.revision === choice.revision &&
+      choice.expires > Date.now() &&
+      candidate === choice
     try {
       const url = await selected.resolve()
       const host = room.users.find(user => user.id === socket.id)
-      if (
-        !host ||
-        currentRoom() !== room ||
-        room.hostId !== socket.id ||
-        room.media.revision !== choice.revision ||
-        choice.expires <= Date.now() ||
-        candidate !== choice
-      )
+      if (!host || !current()) {
+        finish()
         return reply(stale)
+      }
+      const resolveMs = finish('ok') ?? 0
       candidate = undefined
       invalidateTransfers(io, room.id)
       resetMedia(room, {
@@ -152,12 +170,17 @@ export function registerSourceHandlers(
         part: selected.part,
         stream: { version: 1, url },
       })
-      screening(room).media(host, true)
+      monitor.media(host, true, { identifyMs: choice.identifyMs, resolveMs })
       room.stream = { resolve: selected.resolve, attempts: [] }
       io.to(room.id).emit('media_updated', room.media)
       for (const user of room.users) io.to(room.id).emit('user_updated', user)
       reply({ success: true })
     } catch (error) {
+      if (!current()) {
+        finish()
+        return reply(stale)
+      }
+      finish(classifySourceError(error))
       reply(failure(error))
     } finally {
       selecting = false
@@ -212,14 +235,25 @@ export function registerSourceHandlers(
     try {
       if (!session.pending) {
         if (!allow(session.attempts)) return reply(busy)
+        // Count the shared upstream request once, never the individual waiters.
+        const finish = screening(room).startRequest('refresh')
         const pending = session
           .resolve()
-          .then((url): StreamAddress => {
-            const stream = { version: data.version + 1, url }
-            if (room.media.revision === revision && room.stream === session)
-              source.stream = stream
-            return stream
-          })
+          .then(
+            (url): StreamAddress => {
+              const stream = { version: data.version + 1, url }
+              if (room.media.revision === revision && room.stream === session) {
+                source.stream = stream
+                finish('ok')
+              }
+              return stream
+            },
+            error => {
+              if (room.media.revision === revision && room.stream === session)
+                finish(classifySourceError(error))
+              throw error
+            },
+          )
           .finally(() => {
             if (session.pending === pending) delete session.pending
           })

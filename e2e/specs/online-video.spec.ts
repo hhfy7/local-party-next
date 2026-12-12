@@ -280,3 +280,97 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
     await admin.close()
   }
 })
+
+test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿名来源记录', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60000)
+  const { url, roomId } = await new RoomHelper(page).createRoom('房主用户')
+  const id = new URL(url).searchParams.get('session')!
+  const member = await browser.newPage()
+  const admin = await browser.newPage({
+    viewport: { width: 1340, height: 950 },
+  })
+  const detail = admin.getByRole('article')
+  const refresh = () => admin.getByRole('button', { name: '刷新' }).click()
+  try {
+    await serveVideo(page)
+    await member.route(cdn, route => route.fulfill({ status: 403 }))
+    await new RoomHelper(member).joinRoom(url, '小川')
+    await identify(page, link + '/?p=2')
+    await page.getByRole('button', { name: '放入房间' }).click()
+    await expect(
+      member.getByRole('button', { name: '重试', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByText('1/2 就绪')).toBeVisible()
+    await page.locator('video').evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 6
+      v.playbackRate = 1.5
+    })
+    await loginAdmin(admin)
+    await admin.getByLabel('影片来源').selectOption('file')
+    const row = admin.getByRole('complementary').getByText(new RegExp(roomId))
+    await expect(row).toHaveCount(0)
+    await admin.getByLabel('影片来源').selectOption('bilibili')
+    await row.click()
+    await expect(detail).toContainText('哔哩哔哩 · P2')
+    await expect(detail).toContainText('1/2 就绪')
+    await expect(detail).toContainText('等待手动重试')
+    await expect(detail).toContainText('小川 · 播放失败')
+    await expect(
+      detail.getByRole('progressbar', { name: '房主进度' }),
+    ).toBeVisible()
+    await expect(detail).toContainText('1.5×')
+    await expect(detail).toContainText('00:06')
+    await admin.locator('summary').filter({ hasText: '近 10 分钟' }).click()
+    await expect(admin.getByRole('complementary')).toContainText('换址')
+    await admin.screenshot({ path: test.info().outputPath('monitor.png') })
+    await admin.setViewportSize({ width: 375, height: 820 })
+    await admin.screenshot({ path: test.info().outputPath('mobile.png') })
+    expect(await detail.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(
+      true,
+    )
+    await member.unroute(cdn)
+    await serveVideo(member)
+    await member.getByRole('button', { name: '重试', exact: true }).click()
+    await expect(page.getByText('2/2 就绪')).toBeVisible()
+    await page.getByRole('button', { name: '更换视频' }).click()
+    await identify(page, link + '/?p=3')
+    await page.getByRole('button', { name: '确认换片' }).click()
+    await expect(page.getByRole('alert')).toContainText('单段 MP4')
+    await refresh()
+    await expect(detail).toContainText('最近换片 · 取址失败')
+    await expect(detail).toContainText('当前影片未更换')
+    await expect(detail).toContainText('哔哩哔哩 · P2')
+    await expect(detail).toContainText('B · 播放失败 · 已恢复')
+    await expect(detail).toContainText('2/2 就绪')
+    const live = await (await admin.request.get('/api/admin/live')).text()
+    expect(live).not.toMatch(
+      /第一集|第二集|分离音轨|放映室测试短片|bilivideo|BV1PnnK61E6r/,
+    )
+    await detail.getByText('强制关房', { exact: true }).click()
+    await admin.getByLabel('关房原因').selectOption('support')
+    await admin.getByRole('button', { name: '确认关闭' }).click()
+    await expect(detail).toContainText('选片 1 次 · 哔哩哔哩')
+    await expect(detail).toContainText('在线加载失败 1 次')
+    await expect(detail).toContainText('取址 2 次')
+    await expect(detail).not.toContainText('分享完成 0/0')
+    const history = await (
+      await admin.request.get('/api/admin/history?sessionId=' + id)
+    ).text()
+    expect(history).not.toMatch(
+      /小川|房主用户|第二集|分离音轨|放映室测试短片|bilivideo|BV1PnnK61E6r|"position"|"part"|"duration"/,
+    )
+    expect(JSON.parse(history).rows[0]).toMatchObject({
+      sources: ['bilibili'],
+      selections: 1,
+      loadFailures: 1,
+      loadRecovered: 1,
+      sourceFailures: 1,
+    })
+  } finally {
+    await member.close()
+    await admin.close()
+  }
+})

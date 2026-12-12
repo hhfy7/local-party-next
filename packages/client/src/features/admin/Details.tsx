@@ -13,7 +13,16 @@ import {
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
 import { createRandomId } from '@/utils/randomId'
-import { labels, stage, clock, date, condition, attention } from './labels'
+import {
+  labels,
+  stage,
+  clock,
+  date,
+  condition,
+  readableTime,
+  sourceReason,
+} from './labels'
+import { Guidance, PlaybackPanel, PlaybackHistory } from './PlaybackQuality'
 import { request, RequestError } from './api'
 import { formatFileSize } from '@/utils/fileHelpers'
 
@@ -55,12 +64,14 @@ function Timeline({ events }: { events: RoomEvent[] }) {
     <section className="adm-section">
       <h3>事件时间线</h3>
       <ol className="adm-timeline">
-        {events.map((e, i) => (
+        {[...events].reverse().map((e, i) => (
           <li key={i}>
             <time title={date(e.at)}>{clock(e.at)}</time>
             <span
               className={
-                e.outcome === 'started' || e.kind === 'failed'
+                e.outcome === 'started' ||
+                e.kind === 'failed' ||
+                e.kind === 'sourceFailed'
                   ? 'text-attention'
                   : e.outcome === 'recovered'
                     ? 'text-ready'
@@ -68,9 +79,17 @@ function Timeline({ events }: { events: RoomEvent[] }) {
               }
             >
               {e.member && <b>{e.member} · </b>}
-              {labels[e.kind]}
+              {e.phase
+                ? labels[e.phase] + (e.result === 'ok' ? '成功' : '失败')
+                : labels[e.kind]}
+              {e.kind === 'media' && e.source && ' · ' + labels[e.source]}
+              {e.result && e.result !== 'ok' && ' · ' + sourceReason[e.result]}
+              {e.error && ' · ' + labels[e.error]}
               {e.step && e.kind !== 'failed' ? ' · ' + labels[e.step] : ''}
               {e.outcome ? ' · ' + labels[e.outcome] : ''}
+              {e.elapsed != null &&
+                e.outcome !== 'unknown' &&
+                ' · ' + readableTime(e.elapsed)}
             </span>
           </li>
         ))}
@@ -237,17 +256,19 @@ function CloseDialog({
 
 export function RoomDetails({
   room,
+  at,
   disabled,
   done,
   refresh,
 }: {
   room: LiveRoom
+  at: number
   disabled: boolean
   done: (id: string) => void
   refresh: () => void
 }) {
   const [confirm, setConfirm] = useState<LiveRoom>()
-  const issues = attention(room)
+
   return (
     <>
       <section className="adm-section">
@@ -263,7 +284,8 @@ export function RoomDetails({
         </p>
         <SessionNumber id={room.sessionId} />
         {!!room.gap && <p className="adm-notice">本场记录可能不完整</p>}
-        {!!issues.length && <p className="adm-notice">{issues.join(' / ')}</p>}
+        <PlaybackPanel room={room} />
+        <Guidance room={room} at={at} />
       </section>
       <section className="adm-section">
         <h3>
@@ -345,6 +367,7 @@ export function HistoryDetails({ page }: { page: HistoryPage }) {
       ) : (
         <p className="adm-section text-muted">暂无该场次明细</p>
       )}
+      {s && <PlaybackHistory events={page.events} />}
       {!!page.operations.length && (
         <section className="adm-section">
           <h3>关房操作</h3>

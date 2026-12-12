@@ -13,9 +13,10 @@ import {
   StatusBadge,
 } from '@/components/ui/CinemaUI'
 import still from '@/assets/stills/afterglow.webp'
+import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
 import { request, RequestError } from './api'
-import { attention, labels, stage, date } from './labels'
+import { attention, labels, stage, date, readiness } from './labels'
 import './admin.css'
 
 function Login({ success }: { success: () => void }) {
@@ -83,8 +84,13 @@ function LiveList({
   selected: string
   select: Select
 }) {
-  const active = rooms.filter(r => r.stage !== 'empty')
-  const empty = rooms.filter(r => r.stage === 'empty')
+  const [source, setSource] = useState('')
+  const active = rooms.filter(
+    r =>
+      r.stage !== 'empty' &&
+      (!source || (r.playback?.source ?? 'lobby') === source),
+  )
+  const empty = source ? [] : rooms.filter(r => r.stage === 'empty')
   const render = (room: LiveRoom) => {
     const issue = attention(room)[0]
     return (
@@ -102,6 +108,8 @@ function LiveList({
         </span>
         <span className="adm-meta">
           {room.code} · {room.members.length} 人在线
+          {room.playback && ' · ' + labels[room.playback.source]}
+          {room.playback && room.members.length > 0 && ' · ' + readiness(room)}
           {room.tasks.length ? ' · ' + room.tasks.length + ' 笔分享' : ''}
         </span>
         {issue && <span className="text-attention block text-sm">{issue}</span>}
@@ -110,7 +118,26 @@ function LiveList({
   }
   return (
     <>
-      {!active.length && <p className="adm-empty">当前无人观影</p>}
+      <div className="adm-between adm-source-filter">
+        <h3>房间列表</h3>
+        <select
+          className="cinema-field"
+          aria-label="影片来源"
+          value={source}
+          onChange={e => {
+            setSource(e.target.value)
+            if (selected) select('')
+          }}
+        >
+          <option value="">全部来源</option>
+          <option value="bilibili">哔哩哔哩</option>
+          <option value="file">本地文件</option>
+          <option value="lobby">候场</option>
+        </select>
+      </div>
+      {!active.length && (
+        <p className="adm-empty">{source ? '暂无匹配房间' : '当前无人观影'}</p>
+      )}
       {active.map(render)}
       {!!empty.length && (
         <>
@@ -133,6 +160,10 @@ function Stats({ rooms }: { rooms: LiveRoom[] }) {
       <div>
         <dt>房内在线</dt>
         <dd>{rooms.reduce((sum, r) => sum + r.members.length, 0)}</dd>
+      </div>
+      <div>
+        <dt>在线点播</dt>
+        <dd>{active.filter(r => r.playback?.source === 'bilibili').length}</dd>
       </div>
       <div>
         <dt>P2P 任务</dt>
@@ -253,8 +284,22 @@ function HistoryList({
             峰值 {row.peak} 人
           </span>
           <span className="adm-meta">
-            {row.sessionId} · 分享完成 {row.completed}/{row.total}
+            {row.sources.length
+              ? row.sources.map(source => labels[source]).join('、')
+              : row.selections
+                ? '来源未记录'
+                : '未记录选片'}
+            {row.total > 0 && ' · 分享完成 ' + row.completed + '/' + row.total}
+            {row.loadFailures > 0 &&
+              ' · 首帧恢复 ' +
+                row.loadRecovered +
+                '/' +
+                row.loadFailures +
+                ' 次'}
+            {row.sourceFailures > 0 &&
+              ' · 片源请求失败 ' + row.sourceFailures + ' 次'}
           </span>
+          <span className="adm-meta">{row.sessionId}</span>
           {!!row.problems.length && (
             <span className="text-attention text-sm">
               {row.problems.map(p => labels[p]).join(' · ')}
@@ -444,6 +489,7 @@ export default function AdminPage() {
           {board || page ? (
             <div className="adm-layout">
               <aside aria-label={history ? '场次列表' : '房间列表'}>
+                {board && <PlatformSummary platform={board.platform} />}
                 {board && (
                   <LiveList rooms={board.rooms} selected={id} select={select} />
                 )}
@@ -473,6 +519,7 @@ export default function AdminPage() {
                 ) : room && board ? (
                   <RoomDetails
                     room={room}
+                    at={board.at}
                     disabled={resuming || !!error || !board.writable}
                     refresh={refresh}
                     done={selected =>
