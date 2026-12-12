@@ -4,9 +4,8 @@
 
 ## 2026-12-12 · 项目深度调研
 
-[优先问题与待补回归](2026-12-12-project-review/README.md) · [完整报告](2026-12-12-project-review/Local-Party-Next-Review.md) · [图文 PDF](2026-12-12-project-review/Local-Party-Next-Review.pdf) · [逐项测试](2026-12-12-project-review/tests.md) · [实测数据](2026-12-12-project-review/Local-Party-Next-Evidence.json)
-
-基于 `master@88cf395`，从误选文件、进出房、邀请、换片和同步偏差追到对应测试，另附依赖审计、八个竞品、管理分支和工程改进建议。报告记录调研时的状态，优先问题待修复。
+1. [工程执行稿](2026-12-12-project-review/01-engineering.md)　按五个阶段完成六项架构调整和 15 项缺陷修复，独立验证性能与自动化测试。依赖版本不变。
+2. [产品讨论备忘](2026-12-12-project-review/02-product.md)　保留聊天选片等候选，等工程验收后再讨论，暂不开发。
 
 ## 多视频源同屏
 
