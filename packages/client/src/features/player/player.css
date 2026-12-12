@@ -69,15 +69,19 @@
   background: #090b0a;
 }
 .cinema-player[data-idle='true']:has(.player-captions[aria-pressed='true'])
-  .player-controls:not(:has(:focus-visible)):not(:has(:active)):not(:hover) {
+  .player-controls:not(:has(:focus-visible)):not(:has(:active)) {
   position: absolute;
 }
 .cinema-player[data-idle='true'] .player-picture {
   cursor: none;
 }
 .cinema-player[data-idle='true']
-  .player-controls:not(:has(:focus-visible)):not(:has(:active)):not(:hover) {
+  .player-controls:not(:has(:focus-visible)):not(:has(:active)) {
   opacity: 0;
+  /* An opacity transition must never leave interactive children over the picture. */
+  & * {
+    pointer-events: none;
+  }
 }
 .player-tools,
 .player-timeline {
@@ -215,9 +219,15 @@
   transform: translateX(-50%);
   padding: 4px 8px;
 }
-@media (max-width: 767px) and (min-height: 561px) {
-  .room-layout .video-stage-active:has(.player-captions[aria-pressed='true']) {
-    height: min(40dvh, calc(54vw + 64px));
+@container (max-height: 130px) {
+  .paused-frame-prompt {
+    bottom: 25px;
+    flex-direction: row;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .paused-frame-prompt button {
+    padding: 5px 10px;
   }
 }
 @container (max-width: 460px) and (min-height: 128px) {
@@ -235,6 +245,11 @@
   .player-tools button,
   .player-tools select {
     min-width: 29px;
+  }
+}
+@container (max-width: 338px) {
+  .player-tools:has(.player-skip) .player-volume {
+    display: none;
   }
 }
 @container (max-height: 170px) {

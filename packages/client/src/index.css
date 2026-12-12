@@ -1253,6 +1253,13 @@ button:not(:disabled) {
   .stage-frame:has(.video-stage-active) {
     height: min(32cqh, calc((100vw - 20px) * 0.5625));
   }
+  @container room (min-height: 561px) {
+    .stage-frame:has(
+      .video-stage-active .player-captions[aria-pressed='true']
+    ) {
+      height: min(40cqh, calc((100vw - 20px) * 0.5625 + 64px));
+    }
+  }
   .lobby-content {
     padding: 20px 16px;
   }

@@ -352,6 +352,11 @@ test('暂停后手机入房，自动或点击加载画面，保持静音暂停�
     await expect(automatic.locator('video')).toHaveJSProperty('currentTime', 10)
     await skip.click()
     await expect(manual.getByText('房主已暂停 · 00:20')).toBeVisible()
+    await manual.setViewportSize({ width: 568, height: 320 })
+    await expect(manual.getByText('房主已暂停 · 00:20')).toBeInViewport({
+      ratio: 1,
+    })
+    await expect(load).toBeInViewport({ ratio: 1 })
     await load.tap()
     await expect(load).toBeHidden()
     await expect(page.getByText('3/3 可播放')).toBeVisible()

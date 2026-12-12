@@ -151,6 +151,65 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
       'test.SRT',
     )
     await expect(guest.locator('video track')).toHaveAttribute('src', /^blob:/)
+    const rail = host.getByRole('slider', { name: '播放进度' })
+    const play = host.getByRole('button', { name: '播放', exact: true })
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [768, 1024],
+      [844, 390],
+      [568, 320],
+      [390, 844],
+    ]) {
+      await host.setViewportSize({ width, height })
+      await expect
+        .poll(() =>
+          play.evaluate(button => {
+            const player = button.closest('.cinema-player')!
+            const stage = button.closest('.stage-frame')!
+            const bounds = stage.getBoundingClientRect()
+            const box = button.getBoundingClientRect()
+            return (
+              stage.scrollTop === 0 &&
+              Math.abs(player.getBoundingClientRect().bottom - bounds.bottom) <
+                1 &&
+              box.bottom <= bounds.bottom &&
+              button.contains(
+                document.elementFromPoint(
+                  box.x + box.width / 2,
+                  box.y + box.height / 2,
+                ),
+              )
+            )
+          }),
+        )
+        .toBe(true)
+      await expect(rail).toBeInViewport({ ratio: 1 })
+      await expect(
+        host.getByRole('button', { name: '全屏', exact: true }),
+      ).toBeInViewport({ ratio: 1 })
+    }
+    await host.locator('video').evaluate((v: HTMLVideoElement) => v.play())
+    await expect(host.locator('.player-controls')).toHaveCSS('opacity', '0')
+    const point = await rail.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const x = box.x + box.width * 0.85
+      const y = box.y + box.height / 2
+      return { x, y, hit: document.elementFromPoint(x, y)?.className }
+    })
+    expect(point.hit).toBe('player-picture')
+    const video = host.locator('video')
+    const before = await video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await host.touchscreen.tap(point.x, point.y)
+    await expect(host.locator('.player-controls')).toHaveCSS('opacity', '1')
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(before + 0.45)
+    expect(
+      await video.evaluate((v: HTMLVideoElement) => v.currentTime),
+    ).toBeLessThan(before + 3)
+    await host.getByRole('button', { name: '暂停', exact: true }).tap()
+    await expect(guest.locator('video')).toHaveJSProperty('paused', true)
   } finally {
     await Promise.all([host.close(), guest.close()])
   }

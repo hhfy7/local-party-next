@@ -51,7 +51,7 @@ function PausedFramePrompt({
 
   if (phase === 'waiting') return null
   return (
-    <div className="pointer-events-none absolute inset-0 bottom-12 z-10 flex flex-col items-center justify-center gap-2 text-center text-sm text-white">
+    <div className="paused-frame-prompt pointer-events-none absolute inset-0 bottom-12 z-10 flex flex-col items-center justify-center gap-2 text-center text-sm text-white">
       <span role="status" className="tabular-nums">
         房主已暂停 · {formatDuration(position)}
       </span>
@@ -129,10 +129,27 @@ export const VideoPlayer = memo(function VideoPlayer({
     const panel = container.current
     if (!video || !panel) return
     let timer: ReturnType<typeof setTimeout>
-    const wake = () => {
+    const wake = (event: Event) => {
+      // On touch screens the browser hit-tests again for the synthetic mouse
+      // events after pointerup. Keep hidden controls inert until click.
+      if (
+        event.type.startsWith('pointer') &&
+        (event as PointerEvent).pointerType !== 'mouse' &&
+        panel.dataset.idle === 'true'
+      )
+        return
       clearTimeout(timer)
       setIdle(false)
-      if (!video.paused) timer = setTimeout(() => setIdle(true), 3000)
+      if (!video.paused)
+        timer = setTimeout(() => {
+          // Touch browsers can leave :hover stuck on a button after a tap.
+          if (
+            window.matchMedia?.('(hover: hover)').matches &&
+            panel.querySelector('.player-controls:hover')
+          )
+            return
+          setIdle(true)
+        }, 3000)
     }
     const changed = () => setFullscreen(document.fullscreenElement === panel)
     const rateChanged = () => setLocalRate(video.playbackRate)
@@ -141,8 +158,14 @@ export const VideoPlayer = memo(function VideoPlayer({
     }
     document.addEventListener('fullscreenchange', changed)
     video.addEventListener('ratechange', rateChanged)
-    for (const event of ['pointermove', 'pointerdown', 'keydown'])
-      panel.addEventListener(event, wake)
+    const interactions = [
+      'pointermove',
+      'pointerdown',
+      'pointerleave',
+      'click',
+      'keydown',
+    ]
+    for (const event of interactions) panel.addEventListener(event, wake)
     video.addEventListener('play', wake)
     video.addEventListener('pause', wake)
     return () => {
@@ -153,8 +176,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       invalidatePlay()
       document.removeEventListener('fullscreenchange', changed)
       video.removeEventListener('ratechange', rateChanged)
-      for (const event of ['pointermove', 'pointerdown', 'keydown'])
-        panel.removeEventListener(event, wake)
+      for (const event of interactions) panel.removeEventListener(event, wake)
       video.removeEventListener('play', wake)
       video.removeEventListener('pause', wake)
     }
@@ -213,8 +235,13 @@ export const VideoPlayer = memo(function VideoPlayer({
       toast.error('当前无法切换全屏')
     }
   }
+  const wakeOnly = useRef(false)
   const pictureClick = (event: React.MouseEvent<HTMLDivElement>) => {
     container.current?.focus({ preventScroll: true })
+    if (wakeOnly.current) {
+      wakeOnly.current = false
+      return
+    }
     const { left, width } = event.currentTarget.getBoundingClientRect()
     const fraction = (event.clientX - left) / width
     const zone: Zone =
@@ -291,6 +318,14 @@ export const VideoPlayer = memo(function VideoPlayer({
       <div
         className="player-picture"
         aria-hidden="true"
+        onPointerDown={event => {
+          const controls =
+            idle && container.current?.querySelector('.player-controls')
+          wakeOnly.current =
+            !!controls && event.clientY >= controls.getBoundingClientRect().top
+          if (wakeOnly.current)
+            event.currentTarget.setPointerCapture(event.pointerId)
+        }}
         onClick={pictureClick}
         title={
           isHost
