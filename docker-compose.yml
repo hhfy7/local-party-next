@@ -1,60 +1,22 @@
 services:
-  local-party-backend:
+  local-party:
     build:
       context: .
-      dockerfile: packages/server/Dockerfile
-    image: local-party-backend:${TAG:-latest}
-    container_name: lp-backend
+      args:
+        GIT_COMMIT_HASH: ${GIT_COMMIT_HASH:-unknown}
+        GIT_HAS_CHANGES: ${GIT_HAS_CHANGES:-true}
+    image: local-party-next:${TAG:-latest}
+    container_name: local-party
     restart: always
     environment:
-      - PORT=4000
-      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     ports:
-      - '127.0.0.1:4000:4000'
-    healthcheck:
-      test:
-        [
-          'CMD',
-          'node',
-          '-e',
-          "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - '3000:4000'
     deploy:
       resources:
         limits:
-          cpus: '0.50'
-          memory: 512M
+          cpus: '0.75'
+          memory: 640M
         reservations:
           cpus: '0.10'
           memory: 128M
-
-  local-party-frontend:
-    build:
-      context: .
-      dockerfile: packages/client/Dockerfile
-      args:
-        GIT_COMMIT_HASH: ${GIT_COMMIT_HASH:-unknown}
-        GIT_HAS_CHANGES: ${GIT_HAS_CHANGES:-false}
-    image: local-party-frontend:${TAG:-latest}
-    container_name: lp-frontend
-    restart: always
-    ports:
-      - '3000:80'
-    healthcheck:
-      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/local-party/']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    depends_on:
-      local-party-backend:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 128M
-        reservations:
-          memory: 32M

@@ -9,7 +9,7 @@
 | `pnpm lint`                        | 项目文档的相对链接、各包 ESLint、客户端／服务端／E2E TypeScript 检查                   |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                 |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                     |
-| `pnpm build`                       | 各包生产构建，后端输出不包含测试                                                       |
+| `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                      |
 | `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放 |
 | `pnpm test`                        | 全部 E2E                                                                               |
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                            |
@@ -59,8 +59,8 @@ CI 在 work 和 master 上执行 lint、单元测试、非 P2P E2E、构建、�
 
 ## 生产与组合负载
 
-- `pnpm smoke:production` 使用真实生产 bundle，验证入口及 JS/CSS、深链路、Socket 建房/加入、聊天确认、刷新恢复；环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
-- 构建同标签的两张 Docker 镜像后，`pnpm smoke:container <TAG>` 启动独立临时网络、随机本机端口和测试容器，使用真实 Nginx 与 Node 服务执行同一 smoke，完成后只删除测试容器及网络。
+- `pnpm smoke:production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
+- `TAG=local docker compose build && pnpm smoke:container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
 - `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf:room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf:combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。
 - 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试；质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。
 

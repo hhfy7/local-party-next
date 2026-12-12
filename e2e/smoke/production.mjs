@@ -5,14 +5,19 @@ import { startProductionServer } from '../fixtures/production-server.mjs'
 const server = process.env.SMOKE_BASE_URL ? null : await startProductionServer()
 const base = process.env.SMOKE_BASE_URL ?? server.base
 const browser = await chromium.launch({
+  channel: 'chromium',
   ...(process.env.PLAYWRIGHT_CHROMIUM
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM }
     : {}),
   headless: true,
 })
 try {
+  const redirect = await fetch(new URL('/', base), { redirect: 'manual' })
+  assert.equal(redirect.status, 301)
+  assert.equal(redirect.headers.get('location'), '/local-party/')
   const entry = await fetch(base)
   assert.equal(entry.status, 200)
+  assert.equal(entry.headers.get('cache-control'), 'no-cache')
   const html = await entry.text()
   const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(
     match => match[1],
@@ -22,8 +27,15 @@ try {
       assets.some(asset => asset.endsWith('.css')),
   )
   for (const asset of assets) {
-    const response = await fetch(new URL(asset, base))
+    const response = await fetch(new URL(asset, base), {
+      headers: { 'Accept-Encoding': 'gzip' },
+    })
     assert.equal(response.status, 200)
+    assert.match(
+      response.headers.get('cache-control'),
+      /max-age=31536000, immutable/,
+    )
+    assert.equal(response.headers.get('content-encoding'), 'gzip')
     assert.match(
       response.headers.get('content-type') ?? '',
       asset.endsWith('.css') ? /text\/css/ : /javascript/,
@@ -34,6 +46,7 @@ try {
     (await fetch(new URL('assets/does-not-exist.js', base))).status,
     404,
   )
+  assert.equal((await fetch(new URL('app.cjs', base))).status, 404)
   const host = await browser.newPage(),
     member = await browser.newPage()
   const errors = []
@@ -44,6 +57,9 @@ try {
   await host.getByRole('button', { name: '创建并进入' }).click()
   await host.waitForURL('**/room/*')
   const roomURL = host.url()
+  const deepLink = await fetch(roomURL)
+  assert.equal(deepLink.headers.get('cache-control'), 'no-cache')
+  assert.equal(await deepLink.text(), html)
   await member.goto(roomURL)
   await member.getByPlaceholder('例如: Jack').fill('验收成员')
   await member.getByRole('button', { name: '进入房间' }).click()

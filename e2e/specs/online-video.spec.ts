@@ -23,7 +23,7 @@ test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次�
   await new RoomHelper(page).createRoom('房主用户')
   const paste = async (value: string) => {
     await page.evaluate(text => navigator.clipboard.writeText(text), value)
-    await page.keyboard.press('Control+v')
+    await page.keyboard.press('ControlOrMeta+v')
   }
   const chat = page.getByRole('textbox', { name: '聊天消息' })
   await chat.focus()

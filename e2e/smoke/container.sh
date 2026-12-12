@@ -1,27 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-name="lp-smoke-$$"
-tag="${1:-quality-check}"
-cleanup() {
-  docker rm -f "$name-front" "$name-back" >/dev/null 2>&1 || true
-  docker network rm "$name" >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
-docker network create "$name" >/dev/null
-docker run -d --name "$name-back" --network "$name" --network-alias local-party-backend "local-party-backend:$tag" >/dev/null
-docker run -d --name "$name-front" --network "$name" -p 127.0.0.1::80 "local-party-frontend:$tag" >/dev/null
-port=$(docker port "$name-front" 80/tcp | sed 's/.*://')
-base="http://127.0.0.1:$port/local-party/"
+tag="${1:-local}"
+id=$(docker run -d --pull never -p 127.0.0.1::4000 "local-party-next:$tag")
+trap 'docker rm -f "$id" >/dev/null' EXIT
+port=$(docker port "$id" 4000/tcp | cut -d: -f2)
+base="http://127.0.0.1:$port"
+
 for _ in $(seq 1 30); do
-  if curl -fsS "$base" >/dev/null && docker exec "$name-back" node -e "fetch('http://127.0.0.1:4000/health').then(async r=>process.exit(r.ok&&(await r.json()).ready?0:1)).catch(()=>process.exit(1))"; then
-    docker exec "$name-back" node -e "for(const name of ['vitest','typescript','tsx']) { try { require.resolve(name); process.exit(1) } catch(e) { if(e.code!=='MODULE_NOT_FOUND') throw e } } if(require('node:fs').readdirSync('dist',{recursive:true}).some(f=>/(__tests__|\.test\.js)/.test(f))) process.exit(1)"
-    docker exec "$name-back" node -e "const assert=require('node:assert/strict'); (async()=>{const base='http://127.0.0.1:4000'; let r=await fetch(base+'/maintenance/drain',{method:'POST'});assert.equal(r.status,200);assert.equal((await r.json()).activeRooms,0);assert.equal((await(await fetch(base+'/health')).json()).draining,true);r=await fetch(base+'/maintenance/resume',{method:'POST'});assert.equal(r.status,200);assert.equal((await(await fetch(base+'/health')).json()).draining,false)})().catch(e=>{console.error(e);process.exitCode=1})"
-    SMOKE_BASE_URL="$base" pnpm smoke:production
-    exit 0
+  if [[ $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]; then
+    break
   fi
   sleep 1
 done
-docker logs "$name-back" >&2
-docker logs "$name-front" >&2
-exit 1
+if [[ $(docker inspect -f '{{.State.Health.Status}}' "$id") != healthy ]]; then
+  docker logs "$id" >&2
+  exit 1
+fi
+
+# Published traffic must not be able to read or change maintenance state.
+[[ $(curl -sS -o /dev/null -w '%{http_code}' "$base/health") == 403 ]]
+[[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 127.0.0.1' "$base/maintenance/drain") == 403 ]]
+docker exec -i "$id" node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
+
+assert.deepEqual(readdirSync('/app').sort(), ['app.cjs', 'public'])
+assert.notEqual(process.getuid(), 0)
+const base = 'http://127.0.0.1:4000'
+for (const action of ['drain', 'resume']) {
+  const response = await fetch(base + '/maintenance/' + action, { method: 'POST' })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).activeRooms, 0)
+  const health = await (await fetch(base + '/health')).json()
+  assert.equal(health.ready, true)
+  assert.equal(health.draining, action === 'drain')
+}
+JS
+
+SMOKE_BASE_URL="$base/local-party/" pnpm smoke:production

@@ -26,52 +26,54 @@ build() {
     echo "镜像已构建，版本 $TAG"
 }
 
-previous_tag() {
-    local back front
-    back=$(docker inspect -f '{{.Config.Image}}' lp-backend 2>/dev/null || true)
-    front=$(docker inspect -f '{{.Config.Image}}' lp-frontend 2>/dev/null || true)
-    if [[ -n "$back" && -n "$front" && "${back##*:}" == "${front##*:}" ]]; then
-        printf '%s' "${back##*:}"
-    fi
-}
-
-resume_backend() {
-    docker compose exec -T local-party-backend node -e "fetch('http://127.0.0.1:4000/maintenance/resume',{method:'POST'}).catch(()=>{})" >/dev/null 2>&1 || true
+maintenance() {
+    docker compose exec -T local-party node -e '
+        const url = "http://127.0.0.1:4000/maintenance/" + process.argv[1]
+        fetch(url, {method: "POST", signal: AbortSignal.timeout(5000)}).then(async r => {
+            if (!r.ok) throw Error("Maintenance HTTP " + r.status)
+            console.log((await r.json()).activeRooms)
+        })
+    ' "$1"
 }
 
 ensure_idle() {
-    if ! docker compose ps --status running --services | grep -qx 'local-party-backend'; then return; fi
     local active
-    if active=$(docker compose exec -T local-party-backend node -e "fetch('http://127.0.0.1:4000/maintenance/drain',{method:'POST'}).then(async r=>{if(!r.ok) throw Error();console.log((await r.json()).activeRooms)}).catch(()=>process.exit(1))") && [[ "$active" == 0 ]]; then
-        return
-    fi
     if [[ "${ALLOW_ACTIVE_ROOMS:-0}" == 1 ]]; then
         echo "已显式允许维护窗口内替换现有服务"
         return
     fi
-    resume_backend
-    echo "存在观影会话或无法确认空闲，已取消本次发布；请等待房间空闲或在通知用户后的维护窗口发布。" >&2
-    exit 1
+    if ! active=$(maintenance drain) || [[ "$active" != 0 ]]; then
+        echo "存在观影会话或无法确认空闲，取消发布并恢复接入。" >&2
+        maintenance resume >/dev/null
+        exit 1
+    fi
 }
 
 start() {
-    docker compose up -d --no-build --pull never --wait --wait-timeout 90
+    docker compose up -d --no-build --pull never --wait --wait-timeout 90 &&
+        maintenance resume >/dev/null
 }
 
 switch_version() {
-    local previous
-    previous=$(previous_tag)
-    ensure_idle
+    local previous= running image
+    docker image inspect "local-party-next:$TAG" >/dev/null
+    running=$(docker ps --format '{{.Names}}')
+    if grep -Eq '^lp-(frontend|backend)$' <<< "$running"; then
+        echo "旧双容器仍在运行，请按 docs/DEPLOYMENT_GUIDE.md 完成首次切换。" >&2
+        exit 1
+    fi
+    if grep -qx local-party <<< "$running"; then
+        image=$(docker inspect -f '{{.Config.Image}}' local-party)
+        previous=${image#local-party-next:}
+        ensure_idle
+    fi
     if start; then
-        resume_backend
-        echo "前后端健康检查通过，当前版本 $TAG"
+        echo "页面和房间服务健康检查通过，当前版本 $TAG"
     else
-        echo "发布未通过健康检查" >&2
-        if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
-            echo "正在回滚至 $previous" >&2
+        echo "发布失败" >&2
+        if [[ -n "$previous" ]]; then
+            echo "正在恢复 $previous" >&2
             TAG="$previous" start || { echo "回滚失败，需要人工检查服务" >&2; exit 1; }
-        else
-            resume_backend
         fi
         exit 1
     fi
