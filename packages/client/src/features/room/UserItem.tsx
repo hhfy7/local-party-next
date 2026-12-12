@@ -17,7 +17,15 @@ function status(
       return { color: 'bg-attention', text: '加载中' }
     if (user.onlinePlayback.status === 'failed')
       return { color: 'bg-attention', text: '加载异常' }
-  } else if (!user.fileHash) return { color: 'bg-disabled', text: '等待选择' }
+  } else if (!user.fileHash)
+    return {
+      color: 'bg-disabled',
+      text: isHost
+        ? '正在选片'
+        : host?.fileHash
+          ? '需要同一文件'
+          : '等待房主选片',
+    }
   if (
     !isHost &&
     host?.fileHash &&

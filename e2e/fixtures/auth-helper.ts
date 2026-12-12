@@ -16,9 +16,6 @@ export class AuthHelper extends RoomHelper {
   async createProtectedRoom(username: string, password?: string) {
     await this.page.goto('/')
 
-    // 1. 点击 "创建房间"
-    await this.page.getByText('创建房间', { exact: true }).click()
-
     // 2. 填写昵称
     const nameInput = this.page.getByPlaceholder('例如: Jack')
     await expect(nameInput).toBeVisible()
@@ -26,12 +23,13 @@ export class AuthHelper extends RoomHelper {
 
     // 3. 填写密码 (如果有)
     if (password) {
+      await this.page.getByRole('button', { name: /房间名和密码/ }).click()
       const pwdInput = this.page.locator('input[type="password"]')
       await expect(pwdInput).toBeVisible()
       await pwdInput.fill(password)
     }
 
-    // 4. 点击 "立即创建"
+    // 4. 点击 "创建并进入"
     // 等待密码确实被填入 (防止 react state update 延迟)
     if (password) {
       await expect(
@@ -39,7 +37,7 @@ export class AuthHelper extends RoomHelper {
       ).toBeVisible()
     }
 
-    await this.page.getByRole('button', { name: '立即创建' }).click()
+    await this.page.getByRole('button', { name: '创建并进入' }).click()
 
     // 5. 等待跳转完成
     await expect(this.page).toHaveURL(/\/room\/\w+/)
@@ -80,8 +78,8 @@ export class AuthHelper extends RoomHelper {
       }
     }
 
-    // 3. 点击 "进入聚会"
-    await this.page.getByRole('button', { name: '进入聚会' }).click()
+    // 3. 点击 "进入房间"
+    await this.page.getByRole('button', { name: '进入房间' }).click()
 
     if (expectSuccess) {
       // 验证成功进入

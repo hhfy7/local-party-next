@@ -290,3 +290,40 @@
   background: #21251f;
   outline: 2px solid white;
 }
+
+.player-play-mark {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(46px, 9cqw, 70px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  background: #10282090;
+  color: #fff;
+  border: 1px solid #fff9;
+  border-radius: 50%;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+.player-play-mark svg {
+  width: 44%;
+  height: 44%;
+  fill: currentColor;
+}
+.player-status {
+  font-size: 12px;
+  margin-inline: 6px;
+  white-space: nowrap;
+}
+@container (max-width:640px) {
+  .player-status {
+    display: none;
+  }
+}
+@container (max-height:200px) {
+  .player-play-mark {
+    display: none;
+  }
+}
