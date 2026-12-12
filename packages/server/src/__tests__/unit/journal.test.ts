@@ -46,34 +46,54 @@ async function open(file = ':memory:') {
 const fail = (j: Journal) =>
   expect(j.create(change('created'))).rejects.toThrow()
 
-it('补写探测与正常停服重叠时，关闭前排空所有批次，重启后结束时间仍在', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'party-flush-'))
-  files.push(dir)
-  const file = join(dir, 'test.sqlite')
-  const j = await open(file)
-  await fail(j)
-  for (let i = 0; i < 100; i++) await j.save([change('matched')])
-  const retry = j.retry()
-  await j.save([change('empty')])
-  await Promise.all([retry, j.close()])
-  const reader = new Journal(file)
-  await reader.start()
-  try {
-    const page = await reader.history(filters)
-    expect(page.events.map(e => e.kind)).toEqual([
-      'created',
-      ...Array(100).fill('matched'),
-      'empty',
-    ])
-    expect(page.selected).toMatchObject({
-      reason: 'empty',
-      ended: expect.any(Number),
-      gap: 1,
+it.each([0, 1, 3])(
+  '停服与补写的第 %i 批重叠时排空记录，重启后确认结束时间（0 为探测）',
+  async phase => {
+    const dir = mkdtempSync(join(tmpdir(), 'party-flush-'))
+    files.push(dir)
+    const file = join(dir, 'test.sqlite')
+    const j = await open(file)
+    await fail(j)
+    for (let i = 0; i < 100; i++) await j.save([change('matched')])
+    // Stop after the chosen message was posted, before its response arrives.
+    const sent = Promise.withResolvers<void>()
+    const post = Worker.prototype.postMessage
+    let batch = 0
+    vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
+      this: Worker,
+      message,
+    ) {
+      post.call(this, message)
+      const { kind } = message.request
+      if (
+        (kind === 'probe' && phase === 0) ||
+        (kind === 'save' && ++batch === phase)
+      )
+        sent.resolve()
     })
-  } finally {
-    await reader.close()
-  }
-})
+    const retry = j.retry()
+    await sent.promise
+    const end = j.save([change('empty')])
+    await Promise.all([end, retry, j.close()])
+    const reader = new Journal(file)
+    await reader.start()
+    try {
+      const page = await reader.history(filters)
+      expect(page.events.map(e => e.kind)).toEqual([
+        'created',
+        ...Array(100).fill('matched'),
+        'empty',
+      ])
+      expect(page.selected).toMatchObject({
+        reason: 'empty',
+        ended: expect.any(Number),
+        gap: 1,
+      })
+    } finally {
+      await reader.close()
+    }
+  },
+)
 
 it('旧写入回执晚于结场时按提交顺序补写，重复恢复不会重复记录', async () => {
   const j = await open()
@@ -89,6 +109,32 @@ it('旧写入回执晚于结场时按提交顺序补写，重复恢复不会重�
       'left',
       'empty',
     ])
+  } finally {
+    await j.close()
+  }
+})
+
+it('投递同步失败时立刻拦住紧随其后的结场，补写不能落在结场之后', async () => {
+  const j = await open()
+  try {
+    vi.spyOn(Worker.prototype, 'postMessage').mockImplementationOnce(() => {
+      throw Error('private path')
+    })
+    const prior = j.save([change('joined')])
+    const end = j.save([change('empty')])
+    await Promise.all([prior, end])
+    await j.retry()
+    expect((await j.history(filters)).events.map(e => e.kind)).toEqual([
+      'created',
+      'joined',
+      'empty',
+    ])
+    expect(JSON.parse(vi.mocked(console.warn).mock.calls[0][0])).toMatchObject({
+      event: 'storage.unavailable',
+      code: 'dispatch',
+      action: 'save',
+    })
+    expect(vi.mocked(console.warn).mock.calls[0][0]).not.toContain('private')
   } finally {
     await j.close()
   }

@@ -78,12 +78,15 @@ export class Journal {
     const id = ++this.serial
     try {
       if (this.waiting.size >= capacity) throw new StorageError('capacity')
-      return await new Promise<T>((resolve, reject) => {
-        this.waiting.set(id, { resolve: value => resolve(value as T), reject })
-        this.worker.postMessage({ id, request })
-      })
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>()
+      this.waiting.set(id, { resolve, reject })
+      // A synchronous dispatch failure must block later writes in this turn.
+      this.worker.postMessage({ id, request })
+      return (await promise) as T
     } catch (error) {
       this.waiting.delete(id)
+      const failure =
+        error instanceof StorageError ? error : new StorageError('dispatch')
       if (
         this.unavailableSince === undefined &&
         !this.dead &&
@@ -93,11 +96,11 @@ export class Journal {
         this.unavailableSince = Date.now()
         log('storage.unavailable', {
           action: request.kind,
-          code: error instanceof StorageError ? error.code : 'dispatch',
+          code: failure.code,
           ...this.health,
         })
       }
-      throw error
+      throw failure
     }
   }
   async start() {
@@ -157,8 +160,10 @@ export class Journal {
     return saved
   }
   private defer(batch: Batch) {
-    if (!this.backlog.append(batch) && ++this.dropped === 1)
-      log('storage.backlog_dropped', this.health)
+    if (!this.backlog.append(batch)) {
+      this.dropped++
+      if (this.dropped === 1) log('storage.backlog_dropped', this.health)
+    }
     return false
   }
   retry() {

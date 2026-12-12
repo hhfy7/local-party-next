@@ -48,7 +48,7 @@ try {
     return res.json()
   }
   await admin('login', { password })
-  async function enter(name, roomId) {
+  async function enter(name, roomId, confirm = true) {
     const socket = io(base, {
       transports: ['websocket'],
       reconnection: false,
@@ -69,13 +69,24 @@ try {
           roomName: 'private-room',
         })
     assert.equal(reply.success, true)
-    socket.emit('room_received', requestId, true)
+    if (confirm) {
+      socket.emit('room_received', requestId, true)
+      socket.emit('room_received', requestId, true)
+    }
     // The response also proves the preceding receipt was processed.
     await socket.emitWithAck('measure_latency')
     return { socket, reply }
   }
   const { socket: host, reply } = await enter('房主')
   const { socket: guest } = await enter('观众', reply.roomId)
+  const pending = await enter('临时观众', reply.roomId, false)
+  const [waiting] = (await admin('live')).rooms
+  assert.equal(waiting.online, 2)
+  assert.equal(waiting.peak, 2)
+  assert.equal(waiting.members.length, 3)
+  assert.equal(waiting.members[2].confirmed, false)
+  pending.socket.emit('leave_room', pending.reply.requestId)
+  await pending.socket.emitWithAck('measure_latency')
   const file = {
     fileName: 'private-name.mp4',
     fileSize: 1024,
@@ -136,7 +147,24 @@ try {
   assert.equal(stored.transferLogRef, task.transferLogRef)
   const entries = name =>
     logs.filter(e => e.event === name && e.room === room.roomLogRef)
+  assert.equal(entries('room.created').length, 1)
   assert.equal(entries('room.joined').length, 1)
+  assert.equal(entries('room.left').length, 1)
+  const [left] = entries('room.left')
+  assert.equal(left.confirmed, false)
+  assert.equal(left.departure, 'leave')
+  assert.equal(left.members, 2)
+  assert.equal(page.selected.peak, 2)
+  assert.equal(page.events.filter(e => e.kind === 'joined').length, 1)
+  assert.equal(
+    page.events.filter(
+      e =>
+        e.kind === 'unconfirmed' &&
+        e.departure === left.departure &&
+        e.member === pending.reply.alias,
+    ).length,
+    1,
+  )
   assert.equal(entries('admin.room_closed').length, 1)
   assert.equal(entries('transfer.failed').length, 1)
   assert.equal(entries('transfer.ended').length, 0)
@@ -165,6 +193,8 @@ try {
     reply.resumeToken,
     host.id,
     guest.id,
+    pending.socket.id,
+    '临时观众',
   ])
     assert.ok(!JSON.stringify([logs, page]).includes(secret))
   for (const secret of [room.sessionId, task.taskId, command.operation])

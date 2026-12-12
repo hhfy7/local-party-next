@@ -584,7 +584,7 @@ describe('YouTube 官方播放器', () => {
     expect(result.url.href).toBe(url)
   })
   it('拒绝域名仿冒、播放列表、无效编号和缺少的配置，不访问平台', async () => {
-    const { owner, fetch } = setup()
+    const { owner, fetch, room } = setup()
     vi.stubEnv('YOUTUBE_API_KEY', '')
     for (const input of [
       'https://www.youtube.com.evil.org/watch?v=' + videoId,
@@ -600,6 +600,19 @@ describe('YouTube 官方播放器', () => {
       error: expect.stringContaining('暂不支持 YouTube'),
     })
     expect(fetch).not.toHaveBeenCalled()
+    expect(screening(room).events.some(e => e.phase)).toBe(false)
+    expect(screening(room).live(false).attempt).toBeUndefined()
+    expect(
+      vi.mocked(console.warn).mock.calls.map(([line]) => JSON.parse(line)),
+    ).toMatchObject([
+      {
+        event: 'source.failed',
+        source: 'youtube',
+        phase: 'identify',
+        reason: 'missing_api_key',
+        upstream: false,
+      },
+    ])
   })
   it.each([
     { id: 'wrong' },
@@ -657,6 +670,7 @@ describe('YouTube 官方播放器', () => {
         event: 'source.failed',
         action: 'identify_video',
         source: 'youtube',
+        upstream: true,
         reason: 'upstream_http',
         status,
       })
