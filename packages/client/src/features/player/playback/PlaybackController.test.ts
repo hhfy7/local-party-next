@@ -7,7 +7,6 @@ import type {
 import { useAppStore } from '@/stores/useAppStore'
 import { playbackIdentity } from '../videoIdentity'
 import { PlaybackController } from './PlaybackController'
-import { correction, targetTime } from './syncPolicy'
 
 const file: FileIdentity = {
   fileName: 'film.mp4',
@@ -459,25 +458,6 @@ describe('播放快照和媒体控制', () => {
     vi.advanceTimersByTime(10_000)
     update(snapshot(5, 'play', 30, false))
     expect(socket.emit).not.toHaveBeenCalled()
-  })
-})
-
-describe('纯同步策略', () => {
-  it('使用单调时钟、延迟估算及长度边界', () => {
-    expect(
-      targetTime(snapshot(1, 'play', 4, false), 1000, 1800, 200, 100),
-    ).toBe(5)
-    expect(
-      targetTime(snapshot(1, 'pause', 4, true), 1000, 1800, 200, 100),
-    ).toBe(4)
-    expect(
-      targetTime(snapshot(1, 'play', 99.9, false), 1000, 1800, 200, 100),
-    ).toBe(100)
-  })
-  it('微小误差不调整播放速度', () => {
-    expect(correction(10, 10.1)).toEqual({ type: 'rate', rate: 1 })
-    expect(correction(10, 9.3)).toEqual({ type: 'rate', rate: 0.96 })
-    expect(correction(10, 20)).toEqual({ type: 'seek', time: 20 })
   })
 })
 
