@@ -77,3 +77,55 @@ for (const path of ['/local-party/data/local-party.sqlite', '/data/local-party.s
   assert.equal((await fetch(base + path)).status, 404)
 console.log('SQLite history survived container recreation')
 JS
+
+# Keep this exercise confined to a small, throwaway filesystem with a hard limit.
+docker run --rm -i --pull never --read-only --network none \
+  --tmpfs /app/data:rw,uid=1000,gid=1000,mode=0700,size=2m \
+  "local-party-next:$tag" node --input-type=module - <<'JS'
+import assert from 'node:assert/strict'
+import { statfsSync, unlinkSync, writeFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { mock } from 'node:test'
+import bundle from './app.cjs'
+
+const dir = '/app/data'
+const journal = new bundle.Journal(dir + '/test.sqlite')
+await journal.start()
+try {
+  const now = Date.now()
+  const session = {
+    sessionId: 'a'.repeat(20), roomLogRef: null, started: now, lastActive: now,
+    peak: 1, gap: 0, ended: null, reason: null, together: null,
+  }
+  const event = (kind, i) => ({ kind, at: now + i, member: 'A', outcome: null })
+  await journal.create({ session, event: event('created', 0) })
+  const warnings = mock.method(console, 'warn')
+  const fs = statfsSync(dir)
+  assert.equal(fs.type, 0x01021994) // TMPFS_MAGIC
+  assert.ok(fs.bsize * fs.blocks <= 2 * 1024 * 1024)
+  writeFileSync(dir + '/reserve', Buffer.alloc(fs.bsize * fs.bavail))
+  const events = Array.from({ length: 120 }, (_, i) => ({
+    session: { ...session }, event: event('matched', i + 1),
+  }))
+  assert.equal(await journal.save(events), false)
+  assert.equal(journal.writable, false)
+  assert.equal(JSON.parse(warnings.mock.calls[0].arguments[0]).code, 'full')
+  await journal.save([{
+    session: { ...session, ended: now + 121, reason: 'empty' }, event: event('empty', 121),
+  }])
+  assert.equal(journal.health.pendingWrites, 2)
+  unlinkSync(dir + '/reserve')
+  for (let n = 0; n < 100 && !journal.writable; n++) await delay(100)
+  assert.equal(journal.writable, true)
+  assert.equal(journal.health.pendingWrites, 0)
+  const page = await journal.history({
+    sessionId: session.sessionId, from: 0, to: Number.MAX_SAFE_INTEGER, offset: 0,
+  })
+  assert.deepEqual(page.events.map(e => e.at), Array.from({ length: 122 }, (_, i) => now + i))
+  assert.equal(page.selected.reason, 'empty')
+  assert.equal(page.selected.gap, 1)
+  console.log('SQLite recovered all pending events after disk full')
+} finally {
+  await journal.close()
+}
+JS

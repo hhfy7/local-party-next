@@ -431,14 +431,6 @@ export const playbackIssues = [
   'drift',
 ] as const
 export type PlaybackIssue = (typeof playbackIssues)[number]
-export const problems = [
-  ...playbackIssues,
-  'stalled',
-  'failed',
-  'missing',
-  'sourceFailed',
-] as const
-export type Problem = (typeof problems)[number]
 export const transferSteps = [
   'invited',
   'preparing',
@@ -482,4 +474,4 @@ export type Diagnostic = {
 )
 export type StreamError = 'network' | 'decode' | 'format'
 
-export * from './admin'
+export type * from './admin'

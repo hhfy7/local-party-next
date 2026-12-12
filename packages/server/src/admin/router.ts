@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { clientAddress, createLogin } from './login'
 import express from 'express'
-import { closeReasons, problems, type Problem } from '@local-party/shared'
+import { closeReasons, problems, type Problem } from '@local-party/shared/admin'
 import { closeRoom, dashboard } from './rooms'
 import type { Journal } from '../storage/journal'
 

@@ -4,7 +4,7 @@ import type {
   SourcePhase,
   SourceResult,
 } from '@local-party/shared'
-import { sourcePhases } from '@local-party/shared'
+import { sourcePhases } from '@local-party/shared/admin'
 import type { RoomState } from '../state/RoomState'
 import { snapshotMedia } from '../state/media'
 
