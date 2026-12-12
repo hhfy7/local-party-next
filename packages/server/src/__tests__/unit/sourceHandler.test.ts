@@ -195,6 +195,25 @@ describe('哔哩哔哩输入边界', () => {
 })
 
 describe('在线选片权限与版本', () => {
+  it('同一平台的识别和选片共用每分钟 12 次额度，满一分钟后可重试选片', async () => {
+    vi.useFakeTimers()
+    const { owner, identify, fetch } = setup()
+    for (let i = 0; i < 11; i++)
+      expect(await owner.request('identify_video', link)).toMatchObject({
+        success: true,
+      })
+    const choice = await identify()
+    vi.advanceTimersByTime(59_999)
+    expect(await owner.request('select_video', choice)).toMatchObject({
+      code: 'busy',
+    })
+    expect(fetch).toHaveBeenCalledTimes(12)
+    vi.advanceTimersByTime(1)
+    expect(await owner.request('select_video', choice)).toEqual({
+      success: true,
+    })
+    expect(fetch).toHaveBeenCalledTimes(13)
+  })
   it('识别和解析失败不打断原片，候选只给当前房主并在五分钟后过期', async () => {
     vi.useFakeTimers()
     const { owner, member, room, fetch, emit, identify } = setup()
