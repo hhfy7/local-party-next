@@ -23,7 +23,14 @@ function room() {
     users: [host, guest],
     media: {
       revision: 1,
-      file: { fileName: file.name, fileSize: file.size, fileHash: file.sha256 },
+      source: {
+        kind: 'file',
+        file: {
+          fileName: file.name,
+          fileSize: file.size,
+          fileHash: file.sha256,
+        },
+      },
       playback: null,
       subtitle: null,
     },

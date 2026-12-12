@@ -2,13 +2,14 @@ import type { Socket } from 'socket.io-client'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
-  FileIdentity,
+  MediaSource,
   FollowState,
   PlaybackCommand,
   PlaybackSnapshot,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { matchesRoomVideo } from '@/features/player/videoIdentity'
+import { StreamRecovery, type StreamStatus } from './StreamRecovery'
 import { correction, targetTime } from './syncPolicy'
 
 type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
@@ -44,26 +45,38 @@ export class PlaybackController {
   private restoration: { seek: boolean; play: boolean; pause: boolean } | null =
     null
 
+  private stream?: StreamRecovery
+  private resume: { timestamp: number; rate: number; playing: boolean } | null =
+    null
+  private playIntent: boolean | null = null
+
   constructor(
     private video: HTMLVideoElement,
-    private identity: FileIdentity,
+    private identity: MediaSource,
     private socket: RoomSocket,
     private onFollowState: (value: FollowState) => void,
-  ) {}
+    onStreamStatus: (value: StreamStatus) => void,
+  ) {
+    if (identity.kind === 'online')
+      this.stream = new StreamRecovery(video, identity, socket, onStreamStatus)
+  }
+
+  retryStream = () => this.stream?.retry()
+
+  private onMetadata = () => {
+    this.stream?.metadata()
+    this.refresh()
+  }
 
   start() {
     const video = this.video
-    video.addEventListener('loadedmetadata', this.refresh)
+    video.addEventListener('loadedmetadata', this.onMetadata)
+    video.addEventListener('loadeddata', this.refresh)
     video.addEventListener('durationchange', this.refresh)
-    video.addEventListener('play', this.onPlay)
-    video.addEventListener('pause', this.onPause)
-    video.addEventListener('seeking', this.onSeeking)
-    video.addEventListener('seeked', this.onSeeked)
     video.addEventListener('error', this.onError)
-    video.addEventListener('ratechange', this.onRate)
-    video.addEventListener('waiting', this.onWaiting)
-    video.addEventListener('playing', this.onPlaying)
-    video.addEventListener('ended', this.onEnded)
+    for (const name of Object.keys(this.playbackEvents))
+      video.addEventListener(name, this.handlePlayback)
+
     this.latencyTimer = setInterval(() => {
       if (this.joined()) this.measureLatency()
     }, 10000)
@@ -80,28 +93,26 @@ export class PlaybackController {
     this.heartbeat = setInterval(() => {
       if (!video.paused && !video.seeking) this.send('heartbeat')
     }, HEARTBEAT_MS)
-    this.refresh()
+    if (video.error) this.onError()
+    else this.refresh()
   }
 
   dispose() {
     this.disposed = true
+    this.stream?.dispose()
     this.unsubscribe?.()
     this.clearSeekWait()
     clearTimeout(this.pauseTimer)
     clearInterval(this.heartbeat)
     clearInterval(this.latencyTimer)
     const video = this.video
-    video.removeEventListener('loadedmetadata', this.refresh)
+    video.removeEventListener('loadedmetadata', this.onMetadata)
+    video.removeEventListener('loadeddata', this.refresh)
     video.removeEventListener('durationchange', this.refresh)
-    video.removeEventListener('play', this.onPlay)
-    video.removeEventListener('pause', this.onPause)
-    video.removeEventListener('seeking', this.onSeeking)
-    video.removeEventListener('seeked', this.onSeeked)
     video.removeEventListener('error', this.onError)
-    video.removeEventListener('ratechange', this.onRate)
-    video.removeEventListener('waiting', this.onWaiting)
-    video.removeEventListener('playing', this.onPlaying)
-    video.removeEventListener('ended', this.onEnded)
+    for (const name of Object.keys(this.playbackEvents))
+      video.removeEventListener(name, this.handlePlayback)
+
     document.removeEventListener('visibilitychange', this.onVisibility)
     video.playbackRate = 1
   }
@@ -122,7 +133,8 @@ export class PlaybackController {
       !this.joined() ||
       state.hostId !== this.socket.id ||
       this.restoration ||
-      !matchesRoomVideo(this.identity, state.media.file) ||
+      this.stream?.suspended ||
+      !matchesRoomVideo(this.identity, state.media) ||
       !Number.isFinite(this.video.currentTime)
     )
       return
@@ -163,6 +175,7 @@ export class PlaybackController {
   private refresh = () => {
     if (
       this.disposed ||
+      this.stream?.suspended ||
       this.video.readyState < 1 ||
       !Number.isFinite(this.video.duration)
     )
@@ -173,6 +186,8 @@ export class PlaybackController {
     }
     const state = useAppStore.getState()
     const { media } = state
+    if (this.stream && !matchesRoomVideo(this.identity, media)) return
+    this.stream?.ready()
     const host = state.hostId === this.socket.id
     const sessionKey = `${this.socket.id}:${host}`
     const newSession = sessionKey !== this.sessionKey
@@ -189,7 +204,33 @@ export class PlaybackController {
       if (!host) this.setRemoteRate(1)
       this.measureLatency()
     }
-    const matches = matchesRoomVideo(this.identity, media.file)
+    if (this.resume && media.playback) {
+      const saved = this.resume
+      this.resume = null
+      this.waiting = false
+      this.lastSequence = -1
+      if (host && !promoted) {
+        this.adoptRevision = null
+        this.restoreHost(
+          {
+            ...media.playback,
+            timestamp: saved.timestamp,
+            rate: saved.rate,
+            state: saved.playing ? 'playing' : 'paused',
+          },
+          saved.timestamp,
+        )
+        return
+      }
+      if (this.detached && !host) {
+        this.setRemoteRate(saved.rate)
+        this.seekRemote(saved.timestamp)
+        if (saved.playing) void this.video.play().catch(this.publishFollowState)
+        this.publishFollowState()
+        return
+      }
+    }
+    const matches = matchesRoomVideo(this.identity, media)
     if (newSession || this.lastDuration !== this.video.duration) {
       this.lastDuration = this.video.duration
       // Initial host selection restores a matching room snapshot; a different film starts at zero.
@@ -204,9 +245,9 @@ export class PlaybackController {
           this.promotion = promoted
         }
       }
-      if (!promoted)
+      if (!promoted && this.identity.kind === 'file')
         this.socket.emit('update_media', {
-          file: this.identity,
+          file: this.identity.file,
           duration: this.video.duration,
         })
     }
@@ -229,7 +270,7 @@ export class PlaybackController {
     if (changed) this.lastSequence = -1
     if (!matches) {
       this.setRemoteRate(1)
-      if (media.file || (changed && media.revision > 0)) this.pauseRemote()
+      if (media.source || (changed && media.revision > 0)) this.pauseRemote()
       this.detached = false
       this.blocked = false
       this.publishFollowState()
@@ -288,10 +329,19 @@ export class PlaybackController {
       const request = ++this.playRequest
       this.remotePlayEvents++
       void video.play().then(this.publishFollowState, (error: unknown) => {
-        if (this.disposed || this.host || request !== this.playRequest) return
-        // A newer pause, seeking or source replacement can interrupt a pending
-        // native play promise. It is not an autoplay permission failure.
-        if (error instanceof DOMException && error.name === 'AbortError') return
+        if (
+          this.disposed ||
+          this.host ||
+          request !== this.playRequest ||
+          this.video.error
+        )
+          return
+        // A source can fail before the browser dispatches its media error.
+        if (
+          !(error instanceof DOMException) ||
+          error.name !== 'NotAllowedError'
+        )
+          return
         this.blocked = true
         this.publishFollowState()
       })
@@ -300,9 +350,11 @@ export class PlaybackController {
     }
   }
 
-  private restoreHost(snapshot: PlaybackSnapshot) {
+  private restoreHost(
+    snapshot: PlaybackSnapshot,
+    target = this.target(snapshot),
+  ) {
     const video = this.video
-    const target = this.target(snapshot)
     video.playbackRate = snapshot.rate
     const flags = {
       seek: Math.abs(video.currentTime - target) > 0.15,
@@ -315,7 +367,11 @@ export class PlaybackController {
     if (flags.play)
       void video.play().then(
         () => this.finishPlay(flags),
-        () => this.finishPlay(flags),
+        error => {
+          if (this.restoration === flags && error?.name === 'NotAllowedError')
+            this.blocked = true
+          this.finishPlay(flags)
+        },
       )
     this.finishRestore()
   }
@@ -333,9 +389,9 @@ export class PlaybackController {
   }
 
   resync = () => {
-    if (this.disposed || !this.joined()) return
+    if (this.disposed || !this.joined() || this.stream?.suspended) return
     const { media, hostId } = useAppStore.getState()
-    if (!matchesRoomVideo(this.identity, media.file) || !media.playback) return
+    if (!matchesRoomVideo(this.identity, media) || !media.playback) return
     if (hostId === this.socket.id)
       void this.video
         .play()
@@ -353,7 +409,7 @@ export class PlaybackController {
     const state = useAppStore.getState()
     const follow: FollowState = !this.joined()
       ? 'offline'
-      : !matchesRoomVideo(this.identity, state.media.file)
+      : !matchesRoomVideo(this.identity, state.media)
         ? 'unmatched'
         : this.detached
           ? 'local'
@@ -426,6 +482,8 @@ export class PlaybackController {
   }
   private onPlay = () => {
     clearTimeout(this.pauseTimer)
+    this.playIntent = true
+    if (this.host) this.blocked = false
     if (this.remotePlayEvents > 0) this.remotePlayEvents--
     else if (!this.host) this.detached = true
     this.publishFollowState()
@@ -434,6 +492,7 @@ export class PlaybackController {
   private onPause = () => {
     this.clearSeekWait()
     this.waiting = false
+    this.playIntent = false
     if (this.remotePauseEvents > 0) this.remotePauseEvents--
     else if (!this.host && !this.video.ended) this.detached = true
     this.publishFollowState()
@@ -478,11 +537,56 @@ export class PlaybackController {
     this.clearSeekWait()
     this.restoration = null
     clearTimeout(this.pauseTimer)
+    if (!this.stream) return
+    const { media, hostId } = useAppStore.getState()
+    if (!matchesRoomVideo(this.identity, media) || !media.playback) return
+
+    // Browser error/emptied events can reset paused, rate and time. Capture
+    // the intent once, including a seek whose target hasn't decoded yet.
+    if (!this.resume) {
+      const snapshot = media.playback
+      const host = hostId === this.socket.id
+      const loaded = this.video.readyState >= 1
+      this.resume = {
+        timestamp: loaded ? this.video.currentTime : snapshot.timestamp,
+        rate: loaded ? this.video.playbackRate : snapshot.rate,
+        playing: this.playIntent ?? (host && snapshot.state === 'playing'),
+      }
+      if (host && this.joined())
+        this.socket.emit('playback_command', {
+          revision: media.revision,
+          kind: 'waiting',
+          state: 'waiting',
+          timestamp: this.resume.timestamp,
+          rate: this.resume.rate,
+        })
+    }
+    this.playRequest++
+    this.remotePauseEvents = this.remotePlayEvents = 0
+    this.remoteSeek = null
+    this.stream.failed()
   }
   private onVisibility = () => {
     if (document.visibilityState === 'visible') {
       if (this.host) this.send('heartbeat')
       else if (!this.detached && !this.blocked) this.resync()
     }
+  }
+
+  private readonly playbackEvents: Record<string, () => void> = {
+    play: this.onPlay,
+    pause: this.onPause,
+    seeking: this.onSeeking,
+    seeked: this.onSeeked,
+    ratechange: this.onRate,
+    waiting: this.onWaiting,
+    playing: this.onPlaying,
+    ended: this.onEnded,
+  }
+
+  private handlePlayback = (event: Event) => {
+    // Replacing src can enqueue pause, seeking and ratechange on its own.
+    if (this.stream?.suspended || this.video.error) return
+    this.playbackEvents[event.type]()
   }
 }

@@ -1,3 +1,4 @@
+import type { StreamStatus } from './playback/StreamRecovery'
 import { useState, useRef, useCallback, memo, type Ref } from 'react'
 import type { Subtitle, FollowState } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
@@ -5,6 +6,9 @@ import { VideoEmptyState } from '@/features/player/VideoEmptyState'
 
 interface VideoStageProps {
   videoUrl: string | null
+  onlineRevision?: number
+  streamStatus: StreamStatus
+  retryStream: () => void
   requiredVideo?: string
   isReading: boolean
   verificationFraction: number
@@ -23,6 +27,9 @@ interface VideoStageProps {
 
 export const VideoStage = memo(function VideoStage({
   videoUrl,
+  onlineRevision,
+  streamStatus,
+  retryStream,
   requiredVideo,
   isReading,
   verificationText,
@@ -149,7 +156,8 @@ export const VideoStage = memo(function VideoStage({
       <div className="relative flex h-full w-full items-center justify-center p-3 md:p-4">
         {/* --- 掉队提示按钮 (仅在手动暂停掉队时显示) --- */}
         {(followState === 'local' || followState === 'blocked') &&
-          showVideo && (
+          showVideo &&
+          !streamStatus && (
             <button
               onClick={triggerResync}
               className="border-line bg-attention-soft text-attention hover:bg-attention-soft absolute top-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold shadow-sm transition-colors md:top-12 md:gap-2 md:px-4 md:py-2 md:text-xs"
@@ -157,11 +165,14 @@ export const VideoStage = memo(function VideoStage({
               <span className="relative flex h-1.5 w-1.5 md:h-2 md:w-2">
                 <span className="bg-attention relative inline-flex h-1.5 w-1.5 rounded-full md:h-2 md:w-2"></span>
               </span>
-              {followState === 'blocked' ? '播放受限' : '本地观看'} · 追赶房主
+              {followState === 'blocked'
+                ? '点击播放并追赶'
+                : '本地观看 · 追赶房主'}
             </button>
           )}
 
         {showVideo &&
+          !streamStatus &&
           (followState === 'waiting' || followState === 'offline') && (
             <span role="status" className="playback-notice">
               {followState === 'offline' ? '连接中断' : '缓冲等待'}
@@ -220,11 +231,15 @@ export const VideoStage = memo(function VideoStage({
               </div>
             )}
             <VideoPlayer
-              key={videoUrl}
+              key={onlineRevision ?? videoUrl}
+              streamStatus={streamStatus}
+              retryStream={retryStream}
               ref={ref}
               src={videoUrl}
               subtitle={subtitle}
-              onError={handleVideoError}
+              onError={
+                onlineRevision === undefined ? handleVideoError : undefined
+              }
               followState={followState}
             />
           </div>

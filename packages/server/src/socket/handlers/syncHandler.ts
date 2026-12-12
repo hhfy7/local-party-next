@@ -11,6 +11,8 @@ import { appendMessage } from '../../state/chat'
 import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
 import {
   MAX_CONTENT_LEN,
+  roomFile,
+  sameFile,
   formatDuration,
   isActiveShare,
 } from '@local-party/shared'
@@ -61,14 +63,22 @@ export function registerSyncHandlers(
       (data.file !== null &&
         (!validIdentity(data.file) ||
           !Number.isFinite(data.duration) ||
-          data.duration! < 0))
+          data.duration < 0))
     )
       return
     const room = currentRoom()
     const user = room?.users.find(member => member.id === socket.id)
     if (!room || !user) return
-    if (data.file)
-      Object.assign(user, data.file, { videoDuration: data.duration })
+    if (data.file === null && data.revision !== room.media.revision) return
+    // Only the host explicitly opening a local file may exit an online session.
+    const online = room.media.source?.kind === 'online'
+    if (online && (data.file || room.hostId !== socket.id)) return
+    const file = data.file && {
+      fileName: data.file.fileName,
+      fileSize: data.file.fileSize,
+      fileHash: data.file.fileHash,
+    }
+    if (data.file) Object.assign(user, file, { videoDuration: data.duration })
     else {
       delete user.fileName
       delete user.fileSize
@@ -76,16 +86,16 @@ export function registerSyncHandlers(
       delete user.videoDuration
     }
     if (room.hostId === socket.id) {
-      const old = room.media.file
-      if (
-        old?.fileHash !== data.file?.fileHash ||
-        old?.fileSize !== data.file?.fileSize
-      ) {
+      const old = roomFile(room.media)
+      if (online || (file ? !sameFile(file, old) : !!old)) {
         invalidateTransfers(io, room.id)
-        resetMedia(room, data.file)
+        resetMedia(room, file && { kind: 'file', file })
+        if (online)
+          for (const member of room.users)
+            if (member !== user) io.to(room.id).emit('user_updated', member)
         io.to(room.id).emit('media_updated', snapshotMedia(room))
-      } else if (old && data.file && old.fileName !== data.file.fileName) {
-        room.media = { ...room.media, file: data.file }
+      } else if (old && file && old.fileName !== file.fileName) {
+        room.media.source = { kind: 'file', file }
         io.to(room.id).emit('media_updated', snapshotMedia(room))
       }
     }
@@ -147,7 +157,7 @@ export function registerSyncHandlers(
     if (
       !room ||
       room.hostId !== socket.id ||
-      !room.media.file ||
+      !room.media.source ||
       data?.revision !== room.media.revision ||
       (subtitle !== null &&
         (!subtitle ||

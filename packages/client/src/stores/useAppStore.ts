@@ -30,6 +30,18 @@ interface AppState {
   leaveRoom: () => void
 }
 
+// Refreshes are private to a failed player. A subtitle update or reconnect
+// must not switch a healthy player to a different signed URL.
+function preserveStream(media: RoomMedia, previous: AppState) {
+  if (
+    media.revision === previous.media.revision &&
+    previous.media.source?.kind === 'online' &&
+    media.source?.kind === 'online'
+  )
+    return { ...media, source: previous.media.source }
+  return media
+}
+
 const emptyRoom = {
   currentUser: null,
   roomId: null,
@@ -81,7 +93,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         users: data.users,
         messages: data.history,
         currentUser,
-        media: data.media,
+        media:
+          get().roomId === data.roomId
+            ? preserveStream(data.media, get())
+            : data.media,
         playbackReceivedAt: performance.now(),
       })
     })
@@ -111,7 +126,10 @@ export const useAppStore = create<AppState>((set, get) => ({
             (previous.playback?.sequence ?? -1))
       )
         return
-      set({ media, playbackReceivedAt: performance.now() })
+      set({
+        media: preserveStream(media, get()),
+        playbackReceivedAt: performance.now(),
+      })
     })
     socket.on('user_left', id =>
       set(s => ({ users: s.users.filter(u => u.id !== id) })),

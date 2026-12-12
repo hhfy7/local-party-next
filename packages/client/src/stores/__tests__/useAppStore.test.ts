@@ -68,7 +68,10 @@ describe('房间 Socket 状态', () => {
     joinRoom()
     listeners.get('media_updated')?.({
       ...emptyMedia(2),
-      file: { fileName: 'movie', fileSize: 7, fileHash: 'a' },
+      source: {
+        kind: 'file',
+        file: { fileName: 'movie', fileSize: 7, fileHash: 'a' },
+      },
     })
     const snapshot = {
       revision: 2,

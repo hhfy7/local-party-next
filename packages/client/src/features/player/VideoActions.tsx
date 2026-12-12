@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { SourcePicker } from './SourcePicker'
+import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 
@@ -26,14 +29,17 @@ export function VideoActions({
   showSaveFilePicker,
   pickFile,
 }: Props) {
-  if (!hasVideo) return null
+  const [changing, setChanging] = useState(false)
+  const memberId = useAppStore(s => s.currentUser?.id)
+  const online = useAppStore(s => s.media.source?.kind === 'online')
+  if (!hasVideo || (online && !isHost)) return null
   return (
     <section aria-label="视频操作" className="media-tools">
       {isHost && (
         <SubtitlePicker
           name={subtitleName}
           onSelect={onUploadSubtitle}
-          disabled={!canShare}
+          disabled={!online && !canShare}
         />
       )}
       {isHost && subtitleName && (
@@ -53,7 +59,7 @@ export function VideoActions({
       )}
       <button
         type="button"
-        onClick={pickFile}
+        onClick={isHost ? () => setChanging(true) : pickFile}
         title="更换视频"
         aria-label="更换视频"
         className="media-tool"
@@ -61,6 +67,13 @@ export function VideoActions({
         <ControlIcon name="replace" />
         换片
       </button>
+      {isHost && changing && (
+        <SourcePicker
+          key={memberId}
+          onPick={pickFile}
+          onClose={() => setChanging(false)}
+        />
+      )}
     </section>
   )
 }
