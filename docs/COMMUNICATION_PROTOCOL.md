@@ -15,7 +15,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 `RoomMedia` 由服务端持有：
 
 - `revision`：房间媒体版本，换片、撤销当前影片、移交房主时递增（匹配者接任保留当前影片与字幕）。
-- `source` 为 null、`{ kind: "file", file }` 或 `OnlineVideo`。本地身份包含文件名、大小和完整 SHA-256。在线身份含来源、稳定视频 ID、片名与分 P，另带临时 `stream: { version, url }`。
+- `source` 为 null、`{ kind: "file", file }` 或 `OnlineVideo`。本地身份包含文件名、大小和完整 SHA-256。在线身份含来源、稳定视频 ID、片名与分集。`player: "youtube"` 按视频 ID 创建官方播放器，分集 ID 固定为 `main`。只有 `player: "native"` 带临时 `stream: { version, url }`。
 - `playback`：当前版本、服务端 sequence、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
 - `subtitle`：当前媒体归属的 WebVTT 文本和文件名，未上传为 null。
 
@@ -25,15 +25,16 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 2. 房主的不同文件使服务端开启新 revision，将 playback 初始化为零秒暂停并清空字幕，向全房发送 `media_updated`；成员状态使用 `user_updated`。
 3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。
 4. `measure_latency` 是轻量确认请求，用于客户端估算一程延迟。服务端用单调时钟投影重入时的播放时间，成员用接收时的单调时钟继续估算。
-5. 房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT 或 null 移除字幕，不超过 500 KB。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从 `room_joined.media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
+5. 仅本地和原生在线片支持外部字幕。YouTube 会话拒绝字幕写入。房主通过带确认的 `sync_subtitle` 提交当前 revision 的规范化 WebVTT 或 null 移除字幕，不超过 500 KB。服务端校验后写入媒体快照并广播 `media_updated`。晚加入者从 `room_joined.media.subtitle` 恢复，因此不依赖进入房间组件前后的事件时机。
 
 ### 在线点播
 
-1. 房主粘贴完整视频链接。客户端按[共享规则](../packages/shared/src/videoLinks.ts)匹配平台并清除片段和无关查询参数，再发送 `identify_video(url)`。服务端独立校验链接长度（最多 2048 个字符）、协议和域名，按识别出的平台调用解析器。哔哩哔哩只保留分 P 参数 `p`，从详情页路径中提取编号，访问固定平台 API 并禁止跟随重定向。确认回包中的 `candidate` 含候选 ID、来源、标题、可选的封面地址 `coverUrl`、分集选择器名称 `partLabel`、分集、各集时长和默认分集 ID。候选只在当前房主连接和房间版本内有效，五分钟后失效，再次识别使先前候选失效。页面在输入变化或关闭时忽略旧确认，服务端按请求序号丢弃过时结果。哔哩哔哩封面仅允许 i 加数字的 hdslb.com 子域，统一为 HTTPS，仅在房主预览中使用，不进入媒体快照。
-2. `select_video({ candidateId, partId, revision })` 再次检查房主、房间、版本与候选。取址成功且上下文仍有效才取消旧传输、清除字幕和成员文件状态，广播新的 `media_updated` 和 `user_updated`。起始地址版本为 1，影片从零暂停。识别或取址失败保留原片。错误码包括 `unsupported_source`、`part_missing`、`source_unavailable` 与 `invalid_media`。
-3. 成员和房主发送 `online_ready({ revision, duration })`。首帧解码后提交实际时长，出错时提交 null。服务端只接受在线片的当前版本，通过 `onlinePlayback` 广播成员的影片版本和就绪或失败状态，成功时附带时长。就绪人数与移交资格使用同一判断。
-4. `refresh_stream({ revision, version })` 只允许当前成员请求。较旧版本直接取得最新地址，当前版本合并并发解析，未来版本或已换片的请求被拒。只向请求者返回 `{ stream }`，不推进影片 revision 或播放 sequence。重连或字幕快照不会强制健康播放器换址。识别与选片共用每连接每分钟 12 次的限制，换址按当前房间影片每分钟最多解析 12 次。
-5. 网络或来源错误自动换址一次，重新出帧五秒内再失败需手动重试。解码失败直接提示重试。自动播放被拒使用播放授权入口。房主发生错误时以 `waiting` 冻结进度，恢复后发送 `restore`。成员单端故障不改变房间播放状态。
+1. 房主粘贴完整视频链接。客户端按[共享规则](../packages/shared/src/videoLinks.ts)匹配平台并清除片段和无关查询参数，再发送 `identify_video(url)`。服务端独立校验链接长度（最多 2048 个字符）、协议和域名，按识别出的平台调用解析器。哔哩哔哩只保留分 P 参数 `p`，从详情页路径中提取编号，访问固定平台 API 并禁止跟随重定向。YouTube 支持单条 watch、youtu.be、shorts 和 embed 链接，统一为只保留 `v` 的 HTTPS watch 链接。未设置密钥时跳过平台请求。密钥缺失、无效或配额用尽时，只向房主返回 `source_unavailable` 及「暂不支持 YouTube 播放」提示。确认回包中的 `candidate` 含候选 ID、来源、标题、可选的封面地址 `coverUrl`、分集选择器名称 `partLabel`、分集、各集时长和默认分集 ID。候选只在当前房主连接和房间版本内有效，五分钟后失效，再次识别使先前候选失效。页面在输入变化或关闭时忽略旧确认，服务端按请求序号丢弃过时结果。哔哩哔哩封面仅允许 i 加数字的 hdslb.com 子域，统一为 HTTPS。YouTube 封面限 `https://i.ytimg.com/vi/<视频 ID>/` 下的地址。封面只用于房主预览，不进入媒体快照。
+2. `select_video({ candidateId, partId, revision })` 再次检查房主、房间、版本与候选。原生片需先取址，YouTube 直接采用已识别的 ID。确认上下文仍有效后才取消旧传输、清除字幕和成员文件状态，广播新的 `media_updated` 和 `user_updated`。原生片的起始地址版本为 1。两种影片都从零暂停。识别或取址失败保留原片。错误码包括 `unsupported_source`、`part_missing`、`source_unavailable` 与 `invalid_media`。
+3. 成员和房主发送 `online_ready({ revision, duration })`。原生片首帧解码后、YouTube 进入播放且取得有效时长后，提交实际时长，出错时提交 null。服务端只接受在线片的当前版本，通过 `onlinePlayback` 广播成员的影片版本和就绪或失败状态，成功时附带时长。就绪人数与移交资格使用同一判断。
+4. `refresh_stream({ revision, version })` 只允许当前原生在线片的房间成员请求。较旧版本直接取得最新地址，当前版本合并并发解析，未来版本或已换片的请求被拒。只向请求者返回 `{ stream }`，不推进影片 revision 或播放 sequence。重连或字幕快照不会强制健康播放器换址。每个平台独立限流，同一平台的识别与选片共用每连接每分钟 12 次的限制，换址按当前房间影片每分钟最多解析 12 次。
+5. 原生片遇到网络或来源错误自动换址一次，重新出帧五秒内再失败需手动重试。解码失败直接提示重试。自动播放被拒使用播放授权入口。房主发生错误时以 `waiting` 冻结进度，恢复后发送 `restore`。成员单端故障不改变房间播放状态。
+6. YouTube 无需换址。成员首次开启跟随后应用最新快照，等待授权或被浏览器拦截时通过 `update_follow_state` 报告 `blocked`，自行操作或倍速不受支持时报告 `local`。本机重新加载播放器后重新读取当前房间进度。房主重新载入时先恢复到暂停状态。
 
 ## WebRTC 文件
 

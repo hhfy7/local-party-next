@@ -6,6 +6,10 @@ import type {
   ServerToClientEvents,
   StreamAddress,
 } from '@local-party/shared'
+import {
+  parseVideoLink,
+  type VideoSiteId,
+} from '@local-party/shared/videoLinks'
 import { identifyVideo } from '../../sources/registry'
 import { SourceError, type IdentifiedVideo } from '../../sources/types'
 import { roomStore } from '../../state/roomStore'
@@ -63,18 +67,27 @@ export function registerSourceHandlers(
   let candidate: Candidate | undefined
   let request = 0
   let selecting = false
-  const attempts: number[] = []
+  // A failing provider must not exhaust another provider's selection budget.
+  const attempts = new Map<VideoSiteId, number[]>()
+  function allowSite(id: VideoSiteId) {
+    const recent = attempts.get(id) ?? []
+    attempts.set(id, recent)
+    return allow(recent)
+  }
 
   socket.on('identify_video', async (input, reply) => {
     if (typeof reply !== 'function') return
     const room = currentRoom()
     if (!room || room.hostId !== socket.id) return reply(forbidden)
-    if (selecting || !allow(attempts)) return reply(busy)
+    if (selecting) return reply(busy)
     const generation = ++request
     const revision = room.media.revision
     candidate = undefined
+    const link = parseVideoLink(input)
+    if (!link.success) return reply(link)
+    if (!allowSite(link.provider.id)) return reply(busy)
     try {
-      const video = await identifyVideo(input)
+      const video = await identifyVideo(link)
       if (
         generation !== request ||
         currentRoom() !== room ||
@@ -128,10 +141,16 @@ export function registerSourceHandlers(
         code: 'part_missing',
         error: '请重新选择分集',
       })
-    if (selecting || !allow(attempts)) return reply(busy)
+    if (selecting || !allowSite(provider.id)) return reply(busy)
     selecting = true
     try {
-      const url = await selected.resolve()
+      const playback =
+        selected.player === 'native'
+          ? {
+              player: selected.player,
+              stream: { version: 1, url: await selected.resolve() },
+            }
+          : { player: selected.player }
       if (
         currentRoom() !== room ||
         room.hostId !== socket.id ||
@@ -148,9 +167,10 @@ export function registerSourceHandlers(
         videoId,
         title,
         part: selected.part,
-        stream: { version: 1, url },
+        ...playback,
       })
-      room.stream = { resolve: selected.resolve, attempts: [] }
+      if (selected.player === 'native')
+        room.stream = { resolve: selected.resolve, attempts: [] }
       io.to(room.id).emit('media_updated', room.media)
       for (const user of room.users) io.to(room.id).emit('user_updated', user)
       reply({ success: true })
@@ -191,6 +211,7 @@ export function registerSourceHandlers(
       !room ||
       !session ||
       source?.kind !== 'online' ||
+      source.player !== 'native' ||
       data?.revision !== room.media.revision ||
       !Number.isSafeInteger(data.version) ||
       data.version < 1 ||

@@ -101,6 +101,7 @@ describe('房间 Socket 状态', () => {
   it('字幕和重连快照只保留本次播放的地址，其他元数据仍能更新', () => {
     const source: OnlineVideo = {
       kind: 'online',
+      player: 'native',
       provider: { id: 'test', name: '视频' },
       title: '短片',
       videoId: 'movie',
