@@ -1,3 +1,4 @@
+import type { VideoLink } from '@local-party/shared/videoLinks'
 import { SourceError, type VideoDetails } from './types'
 
 interface Video {
@@ -43,11 +44,9 @@ function duration(value?: string) {
 }
 
 export async function identifyYouTube(
-  link: URL,
+  { videoId }: VideoLink,
   onRequest?: () => void,
 ): Promise<VideoDetails> {
-  // parseVideoLink canonicalizes watch, embed, Shorts and youtu.be links.
-  const videoId = link.searchParams.get('v')!
   const key = process.env.YOUTUBE_API_KEY?.trim()
   if (!key)
     throw new SourceError('source_unavailable', unavailable, {

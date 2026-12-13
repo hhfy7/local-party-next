@@ -29,7 +29,7 @@ export interface VideoDetails {
 }
 
 export type VideoResolver = (
-  url: URL,
+  link: VideoLink,
   onRequest?: () => void,
 ) => Promise<VideoDetails>
 

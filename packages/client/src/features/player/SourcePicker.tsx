@@ -12,7 +12,15 @@ import { EpisodePicker } from './EpisodePicker'
 import { SourceChoices } from './SourceChoices'
 import { useVideoPaste } from './useSourcePicker'
 import { identifyVideo, selectVideo } from './onlineSelection'
-import type { QueuedLink } from './useUpNext'
+import {
+  movieLink,
+  queuedEntry,
+  selectedMovie,
+  queuedPreview,
+  type useUpNext,
+  type VideoPreview,
+} from './useUpNext'
+import { canPublish, publicationIntent } from './localMedia'
 
 type WatchMode = 'single' | 'here' | 'start'
 
@@ -21,7 +29,7 @@ interface Props {
   revision: number
   onPick: () => void
   onClose: () => void
-  onQueue?: (entry: QueuedLink) => void
+  queue?: ReturnType<typeof useUpNext>
 }
 
 function Cover({ src }: { src: string | undefined }) {
@@ -47,7 +55,7 @@ export function SourcePicker({
   revision,
   onPick,
   onClose,
-  onQueue,
+  queue,
 }: Props) {
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
@@ -56,9 +64,10 @@ export function SourcePicker({
   const replacing = useAppStore(s => !!s.media.source)
   const [input, setInput] = useState(initialLink)
   const [preview, setPreview] = useState<{
-    candidate: VideoCandidate
-    link: string
+    candidate: VideoPreview
+    candidateId: string | undefined
   }>()
+  const items = queue?.items
   const candidate = preview?.candidate
   const [expanded, setExpanded] = useState<'collection' | 'parts'>()
   const [episodeIndex, setEpisodeIndex] = useState<number>()
@@ -83,6 +92,8 @@ export function SourcePicker({
   const title = episode?.title ?? candidate?.title
   const cover = episode ? episode.coverUrl : candidate?.coverUrl
   const part = episode?.part ?? candidate?.parts.find(p => p.id === partId)
+  const movie = candidate && part && selectedMovie(candidate, part, index)
+  const queued = items && movie && queuedEntry(items, movieLink(movie))
   const count = collection?.episodes.length ?? candidate?.parts.length ?? 0
   const multiple = candidate?.provider.id === 'bilibili' && count > 1
   const number = (n: number) =>
@@ -155,22 +166,17 @@ export function SourcePicker({
         setError(link.error)
         return
       }
+      const saved = items && queuedPreview(items, link)
+      if (saved) {
+        showPreview(saved, link.partId)
+        return
+      }
       setChecking(true)
       try {
-        const result = await identifyVideo(socket, link.url.href)
+        const result = await identifyVideo(socket, link)
         if (!current) return
         if (!result.success) return setError(result.error)
-        setError('')
-        setPreview({
-          candidate: result.candidate,
-          link: link.url.href,
-        })
-        setEpisodeIndex(undefined)
-        setPartId(previous =>
-          result.candidate.parts.some(item => item.id === previous)
-            ? previous
-            : result.candidate.selectedPartId,
-        )
+        showCandidate(result.candidate, link.videoId)
       } catch {
         if (current) setError('识别超时，请重试')
       } finally {
@@ -181,7 +187,27 @@ export function SourcePicker({
       current = false
       clearTimeout(timer)
     }
-  }, [query, connected, socket, revision])
+  }, [query, connected, socket, revision, items])
+
+  function showPreview(
+    video: VideoPreview,
+    selected: string,
+    candidateId?: string,
+  ) {
+    setError('')
+    setPreview({ candidate: video, candidateId })
+    setEpisodeIndex(undefined)
+    setPartId(previous =>
+      video.parts.some(item => item.id === previous) ? previous : selected,
+    )
+  }
+
+  function showCandidate(
+    { candidateId, selectedPartId, ...video }: VideoCandidate,
+    videoId: string,
+  ) {
+    showPreview({ ...video, videoId }, selectedPartId, candidateId)
+  }
 
   function edit(value: string, auto = true) {
     setInput(value)
@@ -202,9 +228,36 @@ export function SourcePicker({
     try {
       const start = mode === 'start' ? 0 : index
       const first = collection?.episodes[start]?.part ?? candidate.parts[start]
+      let id = preview.candidateId
+      if (!id) {
+        // The queued preview has no server token. Recheck the active room
+        // and the selected collection position before committing anything.
+        const intent = publicationIntent(useAppStore.getState())
+        if (!intent || intent.revision !== revision) return
+        const fresh = await identifyVideo(socket, {
+          provider: candidate.provider,
+          videoId: candidate.videoId,
+          partId,
+        })
+        if (!current() || !canPublish(intent, useAppStore.getState())) return
+        if (!fresh.success) return setError(fresh.error)
+        const target = collection?.episodes[start]
+        const latest = fresh.candidate.collection?.episodes[start]
+        if (
+          (target &&
+            (target.videoId !== latest?.videoId ||
+              target.cid !== latest.cid ||
+              fresh.candidate.collection?.index !== collection?.index)) ||
+          (!collection && mode !== 'single' && fresh.candidate.collection)
+        ) {
+          showCandidate(fresh.candidate, candidate.videoId)
+          return setError('合集已更新，请重新选片')
+        }
+        id = fresh.candidate.candidateId
+      }
       const result = await selectVideo(
         socket,
-        candidate.candidateId,
+        id,
         mode === 'start' && first ? first.id : part.id,
         revision,
         {
@@ -212,6 +265,7 @@ export function SourcePicker({
           ...(mode !== 'single' && { continuous: true }),
         },
       )
+      if (result.success && mode === 'single' && queued) queue?.remove(queued)
       // The media broadcast can retire this panel before its acknowledgement.
       if (!current()) return
       if (result.success) onClose()
@@ -376,7 +430,7 @@ export function SourcePicker({
           <div
             className={
               'source-confirm' +
-              (onQueue ? ' with-queue' : '') +
+              (queue ? ' with-queue' : '') +
               (multiple ? ' single-choice' : '')
             }
           >
@@ -387,26 +441,16 @@ export function SourcePicker({
                   ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
                   : '确认后全员加载，等你开播'}
             </span>
-            {onQueue && preview && (
+            {queue && movie && (
               <Button
                 type="button"
-                disabled={confirming || !connected}
+                disabled={!!queued || confirming || !connected}
                 onClick={() => {
-                  onQueue({
-                    kind: 'online',
-                    link: episode
-                      ? 'https://www.bilibili.com/video/' +
-                        episode.videoId +
-                        '/'
-                      : preview.link,
-                    title,
-                    provider: candidate.provider,
-                    part,
-                  })
+                  queue.add(movie)
                   onClose()
                 }}
               >
-                加入待播
+                {queued ? '已在待播' : '加入待播'}
               </Button>
             )}
             <Button

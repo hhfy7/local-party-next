@@ -5,7 +5,7 @@ import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { canPublish, publicationIntent } from './localMedia'
 import { identifyVideo, selectVideo } from './onlineSelection'
-import { describeMovie, type useUpNext } from './useUpNext'
+import { describeMovie, movieLink, type useUpNext } from './useUpNext'
 import type { useFileHandler } from './useFileHandler'
 
 interface Props {
@@ -69,7 +69,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
         void openFile(next.file, next.handle, intent)
         return
       }
-      const result = await identifyVideo(socket, next.link)
+      const result = await identifyVideo(socket, movieLink(next))
       if (!canPublish(intent, useAppStore.getState())) return
       if (!result.success) return setError(result.error)
       const { candidate } = result

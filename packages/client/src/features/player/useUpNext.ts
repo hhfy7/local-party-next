@@ -4,6 +4,7 @@ import {
   type VideoPart,
   type VideoCandidate,
 } from '@local-party/shared'
+import type { VideoLink } from '@local-party/shared/videoLinks'
 import toast from 'react-hot-toast'
 import { formatFileSize } from '@/utils/fileHelpers'
 
@@ -13,15 +14,78 @@ export interface QueuedFile {
   handle: FileSystemFileHandle | undefined
 }
 
-export interface QueuedLink {
+// A saved preview can display the catalogue, never authorize a selection.
+export type VideoPreview = Omit<
+  VideoCandidate,
+  'candidateId' | 'selectedPartId'
+> & {
+  videoId: string
+}
+
+interface QueuedLink {
   kind: 'online'
-  link: string
-  title: string
-  provider: VideoCandidate['provider']
+  video: VideoPreview
   part: VideoPart
 }
 
 export type QueuedMovie = QueuedFile | QueuedLink
+
+// For a different episode, only the part advertised by the collection is
+// known. Keep its own BV and index, not the link that opened the collection.
+export function selectedMovie(
+  video: VideoPreview,
+  part: VideoPart,
+  index: number,
+): QueuedLink {
+  const { collection } = video
+  const episode = collection?.episodes[index]
+  if (!collection || !episode || index === collection.index)
+    return { kind: 'online', video, part }
+  return {
+    kind: 'online',
+    part,
+    video: {
+      provider: video.provider,
+      videoId: episode.videoId,
+      title: episode.title,
+      ...(episode.coverUrl && { coverUrl: episode.coverUrl }),
+      partLabel: video.partLabel,
+      parts: episode.videoId === video.videoId ? video.parts : [part],
+      collection: { ...collection, index },
+    },
+  }
+}
+
+export function movieLink({ video, part }: QueuedLink): VideoLink {
+  return { provider: video.provider, videoId: video.videoId, partId: part.id }
+}
+
+function sameVideo(item: QueuedMovie, link: VideoLink): item is QueuedLink {
+  return (
+    item.kind === 'online' &&
+    item.video.provider.id === link.provider.id &&
+    item.video.videoId === link.videoId
+  )
+}
+
+export function queuedEntry(items: QueuedMovie[], link: VideoLink) {
+  return items.find(
+    item => sameVideo(item, link) && item.part.id === link.partId,
+  )
+}
+
+export function queuedPreview(items: QueuedMovie[], link: VideoLink) {
+  // A known part of the same BV may be selected even if only another P
+  // is queued. A collection entry alone may lack the other parts.
+  for (const item of items) {
+    if (
+      sameVideo(item, link) &&
+      item.video.parts.some(p => p.id === link.partId)
+    )
+      return item.video
+  }
+  return undefined
+}
 
 export function describeMovie(item: QueuedMovie) {
   if (item.kind === 'file')
@@ -30,9 +94,9 @@ export function describeMovie(item: QueuedMovie) {
       detail: '本地视频 · ' + formatFileSize(item.file.size),
     }
   return {
-    title: item.title,
+    title: item.video.title,
     detail: [
-      item.provider.name,
+      item.video.provider.name,
       item.part.label,
       formatDuration(item.part.durationSeconds),
     ].join(' · '),
@@ -49,20 +113,7 @@ export function useUpNext(isHost: boolean, publishedFile: File | null) {
     setItems(current => [item, ...current.filter(entry => entry !== item)])
   const add = (item: QueuedMovie) => {
     if (!isHost) return
-    if (item.kind === 'online' && item.provider.id === 'bilibili') {
-      const url = new URL(item.link)
-      url.searchParams.set('p', item.part.id.slice(1))
-      item = { ...item, link: url.href }
-    }
-    if (
-      item.kind === 'online' &&
-      items.some(
-        entry =>
-          entry.kind === 'online' &&
-          entry.link === item.link &&
-          entry.part.id === item.part.id,
-      )
-    ) {
+    if (item.kind === 'online' && queuedEntry(items, movieLink(item))) {
       toast('这部影片已在待播列表中')
       return
     }

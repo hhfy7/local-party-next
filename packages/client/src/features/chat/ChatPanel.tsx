@@ -1,6 +1,6 @@
 import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { ChatPreviewContext } from '@/features/player/useSourcePicker'
-import { parseBilibili, parseVideoLink } from '@local-party/shared/videoLinks'
+import { parseVideoLink } from '@local-party/shared/videoLinks'
 import { useAppStore } from '@/stores/useAppStore'
 import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
@@ -25,12 +25,7 @@ function ChatPreview({
     text.match(/https?:\/\//gi)?.length !== 1
   )
     return null
-  const link = parseVideoLink(text)
-  if (
-    !link.success ||
-    (link.provider.id === 'bilibili' && !parseBilibili(link.url).success)
-  )
-    return null
+  if (!parseVideoLink(text).success) return null
   return (
     <button
       type="button"

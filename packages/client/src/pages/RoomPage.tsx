@@ -313,7 +313,7 @@ const ActiveRoom = memo(function ActiveRoom({
                 <SourcePicker
                   initialLink={picker.link}
                   revision={picker.revision}
-                  onQueue={queue.add}
+                  queue={queue}
                   onPick={pickFile}
                   onClose={closePicker}
                 />

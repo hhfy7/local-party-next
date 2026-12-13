@@ -16,7 +16,7 @@ import {
   type TransferResult,
   type User,
 } from '@local-party/shared'
-import { parseVideoLink } from '@local-party/shared/videoLinks'
+import { parseVideoLink, videoUrl } from '@local-party/shared/videoLinks'
 
 it('昵称按 12 个 UTF-16 码元截断，保留完整表情并去掉截断后露出的空格', () => {
   for (const [input, expected] of [
@@ -176,13 +176,38 @@ describe('影片身份与播放资格', () => {
   })
 })
 
+it.each([
+  'https://www.bilibili.com',
+  'https://bilibili.com',
+  'http://m.bilibili.com',
+])('同一 BV 使用标准链接，分 P 区分且忽略分享参数 %s', base => {
+  const path = '/video/BV1PnnK61E6r'
+  for (const [suffix, partId] of [
+    ['', 'p1'],
+    ['/?p=1', 'p1'],
+    ['?x=3&p=2&p=1#t=1', 'p2'],
+  ] as const) {
+    const parsed = parseVideoLink(base + path + suffix)
+    if (!parsed.success) throw new Error(parsed.error)
+    expect(parsed).toMatchObject({
+      provider: { id: 'bilibili' },
+      videoId: 'BV1PnnK61E6r',
+      partId,
+    })
+    expect(videoUrl(parsed)).toBe(
+      'https://www.bilibili.com' + path + (partId === 'p1' ? '/' : '/?p=2'),
+    )
+    expect(parseVideoLink(videoUrl(parsed))).toEqual(parsed)
+  }
+})
+
 it('分享链接按清理前的 2048 字符限长，规范化后再次解析结果一致', () => {
-  const canonical = 'https://www.bilibili.com/video/BV1PnnK61E6r?p=2'
+  const canonical = 'https://www.bilibili.com/video/BV1PnnK61E6r/?p=2'
   const full = (canonical + '#').padEnd(2048, 'a')
   const parsed = parseVideoLink(full)
   if (!parsed.success) throw new Error(parsed.error)
-  expect(parsed.url.href).toBe(canonical)
-  expect(parseVideoLink(parsed.url.href)).toEqual(parsed)
+  expect(videoUrl(parsed)).toBe(canonical)
+  expect(parseVideoLink(videoUrl(parsed))).toEqual(parsed)
   expect(parseVideoLink(full + 'a')).toMatchObject({
     success: false,
     code: 'invalid_input',

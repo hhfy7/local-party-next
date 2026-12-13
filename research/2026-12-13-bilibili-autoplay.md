@@ -1,6 +1,6 @@
 # Local Party 的 B 站选集与连播
 
-2026 年 12 月 13 日调研稿 · 基于远程 [master 的 a633ee4](https://github.com/hhfy7/local-party-next/tree/a633ee486fa75ed7eafb0a0432e44f025e5307fd) · 开发已同步至 [master 的 f5c6067](https://github.com/hhfy7/local-party-next/tree/f5c6067cdfb6f31ec7fdf0f07a7c66b20957c872)，新增提交只涉及部署脚本及其测试。
+2026 年 12 月 13 日调研稿 · 基线为支持待播、尚未接入合集连播的主分支版本。
 
 **房主一次确认这次要看的范围。** 单集沿用房主开播。房主点「从头连播」即确认并尝试播放首集，无需再点「放入房间」。此后仅在所选范围内自动切集，成员各自决定是否出声、是否继续跟随。
 
@@ -54,11 +54,11 @@
 
 ## 调研时的落地方案
 
-1. [B 站解析](https://github.com/hhfy7/local-party-next/blob/a633ee4/packages/server/src/sources/bilibili.ts)现用 `view.pages`。建议额外读取 `data.ugc_season.sections[].episodes`。只向房主返回精简目录，记录原顺序、BV、CID 和分 P。章节不全时不提供跨视频连播，仍可选择本视频内的分 P。现阶段针对公开 BV 视频，番剧、付费内容和独立合集页面需要另外验证。
-2. [待播](https://github.com/hhfy7/local-party-next/blob/a633ee4/packages/client/src/features/player/useUpNext.ts)继续只存于房主本页。连播另存一段有明确终点的播放范围。把连播状态放在换集不会卸载的房间层。[片尾提示](https://github.com/hhfy7/local-party-next/blob/a633ee4/packages/client/src/features/player/UpNext.tsx)只处理普通待播，避免与自动切集重复触发。
-3. 每次只重新识别和解析下一集，核对 BV 与 CID，避免分 P 调序播错。[现有候选](https://github.com/hhfy7/local-party-next/blob/a633ee4/packages/server/src/socket/handlers/sourceHandler.ts)五分钟过期，且换片清空。识别与确认共用每平台每连接每分钟 12 次的额度。整套批量取址容易过期、触发限流。超短片和频繁跳集要处理限流。
+1. [B 站解析](../packages/server/src/sources/bilibili.ts)调研时使用 `view.pages`。建议额外读取 `data.ugc_season.sections[].episodes`。只向房主返回精简目录，记录原顺序、BV、CID 和分 P。章节不全时不提供跨视频连播，仍可选择本视频内的分 P。现阶段针对公开 BV 视频，番剧、付费内容和独立合集页面需要另外验证。
+2. [待播](../packages/client/src/features/player/useUpNext.ts)继续只存于房主本页。连播另存一段有明确终点的播放范围。把连播状态放在换集不会卸载的房间层。[片尾提示](../packages/client/src/features/player/UpNext.tsx)只处理普通待播，避免与自动切集重复触发。
+3. 每次只重新识别和解析下一集，核对 BV 与 CID，避免分 P 调序播错。[现有候选](../packages/server/src/socket/handlers/sourceHandler.ts)五分钟过期，且换片清空。识别与确认共用每平台每连接每分钟 12 次的额度。整套批量取址容易过期、触发限流。超短片和频繁跳集要处理限流。
 4. 房主端按本场身份、当前媒体版本及本次片尾事件去重。服务端在异步取址前后都核对房主、版本和仍为本次片尾，防止回拖重播、手动换片、断线或取消后旧请求提交。只在新媒体确认且与下一集吻合后推进。切集请求应明确标记自动续播，便于保留本机暂停意愿，普通换片沿用原规则。
-5. [原生播放器](https://github.com/hhfy7/local-party-next/blob/a633ee4/packages/client/src/features/player/VideoStage.tsx)现按在线会话标识重新挂载。建议同一段连播保持视频元素，仍按新版本更换控制器、清理事件、计时器、字幕及换址结果。区分浏览器确实拒绝播放、媒体还在缓冲和用户主动暂停。
+5. [原生播放器](../packages/client/src/features/player/VideoStage.tsx)调研时按在线会话标识重新挂载。建议同一段连播保持视频元素，仍按新版本更换控制器、清理事件、计时器、字幕及换址结果。区分浏览器确实拒绝播放、媒体还在缓冲和用户主动暂停。
 
 ## 实测依据与边界
 

@@ -1,5 +1,5 @@
 import type { VideoCollection, CollectionEpisode } from '@local-party/shared'
-import { parseBilibili } from '@local-party/shared/videoLinks'
+import type { VideoLink } from '@local-party/shared/videoLinks'
 import { SourceError, type VideoDetails } from './types'
 
 async function api<T>(
@@ -160,21 +160,15 @@ function collectionFor(
 }
 
 export async function identifyBilibili(
-  link: URL,
+  { videoId, partId }: VideoLink,
   onRequest?: () => void,
 ): Promise<VideoDetails> {
-  const parsed = parseBilibili(link)
-  if (!parsed.success) throw new SourceError(parsed.code, parsed.error)
   onRequest?.()
-  return loadVideo(parsed.bvid, parsed.page)
+  return loadVideo(videoId, partId)
 }
 
 export async function loadEpisode(episode: CollectionEpisode) {
-  const video = await loadVideo(
-    episode.videoId,
-    Number(episode.part.id.slice(1)),
-    episode.cid,
-  )
+  const video = await loadVideo(episode.videoId, episode.part.id, episode.cid)
   const selected = video.parts.find(
     p => p.player === 'native' && p.cid === episode.cid,
   )
@@ -185,7 +179,7 @@ export async function loadEpisode(episode: CollectionEpisode) {
 
 async function loadVideo(
   bvid: string,
-  page: number,
+  partId: string,
   cid?: number,
 ): Promise<VideoDetails> {
   const data = await api<View>('web-interface/view', { bvid })
@@ -215,7 +209,7 @@ async function loadVideo(
   )
     throw new Error('Invalid video metadata')
   const selected = pages.find(p =>
-    cid === undefined ? p.page === page : p.cid === cid,
+    cid === undefined ? 'p' + p.page === partId : p.cid === cid,
   )
   if (!selected)
     throw new SourceError(

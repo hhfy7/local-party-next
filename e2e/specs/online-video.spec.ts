@@ -161,6 +161,81 @@ test('只接受完整视频链接，分享参数在发往房间前移除', async
   expect(requests[0]).toContain(JSON.stringify(link + '/?p=2'))
 })
 
+test('待播按视频 ID 和分 P 去重，聊天与粘贴复用预览，确认时才重新识别', async ({
+  page,
+}) => {
+  const requests = trackIdentifications(page)
+  await serveVideo(page)
+  await new RoomHelper(page).createRoom('房主用户')
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true })
+  const add = button('加入待播')
+  const queued = button('已在待播')
+  await identify(page, link)
+  await add.click()
+  await expect(button('待播 1')).toBeVisible()
+  const chat = page.getByRole('textbox', { name: '聊天消息' })
+  await chat.fill(link.replace('www.', 'm.') + '/?p=1&vd_source=test#t=12')
+  await chat.press('Enter')
+  await button('预览影片').click()
+  await expect(queued).toBeDisabled()
+  expect(requests).toHaveLength(1)
+  await button('P2 · 第二集').click()
+  await add.click()
+  await expect(button('待播 2')).toBeVisible()
+  await identify(page, link.replace('https://www.', 'http://') + '/?t=8&p=2')
+  await expect(queued).toBeDisabled()
+  await expect(button('P2 · 第二集')).toHaveAttribute('aria-pressed', 'true')
+  expect(requests).toHaveLength(1)
+  await button('放入房间').click()
+  await expect(page.locator('video')).toHaveAttribute(
+    'src',
+    /bilivideo\.com\/102\//,
+  )
+  expect(requests).toHaveLength(2)
+  await expect(button('待播 1')).toBeVisible()
+  await button('待播 1').click()
+  await expect(
+    page.getByRole('listitem').filter({ hasText: '第一集' }),
+  ).toHaveCount(1)
+})
+
+test('YouTube 待播复用各形式链接，移除后再次识别，不合并不同 ID', async ({
+  page,
+}) => {
+  const requests = trackIdentifications(page)
+  await new RoomHelper(page).createRoom('房主用户')
+  const open = async (url: string) => {
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByLabel('视频链接', { exact: true }).fill(url)
+  }
+  const id = 'M7lc1UVf-VE'
+  const add = page.getByRole('button', { name: '加入待播' })
+  await open('https://youtu.be/' + id + '?si=hello')
+  await add.click()
+  for (const url of [
+    'https://m.youtube.com/watch?t=15&v=' + id + '&list=abc',
+    'https://youtube.com/shorts/' + id,
+    'https://www.youtube.com/embed/' + id + '?start=3',
+  ]) {
+    await open(url)
+    await expect(page.getByRole('button', { name: '已在待播' })).toBeDisabled()
+    await page.getByRole('button', { name: '取消选片' }).click()
+  }
+  expect(requests).toHaveLength(1)
+  await open('https://youtu.be/M7lc1UVf-Ve')
+  await add.click()
+  await page.getByRole('button', { name: '待播 2' }).click()
+  await page
+    .getByRole('button', { name: '移除 同步测试 ' + id, exact: true })
+    .click()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await open('https://www.youtube.com/watch?v=' + id)
+  await add.click()
+  await expect(page.getByRole('button', { name: '待播 2' })).toBeVisible()
+  expect(requests).toHaveLength(3)
+})
+
 test('房主从聊天预览并混排待播，保留原片和分享，确认时重新识别指定分集', async ({
   page,
   browser,
@@ -1184,6 +1259,45 @@ test('长分 P 在电脑卡内和手机底部选集，筛选、键盘确认和�
   await expect(page.locator('video')).toHaveAttribute('src', /\.com\/507\//)
   await finishEpisode(page)
   await expect(page.locator('video')).toHaveAttribute('src', /\.com\/508\//)
+})
+
+test('合集按选中集的实际 BV 去重，两个 BV 的 P1 都可待播，连播不消耗待播', async ({
+  page,
+}) => {
+  const requests = trackIdentifications(page)
+  await serveVideo(page)
+  await new RoomHelper(page).createRoom('房主用户')
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true })
+  const open = async (url: string) => {
+    await button('粘贴视频链接').click()
+    await page.getByLabel('视频链接', { exact: true }).fill(url)
+  }
+  const choose = async (name: string) => {
+    await button('选择合集分集').click()
+    await page.getByRole('option', { name: new RegExp(name) }).click()
+  }
+  await open(seriesLink)
+  await choose('归途')
+  await button('加入待播').click()
+  await open(seriesLink.replace('002/', '003') + '?p=1&t=9')
+  await expect(button('已在待播')).toBeDisabled()
+  await expect(page.getByRole('heading', { name: '归途' })).toBeVisible()
+  expect(requests).toHaveLength(1)
+  await choose('山间的来信')
+  await button('加入待播').click()
+  await expect(button('待播 2')).toBeVisible()
+  await open(seriesLink)
+  await expect(button('已在待播')).toBeDisabled()
+  expect(requests).toHaveLength(1)
+  await button('从第 2 集连播').click()
+  await expect(page.locator('video')).toHaveAttribute(
+    'src',
+    /bilivideo\.com\/202\//,
+  )
+  await expect(button('待播 2')).toBeVisible()
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toContain(JSON.stringify(seriesLink))
 })
 
 test('合集连播从第一集到末集，平板全屏、倍速和手机暂停意愿跨集保留', async ({

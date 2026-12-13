@@ -7,7 +7,6 @@ const sites = [
     id: 'bilibili',
     name: '哔哩哔哩',
     hosts: ['www.bilibili.com', 'bilibili.com', 'm.bilibili.com'],
-    query: ['p'],
   },
   {
     id: 'youtube',
@@ -21,28 +20,16 @@ export const videoSiteNames = sites.map(site => site.name).join('、')
 export const MAX_VIDEO_LINK_LENGTH = 2048
 
 export interface VideoLink {
-  url: URL
   provider: { id: VideoSiteId; name: string }
+  videoId: string
+  partId: string
 }
 
-export function parseBilibili(
-  link: URL,
-): Reply<{ bvid: string; page: number }> {
-  const id = link.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/)?.[1]
-  if (!id)
-    return {
-      success: false,
-      code: 'invalid_input',
-      error: '请粘贴哔哩哔哩视频详情页链接',
-    }
-  const part = link.searchParams.get('p') ?? '1'
-  if (!/^[1-9]\d*$/.test(part) || !Number.isSafeInteger(Number(part)))
-    return {
-      success: false,
-      code: 'part_missing',
-      error: '分 P 编号无效，请检查链接中的 p 参数',
-    }
-  return { success: true, bvid: id, page: Number(part) }
+export function videoUrl({ provider, videoId, partId }: VideoLink) {
+  if (provider.id === 'youtube')
+    return 'https://www.youtube.com/watch?v=' + videoId
+  const base = 'https://www.bilibili.com/video/' + videoId + '/'
+  return partId === 'p1' ? base : base + '?p=' + partId.slice(1)
 }
 
 export function parseVideoLink(input: unknown): Reply<VideoLink> {
@@ -75,6 +62,7 @@ export function parseVideoLink(input: unknown): Reply<VideoLink> {
       error: '暂不支持这个来源，请使用' + videoSiteNames + '的视频详情页链接',
     }
 
+  const provider = { id: site.id, name: site.name }
   if (site.id === 'youtube') {
     const id =
       url.hostname === 'youtu.be'
@@ -88,18 +76,21 @@ export function parseVideoLink(input: unknown): Reply<VideoLink> {
         code: 'invalid_input',
         error: '请粘贴单个 YouTube 视频的完整链接',
       }
+    return { success: true, provider, videoId: id, partId: 'main' }
+  }
+  const videoId = url.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/)?.[1]
+  if (!videoId)
     return {
-      success: true,
-      provider: { id: site.id, name: site.name },
-      url: new URL('https://www.youtube.com/watch?v=' + id),
+      success: false,
+      code: 'invalid_input',
+      error: '请粘贴哔哩哔哩视频详情页链接',
     }
-  }
-  const params = new URLSearchParams(url.search)
-  url.search = ''
-  url.hash = ''
-  for (const key of site.query) {
-    const value = params.get(key)
-    if (value !== null) url.searchParams.set(key, value)
-  }
-  return { success: true, provider: { id: site.id, name: site.name }, url }
+  const part = url.searchParams.get('p') ?? '1'
+  if (!/^[1-9]\d*$/.test(part) || !Number.isSafeInteger(Number(part)))
+    return {
+      success: false,
+      code: 'part_missing',
+      error: '分 P 编号无效，请检查链接中的 p 参数',
+    }
+  return { success: true, provider, videoId, partId: 'p' + part }
 }

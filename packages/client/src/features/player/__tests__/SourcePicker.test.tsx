@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { emptyMedia } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSourcePicker } from '../useSourcePicker'
+import { useUpNext } from '../useUpNext'
 import { SourcePicker } from '../SourcePicker'
 
 const emitWithAck = vi.fn()
@@ -82,7 +83,7 @@ it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆�
   edit(link + '?p=2')
   await settle()
   expect(emitWithAck).toHaveBeenCalledTimes(2)
-  expect(emitWithAck).toHaveBeenLastCalledWith('identify_video', link + '?p=2')
+  expect(emitWithAck).toHaveBeenLastCalledWith('identify_video', link + '/?p=2')
   expect(screen.getByText('新影片')).toBeVisible()
   await act(async () =>
     finishFirst({ success: false, error: '暂不支持 YouTube 播放' }),
@@ -92,6 +93,7 @@ it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆�
 })
 
 function HostPicker() {
+  const queue = useUpNext(true, null)
   const { active, open, close } = useSourcePicker()
   return (
     <>
@@ -99,6 +101,7 @@ function HostPicker() {
       <button onClick={() => open()}>换片</button>
       {active && (
         <SourcePicker
+          queue={queue}
           initialLink={active.link}
           revision={active.revision}
           onPick={vi.fn()}
@@ -330,4 +333,108 @@ it('候选与本地文件入口分开，编辑链接不再提交旧候选，Esca
   fireEvent.click(open)
   fireEvent.click(screen.getByText('打开本地视频'))
   expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
+})
+
+async function pasteLink(text = link) {
+  fireEvent.paste(document.body, { clipboardData: { getData: () => text } })
+  await settle()
+}
+
+it('待播只复用片名和目录，确认超时保留队列，重试必须使用新候选', async () => {
+  useAppStore.setState({ requestId: 'joined', instanceId: 'room' })
+  emitWithAck
+    .mockResolvedValueOnce(candidate)
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValueOnce({
+      ...candidate,
+      candidate: { ...candidate.candidate, candidateId: 'fresh' },
+    })
+    .mockResolvedValueOnce({ success: true })
+  render(<HostPicker />)
+  await pasteLink()
+  fireEvent.click(screen.getByText('加入待播'))
+  await pasteLink(link.replace('www.', 'm.') + '/?p=1&from=chat')
+  expect(screen.getByText('已在待播')).toBeDisabled()
+  expect(emitWithAck).toHaveBeenCalledOnce()
+  const confirm = () => fireEvent.click(screen.getByText('放入房间'))
+  await act(async () => {
+    confirm()
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent('无法确认选片')
+  expect(screen.getByText('已在待播')).toBeDisabled()
+  await act(async () => {
+    confirm()
+  })
+  expect(emitWithAck.mock.calls).toEqual([
+    ['identify_video', link + '/'],
+    ['identify_video', link + '/'],
+    ['identify_video', link + '/'],
+    ['select_video', { candidateId: 'fresh', revision: 1, partId: 'p1' }],
+  ])
+})
+
+it('从待播预览确认期间重入房间，迟到的识别不能继续提交', async () => {
+  useAppStore.setState({ requestId: 'old', instanceId: 'room' })
+  let finish!: () => void
+  const pending = new Promise<typeof candidate>(resolve => {
+    finish = () => resolve(candidate)
+  })
+  emitWithAck.mockResolvedValueOnce(candidate).mockReturnValueOnce(pending)
+  render(<HostPicker />)
+  await pasteLink()
+  fireEvent.click(screen.getByText('加入待播'))
+  await pasteLink()
+  fireEvent.click(screen.getByText('放入房间'))
+  expect(emitWithAck).toHaveBeenCalledTimes(2)
+  act(() => useAppStore.setState({ requestId: 'new' }))
+  await act(async () => finish())
+  expect(emitWithAck).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('已在待播')).toBeDisabled()
+})
+
+it('待播预览后合集调序，阻止按旧目录连播，显示新目录供房主重新确认', async () => {
+  useAppStore.setState({ requestId: 'joined', instanceId: 'room' })
+  const part = candidate.candidate.parts[0]
+  const first = { videoId: 'BV1PnnK61E6r', cid: 101, title: '预览影片', part }
+  const second = { videoId: 'BV1PnnK61E6s', cid: 201, title: '续集', part }
+  const series = (index: number) => ({
+    success: true,
+    candidate: {
+      ...candidate.candidate,
+      candidateId: index ? 'fresh' : 'old',
+      collection: {
+        title: '测试合集',
+        index,
+        episodes: index ? [second, first] : [first, second],
+      },
+    },
+  })
+  emitWithAck
+    .mockResolvedValueOnce(series(0))
+    .mockResolvedValueOnce(series(1))
+    .mockResolvedValueOnce({ success: true })
+  render(<HostPicker />)
+  await pasteLink()
+  fireEvent.click(screen.getByText('加入待播'))
+  await pasteLink()
+  const play = () => fireEvent.click(screen.getByText('从头连播'))
+  await act(async () => {
+    play()
+  })
+  expect(emitWithAck.mock.calls.map(([event]) => event)).toEqual([
+    'identify_video',
+    'identify_video',
+  ])
+  expect(screen.getByRole('alert')).toHaveTextContent('合集已更新，请重新选片')
+  expect(screen.getByText('已在待播')).toBeDisabled()
+  await act(async () => {
+    play()
+  })
+  expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+    candidateId: 'fresh',
+    revision: 1,
+    partId: 'p1',
+    episodeIndex: 0,
+    continuous: true,
+  })
 })

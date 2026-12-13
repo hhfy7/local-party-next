@@ -9,9 +9,9 @@ const resolvers: Record<VideoSiteId, VideoResolver> = {
 }
 
 export async function identifyVideo(
-  { provider, url }: VideoLink,
+  link: VideoLink,
   onRequest?: () => void,
 ): Promise<IdentifiedVideo> {
-  const details = await resolvers[provider.id](url, onRequest)
-  return { ...details, provider }
+  const details = await resolvers[link.provider.id](link, onRequest)
+  return { ...details, provider: link.provider }
 }

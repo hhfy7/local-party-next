@@ -8,7 +8,7 @@ import type {
   Reply,
   VideoCandidate,
 } from '@local-party/shared'
-import { parseVideoLink } from '@local-party/shared/videoLinks'
+import { parseVideoLink, videoUrl } from '@local-party/shared/videoLinks'
 import { platform, PlatformWindow } from '../../sessions/sourceQuality'
 import { screening } from '../../sessions/screening'
 import { identifyVideo } from '../../sources/registry'
@@ -162,7 +162,7 @@ describe('哔哩哔哩输入边界', () => {
       ' ' + url + '?x=1&p=2&p=1&vd_source=example#t=1 ',
     )
     if (!parsed.success) throw new Error(parsed.error)
-    expect(parsed.url.href).toBe(url + '?p=2')
+    expect(videoUrl(parsed)).toBe(link + '/?p=2')
     expect(await identifyVideo(parsed)).toMatchObject({
       videoId: id,
       selectedPartId: 'p2',
@@ -646,7 +646,7 @@ describe('YouTube 官方播放器', () => {
   ])('仅保留单个视频 ID %s', input => {
     const result = parseVideoLink(input)
     if (!result.success) throw new Error(result.error)
-    expect(result.url.href).toBe(url)
+    expect(videoUrl(result)).toBe(url)
   })
   it('拒绝域名仿冒、播放列表、无效编号和缺少的配置，不访问平台', async () => {
     const { owner, fetch, room } = setup()
