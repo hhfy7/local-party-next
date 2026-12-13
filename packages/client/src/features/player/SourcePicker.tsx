@@ -221,7 +221,7 @@ export function SourcePicker({
         <button
           type="button"
           aria-label="取消选片"
-          className="header-icon"
+          className="icon-action grid size-10 place-items-center"
           onClick={onClose}
           disabled={confirming}
         >
@@ -248,7 +248,7 @@ export function SourcePicker({
               </p>
               <button
                 type="button"
-                className="text-ready inline-flex items-center gap-1 text-xs"
+                className="text-action text-ready inline-flex items-center gap-1 text-xs"
                 disabled={confirming}
                 onClick={() => edit(input, false)}
               >
@@ -325,7 +325,7 @@ export function SourcePicker({
             {error && (
               <button
                 type="submit"
-                className="text-ready min-h-9"
+                className="text-action text-ready min-h-9"
                 disabled={!connected}
               >
                 重新识别

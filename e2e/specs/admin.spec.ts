@@ -73,7 +73,15 @@ test('管理员确认关房，所有成员退出，窄屏筛选和场次可恢�
     await home.goto('/')
     await expect(home.getByText(/回到房间/)).toBeVisible()
     await loginAdmin(page)
-    await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
+    const room = page.getByRole('complementary').getByRole('button', {
+      name: new RegExp(roomId),
+    })
+    await room.click()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(room).toBeFocused()
+    await expect(room).toHaveCSS('outline-style', 'solid')
+    await expect(room).toHaveCSS('outline-offset', /^-/)
     const detail = page.getByRole('article')
     await expect(detail).toContainText('专场访客')
     await page.reload()

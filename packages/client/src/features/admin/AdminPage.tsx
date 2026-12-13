@@ -216,7 +216,7 @@ export default function AdminPage() {
       ) : (
         <>
           <div className="adm-between adm-nav">
-            <nav aria-label="放映室管理">
+            <nav className="tab-strip" aria-label="放映室管理">
               <button aria-pressed={!history} onClick={() => setParams({})}>
                 实时看板
               </button>
@@ -278,7 +278,10 @@ export default function AdminPage() {
                 )}
               </aside>
               <article key={id}>
-                <button className="adm-back" onClick={() => select('')}>
+                <button
+                  className="text-action adm-back"
+                  onClick={() => select('')}
+                >
                   ← 返回列表
                 </button>
                 {!id ? (

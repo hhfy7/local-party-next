@@ -38,7 +38,7 @@ function CopyNumber({
 }) {
   return (
     <button
-      className="adm-number"
+      className="text-action adm-number"
       title={'复制' + label}
       aria-label={'复制' + label}
       onClick={async e => {

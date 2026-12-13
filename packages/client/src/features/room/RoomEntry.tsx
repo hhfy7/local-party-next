@@ -148,7 +148,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
               <div>
                 <button
                   type="button"
-                  className="text-muted mb-2 flex min-h-11 items-center gap-2"
+                  className="text-action text-muted mb-2 flex min-h-11 items-center gap-2"
                   onClick={() => navigate('/')}
                   disabled={pending}
                 >
@@ -163,7 +163,11 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 </h2>
               </div>
             ) : (
-              <div role="group" className="entry-tabs" aria-label="进入方式">
+              <div
+                role="group"
+                className="tab-strip entry-tabs"
+                aria-label="进入方式"
+              >
                 <button
                   type="button"
                   disabled={pending}
@@ -234,7 +238,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 {!invitation && (
                   <button
                     type="button"
-                    className="entry-more"
+                    className="text-action entry-more"
                     aria-expanded={extra}
                     onClick={() => setExtra(!extra)}
                   >
@@ -301,6 +305,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
               <div className="home-resume">
                 <button
                   type="button"
+                  className="text-action"
                   disabled={pending}
                   onClick={() =>
                     navigate(
@@ -317,6 +322,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 <button
                   type="button"
                   aria-label="移除上次房间记录"
+                  className="icon-action"
                   title="移除本地记录"
                   onClick={() => {
                     clearLastRoom()
@@ -366,7 +372,7 @@ function PasswordField({
         />
         <button
           type="button"
-          className="text-muted absolute inset-y-0 right-0 grid w-12 place-items-center"
+          className="icon-action text-muted absolute inset-y-0 right-0 grid w-12 place-items-center"
           aria-label={show ? '隐藏密码' : '显示密码'}
           onClick={() => setShow(!show)}
         >

@@ -138,6 +138,10 @@
 .adm-row:hover {
   background: var(--raised);
 }
+.adm-row:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
+}
 .adm-row[aria-pressed='true'] {
   background: var(--accent-soft);
   box-shadow: inset 4px 0 var(--ready);
@@ -181,9 +185,6 @@
 .adm-log .adm-number {
   font-size: 13px;
   padding: 6px 0;
-}
-.adm-number:hover {
-  text-decoration: underline;
 }
 .adm-notice {
   color: var(--attention);

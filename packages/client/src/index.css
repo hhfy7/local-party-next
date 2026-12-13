@@ -189,6 +189,74 @@
     cursor: not-allowed;
   }
 }
+
+/* 键盘焦点与按压反馈。适用范围和验收步骤见 DESIGN.md。 */
+.icon-action {
+  padding: 5px;
+  border-radius: 50%;
+  background-clip: content-box;
+}
+@media (hover: hover) {
+  :is(.text-action, summary, .icon-action):not(:disabled):hover {
+    color: var(--accent);
+  }
+  :is(.text-action, summary):not(:disabled):hover {
+    text-decoration: underline 1px;
+    text-underline-offset: 0.3em;
+  }
+  .icon-action:not(:disabled):hover {
+    background-color: var(--raised);
+  }
+}
+:is(.text-action, summary):not(:disabled):is(:focus-visible, :active) {
+  color: var(--accent);
+  text-decoration: underline 2px;
+  text-underline-offset: 0.3em;
+}
+:is(.text-action, summary):focus-visible {
+  outline-color: transparent;
+  outline-offset: 0;
+}
+/* 常驻下划线的操作保留独立焦点，在深色画面上沿用文字颜色。 */
+:is(button.underline, a.underline, .resume-file):focus-visible {
+  border-radius: 4px;
+  outline-color: currentColor;
+}
+.icon-action:focus-visible {
+  outline-offset: -5px;
+}
+.icon-action:not(:disabled):is(:focus-visible, :active) {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+/* 标签底线表示选中，焦点框单独绘制，避免改变底线和相邻标签的位置。 */
+.tab-strip > button {
+  position: relative;
+}
+.tab-strip > button:active:not(:disabled) {
+  color: var(--accent);
+}
+.tab-strip > button:focus-visible {
+  outline: none;
+}
+.tab-strip > button:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 4px -6px;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  :is(.text-action, summary):focus-visible {
+    outline-color: Highlight;
+  }
+  .tab-strip > button:focus-visible::after {
+    border-color: Highlight;
+  }
+}
+
 .cinema-brand {
   display: flex;
   align-items: center;
@@ -746,6 +814,9 @@ button:not(:disabled) {
   border-bottom: 3px solid transparent;
   margin-bottom: -1px;
 }
+.entry-tabs button:focus-visible::after {
+  inset-block: -4px 8px;
+}
 .entry-tabs [aria-pressed='true'] {
   border-color: var(--accent);
   font-weight: 700;
@@ -789,11 +860,6 @@ button:not(:disabled) {
 .home-resume button:last-child svg {
   width: 16px;
 }
-.home-resume button:hover,
-.entry-more:hover {
-  color: var(--accent);
-}
-
 .room-layout {
   container: room / size;
   height: var(--usable-viewport-height, 100dvh);

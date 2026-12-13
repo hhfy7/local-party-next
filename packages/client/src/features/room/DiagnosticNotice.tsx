@@ -39,7 +39,7 @@ export function DiagnosticNoticeButton() {
       <button
         type="button"
         aria-haspopup="dialog"
-        className="text-muted hover:text-accent -my-3 flex min-h-11 items-center gap-1.5 self-center text-[13px] [&_svg]:size-4"
+        className="text-action text-muted -my-3 flex min-h-11 items-center gap-1.5 self-center text-[13px] [&_svg]:size-4"
         onClick={() => setOpen(true)}
       >
         <ControlIcon name="info" />
@@ -50,7 +50,7 @@ export function DiagnosticNoticeButton() {
           <button
             type="button"
             aria-label="关闭"
-            className="text-muted hover:text-body absolute top-3 right-2 grid size-11 place-items-center"
+            className="icon-action text-muted absolute top-3 right-2 grid size-11 place-items-center"
             onClick={() => setOpen(false)}
           >
             <ControlIcon name="close" />
@@ -77,12 +77,12 @@ export function SessionInfo() {
           aria-label="场次编号与代号"
           readOnly
           value={value}
-          className="text-body my-1 block w-full font-mono select-all"
+          className="text-body my-1 block w-full rounded font-mono select-all"
           onFocus={e => e.target.select()}
         />
       </label>
       <button
-        className="text-accent py-2 font-semibold"
+        className="text-action text-accent py-2 font-semibold"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value)

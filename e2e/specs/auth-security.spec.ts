@@ -5,6 +5,38 @@ import { RoomHelper } from '../fixtures/room-helper'
 test.describe('Authentication & Security', () => {
   // 每个测试都使用全新的 Context，确保 Session 隔离
 
+  test('入房说明关闭后，键盘焦点用下划线提示，鼠标操作不残留焦点框', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    const notice = page.getByRole('button', { name: '入房后会自动上报什么？' })
+    const close = page.getByRole('dialog').getByRole('button', { name: '关闭' })
+    await notice.click()
+    await close.click()
+    await expect(notice).toBeFocused()
+    await expect(notice).toHaveCSS('outline-style', 'none')
+    await expect(notice).toHaveCSS('text-decoration-line', 'none')
+
+    await notice.click()
+    await expect(close).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(notice).toBeFocused()
+    await expect(notice).toHaveCSS('text-decoration-line', 'underline')
+    await expect(notice).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)')
+
+    await page.keyboard.press('Enter')
+    await expect(close).toBeFocused()
+    await expect(close).toHaveCSS('border-radius', '50%')
+    await expect(close).toHaveCSS('outline-offset', /^-/)
+    await page.keyboard.press('Escape')
+    await expect(notice).toBeFocused()
+    await expect(notice).toHaveCSS('text-decoration-line', 'underline')
+    await page.keyboard.press('Shift+Tab')
+    await expect(
+      page.getByRole('button', { name: /房间名和密码/ }),
+    ).toBeFocused()
+  })
+
   test('创建和邀请页按需查看上报说明，关闭后保留表单', async ({
     page,
     browser,

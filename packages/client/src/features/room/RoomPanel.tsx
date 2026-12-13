@@ -52,7 +52,7 @@ export function RoomPanel({
       data-tab={tab}
     >
       <div className="panel-head">
-        <div className="panel-tabs">
+        <div className="tab-strip panel-tabs">
           <button
             aria-pressed={tab === 'chat'}
             onClick={() => switchTab('chat')}
