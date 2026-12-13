@@ -23,12 +23,17 @@ import {
   queuedEntry,
   queuedPreview,
   type useUpNext,
+  type selectedMovie,
 } from '@/features/player/useUpNext'
+import { SourcePicker } from '@/features/player/SourcePicker'
+import type { useSourcePicker } from '@/features/player/useSourcePicker'
 import { selectFromLink } from '@/features/player/onlineSelection'
 import './recommendation.css'
 
 interface Host {
   open: (url: string, id: string) => void
+  active: ReturnType<typeof useSourcePicker>['active']
+  close: () => void
   queue: ReturnType<typeof useUpNext>
   disabled: boolean
 }
@@ -125,7 +130,10 @@ function ChatCover({ src }: { src: string | undefined }) {
           )
         )
       ) : (
-        '显示封面'
+        <>
+          <ControlIcon name="film" />
+          显示封面
+        </>
       )}
     </button>
   )
@@ -162,6 +170,18 @@ function RecommendationActions({
   const [error, setError] = useState('')
   const cancel = useRef<HTMLButtonElement>(null)
   const choose = useRef<HTMLButtonElement>(null)
+  const episodes = useRef<HTMLButtonElement>(null)
+  const editing = host.active?.messageId === id
+  const wasEditing = useRef(false)
+  useLayoutEffect(() => {
+    if (
+      wasEditing.current &&
+      !editing &&
+      document.activeElement === document.body
+    )
+      episodes.current?.focus({ preventScroll: true })
+    wasEditing.current = editing
+  }, [editing])
   const disabled = busy || !connected || host.disabled
   const returnFocus = useRef(false)
   useLayoutEffect(() => {
@@ -231,8 +251,28 @@ function RecommendationActions({
       },
     })
   }
+  const summary = (movie?: ReturnType<typeof selectedMovie>) => (
+    <RecommendationSummary
+      title={movie?.video.title ?? video.title}
+      cover={movie ? movie.video.coverUrl : video.coverUrl}
+      provider={provider.name}
+      part={movie?.part ?? part}
+      multiPart={movie ? movie.video.parts.length > 1 : video.multiPart}
+    />
+  )
+  if (editing && host.active?.link)
+    return (
+      <SourcePicker
+        initialLink={host.active.link}
+        revision={host.active.revision}
+        queue={queue}
+        chatSummary={summary}
+        onClose={host.close}
+      />
+    )
   return (
     <>
+      {summary()}
       {checking && (
         <p className="recommend-warning">
           换片后所有人从头暂停，清除原字幕。
@@ -263,7 +303,8 @@ function RecommendationActions({
           <>
             {multiple && (
               <button
-                className="text-action text-ready mr-auto"
+                ref={episodes}
+                className="recommend-episodes text-action text-ready mr-auto"
                 disabled={disabled}
                 onClick={() => {
                   confirm(null)
@@ -271,6 +312,7 @@ function RecommendationActions({
                 }}
               >
                 选集
+                <ControlIcon name="chevron" />
               </button>
             )}
             {current ? (
@@ -300,6 +342,36 @@ function RecommendationActions({
   )
 }
 
+function RecommendationSummary({
+  title,
+  cover,
+  provider,
+  part,
+  multiPart,
+}: {
+  title: string
+  cover: string | undefined
+  provider: string
+  part: VideoSummary['part']
+  multiPart: boolean
+}) {
+  const covers = useContext(ControlsContext)?.covers
+  return (
+    <div className="source-summary">
+      <ChatCover key={String(covers) + cover} src={cover} />
+      <div className="min-w-0">
+        <h3>{title}</h3>
+        <p className="text-muted mt-1 text-xs">
+          <b className="text-ready">{provider}</b>
+          {multiPart && ' · ' + part.label}
+          {part.durationSeconds > 0 &&
+            ' · ' + formatDuration(part.durationSeconds)}
+        </p>
+      </div>
+    </div>
+  )
+}
+
 export function Recommendation({
   message,
 }: {
@@ -311,31 +383,39 @@ export function Recommendation({
   const connected = useAppStore(s => s.connected)
   const revision = useAppStore(s => s.media.revision)
   const video = state.status === 'ready' ? state.video : null
+  // Desktop Bilibili shares often omit the app suffix. Keep actual comments.
+  const duplicateTitle =
+    video && (appTitle || content === '【' + video.title + '】')
   return (
     <article
       className="recommendation"
       aria-label="影片推荐"
       aria-busy={state.status === 'loading'}
     >
-      {content && (!appTitle || !video) && (
+      {content && !duplicateTitle && (
         <p className="text-sm">
           {appTitle && '分享文案 · '}
           {content}
         </p>
       )}
       {video ? (
-        <div className="source-summary">
-          <ChatCover key={String(controls?.covers)} src={video.coverUrl} />
-          <div className="min-w-0">
-            <h3>{video.title}</h3>
-            <p className="text-muted mt-1 text-xs">
-              <b className="text-ready">{provider.name}</b>
-              {video.multiPart && ' · ' + video.part.label}
-              {video.part.durationSeconds > 0 &&
-                ' · ' + formatDuration(video.part.durationSeconds)}
-            </p>
-          </div>
-        </div>
+        controls?.host ? (
+          <RecommendationActions
+            key={revision}
+            video={video}
+            message={message}
+            controls={controls}
+            host={controls.host}
+          />
+        ) : (
+          <RecommendationSummary
+            title={video.title}
+            cover={video.coverUrl}
+            provider={provider.name}
+            part={video.part}
+            multiPart={video.multiPart}
+          />
+        )
       ) : state.status === 'loading' ? (
         <div className="source-summary text-muted text-sm">
           <div className="source-cover" />
@@ -367,15 +447,6 @@ export function Recommendation({
             </div>
           </>
         )
-      )}
-      {video && controls?.host && (
-        <RecommendationActions
-          key={revision}
-          video={video}
-          message={message}
-          controls={controls}
-          host={controls.host}
-        />
       )}
     </article>
   )

@@ -172,6 +172,7 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
+  const privatePicker = picker?.messageId ? null : picker
   const previewDisabled = !!picker || !!pending
   const queue = useUpNext(isHost, canShare ? fileObject : null)
   const upNext =
@@ -289,7 +290,7 @@ const ActiveRoom = memo(function ActiveRoom({
                 subtitle={subtitle}
                 onLink={() => openPicker('')}
               />
-              {downloading && !picker && (
+              {downloading && !privatePicker && (
                 <div
                   role="status"
                   className="absolute top-2 right-2 z-10 rounded-lg bg-black/80 px-3 py-2 text-xs text-white"
@@ -303,10 +304,10 @@ const ActiveRoom = memo(function ActiveRoom({
                   )}
                 </div>
               )}
-              {picker && (
+              {privatePicker && (
                 <SourcePicker
-                  initialLink={picker.link}
-                  revision={picker.revision}
+                  initialLink={privatePicker.link}
+                  revision={privatePicker.revision}
                   queue={queue}
                   onPick={pickFile}
                   onClose={closePicker}
@@ -428,6 +429,8 @@ const ActiveRoom = memo(function ActiveRoom({
               isHost
                 ? {
                     open: openPicker,
+                    active: picker,
+                    close: closePicker,
                     queue,
                     disabled: previewDisabled || isReading,
                   }

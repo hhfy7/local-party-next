@@ -45,7 +45,7 @@ export function useSourcePicker(
   )
   const active =
     draft && available && draft.hostId === hostId && draft.scope === scope
-      ? { link: draft.link, revision }
+      ? { link: draft.link, messageId: draft.messageId, revision }
       : null
   const open = useCallback(
     (link?: string, messageId?: string) => {

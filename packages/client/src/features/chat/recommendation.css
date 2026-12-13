@@ -21,6 +21,9 @@
   width: clamp(66px, 32%, 112px);
   min-height: 44px;
   font-size: 12px;
+  aspect-ratio: 16 / 9;
+  align-content: center;
+  gap: 2px;
 }
 .recommendation .source-summary h3 {
   font-size: 15px;
@@ -115,5 +118,128 @@
   .chat-composer:has(.recommend-intent) [role='status']:not(.sr-only) {
     max-height: 2.5em;
     overflow: auto;
+  }
+}
+
+.recommend-episodes {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+}
+.recommend-episodes svg {
+  width: 15px;
+}
+.recommendation:has(.chat-picker) {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: var(--panel);
+}
+.chat-picker:focus {
+  outline: none;
+}
+.chat-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -8px 0 4px;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.chat-picker-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-picker-head button {
+  flex: none;
+}
+.chat-picker .source-result {
+  gap: 10px;
+}
+.chat-picker .episode-trigger {
+  min-height: 44px;
+  padding: 8px 10px;
+}
+.chat-picker .source-run,
+.chat-picker .source-confirm {
+  gap: 5px;
+  padding: 0;
+  border: none;
+}
+.chat-picker .source-run button {
+  font-size: 13px;
+  padding-inline: 9px;
+}
+.chat-picker .source-confirm.with-queue span {
+  flex-basis: auto;
+}
+.chat-picker .source-confirm {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.chat-picker:has(.source-result > .episode-panel) .chat-picker-head,
+.chat-picker .source-result:has(> .episode-panel) > :not(.episode-panel) {
+  display: none;
+}
+.chat-picker .source-result > .episode-panel {
+  padding: 0;
+  border: 0;
+}
+.chat-picker .source-result > .episode-panel .episode-head {
+  padding-left: 4px;
+}
+.chat-picker .episode-head button,
+.chat-picker .episode-search input,
+.chat-picker .choice-list button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.chat-panel [role='log'] {
+  container: messages / size;
+}
+.chat-picker .source-result > .episode-panel .choice-list {
+  max-height: clamp(108px, 100cqh - 134px, 310px);
+  scrollbar-gutter: stable;
+}
+.chat-picker .choice-index {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.chat-picker .choice-list button {
+  padding-inline: 7px;
+  gap: 6px;
+}
+.chat-picker .choice-label {
+  text-wrap: wrap;
+}
+.chat-replace .recommend-actions {
+  border: 0;
+}
+@container chat (max-width: 320px) {
+  .chat-picker .source-run button,
+  .chat-picker .cinema-button {
+    padding-inline: 6px;
+  }
+  .chat-picker .source-confirm.with-queue span,
+  .chat-picker .source-run span {
+    font-size: 12px;
+  }
+}
+
+@container messages (max-width: 245px) {
+  .chat-picker .source-run {
+    justify-content: flex-end;
+  }
+  .chat-picker .source-run span {
+    display: none;
+  }
+}
+@container messages (max-height: 180px) {
+  .chat-picker .source-result {
+    gap: 5px;
+  }
+  .chat-picker .source-confirm {
+    padding-top: 4px;
   }
 }

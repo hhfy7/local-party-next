@@ -41,6 +41,7 @@ function Embed({
   const controller = useRef<YouTubePlayback | null>(null)
   const [status, setStatus] = useState<PlayerStatus>()
   const [error, setError] = useState('')
+  const [slow, setSlow] = useState(false)
   const host = useAppStore(s => s.hostId === s.currentUser?.id)
   const playing = useAppStore(s => s.media.playback?.state === 'playing')
 
@@ -82,10 +83,15 @@ function Embed({
         if (!active) return
         const element = document.createElement('div')
         container.replaceChildren(element)
-        timer = setTimeout(
-          () => fail('YouTube 播放器连接超时，请检查网络'),
-          20000,
-        )
+        // Large player scripts may still be downloading. Offer a retry
+        // without throwing away their progress at the first deadline.
+        timer = setTimeout(() => {
+          setSlow(true)
+          timer = setTimeout(
+            () => fail('YouTube 播放器连接超时，请检查网络'),
+            40_000,
+          )
+        }, 20_000)
         player = new Player(element, {
           videoId,
           width: '100%',
@@ -100,6 +106,7 @@ function Embed({
             onReady: ({ target }) => {
               if (!active || controller.current) return
               clearTimeout(timer)
+              setSlow(false)
               controller.current = new YouTubePlayback(
                 target,
                 sessionKey,
@@ -148,7 +155,10 @@ function Embed({
     <>
       <div ref={root} className="youtube-viewport" />
       <div className="bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-3 px-2 py-1 text-xs">
-        <span role="status">{message}</span>
+        <span role="status">
+          {slow ? 'YouTube 加载较慢，仍在连接' : message}
+        </span>
+        {slow && <Button onClick={retry}>重试</Button>}
         {!host && followAction && (
           <Button
             variant="primary"

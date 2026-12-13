@@ -1710,18 +1710,45 @@ button:not(:disabled) {
     flex: 1 1 170px;
   }
 }
-/* A low split screen still has room for the composer beside the private card. */
+/* The iframe and the follow button need a single visible surface. A short
+   phone in portrait can scroll between the player and the conversation. */
+@container room (max-width: 599px) and (max-height: 680px) {
+  .room-body:has(.youtube-stage):not(:has(.source-picker)) {
+    overflow-y: auto;
+  }
+  .room-body .stage-frame:has(.youtube-stage):not(:has(.source-picker)) {
+    min-height: 252px;
+  }
+  .room-body:has(.youtube-stage):not(:has(.source-picker)) .cinema-room-panel {
+    flex: 1 0 min(100%, 290px);
+  }
+}
+/* A low split screen still has room for the composer beside the private card or iframe. */
 @container room (min-width: 500px) and (max-width: 599px) and (max-height: 450px) {
-  .room-body:has(.source-picker) {
+  .room-body:has(.source-picker, .youtube-stage) {
     flex-direction: row;
   }
-  .cinema-main:has(.source-picker),
-  .room-body .stage-frame:has(.source-picker) {
+  .cinema-main:has(.source-picker, .youtube-stage),
+  .room-body .stage-frame:has(.source-picker, .youtube-stage) {
     flex: 1;
     max-height: none;
   }
-  .room-body:has(.source-picker) .cinema-room-panel {
+  .room-body:has(.source-picker) .cinema-room-panel,
+  .room-body:has(.youtube-stage):not(:has(.source-picker)) .cinema-room-panel {
     flex: 0 0 46%;
+  }
+}
+@container room (min-width: 500px) and (max-height: 360px) {
+  .cinema-main:has(.youtube-stage):not(:has(.source-picker)) {
+    flex-direction: row;
+    gap: 4px;
+  }
+  .cinema-main:has(.youtube-stage) .media-tools {
+    flex-direction: column;
+    justify-content: center;
+  }
+  .cinema-main:has(.youtube-stage) .stage-filename {
+    display: none;
   }
 }
 @container room (max-height: 450px) and (min-width: 500px) {

@@ -99,7 +99,7 @@ it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe �
     autoplay: 0,
   })
   act(() => {
-    vi.advanceTimersByTime(20000)
+    vi.advanceTimersByTime(60_000)
   })
   expect(screen.getByRole('alert')).toHaveTextContent('播放器连接超时')
   expect(frame(0).destroy).toHaveBeenCalledOnce()
@@ -110,6 +110,31 @@ it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe �
   expect(screen.getByRole('status')).toHaveTextContent('房主控制')
   expect(frame(1).cueVideoById).toHaveBeenCalledWith(id, 5)
   expect(frame(0).destroy).toHaveBeenCalledOnce()
+})
+
+it('慢连接可以主动重试，等待时仍能就绪，旧计时器不打断新播放器', async () => {
+  mount(true)
+  await act(async () => {
+    await Promise.resolve()
+    vi.advanceTimersByTime(20_000)
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('仍在连接')
+  expect(frame(0).destroy).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  })
+  expect(frame(0).destroy).toHaveBeenCalledOnce()
+  act(() => {
+    vi.advanceTimersByTime(30_000)
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('仍在连接')
+  act(() => frame(1).ready())
+  act(() => {
+    vi.advanceTimersByTime(45_000)
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('房主控制')
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  expect(frame(1).destroy).not.toHaveBeenCalled()
 })
 
 it('成员授权后追赶，平台阻拦显示操作入口，本地暂停后可再次追赶', async () => {

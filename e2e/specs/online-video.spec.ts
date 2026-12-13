@@ -1066,6 +1066,22 @@ test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入
   const iframe = page.locator('.youtube-viewport iframe')
   await expect(iframe).toBeInViewport()
   expect((await iframe.boundingBox())?.height).toBeGreaterThanOrEqual(200)
+  for (const [width, height] of [
+    [320, 480],
+    [320, 568],
+    [568, 320],
+    [640, 360],
+    [844, 390],
+    [768, 1024],
+    [375, 750],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(iframe).toBeInViewport({ ratio: 1 })
+    await expect(page.getByText(/房主控制 ·/)).toBeInViewport({ ratio: 1 })
+    const box = await iframe.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(200)
+    expect(box?.height).toBeGreaterThanOrEqual(200)
+  }
   await main.evaluate(v => {
     setTimeout(() => v.dispatchEvent(new Event('fixture-error')), 50)
   })
@@ -1684,6 +1700,118 @@ test('三条分享在两端原位展示，同一影片长短链只排一次，�
     await guest.reload()
     await expect(cards(guest)).toHaveCount(count + 1)
     await expect(cards(guest).last()).toContainText(shares[0].title)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('聊天选集直接展开目录，切换尺寸和确认换片都不挤播放器', async ({
+  page,
+}) => {
+  await serveVideo(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await new RoomHelper(page).createRoom('房主用户')
+  await recommend(page, '【山间的来信】 ' + seriesLink)
+  const card = cards(page)
+  const button = (name: string) =>
+    card.getByRole('button', { name, exact: true })
+  await expect(card.getByText('山间的来信', { exact: true })).toBeVisible()
+  await expect(card).not.toContainText('【山间的来信】')
+  const stage = page.locator('.stage-frame')
+  const lobby = await stage.boundingBox()
+  await button('选集').click()
+  await expect(card.getByRole('option', { selected: true })).toContainText(
+    '山间的来信',
+  )
+  await expect(card.getByRole('listbox')).toBeInViewport({ ratio: 1 })
+  expect(await stage.boundingBox()).toEqual(lobby)
+  await card.getByRole('option', { name: /序章/ }).click()
+  await button('放入房间').click()
+  const video = page.locator('video')
+  await expect(video).toHaveAttribute('src', /\.com\/201\//)
+  const draft = page.getByLabel('聊天消息')
+  await draft.fill('这集看过了')
+  const size = await video.boundingBox()
+  await button('选集').click()
+  await expect(card.getByRole('listbox')).toBeVisible()
+  expect(await video.boundingBox()).toEqual(size)
+  await button('筛选').click()
+  await card.getByRole('searchbox').fill('山间')
+  for (const [width, height] of [
+    [768, 1024],
+    [390, 844],
+    [320, 568],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(card.getByRole('dialog')).toBeVisible()
+    await expect(card.getByRole('searchbox')).toHaveValue('山间')
+    await expect(card.getByRole('option')).toBeInViewport({ ratio: 1 })
+    await expect(stage.getByRole('region', { name: '选片' })).toHaveCount(0)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await card.getByRole('option').click()
+  await expect(button('换片')).toBeInViewport({ ratio: 1 })
+  await expect(draft).toHaveValue('这集看过了')
+  await button('换片').click()
+  await expect(button('取消')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(button('换片')).toBeFocused()
+  await expect(video).toHaveAttribute('src', /\.com\/201\//)
+  await button('从第 2 集连播').click()
+  await button('确认连播').click()
+  await expect(video).toHaveAttribute('src', /\.com\/202\//)
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect(card).toContainText('已在房间')
+  await expect(draft).toHaveValue('这集看过了')
+})
+
+test('YouTube 聊天分享只取单片，待播与双端跟随不受另一张卡选集影响', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser, {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    const main = await youtube(page)
+    const other = await youtube(guest)
+    await new RoomHelper(guest).joinRoom(url, '成员')
+    await recommend(guest, '一起看 ' + ytLink + '&list=example')
+    const card = cards(page).first()
+    await expect(card).toContainText('一起看')
+    await expect(card).toContainText('同步测试 M7lc1UVf-VE')
+    await expect(card.getByRole('button', { name: /选集|连播/ })).toHaveCount(0)
+    await card.getByRole('button', { name: '加入待播' }).click()
+    await expect(page.getByRole('button', { name: '待播 1' })).toBeVisible()
+    await expect(page.locator('iframe')).toHaveCount(0)
+    await card.getByRole('button', { name: '放入房间' }).click()
+    await expect(card).toContainText('已在房间')
+    await expect(page.getByRole('button', { name: '待播 1' })).toHaveCount(0)
+    await expect(
+      guest.getByRole('button', { name: '开启跟随' }),
+    ).toBeInViewport()
+    await main.evaluate((v: HTMLVideoElement) => v.play())
+    await guest.getByRole('button', { name: '播放并追赶' }).click()
+    await expect(other).toHaveJSProperty('paused', false)
+    await recommend(page, seriesLink)
+    const iframe = page.locator('.youtube-viewport iframe')
+    const before = await iframe.boundingBox()
+    await cards(page).last().getByRole('button', { name: '选集' }).click()
+    const list = cards(page).last().getByRole('listbox')
+    await expect(list).toBeInViewport({ ratio: 1 })
+    const position = await list.boundingBox()
+    const chat = guest.getByLabel('聊天消息')
+    await chat.fill('我想看第一集')
+    await chat.press('Enter')
+    await expect(page.getByRole('log')).toContainText('我想看第一集')
+    expect(await list.boundingBox()).toEqual(position)
+    expect(await iframe.boundingBox()).toEqual(before)
+    await expect(main).toHaveJSProperty('paused', false)
+    await expect(other).toHaveJSProperty('paused', false)
   } finally {
     await guest.close()
   }

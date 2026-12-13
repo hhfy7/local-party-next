@@ -97,6 +97,9 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
     const el = scroll.current
     if (!el) return
     const move = () => {
+      // The picker reveals its own controls. A new message or a resize must
+      // not pull the catalogue out from under the host.
+      if (el.querySelector('[data-source-picker]')) return
       if (followRef.current || !messages.length) el.scrollTop = el.scrollHeight
     }
     move()

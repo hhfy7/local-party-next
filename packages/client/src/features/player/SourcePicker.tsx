@@ -1,7 +1,14 @@
-import { useEffectEvent, useEffect, useRef, useState } from 'react'
+import {
+  useEffectEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { formatDuration, type VideoCandidate } from '@local-party/shared'
 import { pickerLink, videoSiteNames } from '@local-party/shared/videoLinks'
-import { Button, fieldClass } from '@/components/ui/CinemaUI'
+import { fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { EpisodePicker } from './EpisodePicker'
@@ -17,15 +24,27 @@ import {
   type VideoPreview,
 } from './useUpNext'
 import { canPublish, publicationIntent } from './localMedia'
+import { WatchActions, type WatchMode } from './WatchActions'
 
-type WatchMode = 'single' | 'here' | 'start'
-
-interface Props {
-  initialLink?: string | undefined
+type Props = {
   revision: number
-  onPick: () => void
   onClose: () => void
   queue?: ReturnType<typeof useUpNext>
+} & (
+  | {
+      initialLink?: string | undefined
+      onPick: () => void
+      chatSummary?: never
+    }
+  | {
+      initialLink: string
+      onPick?: never
+      chatSummary: (movie?: ReturnType<typeof selectedMovie>) => ReactNode
+    }
+)
+
+function compactParts(video: VideoPreview) {
+  return video.parts.length <= 3 && video.parts.every(p => p.label.length <= 14)
 }
 
 function Cover({ src }: { src: string | undefined }) {
@@ -50,6 +69,7 @@ export function SourcePicker({
   initialLink,
   revision,
   onPick,
+  chatSummary,
   onClose,
   queue,
 }: Props) {
@@ -101,16 +121,13 @@ export function SourcePicker({
   const multiple = candidate?.provider.id === 'bilibili' && count > 1
   const number = (n: number) =>
     collection ? '第 ' + (n + 1) + ' 集' : 'P' + (n + 1)
-  const shortParts =
-    candidate &&
-    candidate.parts.length <= 3 &&
-    candidate.parts.every(p => p.label.length <= 14)
+  const shortParts = candidate && compactParts(candidate)
   const choosePart = (id: string) => {
     setPartId(id)
     setError('')
   }
   const choosing = input === undefined
-  useVideoPaste(!confirming, edit)
+  useVideoPaste(!chatSummary && !confirming, edit)
 
   // resetMedia invalidates server candidates even when our local preview
   // just finished publishing. Keep the input, re-identify before confirming.
@@ -124,6 +141,36 @@ export function SourcePicker({
     setError('')
   }
 
+  const inChat = !!chatSummary
+  useLayoutEffect(() => {
+    if (!inChat) return
+    const node = panel.current
+    if (!node) return
+    const log = node.closest('[role="log"]')
+    if (!log) return
+    const reveal = () => {
+      if (!log.clientHeight || node.querySelector('dialog[open]')) return
+      const target =
+        node.querySelector('[role="alert"]') ??
+        node.querySelector('.source-result > .episode-panel,.source-confirm') ??
+        node
+      const card = node.closest('article') ?? node
+      const area = (
+        card.clientHeight + 12 <= log.clientHeight ? card : target
+      ).getBoundingClientRect()
+      const box = log.getBoundingClientRect()
+      if (area.bottom > box.bottom)
+        log.scrollTop += area.bottom - box.bottom + 6
+      else if (area.top < box.top) log.scrollTop += area.top - box.top - 6
+      const room = node.closest('.room-body')
+      if (room && room.scrollHeight > room.clientHeight)
+        target.scrollIntoView({ block: 'nearest' })
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(log)
+    return () => observer.disconnect()
+  }, [inChat, expanded, candidate, index, error])
   const [previous] = useState(() => document.activeElement)
   useEffect(() => {
     return () => {
@@ -135,6 +182,10 @@ export function SourcePicker({
     }
   }, [previous])
   useEffect(() => {
+    if (inChat) {
+      if (!candidate) panel.current?.focus({ preventScroll: true })
+      return
+    }
     if (
       candidate &&
       document.activeElement !== document.body &&
@@ -147,12 +198,13 @@ export function SourcePicker({
     target?.scrollIntoView?.({ block: 'nearest' })
     if (!candidate && !choosing) field.current?.focus({ preventScroll: true })
     else panel.current?.focus({ preventScroll: true })
-  }, [candidate, choosing])
+  }, [candidate, choosing, inChat])
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
         !event.isComposing &&
+        !event.defaultPrevented &&
         !document.querySelector('dialog[open],:popover-open') &&
         !document.fullscreenElement &&
         !confirming
@@ -171,54 +223,61 @@ export function SourcePicker({
   useEffect(() => {
     if (!query || !connected || !socket) return
     let current = true
-    const timer = setTimeout(async () => {
-      const link = pickerLink(query.text)
-      if (!link.success) {
-        setError(link.error)
-        return
-      }
-      const saved = 'videoId' in link && findSaved(link)
-      if (saved) {
-        showPreview(saved, link.partId)
-        return
-      }
-      setChecking(true)
-      try {
-        const result = await identifyVideo(socket, link)
-        if (!current) return
-        if (!result.success) return setError(result.error)
-        showCandidate(result.candidate)
-      } catch {
-        if (current) setError('识别超时，请重试')
-      } finally {
-        if (current) setChecking(false)
-      }
-    }, 300)
+    const timer = setTimeout(
+      async () => {
+        const link = pickerLink(query.text)
+        if (!link.success) {
+          setError(link.error)
+          return
+        }
+        const saved = 'videoId' in link && findSaved(link)
+        if (saved) {
+          showPreview(saved, link.partId, inChat)
+          return
+        }
+        setChecking(true)
+        try {
+          const result = await identifyVideo(socket, link)
+          if (!current) return
+          if (!result.success) return setError(result.error)
+          showCandidate(result.candidate, inChat)
+        } catch {
+          if (current) setError('识别超时，请重试')
+        } finally {
+          if (current) setChecking(false)
+        }
+      },
+      inChat ? 0 : 300,
+    )
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [query, connected, socket, revision])
+  }, [query, connected, socket, revision, inChat])
 
   function showPreview(
     video: VideoPreview,
     selected: string,
+    expand: boolean,
     candidateId?: string,
   ) {
     setError('')
     setPreview({ candidate: video, candidateId })
+    if (expand) {
+      if (video.collection) setExpanded('collection')
+      else if (!compactParts(video)) setExpanded('parts')
+    }
     setEpisodeIndex(undefined)
     setPartId(previous =>
       video.parts.some(item => item.id === previous) ? previous : selected,
     )
   }
 
-  function showCandidate({
-    candidateId,
-    selectedPartId,
-    ...video
-  }: VideoCandidate) {
-    showPreview(video, selectedPartId, candidateId)
+  function showCandidate(
+    { candidateId, selectedPartId, ...video }: VideoCandidate,
+    expand: boolean,
+  ) {
+    showPreview(video, selectedPartId, expand, candidateId)
   }
 
   function edit(value: string, auto = true) {
@@ -262,7 +321,7 @@ export function SourcePicker({
               fresh.candidate.collection?.index !== collection?.index)) ||
           (!collection && mode !== 'single' && fresh.candidate.collection)
         ) {
-          showCandidate(fresh.candidate)
+          showCandidate(fresh.candidate, inChat)
           return setError('合集已更新，请重新选片')
         }
         id = fresh.candidate.candidateId
@@ -295,20 +354,33 @@ export function SourcePicker({
     <section
       ref={panel}
       tabIndex={-1}
-      className="source-picker"
+      data-source-picker=""
+      className={inChat ? 'chat-picker' : 'source-picker'}
       aria-label="选片"
     >
-      <div className="source-head">
-        <h2 className="flex flex-wrap items-center gap-2" aria-live="polite">
-          {choosing
-            ? '选择新影片'
-            : candidate
-              ? '确认影片'
-              : checking
-                ? '正在识别链接…'
-                : '粘贴选片'}
-          <small className="text-muted text-xs font-normal">仅房主可见</small>
-        </h2>
+      <div className={inChat ? 'chat-picker-head' : 'source-head'}>
+        {inChat ? (
+          <strong aria-live="polite">
+            {candidate
+              ? (collection?.title ?? '选择分 P')
+              : error
+                ? '选集失败'
+                : connected
+                  ? '正在加载选集…'
+                  : '正在连接…'}
+          </strong>
+        ) : (
+          <h2 className="flex flex-wrap items-center gap-2" aria-live="polite">
+            {choosing
+              ? '选择新影片'
+              : candidate
+                ? '确认影片'
+                : checking
+                  ? '正在识别链接…'
+                  : '粘贴选片'}
+            <small className="text-muted text-xs font-normal">仅房主可见</small>
+          </h2>
+        )}
         <button
           type="button"
           aria-label="取消选片"
@@ -324,35 +396,42 @@ export function SourcePicker({
           onLink={() => edit('')}
           onPick={() => {
             onClose()
-            onPick()
+            onPick?.()
           }}
         />
-      ) : candidate && part && title ? (
-        <article className="source-result">
-          <div className="source-summary">
-            <Cover key={cover} src={cover} />
-            <div className="min-w-0">
-              <h3 title={title}>{title}</h3>
-              <p className="text-muted mt-1 text-xs">
-                {candidate.provider.name}
-                {part.durationSeconds > 0 &&
-                  ' · ' + formatDuration(part.durationSeconds)}
-              </p>
-              <button
-                type="button"
-                className="text-action text-ready inline-flex items-center gap-1 text-xs"
-                disabled={confirming}
-                onClick={() => edit(input, false)}
-              >
-                <ControlIcon name="link" />
-                更换链接
-              </button>
+      ) : candidate && part && title && movie ? (
+        <div className="source-result">
+          {chatSummary ? (
+            chatSummary(movie)
+          ) : (
+            <div className="source-summary">
+              <Cover key={cover} src={cover} />
+              <div className="min-w-0">
+                <h3 title={title}>{title}</h3>
+                <p className="text-muted mt-1 text-xs">
+                  {candidate.provider.name}
+                  {part.durationSeconds > 0 &&
+                    ' · ' + formatDuration(part.durationSeconds)}
+                </p>
+                <button
+                  type="button"
+                  className="text-action text-ready inline-flex items-center gap-1 text-xs"
+                  disabled={confirming}
+                  onClick={() => edit(input, false)}
+                >
+                  <ControlIcon name="link" />
+                  更换链接
+                </button>
+              </div>
             </div>
-          </div>
+          )}
           {collection && (
             <>
-              <span className="source-collection">{collection.title}</span>
+              {!inChat && (
+                <span className="source-collection">{collection.title}</span>
+              )}
               <EpisodePicker
+                heading={collection.title}
                 label="选择合集分集"
                 disabled={confirming}
                 expanded={expanded === 'collection'}
@@ -406,85 +485,42 @@ export function SourcePicker({
                 onChange={choosePart}
               />
             ))}
-          {multiple && (
-            <>
-              {replacing && (
-                <p className="text-muted text-xs">
-                  换片或连播会清除原字幕并结束当前分享。
-                </p>
-              )}
-              <div className="source-run" role="group" aria-label="连续播放">
-                <span>{collection ? '播至末集' : '播至 P' + count}</span>
-                {index > 0 && index < count - 1 && (
-                  <button
-                    type="button"
-                    disabled={!connected || confirming}
-                    onClick={() => confirm('here')}
-                  >
-                    {action === 'here'
-                      ? '正在加载…'
-                      : '从' + number(index) + '连播'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={!connected || confirming}
-                  onClick={() => confirm('start')}
-                >
-                  {action === 'start' ? '加载中…' : '从头连播'}
-                </button>
-              </div>
-            </>
-          )}
-          {candidate.provider.id === 'youtube' && (
-            <p className="text-muted text-xs">
-              使用 YouTube 官方播放器和字幕，成员需能访问 YouTube 并点击跟随。
-            </p>
-          )}
-          <div
-            className={
-              'source-confirm' +
-              (queue ? ' with-queue' : '') +
-              (multiple ? ' single-choice' : '')
+          <WatchActions
+            key={index + '/' + part.id}
+            inChat={inChat}
+            replacing={replacing}
+            inRoom={!!inRoom}
+            provider={candidate.provider.id}
+            label={multiple ? number(index) : ''}
+            middle={index > 0 && index < count - 1}
+            end={collection ? '末集' : 'P' + count}
+            action={action}
+            connected={connected}
+            queued={!!queued}
+            onQueue={
+              queue &&
+              (() => {
+                queue.add(movie)
+                onClose()
+              })
             }
-          >
-            <span>
-              {inRoom
-                ? '已在房间'
-                : multiple
-                  ? '仅' + number(index)
-                  : replacing
-                    ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
-                    : '确认后全员加载，等你开播'}
-            </span>
-            {!inRoom && queue && movie && (
-              <Button
-                type="button"
-                disabled={!!queued || confirming || !connected}
-                onClick={() => {
-                  queue.add(movie)
-                  onClose()
-                }}
-              >
-                {queued ? '已在待播' : '加入待播'}
-              </Button>
-            )}
-            {!inRoom && (
-              <Button
-                type="button"
-                variant="primary"
-                disabled={confirming || !connected}
-                onClick={() => confirm('single')}
-              >
-                {action === 'single'
-                  ? '正在确认…'
-                  : replacing
-                    ? '确认换片'
-                    : '放入房间'}
-              </Button>
-            )}
-          </div>
-        </article>
+            onConfirm={confirm}
+          />
+        </div>
+      ) : chatSummary ? (
+        <>
+          {chatSummary()}
+          {error && (
+            <button
+              type="button"
+              className="text-action text-ready min-h-11"
+              disabled={!connected}
+              onClick={() => edit(initialLink)}
+            >
+              重新识别
+            </button>
+          )}
+        </>
       ) : (
         <form
           noValidate

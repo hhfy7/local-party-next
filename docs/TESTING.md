@@ -111,6 +111,12 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 用独立的浏览器上下文模拟各成员；同配置下普通标签页共享成员身份，会触发连接替换。
 
+### 聊天选集
+
+运行 `pnpm test online-video --grep '聊天选集|YouTube 聊天分享|YouTube 移动端'`。从聊天发送合集推荐，检查候场和播放中的舞台尺寸、重复标题、按集筛选、换片取消与连播确认。另用手机成员向电脑房主推荐 YouTube 单片，核对加入待播、加载、开启跟随和打开另一张推荐的目录，检查后来消息不会挤走选集列表。短屏除检查 iframe 尺寸外，还要确认播放区和状态栏完整可见。常规回归使用受控平台响应。
+
+2026-12-13 在本机 Chrome 用一条真实 B 站分享复测，目录共 47 集，默认第 2 集。视频解码为 1280 × 720，播放中打开选集前后视频区域均为 984 × 717，解码帧数由 35 增至 61。手机与平板为浏览器模拟视口。YouTube 平台实测见[点播记录](#youtube-点播)。
+
 复测短链与推荐可运行 `pnpm test online-video --grep '三条分享|私有候选|推荐失败|仅发文字|切换横竖屏'`。两条哔哩哔哩 App 文案使用模拟短码，YouTube 使用固定 ID 和受控的 Data API 响应。对照[样本与真机清单](proposals/0004-video-sharing.md#验收与留档)。
 
 - [共享解析](../packages/server/src/__tests__/unit/sharedRules.test.ts)与[来源测试](../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查嵌套标题、多链接、短码、跳转目标和分 P。检查 HEAD 不带分享参数、不跟跳，再次识别不能使用旧候选。
@@ -179,6 +185,8 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 2026-12-12 在同一云环境使用生产构建复测，两个 Chromium 会话均通过房间界面选片或跟随。默认样本 `BV1B7411m7LV` 第 1 P 解码为 1080p，跳至约 484 秒。`BV1PnnK61E6r` 返回单段 `mp4720`，首次未在 20 秒内双端就绪，复测两端均解码为 720p，跳至约 4514 秒。两条样本跳转时均收到新的 206 响应并恢复音视频播放。换用自动识别入口后再次验证 `BV1PnnK61E6r`，预览时房主浏览器成功解码封面，成员尚未加载影片。确认后两端均解码 720p 并通过同步暂停、跳转和恢复播放。这些结果无法推断跨公网、真机或整片播放的稳定性。平台限制和故障样本见[前期调研](../research/multi-video-sources/bilibili/README.md)。
 
 ## YouTube 点播
+
+2026-12-13 在本机 Chrome 的两个独立上下文中使用真实 Data API。390 × 844 成员从聊天发送同一视频的短链、带时间和列表参数的 watch、Shorts 和 embed 形式，电脑房主收到同一标题和 22:24 时长，待播只加入一次。开启封面后成功解码 320 像素宽的缩略图。放入房间后两端均成功请求官方脚本及嵌入页，但未在 20 秒内就绪，重试仍超时。另用单独页面加载官方嵌入页，超过两分钟没有出现可播放画面。更换为另一条 1 分 46 秒的公开样本，在仅本次测试禁用 QUIC 和 HTTP/2 的独立 Chrome 进程中重试，已解码 640 像素宽的画面并播放超过两秒。未修改网站的网络协议或系统代理。下述常规测试使用受控播放器。
 
 `pnpm test --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../e2e/specs/online-video.spec.ts)。测试服务使用[Data API 样本](../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。[控制器单测](../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。[服务端单测](../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../e2e/smoke/production.mjs)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
 

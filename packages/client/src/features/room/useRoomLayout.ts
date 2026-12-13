@@ -84,7 +84,9 @@ export function useRoomLayout() {
     const escape = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
-        !document.querySelector('dialog[open],:popover-open,.source-picker') &&
+        !document.querySelector(
+          'dialog[open],:popover-open,[data-source-picker]',
+        ) &&
         !document.fullscreenElement
       )
         setSidebarOpen(true)

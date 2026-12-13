@@ -452,7 +452,6 @@ it.each(['清聊', '移交房主', '分 P 已失效'])(
 )
 
 it('聊天推荐不能覆盖换片草稿，清除原消息后关闭对应预览', async () => {
-  const url = 'https://www.bilibili.com/video/' + videoId + '/'
   await openFilm()
   fireEvent.click(button('换片'))
   fireEvent.click(button('粘贴选片'))
@@ -465,7 +464,9 @@ it('聊天推荐不能覆盖换片草稿，清除原消息后关闭对应预览'
   expect(screen.getByLabelText('视频链接')).toHaveValue('草稿')
   fireEvent.click(button('取消选片'))
   fireEvent.click(button('选集'))
-  expect(screen.getByLabelText('视频链接')).toHaveValue(url)
+  const card = screen.getByRole('article', { name: '影片推荐' })
+  expect(within(card).getByRole('region', { name: '选片' })).toBeVisible()
+  expect(screen.queryByLabelText('视频链接')).toBeNull()
   act(() => useAppStore.setState({ messages: [] }))
   expect(screen.queryByLabelText('选片')).toBeNull()
   expect(sent('publish_file')).toHaveLength(0)

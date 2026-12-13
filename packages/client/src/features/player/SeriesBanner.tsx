@@ -101,7 +101,7 @@ export function SeriesBanner({
       if (
         document.hidden ||
         document.querySelector(
-          '.source-picker,dialog[open],:popover-open:not(.rate-popup)',
+          '[data-source-picker],dialog[open],:popover-open:not(.rate-popup)',
         )
       ) {
         setError('')

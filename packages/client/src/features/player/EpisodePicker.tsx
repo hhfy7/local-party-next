@@ -25,6 +25,7 @@ interface Props extends ChoiceProps {
   expanded: boolean
   onExpand: (open: boolean) => void
   parts?: boolean
+  heading?: string
 }
 
 export function EpisodePicker(props: Props) {
@@ -77,6 +78,7 @@ export function EpisodePicker(props: Props) {
 function EpisodePanel({
   id,
   sheet,
+  heading,
   options,
   label,
   parts,
@@ -126,7 +128,9 @@ function EpisodePanel({
       }}
     >
       <div className="episode-head">
-        <strong>{parts ? '选择分 P' : '选集'}</strong>
+        <strong className="truncate">
+          {parts ? '选择分 P' : (heading ?? '选集')}
+        </strong>
         <span role="status">
           {key
             ? results.length + ' 个结果'
