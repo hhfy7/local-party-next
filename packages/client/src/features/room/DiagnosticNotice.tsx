@@ -1,13 +1,64 @@
+import { ControlIcon } from '@/components/icons/ControlIcon'
+import { Dialog } from '@/components/ui/Dialog'
 import { useAppStore } from '@/stores/useAppStore'
 import { useState } from 'react'
 
-export function DiagnosticNotice() {
+function DiagnosticNotice() {
   return (
-    <p className="text-muted text-xs leading-relaxed">
-      入房后自动上报播放与传输状态，供管理员排查故障。管理员可实时查看片源、分 P
-      序号、时长和房主进度，看不到片名或链接。场次记录保留 7
-      天，不保存精确进度。关房记录保留 30 天。视频不会上传至服务器。
-    </p>
+    <div className="text-muted space-y-3 leading-relaxed">
+      <p>入房后，浏览器会自动上报播放和传输状态，帮助网站管理员排查故障。</p>
+      <section>
+        <h3 className="text-body font-semibold">管理员能看到什么？</h3>
+        <p>
+          后台实时显示房间号、房间名、成员昵称和状态。影片信息仅显示来源、分 P
+          序号、时长、房主的播放进度和倍速，不显示片名或链接。
+        </p>
+      </section>
+      <section>
+        <h3 className="text-body font-semibold">视频从哪里来？</h3>
+        <p>
+          本地视频在你的设备上播放，分享时通过 P2P 直传给接收者。哔哩哔哩和
+          YouTube 视频由各自的平台直接提供。
+        </p>
+      </section>
+      <section>
+        <h3 className="text-body font-semibold">记录保留多久？</h3>
+        <p>
+          场次记录保留 7
+          天，用代号区分成员，不保存精确播放进度。管理员关房记录保留 30 天。
+        </p>
+      </section>
+    </div>
+  )
+}
+
+export function DiagnosticNoticeButton() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        className="text-muted hover:text-accent -my-3 flex min-h-11 items-center gap-1.5 self-center text-[13px] [&_svg]:size-4"
+        onClick={() => setOpen(true)}
+      >
+        <ControlIcon name="info" />
+        入房后会自动上报什么？
+      </button>
+      {open && (
+        <Dialog title="数据与隐私" sheet onCancel={() => setOpen(false)}>
+          <button
+            type="button"
+            aria-label="关闭"
+            className="text-muted hover:text-body absolute top-3 right-2 grid size-11 place-items-center"
+            onClick={() => setOpen(false)}
+          >
+            <ControlIcon name="close" />
+          </button>
+          <DiagnosticNotice />
+        </Dialog>
+      )}
+    </>
   )
 }
 

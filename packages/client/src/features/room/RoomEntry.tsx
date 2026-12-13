@@ -13,7 +13,7 @@ import {
 } from '@/utils/storage'
 import { RoomAppearance } from './RoomAppearance'
 import { useScene } from './screeningScenes'
-import { DiagnosticNotice } from './DiagnosticNotice'
+import { DiagnosticNoticeButton } from './DiagnosticNotice'
 import { parseRoomLink, roomPath } from './roomLink'
 
 interface Invitation {
@@ -277,7 +277,6 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 )}
               </>
             )}
-            <DiagnosticNotice />
             {feedback && (
               <div role="alert" className="text-danger">
                 {feedback}
@@ -297,6 +296,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                     : '进入房间'}
               <ControlIcon name="arrow" />
             </Button>
+            <DiagnosticNoticeButton />
             {last && !invitation && !extra && (
               <div className="home-resume">
                 <button

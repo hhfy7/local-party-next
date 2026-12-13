@@ -5,6 +5,44 @@ import { RoomHelper } from '../fixtures/room-helper'
 test.describe('Authentication & Security', () => {
   // 每个测试都使用全新的 Context，确保 Session 隔离
 
+  test('创建和邀请页按需查看上报说明，关闭后保留表单', async ({
+    page,
+    browser,
+  }) => {
+    await page.goto('/')
+    const nickname = page.getByLabel('你的昵称')
+    await nickname.fill('放映员')
+    const notice = page.getByRole('button', { name: '入房后会自动上报什么？' })
+    const dialog = page.getByRole('dialog', { name: '数据与隐私' })
+    await expect(page.getByText('管理员能看到什么？')).toHaveCount(0)
+    await notice.click()
+    await expect(dialog).toContainText('播放和传输状态')
+    await expect(dialog).toContainText('不显示片名或链接')
+    await expect(dialog).toContainText('P2P 直传')
+    await expect(dialog).toContainText(/哔哩哔哩和\s*YouTube/)
+    await expect(dialog).toContainText(/7 天.*30 天/)
+    await page.keyboard.press('Escape')
+    await expect(notice).toBeFocused()
+    await expect(nickname).toHaveValue('放映员')
+    await page.getByRole('button', { name: '创建并进入' }).click()
+    await expect(page).toHaveURL(/\/room\//)
+    const guest = await browser.newPage()
+    try {
+      await guest.goto(page.url())
+      await guest
+        .getByRole('button', { name: '入房后会自动上报什么？' })
+        .click()
+      await guest
+        .getByRole('dialog')
+        .getByRole('button', { name: '关闭' })
+        .click()
+      await expect(guest.getByRole('dialog')).toHaveCount(0)
+      await expect(guest.getByLabel('你的昵称')).toBeVisible()
+    } finally {
+      await guest.close()
+    }
+  })
+
   test('TC-01: 强制 4 位数字密码', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('button', { name: /房间名和密码/ }).click()
@@ -99,7 +137,14 @@ test.describe('Authentication & Security', () => {
       await guest.goto('/')
       await guest.getByRole('button', { name: '加入房间' }).click()
       await guest.getByLabel('你的昵称').fill('来宾')
-      await expect(guest.getByText(/入房后自动上报/)).toBeVisible()
+      await guest
+        .getByRole('button', { name: '入房后会自动上报什么？' })
+        .click()
+      await guest
+        .getByRole('dialog')
+        .getByRole('button', { name: '关闭' })
+        .click()
+      await expect(guest.getByLabel('你的昵称')).toHaveValue('来宾')
       const field = guest.getByLabel('房间号或邀请链接')
       const enter = guest.getByRole('button', { name: '进入房间' })
       for (const link of [old.href, old.href + '#token=expired']) {
@@ -114,6 +159,7 @@ test.describe('Authentication & Security', () => {
       const verifySession = async () => {
         await guest.getByRole('button', { name: /^成员/ }).click()
         await guest.getByText('场次与诊断说明').click()
+        await expect(guest.getByText('管理员能看到什么？')).toBeVisible()
         await expect(guest.getByLabel('场次编号与代号')).toHaveValue(
           sessionId + ' · B',
         )
