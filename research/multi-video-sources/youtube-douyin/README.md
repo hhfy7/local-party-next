@@ -2,7 +2,7 @@
 
 > 本文保留接入前的调研结论与实测数据。后续已合并 YouTube 支持，抖音暂缓。实施范围与尚待验收的场景见[提案 0003](../../../docs/proposals/0003-youtube-sync.md)。
 
-2026-12-12 · Local Party Next · 基线 [`origin/work @ 14c9208`](https://github.com/hhfy7/local-party-next/tree/14c9208011df0ca6bdf8b921411f71f78a12f0cc) · [多视频源目录](../README.md) · [复测脚本](probe.mjs) · [浏览器记录](logs/2026-12-12.jsonl)
+2026-12-12 · Local Party Next · 以哔哩哔哩接入后的房间为基准 · [多视频源目录](../README.md) · [复测脚本](probe.mjs) · [浏览器记录](logs/2026-12-12.jsonl)
 
 **优先验证 YouTube 官方播放器同步。抖音可以内嵌观看，暂不列为同步片源。** 如果必须保留当前自有播放器、外部字幕、细粒度调速和故障换址，目前没有足够证据将两者作为直连片源接入。本次未改产品功能。
 

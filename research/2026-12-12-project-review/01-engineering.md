@@ -39,7 +39,7 @@
 - **保留现有入口。** 含房主最多 7 人，房主每批独立邀请 1–2 人，最多两路并发发送。三项限制继续分别定义。只有房主能改变全房播放，成员可自主脱离和追赶。本地视频只经 WebRTC 在浏览器间直传，业务服务端不接收视频。保留 8 GiB 上限、发送邀请与接收确认、完整 SHA-256 校验。未经用户明确选择，不得覆盖或清理用户保存的文件。
 - **涉及数据丢失、不可逆操作或产品方向变化时先确认。** 只维护当前版本。依赖更新、管理后台和新功能均不在本轮。
 
-**接手顺序**　先看[讨论历史](../../docs/history/README.md)、[当前架构](../../docs/CURRENT_ARCHITECTURE.md)、[房间协议](../../docs/COMMUNICATION_PROTOCOL.md)和[测试说明](../../docs/TESTING.md)。核对当前提交与[测量基线 88cf395](https://github.com/hhfy7/local-party-next/commit/88cf395d944d7dbd42dd320cdf1123c272b31419)的差异。若已有修复，跑对应回归后记录证据，跳过重复改造。
+**接手顺序**　先看[讨论历史](../../docs/history/README.md)、[当前架构](../../docs/CURRENT_ARCHITECTURE.md)、[房间协议](../../docs/COMMUNICATION_PROTOCOL.md)和[测试说明](../../docs/TESTING.md)。先按[验收记录](03-acceptance.md#逐项复验)核对哪些问题仍可复现。若已有修复，跑对应回归后记录证据，跳过重复改造。
 
 ## 3. 缺陷清单与回归条件
 
@@ -188,9 +188,9 @@
 
 ### 单独的发布风险
 
-**R1 · 部署机可能构建与 CI 验证不同的版本。** [上一版报告的工作流](https://github.com/hhfy7/local-party-next/actions/runs/48937886340)中，`fe0f55b` 验证通过。部署机从 GitHub 拉取代码超时后，仍从有本地改动的 `b35e9b3` 开始构建旧双容器。随后基础镜像请求超时，部署失败。日志不能证明线上正在运行哪一版。此项独立于上面的 15 项应用问题。
+**R1 · 部署机可能构建与 CI 验证不同的版本。** [上一版报告的工作流](https://github.com/hhfy7/local-party-next/actions/runs/48937886340)中，CI 验证通过。部署机从 GitHub 拉取代码超时后，仍从有本地改动的旧工作区开始构建双容器。随后基础镜像请求超时，部署失败。日志不能证明线上正在运行哪一版。此项独立于上面的 15 项应用问题。
 
-[工作流](../../.github/workflows/deploy.yml)先调用部署机已有的脚本。[旧脚本](https://github.com/hhfy7/local-party-next/blob/b35e9b3922da04133efd216468bc88a666fa5404/deploy.sh#L41-L59)没有[现行脚本](../../deploy.sh)的完整提交校验。发布前按[首次切换说明](../../docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)保留本地改动，核实服务器脚本版本和网络。在隔离环境验证拉取失败、目录有改动、提交不符时均不构建或切换，活动房间不被打断。生产首次切换另行安排，不随重构执行。
+[工作流](../../.github/workflows/deploy.yml)先调用部署机已有的脚本。当时的脚本未核对待发布版本是否与 CI 验证版本一致。[现行脚本](../../deploy.sh)与[部署保护回归](../../e2e/smoke/deploy-guards.sh)覆盖了这项检查。发布前按[首次切换说明](../../docs/DEPLOYMENT_GUIDE.md#首次从双容器切换)保留本地改动，核实服务器脚本版本和网络。在隔离环境验证拉取失败、目录有改动、提交不符时均不构建或切换，活动房间不被打断。生产首次切换另行安排，不随重构执行。
 
 ### 交付前逐项核对
 
@@ -201,4 +201,4 @@
 
 **交接格式**　每个编号给出“旧版失败证据 → 修复位置与提交 → 新增测试 → 复测结果或缺失条件”。另附六项架构的最终代码入口与测试、第 4 节的性能对照、未通过项、剩余风险和受影响的[架构](../../docs/CURRENT_ARCHITECTURE.md)、[协议](../../docs/COMMUNICATION_PROTOCOL.md)、[测试](../../docs/TESTING.md)及历史更新。交给项目所有者验收，未确认的产品功能保持未实施。
 
-**历史查证**　[原研究快照 fe0f55b](https://github.com/hhfy7/local-party-next/tree/fe0f55bce8c0db1740e7b28fec7e0186d54b1b42/research/2026-12-12-project-review)保留原始报告、逐项用例与实测 JSON。可离线运行 `git show fe0f55b:research/2026-12-12-project-review/Local-Party-Next-Evidence.json` 查看事件位置和原始样本。旧报告的产品建议、依赖升级和后台整合顺序不属于本次任务。
+**历史查证**　[故障如何复验](03-acceptance.md#故障如何复验)保留了旧版和修复后的对照，[测量记录](03-measurements.json)列出性能样本和失败条件。仍待讨论的[产品建议](02-product.md)单独存放。

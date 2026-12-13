@@ -32,7 +32,7 @@ pnpm perf:room
 
 ## 2026-12-12 七人房字幕与传片复测
 
-基于 `251f1fe` 后的分块字幕版本，Linux、Node 24.24.0、Chromium 160，生产构建。每个服务进程绑定 1 个逻辑核，虚拟地址空间上限 2 GiB，V8 老生代上限 384 MiB。浏览器与限速代理另计。仅 Socket.IO 业务数据限速，七人共用 1 Mbps 下行出口，每端上行 1 Mbps。部分时段与其他回归共用机器，保留全部采样。不能据此推算整机容量或公网直连速度。
+使用分块传输字幕的版本，Linux、Node 24.24.0、Chromium 160，生产构建。每个服务进程绑定 1 个逻辑核，虚拟地址空间上限 2 GiB，V8 老生代上限 384 MiB。浏览器与限速代理另计。仅 Socket.IO 业务数据限速，七人共用 1 Mbps 下行出口，每端上行 1 Mbps。部分时段与其他回归共用机器，保留全部采样。不能据此推算整机容量或公网直连速度。
 
 六人同时晚加入，匹配影片后各取 13 块。5,000 条双语 WebVTT 共 422,788 字节，gzip 后为 51,427 字节。房主复用原文，40 轮都没有回读。每组 10 轮在选择大字幕后约 400 ms 暂停，10 轮在房主字幕就绪后约 400 ms 暂停。从房主发出暂停指令计至最后一端收到对应事件，P95 取 20 轮排序后的第 19 项。该指标不含播放器解码和屏幕呈现。
 
@@ -69,17 +69,19 @@ PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/matrix.json" p
 - [组合](../e2e/benchmarks/combined-load.mjs)常规四组包含 1080p/132 MiB、4K/516 MiB 和两个 4K 受限组。独立矩阵的 normal、cpu、network、dual 均为 1080p/132 MiB。可用逗号组合，1 表示全部。dual 为两位接收者同时接收，吞吐为合计。完成断言等待 420 秒，产品无进展判定仍为 60 秒。存储只统计完整交付后 OPFS 的文件字节，JS heap 仅是采样值。
 - [Worker](../packages/client/src/features/player/videoIdentity.worker.ts)对照在独立源码副本更改 chunkSize 时保持通知字节间隔不变，再单独调通知间隔。直传确认对照只改 [FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 的 ACK_BYTES，重新构建，窗口、发送队列及计时上限不变。实验配置不进入产品开关。
 
-重做同机旧版对照时，先在单独目录安装当时的锁文件、构建原应用，再复用本次探针。下面的命令只向新建的临时目录写入旧版文件，不切换工作区分支。Linux 可将临时目录建在相应的系统临时路径下。
+重做同机旧版对照时，先在单独目录安装当时的锁文件、构建原应用，再复用本次探针。下面的命令只向新建的临时目录写入旧版文件，不切换工作区分支。以[工程执行稿](../research/2026-12-12-project-review/01-engineering.md)首次入库时的代码为重构前基线，需要包含当时记录的 Git 历史。Linux 可将临时目录建在相应的系统临时路径下。
 
 ```bash
+BASELINE=$(git log -1 --format=%H --diff-filter=A -- research/2026-12-12-project-review/01-engineering.md)
+: "${BASELINE:?当前 Git 历史中未找到工程执行稿的初始版本}"
 mkdir "$WORK/before"
-git archive 9df7caf | tar -x -C "$WORK/before"
+git archive "$BASELINE" | tar -x -C "$WORK/before"
 cp e2e/benchmarks/{sync,room-performance,opening,combined-load}.mjs "$WORK/before/e2e/benchmarks/"
 cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 (
   cd "$WORK/before"
   pnpm install --frozen-lockfile
-  GIT_COMMIT_HASH=9df7cafaef7e00b7c426ae473d63df64561776ce GIT_HAS_CHANGES=false pnpm build
+  GIT_COMMIT_HASH="$BASELINE" GIT_HAS_CHANGES=false pnpm build
   SYNC_OUTPUT="$WORK/before-sync.json" node e2e/benchmarks/sync.mjs
   PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-room.json" pnpm perf:room
   PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-reduce.json" pnpm perf:room
@@ -99,7 +101,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ## 2026-12-12 工程复测结果
 
-同一台 Apple M1 Pro，10 个逻辑核心，32 GiB 内存，macOS 27.2.1，Node 24.22.3，pnpm 10.34.9，Chromium 159.0.8154.6，FFmpeg 6.1.6。基线为 `9df7caf`，与调研时的 `88cf395` 只差文档。两版均在本地生产包上串行测量，直传采用 `P2P_ALL_INTERFACES=1`。见[原始结果](../research/2026-12-12-project-review/03-measurements.json)和[验收清单](../research/2026-12-12-project-review/03-acceptance.md)。
+同一台 Apple M1 Pro，10 个逻辑核心，32 GiB 内存，macOS 27.2.1，Node 24.22.3，pnpm 10.34.9，Chromium 159.0.8154.6，FFmpeg 6.1.6。重构前的测量基线与最初调研时的代码只差文档。两版均在本地生产包上串行测量，直传采用 `P2P_ALL_INTERFACES=1`。见[原始结果](../research/2026-12-12-project-review/03-measurements.json)和[验收清单](../research/2026-12-12-project-review/03-acceptance.md)。
 
 各表使用“旧版 → 改后”。成对分位数按“中位数 / P95”列出，中位数取中间值或两个中间值的平均，P95 用最近秩。除标注外时间均以毫秒计。三轮或五轮的 P95 就是最大值，不代表长期分布。
 
@@ -233,7 +235,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ## 早期实测
 
-生产探针升级前后均采样 5 次。基线源码为 `6c456b8`，升级版为五阶段品质升级的性能实现。环境：Linux，AMD EPYC 9V74（环境可见 5 个逻辑 CPU、18 GiB RAM），Node 24.22.3，Chromium 156.0.8078.79，1440×900，CPU 模拟 4 倍降速。表为每种条件的五次中位数，保留原始一轮历史性能约束，不把峰值误当作稳定帧率。
+生产探针升级前后均采样 5 次。对比[五阶段品质升级](QUALITY_UPGRADE_PLAN.md)前后的性能。环境：Linux，AMD EPYC 9V74（环境可见 5 个逻辑 CPU、18 GiB RAM），Node 24.22.3，Chromium 156.0.8078.79，1440×900，CPU 模拟 4 倍降速。表为每种条件的五次中位数，保留原始一轮历史性能约束，不把峰值误当作稳定帧率。
 
 | 场景                             |         升级前 |          升级后 |
 | -------------------------------- | -------------: | --------------: |
@@ -282,7 +284,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ## 管理诊断开销复测
 
-2026-12-12，使用[组合探针](../e2e/benchmarks/combined-load.mjs)在同一主机分别测试 `a84743b` 和首版实现。运行环境与上节相同，均从成员手机布局展开影片邀请。改动后生产服务使用独立的磁盘 SQLite 文件。两端均未打开管理页。每组单次运行，箭头左侧为改动前，右侧为改动后。三组都通过完整性检查、OPFS 容量与释放检查，无页面异常。
+2026-12-12，使用[组合探针](../e2e/benchmarks/combined-load.mjs)在同一主机分别测试启用管理诊断前的版本和首次启用后的版本。运行环境与上节相同，均从成员手机布局展开影片邀请。改动后生产服务使用独立的磁盘 SQLite 文件。两端均未打开管理页。每组单次运行，箭头左侧为改动前，右侧为改动后。三组都通过完整性检查、OPFS 容量与释放检查，无页面异常。
 
 | 场景              |         上行事件数 / 字节 | 其中诊断条数 / 字节 | 开始跟随后偏差 P95（ms） |       房主掉帧 / 总帧 |   成员掉帧 / 总帧 | 吞吐（MiB/s） |
 | ----------------- | ------------------------: | ------------------: | -----------------------: | --------------------: | ----------------: | ------------: |
@@ -298,7 +300,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ## 长场次历史查询
 
-2026-12-12，Node.js 24.22.3，在同一 Linux 环境用临时文件库对照 `f69ced1` 和[分页查询](../packages/server/src/storage/history.ts)。按结束时间依次写入 1,000 个已结束场次，前 999 场各 30 条事件，最新一场 5,000 条，均无分享任务。每轮先请求历史，再向同一 Worker 提交一次建房，计至历史结果 JSON 序列化和写入均完成。预热 3 轮后取 15 轮的中位数。
+2026-12-12，Node.js 24.22.3，在同一 Linux 环境用临时文件库对照原有整场查询和[分页查询](../packages/server/src/storage/history.ts)。按结束时间依次写入 1,000 个已结束场次，前 999 场各 30 条事件，最新一场 5,000 条，均无分享任务。每轮先请求历史，再向同一 Worker 提交一次建房，计至历史结果 JSON 序列化和写入均完成。预热 3 轮后取 15 轮的中位数。
 
 | 选中最新场次 | 事件数 | 未压缩 JSON 字节 | 本机组合耗时 |
 | --- | ---: | ---: | ---: |

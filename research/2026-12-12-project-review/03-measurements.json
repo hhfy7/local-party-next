@@ -1,7 +1,5 @@
 {
   "date": "2026-12-12",
-  "baseline": "9df7cafaef7e00b7c426ae473d63df64561776ce",
-  "implementation": "5cc0d2846bc1e86c5591e3e170625eb51f784201",
   "environment": {
     "os": "macOS 27.2.1",
     "cpu": "Apple M1 Pro",
@@ -792,7 +790,6 @@
       ]
     }
   },
-  "integratedCommit": "cbe1b6e50c371e3fcb595400fb3b49fc5da76576",
   "validation": {
     "isolatedPorts": [44310, 44311],
     "browserRegressionSummary": {

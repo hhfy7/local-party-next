@@ -1,4 +1,4 @@
-2026-12-12 UTC / work f39926f / Chromium 156.0.8078.79 Linux / Node v24.22.3
+2026-12-12 UTC / Chromium 156.0.8078.79 Linux / Node v24.22.3
 BV1B7411m7LV P1 aid=98647868 cid=168325345
 room.log 列顺序见 room-test.cjs。0 为房主，1 为成员，true 表示完整 URL 与 Node 返回值相同。使用测试文件身份占位，实际视频加载地址由测试脚本替换。两进程同一云环境，经环境网络代理。未向媒体请求手工加头。
 首轮房间测试 qn=80&type=&otype=json&platform=html5&high_quality=1

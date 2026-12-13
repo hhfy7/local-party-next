@@ -1,6 +1,6 @@
 # Local Party Next 的竞品、下一步功能与工程质量
 
-2026-12-13 · 基线 `work` [f69ced1](https://github.com/hhfy7/local-party-next/commit/f69ced1bb0075cf7b17f43c2ddcefea23dae09cb) · 归档前在 [master a30e91e](https://github.com/hhfy7/local-party-next/commit/a30e91e7adf453857a870b72a13cb497b7c634a3) 复核选片和单测。功能建议待讨论。本次仅更新文档与交付约定。
+2026-12-13 · 调研始于管理后台与场次记录合入之后，归档前在主分支复核选片和单测。功能建议待讨论。本次仅更新文档与交付约定。
 
 **建议先把“朋友进房后能顺利一起看”做稳。** 当前最有价值的组合是免注册、最多七人、同片本地匹配、缺片时由房主定向直传，另有哔哩哔哩与 YouTube 点播。优先处理首片发布时换片面板消失的问题。若只试一个新功能，先试让房主直接预览聊天里的推荐链接。
 
@@ -8,10 +8,10 @@
 
 ## 归档时复核
 
-`master` 比调研基线多 13 个提交。以下补测使用独立副本，Node 24.22.3、pnpm 10.34.10、Playwright 1.66.0 和 Chromium 159.0.8154.6。浏览器只复测下述交互，保留与基线相同的浏览器版本。下文的全套测试结果、覆盖率分析、代码抽样和旧界面复现均以 `f69ced1` 为准。
+归档时主分支已经包含后续修复。以下补测使用独立副本，Node 24.22.3、pnpm 10.34.10、Playwright 1.66.0 和 Chromium 159.0.8154.6。浏览器只复测下述交互，保留与基线相同的浏览器版本。下文的全套测试结果、覆盖率分析、代码抽样和旧界面复现均以最初调研的版本为准。
 
 - **换片面板仍可能消失。** 房主现在要先确认文件。确认后按[下文的两种顺序](#快速换片时面板消失)放行首片发布，以页面中出现“1/1 可播放”文本作为就绪信号，短屏上该元素可能隐藏。先开面板再放行，3/3 次面板消失。先放行再打开，3/3 次能用 Escape 关闭并返回焦点。
-- **成员提示已修正。** [8115e42](https://github.com/hhfy7/local-party-next/commit/8115e42) 将弹窗移到选择文件之后，按[是否发布](../packages/client/src/pages/RoomPage.tsx)区分文案。带邀请的成员选好同片后看到“打开本地文件将取消当前接收。文件信息仅在本机比对。”返回后仍能接受邀请，重新选片并确认后分享取消，双端停在第 8 秒，字幕仍为 `test.srt`。最终连续复测 3 次结果一致。调试探针时另有一次房主端等待字幕轨超时，未进入成员选片步骤，原因未确认。
+- **成员提示已修正。** 确认弹窗改在选好文件后出现，按[是否发布](../packages/client/src/pages/RoomPage.tsx)区分文案。带邀请的成员选好同片后看到“打开本地文件将取消当前接收。文件信息仅在本机比对。”返回后仍能接受邀请，重新选片并确认后分享取消，双端停在第 8 秒，字幕仍为 `test.srt`。最终连续复测 3 次结果一致。调试探针时另有一次房主端等待字幕轨超时，未进入成员选片步骤，原因未确认。
 - **单测 618/618 通过。** `pnpm test:coverage` 实测客户端 413 项、分支覆盖率 76.24%，服务端 205 项、分支覆盖率 86.29%。新增的[管理页快照测试](../packages/client/src/features/admin/__tests__/useAdminSnapshot.test.ts)已覆盖旧响应迟到、恢复可见和登录过期。[存储队列测试](../packages/server/src/__tests__/unit/journal.test.ts)已覆盖队满与补写再失败。管理页目录仍有 544 个分支未被单测命中，占客户端 980 个未命中分支的约 56%。下一步可优先检查历史详情和播放诊断的空值、缺报与过期状态。
 
 ## 竞品与机会
@@ -41,7 +41,7 @@
 - [聊天框](../packages/client/src/features/chat/ChatPanel.tsx)上限为 [200 个字符](../packages/shared/src/types.ts)，[选片链接](../packages/shared/src/videoLinks.ts)上限为 2048。哔哩哔哩详情页路径和分 P 还由[服务端](../packages/server/src/sources/bilibili.ts)检查。展示入口前需确认链接完整，长链接仍走直接粘贴。复用[现有选片组件](../packages/client/src/features/player/SourcePicker.tsx)，并防止消息过期后返回的结果生效。见[上一轮交互草案](2026-12-12-project-review/02-product.md)。
 - [手动选片](../packages/client/src/features/player/useFileHandler.ts)已经能缓存获准访问的文件句柄。[接收结果](../packages/client/src/features/transfer/FileReceiver.ts)只带文件、身份和释放方法，接收路径还会清除旧句柄。建议只扩展成功保存到设备的情形。暂不做断点续传、自动连播或视频中继，分别需要解决跨会话残片清理、房主授权及带宽和隐私成本。
 
-评估时分开看同片、直传和在线三条路径。后台[首次共同开播](https://github.com/hhfy7/local-party-next/blob/f69ced1bb0075cf7b17f43c2ddcefea23dae09cb/packages/server/src/admin/screening.ts)只需房主与至少一位成员实际跟随，不能代表七人都已跟上。比较多人开场用[开场探针](../e2e/benchmarks/opening.mjs)的连续播放口径，并逐端核对。无需采集聊天正文、片名或私人链接。
+评估时分开看同片、直传和在线三条路径。后台[首次共同开播](../packages/server/src/sessions/playbackQuality.ts)只需房主与至少一位成员实际跟随，不能代表七人都已跟上。比较多人开场用[开场探针](../e2e/benchmarks/opening.mjs)的连续播放口径，并逐端核对。无需采集聊天正文、片名或私人链接。
 
 ## 基线复现记录
 
@@ -83,20 +83,20 @@
 
 [客户端](../packages/client/vitest.config.ts)和[服务端](../packages/server/vitest.config.mts)各自按全包四项 70% 检查。按[共享代码单独统计命令](../docs/TESTING.md#单测与覆盖率)复测，服务端单测命中 shared 的 62/63 个分支。它没有独立的 CI 覆盖率门槛。
 
-**回退对照**　在另一个临时副本逐次只反向应用以下提交对应的生产文件差异，保留当前测试。每轮只撤一个修复，结束即还原。三个样本均触发了预期的回归断言，还原后同一组 69 项全过。不能据此推算其他改动的检出率。
+**回退对照**　在另一个临时副本逐次撤回下表中一项生产代码修复，保留当前测试。每轮只撤一个修复，结束即还原。三个样本均触发了预期的回归断言，还原后同一组 69 项全过。不能据此推算其他改动的检出率。
 
 | 反向应用的修复 | 观察到的失败 | 回归入口 |
 | --- | --- | --- |
-| `c2ce9ef` · syncHandler.ts | 1/9 失败。选一次片、上传和移除字幕后，选片事件从应有的 1 条变为 3 条 | [字幕更新不算换片](../packages/server/src/__tests__/unit/syncHandler.test.ts) |
-| `74c2cc9` · useFileHandler.ts | 5/21 失败。取消授权丢失句柄，过期读写产生误报 | [选片和缓存](../packages/client/src/features/player/__tests__/useFileHandler.test.ts) |
-| `cf9c436` · subtitle.ts | 4/39 失败。行号校验失效，损坏的轨道仍触发发布 | [文本预检](../packages/client/src/features/subtitle/__tests__/subtitle.test.ts)和[上传行为](../packages/client/src/features/subtitle/__tests__/useSubtitle.test.tsx) |
+| [字幕更新与选片计数](../packages/server/src/socket/handlers/syncHandler.ts) | 1/9 失败。选一次片、上传和移除字幕后，选片事件从应有的 1 条变为 3 条 | [字幕更新不算换片](../packages/server/src/__tests__/unit/syncHandler.test.ts) |
+| [文件句柄与异步读写](../packages/client/src/features/player/useFileHandler.ts) | 5/21 失败。取消授权丢失句柄，过期读写产生误报 | [选片和缓存](../packages/client/src/features/player/__tests__/useFileHandler.test.ts) |
+| [字幕行号校验](../packages/client/src/features/subtitle/subtitle.ts) | 4/39 失败。行号校验失效，损坏的轨道仍触发发布 | [文本预检](../packages/client/src/features/subtitle/__tests__/subtitle.test.ts)和[上传行为](../packages/client/src/features/subtitle/__tests__/useSubtitle.test.tsx) |
 
 **为什么总覆盖率还不够**
 
 以下为基线缺口。已补的测试见[归档复核](#归档时复核)。
 
 - 客户端单测未覆盖 [admin](../packages/client/src/features/admin/) 下 6 个 TS/TSX 文件，共 503 个分支，占全包 905 个未命中分支的约 56%。[浏览器回归](../e2e/specs/admin.spec.ts)已经验证登录退出、断网、关房回执丢失和历史匿名性。先补[快照请求](../packages/client/src/features/admin/useAdminSnapshot.ts)的旧查询迟返、页面再可见时重取、401 清除旧数据，以及关房结果不明时只查询不重复写。
-- 服务端 [admin/router.ts](../packages/server/src/admin/router.ts) 分支为 36/87，[journal.ts](https://github.com/hhfy7/local-party-next/blob/f69ced1bb0075cf7b17f43c2ddcefea23dae09cb/packages/server/src/admin/journal.ts) 为 20/40。优先从 HTTP 入口验证无效时间范围、分页、操作结果查询与冲突响应，再测写入积压达到上限、重试中再次失败及终态保留。[已有领域测试](../packages/server/src/__tests__/unit/admin.test.ts)可作为对照。
+- 服务端 [admin/router.ts](../packages/server/src/admin/router.ts) 分支为 36/87，当时的 journal.ts 为 20/40，现见[写入日志](../packages/server/src/storage/journal.ts)与[积压处理](../packages/server/src/storage/backlog.ts)。优先从 HTTP 入口验证无效时间范围、分页、操作结果查询与冲突响应，再测写入积压达到上限、重试中再次失败及终态保留。[已有领域测试](../packages/server/src/__tests__/unit/admin.test.ts)可作为对照。
 - [多人测试](../e2e/specs/multiplayer.spec.ts)会检查进度偏差和额外跳转。本轮 1、1.25、1.75、2 倍速稳态偏差 P95 分别为 24、37、17、59 毫秒。各档只有 5、5、20、5 个采样点，而且先等偏差进入 250 毫秒以内。它能发现明显回退，不能代表开场耗时或公网体验。
 - 浏览器常规组使用[受控平台和播放器](../docs/TESTING.md#youtube-点播)。真实 YouTube 双端播放、手机系统浏览器暂停进房、锁屏恢复、跨网络直连仍待验证。可先按[暂停进房](../docs/TESTING.md#暂停后从邀请链接进房)和[手机传片现场](../docs/history/2026-12-11-room-transfer.md)补证据。
 
@@ -120,17 +120,17 @@
 
 **优先补的两处**
 
-1. [部署保护用例](../e2e/smoke/deploy-guards.sh)目前在 [lint](../package.json) 中只做 Shell 语法检查。建议在 CI 直接执行这 10 个隔离场景，尤其是指定提交不匹配、上游拉取失败和活动房间保护。
-2. 管理 HTTP 接口与 Socket 事件的检查力度不一样。优先将 [HTTP 协议](../docs/COMMUNICATION_PROTOCOL.md#管理-http)中的状态码、失败后是否允许重试写成跨端行为断言。大文件如 [TransferSession](../packages/client/src/features/transfer/TransferSession.ts) 和 [Screening](https://github.com/hhfy7/local-party-next/blob/f69ced1bb0075cf7b17f43c2ddcefea23dae09cb/packages/server/src/admin/screening.ts) 下次改动时按状态转换补测，避免只按行数拆文件。
+1. 调研时 [lint](../package.json) 只检查[部署保护脚本](../e2e/smoke/deploy-guards.sh)的语法。后续 [CI](../.github/workflows/deploy.yml) 已直接执行隔离场景，包括指定提交不匹配、上游拉取失败和活动房间保护。
+2. 管理 HTTP 接口与 Socket 事件的检查力度不一样。优先将 [HTTP 协议](../docs/COMMUNICATION_PROTOCOL.md#管理-http)中的状态码、失败后是否允许重试写成跨端行为断言。大文件如 [TransferSession](../packages/client/src/features/transfer/TransferSession.ts) 和 [Screening](../packages/server/src/sessions/screening.ts) 下次改动时按状态转换补测，避免只按行数拆文件。
 
 ## 文档能否支持下一次改动
 
 **判断**　现行规则、讨论、验收分开存放且能相互追溯，留档习惯良好。当前需要防止旧说法继续指导开发，也要在取得新证据后更新待验证项。
 
-以 `git rev-list --no-merges f69ced1` 的默认遍历顺序，取最近 20 个改动 `packages/*/src` 下非测试 TS/TSX 的提交，排除 `__tests__`、`.test.`、`.spec.`。样本从 `d14f38d` 到 `20ba77f`，集中于 12 月 11–12 日，包含合并前各分支。下列指标可重叠，只反映这段时间的习惯。
+调研时按 Git 默认遍历顺序，从 12 月 11–12 日的历史中取最近 20 个改动 `packages/*/src` 下非测试 TS/TSX 的提交，排除合并提交和 `__tests__`、`.test.`、`.spec.` 文件。样本包含合并前各分支。下列指标可重叠，只反映当时的习惯。
 
-- **18/20** 同时改动 Markdown，**15/20** 更新了[历史索引](../docs/history/README.md)。另两项 `74c2cc9`、`6d37109` 随后由 `3f8fe08` 集中补齐选片缓存和设备写入的规则与回归入口。
-- **19/20** 同时改动测试或冒烟文件。余下一项 `d14f38d` 涉及配置加载。修改文件的次数不能证明断言充分，也不能判断每篇文档的质量。
+- **18/20** 同时改动 Markdown，**15/20** 更新了[历史索引](../docs/history/README.md)。选片缓存和设备写入的两项改动随后集中补齐了规则与回归入口。
+- **19/20** 同时改动测试或冒烟文件。余下一项涉及配置加载。修改文件的次数不能证明断言充分，也不能判断每篇文档的质量。
 - **有效记录的例子**　[选片历史](../docs/history/2026-12-12-video-sources.md)保留了放弃手动识别、取消成员独立观看的原因。[手机接收问题](../docs/history/2026-12-11-room-transfer.md)明确区分现场描述和已复现条件，避免把桌面测试误当成真机验收。
 - **实际发现的偏差**　项目指南还在用“主动脱离”，通信协议的“接受后”容易让人把排队计入建连超时。在临时副本里仅把协议中的 45 秒改为 9 秒，[文档检查器](../scripts/check-doc-links.mjs)仍返回成功。它能查路径、锚点和事件名，不能证明数值、权限或状态含义正确。本轮已澄清[成员暂停](../AGENTS.md#项目约定)、[计时起点](../docs/COMMUNICATION_PROTOCOL.md#webrtc-文件)及[本地验证范围](../README.md#测试)。
 
