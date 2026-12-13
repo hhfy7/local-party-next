@@ -9,6 +9,7 @@ flock -n 9 || { echo "已有部署正在执行" >&2; exit 1; }
 usage() {
     echo "用法：./deploy.sh [deploy | build | rollback TAG | clean | help]"
     echo "默认使用刚拉取的 origin/master。设置 DEPLOY_COMMIT=<40 位提交哈希> 可限定部署版本。"
+    echo "镜像用 Git 短哈希标记。清理时最多保留 3 个发布版本，优先保留容器使用的版本。"
     echo "默认允许替换有活动房间的容器。设置 ALLOW_ACTIVE_ROOMS=0 可要求空闲时才切换。"
 }
 
@@ -19,7 +20,7 @@ require_clean_tree() {
 }
 
 build() {
-    local fetched
+    local fetched commit
     [[ "$(git branch --show-current)" == master ]] || { echo "生产工作区必须位于 master" >&2; exit 1; }
     require_clean_tree
     if [[ -n "${DEPLOY_COMMIT+x}" && ! "${DEPLOY_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
@@ -29,14 +30,15 @@ build() {
     git pull --ff-only origin master
     # A fast-forward-only pull also succeeds when the local branch is ahead.
     fetched=$(git rev-parse --verify FETCH_HEAD)
-    TAG=$(git rev-parse --verify HEAD)
-    [[ "$TAG" == "$fetched" ]] || { echo "本地提交与 origin/master 不一致，拒绝部署" >&2; exit 1; }
-    if [[ -n "${DEPLOY_COMMIT:-}" && "$TAG" != "$DEPLOY_COMMIT" ]]; then
+    commit=$(git rev-parse --verify HEAD)
+    [[ "$commit" == "$fetched" ]] || { echo "本地提交与 origin/master 不一致，拒绝部署" >&2; exit 1; }
+    if [[ -n "${DEPLOY_COMMIT:-}" && "$commit" != "$DEPLOY_COMMIT" ]]; then
         echo "master 已更新，跳过本次部署，等待新提交完成质量检查。"
         exit 0
     fi
     require_clean_tree
-    export TAG GIT_COMMIT_HASH="$TAG" GIT_HAS_CHANGES=false
+    TAG=$(git rev-parse --short=7 "$commit")
+    export TAG GIT_COMMIT_HASH="$commit" GIT_HAS_CHANGES=false
     docker compose build
     echo "镜像已构建，版本 $TAG"
 }
@@ -95,8 +97,25 @@ switch_version() {
 }
 
 clean() {
-    # Only untagged project layers; previous tagged releases remain available.
-    docker image prune -f --filter 'label=org.opencontainers.image.title=local-party-next'
+    local label='label=org.opencontainers.image.title=local-party-next'
+    local images in_use row ref count=0 unused=() i
+    # Oldest first, including releases tagged with a full commit hash.
+    images=$(TZ=UTC docker image ls --filter "$label" \
+        --format '{{.CreatedAt}} {{.Repository}}:{{.Tag}}' local-party-next | LC_ALL=C sort)
+    in_use=$(docker ps -a --format '{{.Image}}')
+    while IFS= read -r row; do
+        ref=${row##* }
+        [[ "$ref" =~ ^local-party-next:[0-9a-f]{7,40}$ ]] || continue
+        count=$((count + 1))
+        grep -Fxq "$ref" <<< "$in_use" || unused+=("$ref")
+    done <<< "$images"
+
+    for ((i = 0; count > 3 && i < ${#unused[@]}; i++)); do
+        docker image rm "${unused[i]}" >/dev/null
+        count=$((count - 1))
+    done
+    docker image prune -f --filter "$label" >/dev/null
+    echo "已删除 $i 个旧版本，保留 $count 个发布版本"
 }
 
 case "${1:-deploy}" in

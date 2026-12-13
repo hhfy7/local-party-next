@@ -34,12 +34,21 @@ cat > "$work/bin/docker" <<'STUB'
 set -eu
 case "$1 $2" in
     'compose build')
-        [[ "$TAG" == "$(git rev-parse HEAD)" && "$GIT_COMMIT_HASH" == "$TAG" && "$GIT_HAS_CHANGES" == false ]]
+        [[ "$TAG" == "$(git rev-parse --short=7 HEAD)" && "$GIT_COMMIT_HASH" == "$(git rev-parse HEAD)" && "$GIT_HAS_CHANGES" == false ]]
         echo build >> "$ACTIONS" ;;
-    'compose up') echo "up $TAG" >> "$ACTIONS" ;;
-    'image prune') echo clean >> "$ACTIONS" ;;
+    'compose up')
+        echo "up $TAG" >> "$ACTIONS"
+        [[ "$TAG" != "${FAIL_TAG:-}" ]] ;;
+    'image ls')
+        [[ "${!#}" == local-party-next && "$*" == *'label=org.opencontainers.image.title=local-party-next'* ]]
+        echo "${TEST_IMAGES:-}" ;;
+    'image rm') [[ $# == 3 ]]; echo "rm $3" >> "$ACTIONS" ;;
+    'image prune')
+        [[ "${!#}" == label=org.opencontainers.image.title=local-party-next ]]
+        echo prune >> "$ACTIONS" ;;
     'image inspect') echo image >> "$ACTIONS" ;;
     'ps --format') echo ps >> "$ACTIONS"; echo local-party ;;
+    'ps -a') echo "${TEST_IN_USE:-}" ;;
     'inspect -f') echo inspect >> "$ACTIONS"; echo local-party-next:previous ;;
     'compose exec')
         echo "${!#}" >> "$ACTIONS"
@@ -79,9 +88,24 @@ ALLOW_ACTIVE_ROOMS=0 check_guard protect-active-room 1 $'build\nimage\nps\ninspe
 
 git -C "$work/origin" commit -qm 'New upstream release' --allow-empty
 latest=$(git -C "$work/origin" rev-parse HEAD)
-expected=$'build\nimage\nps\ninspect\nup '"$latest"$'\nresume\nclean'
-check_guard manual-active-fast-forward 0 "$expected" manual "当前版本 $latest"
-check_guard pinned-active-release 0 "$expected" "$latest" "当前版本 $latest"
-TEST_ROOMS=0 ALLOW_ACTIVE_ROOMS=0 check_guard protected-idle 0 $'build\nimage\nps\ninspect\ndrain\nup '"$latest"$'\nresume\nclean' "$latest" "当前版本 $latest"
+tag=$(git -C "$work/origin" rev-parse --short=7 HEAD)
+deploy=$'build\nimage\nps\ninspect\nup '"$tag"
+expected="$deploy"$'\nresume\nprune'
+check_guard manual-active-fast-forward 0 "$expected" manual "当前版本 $tag"
+check_guard pinned-active-release 0 "$expected" "$latest" "当前版本 $tag"
+TEST_ROOMS=0 ALLOW_ACTIVE_ROOMS=0 check_guard protected-idle 0 $'build\nimage\nps\ninspect\ndrain\nup '"$tag"$'\nresume\nprune' "$latest" "当前版本 $tag"
+
+# Docker output may be unsorted. Keep the running version plus the two newest.
+export TEST_IN_USE="local-party-next:$tag"
+export TEST_IMAGES="2026-12-11 10:00:00 +0000 UTC local-party-next:1111111
+2026-12-13 12:00:00 +0000 UTC local-party-next:2222222
+2026-12-09 10:00:00 +0000 UTC local-party-next:$tag
+2026-12-10 10:00:00 +0000 UTC local-party-next:$commit
+2026-12-12 10:00:00 +0000 UTC local-party-next:3333333
+2026-12-08 10:00:00 +0000 UTC local-party-next:local
+2026-12-08 10:00:00 +0000 UTC another-app:abcdef0"
+removed=$'rm local-party-next:'"$commit"$'\nrm local-party-next:1111111\nprune'
+check_guard retain-three 0 "$deploy"$'\nresume\n'"$removed" manual "已删除 2 个旧版本，保留 3 个发布版本"
+FAIL_TAG="$tag" check_guard failed-release 1 "$deploy"$'\nup previous\nresume' manual "正在恢复 previous"
 git commit -qm 'Local only' --allow-empty
 check_guard local-ahead 1 '' manual '本地提交与 origin/master 不一致'
