@@ -49,6 +49,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 - 新增可直连的点播平台时，在[共享链接规则](../packages/shared/src/videoLinks.ts)中声明平台 ID、名称、精确域名和要保留的查询参数。在服务端实现 [VideoResolver](../packages/server/src/sources/types.ts)，返回视频信息、分集及每集的取址函数，并加入[解析器表](../packages/server/src/sources/registry.ts)。TypeScript 检查每个平台都有解析器。每个解析器自行验证路径、接口响应和 CDN 地址，分集取址函数同时用于首播与刷新。
 - 房主在候场和换片面板共用 [SourcePicker](../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../packages/client/src/features/player/useSourcePicker.ts) 处理非编辑区域的粘贴，房主变更或换片时清除草稿。房主在本机预览期间打开换片面板，同一次选片撤回前片、发布匹配的本地文件时保留草稿。服务端会随媒体版本更新清除候选，因此面板用原链接重新识别，保留仍有效的分集，等待房主确认。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../packages/server/src/socket/handlers/sourceHandler.ts) 对每条连接按平台独立限制识别与确认次数，将候选绑定到本次入房成员，五分钟过期、离房或换片时释放，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
+- [聊天消息](../packages/client/src/features/chat/ChatPanel.tsx)按[共享链接规则](../packages/shared/src/videoLinks.ts)在本地判断是否显示入口，房主点击后才识别。清除来源消息会关闭关联预览。
+- [待播列表](../packages/client/src/features/player/useUpNext.ts)只在当前场次的房主页面内存中保留。加入本地文件只保留文件引用和可选句柄，不更新上次打开记录，不发布或传输。在线项保存去除分享参数的链接、片名和所选分集。[确认切换](../packages/client/src/features/player/UpNext.tsx)时核对权限和媒体版本，重新检查文件可读性或重新识别分集。在线选片成功或本地文件匹配房间后移除对应项。播放结束只提示房主，未新增房间事件。
 - [哔哩哔哩解析器](../packages/server/src/sources/bilibili.ts) 只从哔哩哔哩视频详情页链接提取编号和分 P，由固定的 `view` 接口获得片名、分集、aid 和 CID。确认时才请求 `playurl`，只接受单段 MP4（含 `mp4720` 等带分辨率的格式标记）和受信 CDN 的 HTTPS 地址。房间持有本集解析函数，刷新无需反复获取分集。无账号凭据、视频代理、转码或定时续签。
 - [YouTube 解析器](../packages/server/src/sources/youtube.ts) 仅在识别 YouTube 链接时读取服务端密钥，未配置则立即返回「暂不支持 YouTube 播放」，不发起外部请求。密钥无效或配额用尽也只向房主返回同一提示。配置后按规范化的视频 ID 查询 [videos.list](https://developers.google.com/youtube/data/reference/rest/v3/videos/list)。核对公开性、嵌入许可、直播状态、年龄标记、[儿童向标记](https://developers.google.com/youtube/data/guides/made_for_kids_status)和时长。每片只有一个分集 `main`。服务端只传视频身份和元数据，官方播放器自行处理媒体、广告和字幕。平台仍可能在某个地区或设备上拒绝播放。
 - 原生播放器取得可解码的当前帧和有效正时长后报告就绪。首次加载事件不完整时，在定位完成、开始播放或时间更新时复查。浏览器推迟加载元数据时，跟随成员先响应开播，能定位后应用最新快照。有声播放被拦截时只尝试一次静音播放，仍被拒绝则等待成员点击授权。YouTube 进入播放且取得有效时长后才上报。就绪按 revision 隔离，媒体错误撤销就绪。房主移交优先选择当前版本已就绪的成员，保留影片和字幕时使用新 revision 并暂停。播放命令和成员追赶复用本地片的协议。仅原生播放器支持外部字幕。在线片不进入 WebRTC 分享。
@@ -65,6 +67,7 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 - 发送端同时限制 RTC 缓冲区及尚未被接收端确认的 4 MiB 窗口；接收端按已写入的字节报告进度并累积验证 SHA-256。收齐、完整性验证成功、服务端确认后才交付视频，不二次读取哈希。
 - 接收文件属于当前页面的媒体资源。取消/失败释放接收资源，换片/离开释放已接收文件及 Blob URL（原生导出写入结束后才释放旧临时文件；不提供保存句柄的浏览器没有下载完成回执，大型临时文件保留到文档关闭，下次进入房间时清理）。需要永久保留时先使用「保存视频」导出。
 - 每个连接的监听器、媒体事件、定时器、Worker 和传输资源均由其会话或组件生命周期管理。普通接收在校验通过后等待房间确认，8 秒提示，30 秒释放。断开、过期、换片后保留准确的本机结果，聊天历史不能重新触发交付。
+- [传输卡](../packages/client/src/features/transfer/ShareCard.tsx)的「打开同一文件」复用成员本地选片和校验。仅当前影片版本的未匹配接收者，在没有活动邀请或传输时可用。不会凭历史记录自动读取磁盘或确认交付。
 
 ## 存储与界面
 

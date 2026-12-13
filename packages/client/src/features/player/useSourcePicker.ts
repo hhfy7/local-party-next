@@ -1,7 +1,18 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from 'react'
 import { roomFile, sameFile, type FileIdentity } from '@local-party/shared'
 import type { Publication } from './localMedia'
 import { useAppStore } from '@/stores/useAppStore'
+
+export const ChatPreviewContext = createContext<{
+  open: (link: string, messageId: string) => void
+  disabled: boolean
+} | null>(null)
 
 export function useSourcePicker(
   publication: Publication = null,
@@ -29,19 +40,31 @@ export function useSourcePicker(
   const [draft, setDraft] = useState<{
     hostId: string
     scope: typeof scope
+    messageId: string | undefined
     link: string | undefined
   } | null>(null)
+  const available = useAppStore(
+    s =>
+      !draft?.messageId ||
+      s.messages.some(
+        m =>
+          m.id === draft.messageId &&
+          m.type === 'text' &&
+          m.content === draft.link,
+      ),
+  )
   const active =
-    draft && draft.hostId === hostId && draft.scope === scope
+    draft && available && draft.hostId === hostId && draft.scope === scope
       ? { link: draft.link, revision }
       : null
   const open = useCallback(
-    (link?: string) => {
-      if (hostId) setDraft({ hostId, scope, link })
+    (link?: string, messageId?: string) => {
+      if (hostId) setDraft({ hostId, scope, link, messageId })
     },
     [hostId, scope],
   )
   const close = useCallback(() => setDraft(null), [])
+  if (draft && !active) setDraft(null)
   useVideoPaste(!!hostId && !active, open)
   return { active, open, close }
 }

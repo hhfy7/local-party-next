@@ -1094,6 +1094,24 @@ button:not(:disabled) {
 .source-confirm button {
   flex: none;
 }
+.source-confirm.with-queue {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.source-confirm.with-queue span {
+  flex-basis: 100%;
+}
+.media-tool.queue-tool {
+  flex: none;
+  color: var(--accent);
+  background: var(--accent-soft);
+  white-space: nowrap;
+}
+.cinema-main > .queue-tool {
+  align-self: flex-end;
+  margin-top: 6px;
+}
 .media-tools {
   display: flex;
   align-items: center;
@@ -1321,8 +1339,8 @@ button:not(:disabled) {
   }
   @container room (min-height: 561px) {
     .stage-frame:has(
-      .video-stage-active .player-captions[aria-pressed='true']
-    ) {
+        .video-stage-active .player-captions[aria-pressed='true']
+      ):not(:has(.source-picker)) {
       height: min(40cqh, calc((100vw - 20px) * 0.5625 + 64px));
     }
   }
@@ -1361,6 +1379,9 @@ button:not(:disabled) {
   }
   .stage-frame:has(.source-picker) .video-stage {
     height: clamp(74px, 18cqh, 158px);
+  }
+  .stage-frame:has(.source-result) .video-stage {
+    height: clamp(74px, 12cqh, 112px);
   }
   .source-picker {
     position: relative;

@@ -127,7 +127,7 @@ async function serveVideo(page: Page) {
   await page.route(cdn, route => serveRange(route))
 }
 
-test('只接受完整视频链接，分享参数在发往房间前移除', async ({ page }) => {
+function trackIdentifications(page: Page) {
   const requests: string[] = []
   const capture = (payload: string | Buffer | null) => {
     if (typeof payload === 'string' && payload.includes('identify_video'))
@@ -139,6 +139,11 @@ test('只接受完整视频链接，分享参数在发往房间前移除', async
   page.on('request', req => {
     if (req.url().includes('/socket.io/')) capture(req.postData())
   })
+  return requests
+}
+
+test('只接受完整视频链接，分享参数在发往房间前移除', async ({ page }) => {
+  const requests = trackIdentifications(page)
   await new RoomHelper(page).createRoom('房主用户')
   await page.getByRole('button', { name: '粘贴视频链接' }).click()
   const field = page.getByLabel('视频链接')
@@ -154,6 +159,149 @@ test('只接受完整视频链接，分享参数在发往房间前移除', async
   ).toHaveAttribute('aria-pressed', 'true')
   expect(requests).toHaveLength(1)
   expect(requests[0]).toContain(JSON.stringify(link + '/?p=2'))
+})
+
+test('房主从聊天预览并混排待播，保留原片和分享，确认时重新识别指定分集', async ({
+  page,
+  browser,
+}) => {
+  const requests = trackIdentifications(page)
+  const host = new RoomHelper(page)
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'showOpenFilePicker')
+  })
+  const { url } = await host.createRoom('房主用户')
+  const guest = await peerPage(browser)
+  try {
+    await Promise.all([serveVideo(page), serveVideo(guest)])
+    await new RoomHelper(guest).joinRoom(url, '成员甲')
+    await host.injectVideoFile(file)
+    await expect(page.getByText('1/2 可播放', { exact: true })).toBeVisible()
+    await page
+      .getByLabel('选择字幕文件')
+      .setInputFiles('e2e/test-assets/test.srt')
+    const video = page
+      .getByRole('region', { name: '视频播放器' })
+      .locator('video')
+    await expect(video.locator('track')).toHaveCount(1)
+    await video.evaluate((el: HTMLVideoElement) => {
+      el.currentTime = 3
+    })
+    await host.shareVideo()
+    const accept = guest.getByRole('button', { name: '接受', exact: true })
+    await expect(accept).toBeVisible()
+    const queue = page.getByRole('button', { name: /^待播 / })
+    await expect(queue).toHaveCount(0)
+    await page.getByRole('button', { name: '换片', exact: true }).click()
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '打开本地视频' }).click(),
+    ])
+    await chooser.setFiles({
+      name: 'next.mp4',
+      mimeType: 'video/mp4',
+      buffer: bytes,
+    })
+    const add = page.getByRole('button', { name: '加入待播' })
+    await add.click()
+    await expect(queue).toHaveText('待播 1')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const input = guest.getByRole('textbox', { name: '聊天消息' })
+    for (const message of [
+      '推荐 ' + link,
+      'https://www.bilibili.com/video/BV12',
+      link + '/?spm_id_from=example',
+    ]) {
+      await input.fill(message)
+      await input.press('Enter')
+      await expect(input).toHaveValue('')
+    }
+    const preview = page.getByRole('button', { name: '预览影片' })
+    await expect(preview).toHaveCount(1)
+    await expect(guest.getByRole('button', { name: '预览影片' })).toHaveCount(0)
+    const draft = page.getByRole('textbox', { name: '聊天消息' })
+    await draft.fill('我想看第二集')
+    expect(requests).toHaveLength(0)
+    await preview.click()
+    await page.getByRole('button', { name: /P2 · 第二集/ }).click()
+    await add.click()
+    await expect(draft).toHaveValue('我想看第二集')
+    await expect(queue).toHaveText('待播 2')
+    await expect(guest.getByRole('button', { name: /^待播 / })).toHaveCount(0)
+    await expect(guest.getByText('next.mp4')).toHaveCount(0)
+    await expect(accept).toBeVisible()
+    await expect(video).toHaveJSProperty('currentTime', 3)
+    await expect(video.locator('track')).toHaveCount(1)
+    await queue.click()
+    const dialog = page.getByRole('dialog', { name: '待播列表' })
+    await dialog.getByRole('button', { name: '置顶 放映室测试短片' }).click()
+    await expect(dialog.getByRole('listitem').first()).toContainText('第二集')
+    await dialog.getByRole('button', { name: '确认换片' }).click()
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await expect(guest.locator('video')).toHaveAttribute(
+      'src',
+      /bilivideo\.com\/102\//,
+    )
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video.locator('track')).toHaveCount(0)
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toContain(JSON.stringify(link + '/?p=2'))
+    await expect(queue).toHaveText('待播 1')
+    await queue.click()
+    await dialog.getByRole('button', { name: '移除 next.mp4' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(queue).toHaveCount(0)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('手机待播在片尾提示一次，稍后再说保留原片，确认后才打开本地文件', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await new RoomHelper(page).createRoom('房主用户')
+  await serveVideo(page)
+  await identify(page)
+  await page.getByRole('button', { name: '放入房间' }).click()
+  await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
+  await page.locator('#hidden-file-input').setInputFiles(file)
+  await page.getByRole('button', { name: '加入待播' }).click()
+  const queue = page.getByRole('button', { name: '待播 1' })
+  await expect(queue).toBeInViewport()
+  const video = page.locator('video')
+  await video.evaluate(async (el: HTMLVideoElement) => {
+    el.currentTime = el.duration - 0.45
+    await el.play()
+  })
+  const prompt = page.getByRole('dialog', { name: /这部看完了/ })
+  await expect(prompt).toContainText('small-video.mp4')
+  await prompt.getByRole('button', { name: '稍后再说' }).click()
+  await expect(video).toHaveAttribute('src', /bilivideo\.com/)
+  await queue.click()
+  await page.getByRole('button', { name: '确认换片' }).click()
+  await expect(video).toHaveAttribute('src', /^blob:/)
+  await expect(video).toHaveJSProperty('paused', true)
+  await expect(queue).toHaveCount(0)
+  await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
+})
+
+test('待播切换失败仍保留原片和待播项', async ({ page }) => {
+  const host = new RoomHelper(page)
+  await host.createRoom('房主用户')
+  await host.injectVideoFile(file)
+  await expect(page.getByText('1/1 可播放', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '换片', exact: true }).click()
+  await identify(page)
+  await page.getByRole('button', { name: /P3 · 分离音轨/ }).click()
+  await page.getByRole('button', { name: '加入待播' }).click()
+  await page.getByRole('button', { name: '待播 1' }).click()
+  await page.getByRole('button', { name: '确认换片' }).click()
+  await expect(page.getByRole('alert')).toContainText('单段 MP4')
+  await expect(page.locator('video')).toHaveAttribute('src', /^blob:/)
+  await expect(
+    page.getByRole('button', { name: '移除 放映室测试短片' }),
+  ).toBeEnabled()
 })
 
 test('在线选片、分 P、同步、换片取消、字幕、移交与切回本地', async ({
@@ -526,12 +674,16 @@ test('手机候场与换片共用选片流程，真实换片清空字幕并回�
     page.getByRole('button', { name: '粘贴视频链接' }),
   ).toBeInViewport()
   await host.injectVideoFile(file)
+  await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
   await page
     .getByLabel('选择字幕文件')
     .setInputFiles('e2e/test-assets/test.srt')
   await expect(page.locator('video track')).toHaveCount(1)
   await page.getByRole('button', { name: '换片' }).click()
   await identify(page, link + '/')
+  await expect(page.getByRole('button', { name: '加入待播' })).toBeInViewport({
+    ratio: 0.95,
+  })
   await page.setViewportSize({ width: 320, height: 320 })
   await page.getByRole('button', { name: '确认换片' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)

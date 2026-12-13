@@ -138,3 +138,9 @@
   background: var(--raised);
   margin-top: 4px;
 }
+.share-card .share-recover {
+  margin-top: 8px;
+  min-height: 44px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}

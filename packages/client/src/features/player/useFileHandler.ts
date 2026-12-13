@@ -77,7 +77,8 @@ function isAbortError(error: unknown) {
 export function useFileHandler(instanceId?: string) {
   const [pending, setPending] = useState<{
     file: File
-    publish: boolean
+    handle: FileSystemFileHandle | undefined
+    publication: Publication
     confirm: () => void
   } | null>(null)
   const [source, setSource] = useState<Source | null>(null)
@@ -180,8 +181,43 @@ export function useFileHandler(instanceId?: string) {
     [],
   )
 
-  // Keep the current player, cached handle and room untouched while the host
-  // reviews the exact file. A received video never carries publication intent.
+  const openFile = useCallback(
+    async (
+      file: File,
+      publication: Publication,
+      selection: number,
+      handle?: FileSystemFileHandle,
+      restore = false,
+    ) => {
+      if (!isCurrent(selection)) return
+      if (publication && !canPublish(publication, useAppStore.getState())) {
+        toast.error('房间已变化，请重新选片')
+        return
+      }
+      const result = load(file, publication)
+      if (file.size && !restore) {
+        if (!handle) clearCachedHandle(selection)
+        else {
+          setCachedFileHandle(handle)
+          if (instanceId)
+            await saveVideoHandle(instanceId, handle).catch(() => {
+              if (isCurrent(selection))
+                toast.error('文件已打开，但无法记住本次选择')
+            })
+        }
+      }
+      await result
+    },
+    [clearCachedHandle, instanceId, isCurrent, load],
+  )
+
+  // A queued file goes through the same confirmation at switch time, never on add.
+  const openQueuedFile = (
+    file: File,
+    handle: FileSystemFileHandle | undefined,
+    publication: NonNullable<Publication>,
+  ) => openFile(file, publication, ++intent.current, handle)
+
   const select = useCallback(
     async (
       file: File,
@@ -190,26 +226,7 @@ export function useFileHandler(instanceId?: string) {
       handle?: FileSystemFileHandle,
       restore = false,
     ) => {
-      const open = async () => {
-        if (!isCurrent(selection)) return
-        if (publication && !canPublish(publication, useAppStore.getState())) {
-          toast.error('房间已变化，请重新选片')
-          return
-        }
-        const result = load(file, publication)
-        if (file.size && !restore) {
-          if (!handle) clearCachedHandle(selection)
-          else {
-            setCachedFileHandle(handle)
-            if (instanceId)
-              await saveVideoHandle(instanceId, handle).catch(() => {
-                if (isCurrent(selection))
-                  toast.error('文件已打开，但无法记住本次选择')
-              })
-          }
-        }
-        await result
-      }
+      const open = () => openFile(file, publication, selection, handle, restore)
       const { currentUser, messages } = useAppStore.getState()
       if (
         file.size &&
@@ -218,7 +235,8 @@ export function useFileHandler(instanceId?: string) {
       ) {
         setPending({
           file,
-          publish: !!publication,
+          handle,
+          publication,
           confirm: () => {
             setPending(null)
             void open()
@@ -226,7 +244,7 @@ export function useFileHandler(instanceId?: string) {
         })
       } else await open()
     },
-    [clearCachedHandle, instanceId, isCurrent, load],
+    [openFile],
   )
 
   const setVideoFile = useCallback(
@@ -348,6 +366,7 @@ export function useFileHandler(instanceId?: string) {
   }, [])
   return {
     getGeneration,
+    openQueuedFile,
     pending,
     cancelSelection: () => setPending(null),
     cancelVerification,

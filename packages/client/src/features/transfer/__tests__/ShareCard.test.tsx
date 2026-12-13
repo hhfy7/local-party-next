@@ -40,7 +40,11 @@ const view: TransferView = {
     sha256: 'a'.repeat(64),
   },
 }
-function setup(views: TransferView[], size = message.size) {
+function setup(
+  views: TransferView[],
+  size = message.size,
+  matchesVideo = true,
+) {
   const actions = {
     shareFile: vi.fn(),
     acceptTransfer: vi.fn(),
@@ -51,7 +55,8 @@ function setup(views: TransferView[], size = message.size) {
   const p2p = { viewStore: createStore(() => ({ views })), actions }
   const context = {
     p2p,
-    matchesVideo: true,
+    matchesVideo,
+    openSameFile: vi.fn(),
     showMessage: vi.fn(),
     retry: vi.fn(),
   }
@@ -64,6 +69,7 @@ function setup(views: TransferView[], size = message.size) {
   return {
     actions,
     retry: context.retry,
+    openSameFile: context.openSameFile,
     update: (state: ShareMessage['state']) => rerender(card(state)),
   }
 }
@@ -165,6 +171,47 @@ const media = {
   ...emptyMedia(1),
   source: { kind: 'file' as const, file: identity },
 }
+
+it.each(['failed', 'saved'] as const)(
+  '仅当前片未匹配的接收者可从 %s 卡打开同片',
+  phase => {
+    useAppStore.setState({
+      hostId: host.id,
+      currentUser: guest,
+      media,
+      connected: true,
+    })
+    const { update, openSameFile } = setup(
+      [{ ...view, phase }],
+      message.size,
+      false,
+    )
+    update({ status: 'failed', reason: '未确认' })
+    const open = () => screen.queryByRole('button', { name: '打开同一文件' })
+    fireEvent.click(open()!)
+    expect(openSameFile).toHaveBeenCalledOnce()
+    act(() =>
+      useAppStore.setState({
+        messages: [{ ...message, id: 'new', state: { status: 'offered' } }],
+      }),
+    )
+    expect(open()).toBeNull()
+    act(() =>
+      useAppStore.setState({
+        messages: [],
+        currentUser: { ...guest, clientId: 'observer' },
+      }),
+    )
+    expect(open()).toBeNull()
+    act(() =>
+      useAppStore.setState({
+        currentUser: guest,
+        media: { ...media, revision: 2 },
+      }),
+    )
+    expect(open()).toBeNull()
+  },
+)
 
 it('刷新后的房间历史不能替代接收端本机文件', () => {
   useAppStore.setState({ currentUser: guest, media: emptyMedia(2) })

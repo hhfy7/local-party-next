@@ -1,17 +1,5 @@
+import { parseBilibili } from '@local-party/shared/videoLinks'
 import { SourceError, type VideoDetails } from './types'
-
-function parseBilibili(link: URL) {
-  const id = link.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/)?.[1]
-  if (!id)
-    throw new SourceError('invalid_input', '请粘贴哔哩哔哩视频详情页链接')
-  const part = link.searchParams.get('p') ?? '1'
-  if (!/^[1-9]\d*$/.test(part) || !Number.isSafeInteger(Number(part)))
-    throw new SourceError(
-      'part_missing',
-      '分 P 编号无效，请检查链接中的 p 参数',
-    )
-  return { bvid: id, page: Number(part) }
-}
 
 async function api<T>(
   path: string,
@@ -103,7 +91,9 @@ export async function identifyBilibili(
   link: URL,
   onRequest?: () => void,
 ): Promise<VideoDetails> {
-  const { bvid, page } = parseBilibili(link)
+  const parsed = parseBilibili(link)
+  if (!parsed.success) throw new SourceError(parsed.code, parsed.error)
+  const { bvid, page } = parsed
   onRequest?.()
   const { title, aid, pages, rights, pic } = await api<View>(
     'web-interface/view',

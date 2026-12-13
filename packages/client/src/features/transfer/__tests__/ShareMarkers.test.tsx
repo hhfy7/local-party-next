@@ -99,6 +99,7 @@ function setup(actionable: boolean, messages: ShareMessage[]) {
         p2p: { viewStore, actions },
         showMessage,
         matchesVideo: true,
+        openSameFile: null,
         retry: vi.fn(),
       }}
     >

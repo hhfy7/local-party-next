@@ -1,4 +1,6 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
+import { ChatPreviewContext } from '@/features/player/useSourcePicker'
+import { parseBilibili, parseVideoLink } from '@local-party/shared/videoLinks'
 import { useAppStore } from '@/stores/useAppStore'
 import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
@@ -9,6 +11,39 @@ const timeFormat = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   second: '2-digit',
 })
+
+function ChatPreview({
+  message,
+}: {
+  message: Extract<ChatMessage, { type: 'text' }>
+}) {
+  const preview = useContext(ChatPreviewContext)
+  const text = message.content.trim()
+  if (
+    preview === null ||
+    !/^https?:\/\/\S+$/i.test(text) ||
+    text.match(/https?:\/\//gi)?.length !== 1
+  )
+    return null
+  const link = parseVideoLink(text)
+  if (
+    !link.success ||
+    (link.provider.id === 'bilibili' && !parseBilibili(link.url).success)
+  )
+    return null
+  return (
+    <button
+      type="button"
+      className="text-action text-ready mt-1 flex min-h-10 items-center text-sm"
+      aria-disabled={preview.disabled}
+      onClick={() => {
+        if (!preview.disabled) preview.open(message.content, message.id)
+      }}
+    >
+      预览影片
+    </button>
+  )
+}
 
 const Message = memo(function Message({
   message,
@@ -52,6 +87,7 @@ const Message = memo(function Message({
         className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words ${own ? 'bg-accent-soft text-accent rounded-tr-none' : 'border-line bg-panel text-body rounded-tl-none border'}`}
       >
         <span>{message.content}</span>
+        <ChatPreview message={message} />
         <time
           dateTime={new Date(message.timestamp).toISOString()}
           className={`mt-1 block text-right text-[10px] ${own ? 'text-accent' : 'text-muted'}`}

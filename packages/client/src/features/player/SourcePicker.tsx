@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  formatDuration,
-  type Reply,
-  type VideoCandidate,
-} from '@local-party/shared'
+import { formatDuration, type VideoCandidate } from '@local-party/shared'
 import {
   MAX_VIDEO_LINK_LENGTH,
   parseVideoLink,
@@ -14,12 +10,15 @@ import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { SourceChoices } from './SourceChoices'
 import { useVideoPaste } from './useSourcePicker'
+import { identifyVideo, selectVideo } from './onlineSelection'
+import type { QueuedLink } from './useUpNext'
 
 interface Props {
   initialLink?: string | undefined
   revision: number
   onPick: () => void
   onClose: () => void
+  onQueue?: (entry: QueuedLink) => void
 }
 
 function Cover({ src }: { src: string | undefined }) {
@@ -90,6 +89,7 @@ export function SourcePicker({
   revision,
   onPick,
   onClose,
+  onQueue,
 }: Props) {
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
@@ -97,7 +97,11 @@ export function SourcePicker({
   )
   const replacing = useAppStore(s => !!s.media.source)
   const [input, setInput] = useState(initialLink)
-  const [candidate, setCandidate] = useState<VideoCandidate>()
+  const [preview, setPreview] = useState<{
+    candidate: VideoCandidate
+    link: string
+  }>()
+  const candidate = preview?.candidate
   const [partId, setPartId] = useState('')
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
@@ -116,7 +120,7 @@ export function SourcePicker({
   const [candidateRevision, setCandidateRevision] = useState(revision)
   if (candidateRevision !== revision) {
     setCandidateRevision(revision)
-    setCandidate(undefined)
+    setPreview(undefined)
     setChecking(false)
     setConfirming(false)
     setError('')
@@ -167,14 +171,16 @@ export function SourcePicker({
       }
       setChecking(true)
       try {
-        const result: Reply<{ candidate: VideoCandidate }> = await socket
-          .timeout(12000)
-          .emitWithAck('identify_video', link.url.href)
+        const result = await identifyVideo(socket, link.url.href)
         if (!current) return
         if (!result.success) return setError(result.error)
-        setCandidate(result.candidate)
+        setError('')
+        setPreview({
+          candidate: result.candidate,
+          link: link.url.href,
+        })
         setPartId(previous =>
-          result.candidate.parts.some(part => part.id === previous)
+          result.candidate.parts.some(item => item.id === previous)
             ? previous
             : result.candidate.selectedPartId,
         )
@@ -195,7 +201,7 @@ export function SourcePicker({
     setPartId('')
     setError('')
     setChecking(false)
-    setCandidate(undefined)
+    setPreview(undefined)
     setQuery(auto && value.trim() ? { text: value } : null)
   }
   async function confirm() {
@@ -205,16 +211,17 @@ export function SourcePicker({
     setConfirming(true)
     setError('')
     try {
-      const result = await socket.timeout(12000).emitWithAck('select_video', {
-        candidateId: candidate.candidateId,
-        partId: part.id,
+      const result = await selectVideo(
+        socket,
+        candidate.candidateId,
+        part.id,
         revision,
-      })
+      )
       // The media broadcast can retire this panel before its acknowledgement.
       if (!current()) return
       if (result.success) onClose()
       else {
-        if (result.code === 'invalid_media') setCandidate(undefined)
+        if (result.code === 'invalid_media') setPreview(undefined)
         setError(result.error)
       }
     } catch {
@@ -293,12 +300,32 @@ export function SourcePicker({
               使用 YouTube 官方播放器和字幕，成员需能访问 YouTube 并点击跟随。
             </p>
           )}
-          <div className="source-confirm">
+          <div
+            className={onQueue ? 'source-confirm with-queue' : 'source-confirm'}
+          >
             <span>
               {replacing
-                ? '全员从头暂停，清除原字幕并结束文件分享。'
+                ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
                 : '确认后全员加载，等你开播'}
             </span>
+            {onQueue && preview && (
+              <Button
+                type="button"
+                disabled={confirming || !connected}
+                onClick={() => {
+                  onQueue({
+                    kind: 'online',
+                    link: preview.link,
+                    title: candidate.title,
+                    provider: candidate.provider,
+                    part,
+                  })
+                  onClose()
+                }}
+              >
+                加入待播
+              </Button>
+            )}
             <Button
               type="button"
               variant="primary"

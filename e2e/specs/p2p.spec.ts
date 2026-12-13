@@ -738,6 +738,13 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
   let interrupted = false
   try {
     await guest.page.addInitScript(() => {
+      Object.defineProperty(window, 'showOpenFilePicker', {
+        value: async () => [
+          await (
+            await navigator.storage.getDirectory()
+          ).getFileHandle('saved.mp4'),
+        ],
+      })
       Object.defineProperty(window, 'showSaveFilePicker', {
         value: async () =>
           (await navigator.storage.getDirectory()).getFileHandle('saved.mp4', {
@@ -792,6 +799,12 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
     const hash = createHash('sha256')
     for await (const chunk of createReadStream(path)) hash.update(chunk)
     expect(saved).toBe(hash.digest('hex'))
+    const reopen = card.getByRole('button', { name: '打开同一文件' })
+    await reopen.click()
+    await expect(
+      guest.page.getByText('2/2 可播放', { exact: true }),
+    ).toBeVisible({ timeout: 30000 })
+    await expect(reopen).toHaveCount(0)
   } finally {
     await Promise.all([host.page.close(), guest.page.close()])
     await cleanup()

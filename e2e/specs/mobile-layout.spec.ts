@@ -92,3 +92,32 @@ test('P2-04 短屏减少动效，品牌、人数和换片可读，键盘关闭�
   await page.keyboard.press('Escape')
   await expect(change).toBeFocused()
 })
+
+test('首片发布晚到时保留已打开的换片面板和输入', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 550 })
+  let publish: (() => void) | undefined
+  await page.routeWebSocket(/socket\.io/, client => {
+    const server = client.connectToServer()
+    client.onMessage(data => {
+      if (!publish && String(data).includes('"publish_file"'))
+        publish = () => server.send(data)
+      else server.send(data)
+    })
+  })
+  await new RoomHelper(page).createRoom('放映员')
+  await page
+    .locator('#hidden-file-input')
+    .setInputFiles('e2e/test-assets/small-video.mp4')
+  await page.getByRole('button', { name: '确认打开' }).click()
+  await expect.poll(() => !!publish).toBe(true)
+  const change = page.getByRole('button', { name: '换片' })
+  await change.press('Enter')
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  const field = page.getByRole('textbox', { name: '视频链接' })
+  await field.fill('https://www.bilibili.com/video/')
+  publish!()
+  await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
+  await expect(field).toHaveValue('https://www.bilibili.com/video/')
+  await page.keyboard.press('Escape')
+  await expect(change).toBeFocused()
+})

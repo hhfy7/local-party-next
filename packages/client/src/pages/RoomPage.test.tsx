@@ -371,6 +371,56 @@ it('取消拖入或在本地选择器选错影片时，确认前不公开文件�
   expect(sent('publish_file')).toHaveLength(0)
 })
 
+it('待播不打开或公开本地文件，交出房主权限后清空列表', async () => {
+  await openFilm()
+  await drop('private.mp4', '22')
+  fireEvent.click(button('加入待播'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(URL.createObjectURL).toHaveBeenCalledOnce()
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(JSON.stringify(emit.mock.calls)).not.toContain('private.mp4')
+  fireEvent.click(button('待播 1'))
+  expect(screen.getByRole('dialog')).toHaveTextContent('private.mp4')
+  act(() => useAppStore.setState({ hostId: member.id }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  act(() => useAppStore.setState({ hostId: host.id }))
+  expect(screen.queryByRole('button', { name: /^待播 / })).toBeNull()
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+})
+
+it('聊天推荐不能覆盖换片草稿，清除原消息后关闭对应预览', async () => {
+  const url = 'https://youtu.be/M7lc1UVf-VE'
+  useAppStore.setState({
+    messages: [
+      {
+        type: 'text',
+        id: 'link',
+        content: url,
+        timestamp: 1,
+        memberId: member.clientId,
+        username: member.username,
+      },
+    ],
+  })
+  await openFilm()
+  fireEvent.click(button('换片'))
+  fireEvent.click(button('粘贴视频链接'))
+  fireEvent.change(screen.getByLabelText('视频链接'), {
+    target: { value: '草稿' },
+  })
+  fireEvent.click(button('预览影片'))
+  expect(screen.getByLabelText('视频链接')).toHaveValue('草稿')
+  fireEvent.click(button('取消选片'))
+  fireEvent.click(button('预览影片'))
+  expect(screen.getByLabelText('视频链接')).toHaveValue(url)
+  act(() => useAppStore.setState({ messages: [] }))
+  expect(screen.queryByLabelText('选片')).toBeNull()
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
 it('选片期间交出房主权限后，收起选片和分享入口，成员拖入字幕也无法同步', async () => {
   await openFilm()
   fireEvent.click(button('换片'))

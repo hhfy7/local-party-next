@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useState, type RefObject, type ReactNode } from 'react'
 import {
   activeShareFor,
   canPlay,
@@ -12,6 +12,7 @@ import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 interface Props {
+  upNext?: ReactNode
   playback?:
     | {
         videoRef: RefObject<HTMLVideoElement | null>
@@ -82,6 +83,7 @@ function LoadingHelp() {
 }
 
 export function VideoActions({
+  upNext,
   playback,
   file,
   canShare,
@@ -170,6 +172,7 @@ export function VideoActions({
           分享影片
         </Button>
       )}
+      {host && upNext}
       {(host || !online) && (
         <button className="media-tool replace-tool" onClick={onChange}>
           <ControlIcon name="replace" />

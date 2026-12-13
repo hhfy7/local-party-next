@@ -25,6 +25,26 @@ export interface VideoLink {
   provider: { id: VideoSiteId; name: string }
 }
 
+export function parseBilibili(
+  link: URL,
+): Reply<{ bvid: string; page: number }> {
+  const id = link.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/)?.[1]
+  if (!id)
+    return {
+      success: false,
+      code: 'invalid_input',
+      error: '请粘贴哔哩哔哩视频详情页链接',
+    }
+  const part = link.searchParams.get('p') ?? '1'
+  if (!/^[1-9]\d*$/.test(part) || !Number.isSafeInteger(Number(part)))
+    return {
+      success: false,
+      code: 'part_missing',
+      error: '分 P 编号无效，请检查链接中的 p 参数',
+    }
+  return { success: true, bvid: id, page: Number(part) }
+}
+
 export function parseVideoLink(input: unknown): Reply<VideoLink> {
   const invalid = {
     success: false,

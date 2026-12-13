@@ -2,6 +2,7 @@ import './share-card.css'
 import { memo, useContext, useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import {
+  activeShareFor,
   isMatched,
   formatDuration,
   isActiveShare,
@@ -98,6 +99,18 @@ export const ShareCard = memo(function ShareCard({
       : historical
         ? 'history'
         : message.state.status
+  const canOpen = useAppStore(
+    s =>
+      (phase === 'failed' || phase === 'saved' || phase === 'discarded') &&
+      s.connected &&
+      !!s.currentUser &&
+      s.currentUser.id !== s.hostId &&
+      s.currentUser.clientId === message.recipientClientId &&
+      s.media.source?.kind === 'file' &&
+      s.media.revision === message.revision &&
+      !context.matchesVideo &&
+      !activeShareFor(s.messages, message.recipientClientId),
+  )
   const label = {
     offered: '等待回应',
     invited: '收到视频分享',
@@ -296,6 +309,11 @@ export const ShareCard = memo(function ShareCard({
             </button>
           )}
         </div>
+      )}
+      {canOpen && context.openSameFile && (
+        <button className="share-recover" onClick={context.openSameFile}>
+          打开同一文件
+        </button>
       )}
     </section>
   )

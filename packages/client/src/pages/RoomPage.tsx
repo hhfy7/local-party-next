@@ -28,7 +28,12 @@ import { StageFrame } from '@/features/player/StageFrame'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
 import { SourcePicker } from '@/features/player/SourcePicker'
-import { useSourcePicker } from '@/features/player/useSourcePicker'
+import {
+  ChatPreviewContext,
+  useSourcePicker,
+} from '@/features/player/useSourcePicker'
+import { UpNext } from '@/features/player/UpNext'
+import { useUpNext } from '@/features/player/useUpNext'
 import { VideoActions } from '@/features/player/VideoActions'
 import { RoomPanel } from '@/features/room/RoomPanel'
 import { roomPath, invitationToken } from '@/features/room/roomLink'
@@ -123,6 +128,7 @@ const ActiveRoom = memo(function ActiveRoom({
   const {
     publication,
     pending,
+    openQueuedFile,
     cancelSelection,
     receiveFile,
     getGeneration,
@@ -168,14 +174,38 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
+  const previewDisabled = !!picker || !!pending
+  const chatPreview = useMemo(
+    () => (isHost ? { open: openPicker, disabled: previewDisabled } : null),
+    [isHost, openPicker, previewDisabled],
+  )
+  const queue = useUpNext(isHost, canShare ? fileObject : null)
+  const upNext =
+    isHost && queue.items.length > 0 ? (
+      <UpNext
+        queue={queue}
+        openFile={openQueuedFile}
+        disabled={previewDisabled || isReading}
+      />
+    ) : null
   const shareContext = useMemo(
     () => ({
       p2p,
       matchesVideo: canShare,
+      openSameFile: !isHost && !isReading && !pending ? pickFile : null,
       retry: (peerId: string) => p2p.actions.shareFile(fileObject, [peerId]),
       showMessage,
     }),
-    [p2p, canShare, fileObject, showMessage],
+    [
+      p2p,
+      canShare,
+      fileObject,
+      showMessage,
+      isHost,
+      isReading,
+      pending,
+      pickFile,
+    ],
   )
   const share = useCallback(() => {
     if (!canShare || !fileObject) return
@@ -282,13 +312,16 @@ const ActiveRoom = memo(function ActiveRoom({
                 <SourcePicker
                   initialLink={picker.link}
                   revision={picker.revision}
+                  onQueue={queue.add}
                   onPick={pickFile}
                   onClose={closePicker}
                 />
               )}
             </StageFrame>
+            {!hasVideo && upNext}
             {hasVideo && !requiredVideo && (
               <VideoActions
+                upNext={upNext}
                 key={onlineKey ?? videoUrl}
                 playback={
                   videoUrl && !streamStatus
@@ -341,22 +374,38 @@ const ActiveRoom = memo(function ActiveRoom({
                 {formatFileSize(pending.file.size)}
               </p>
               <p className="my-4 text-sm leading-relaxed">
-                {pending.publish ? (
+                {pending.publication ? (
                   <>
                     {hasVideo && '换片将重置房间进度和字幕，结束当前分享。'}
                     验证后成员可见文件名、大小和校验值。视频仅在另行分享并被接受后直传。
+                    {isHost && '加入待播只在本页保留文件。'}
                   </>
                 ) : (
                   '打开本地文件将取消当前接收。文件信息仅在本机比对。'
                 )}
               </p>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   className="rounded-xl border px-4 py-2"
                   onClick={cancelSelection}
                 >
                   返回
                 </button>
+                {pending.publication && isHost && (
+                  <button
+                    className="border-line rounded-xl border px-3 py-2"
+                    onClick={() => {
+                      queue.add({
+                        kind: 'file',
+                        file: pending.file,
+                        handle: pending.handle,
+                      })
+                      cancelSelection()
+                    }}
+                  >
+                    加入待播
+                  </button>
+                )}
                 <button
                   className="bg-accent text-on-accent rounded-xl px-4 py-2"
                   onClick={pending.confirm}
@@ -379,7 +428,9 @@ const ActiveRoom = memo(function ActiveRoom({
               onCancel={() => setSharing(false)}
             />
           )}
-          <RoomPanel tab={tab} onTabChange={setTab} open={sidebarOpen} />
+          <ChatPreviewContext.Provider value={chatPreview}>
+            <RoomPanel tab={tab} onTabChange={setTab} open={sidebarOpen} />
+          </ChatPreviewContext.Provider>
         </div>
         <input
           id="hidden-file-input"
