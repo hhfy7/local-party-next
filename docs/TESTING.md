@@ -19,12 +19,13 @@
 
 日常改动先跑相关 Vitest 文件，再用 `pnpm test:quick` 检查[断线只恢复一个席位](../e2e/specs/room-session.spec.ts)、[双端跟播和暂停](../e2e/specs/lifecycle.spec.ts)、[桌面端直传字节一致](../e2e/specs/p2p.spec.ts)和[管理关房回执丢失](../e2e/specs/admin.spec.ts)。只重跑这四条可用 `pnpm test --grep @quick --workers=1`。完整验收仍执行 `pnpm verify`。
 
-[GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 在两台独立的运行机上并行验证，避免争用测试端口和干扰播放采样。两边各用一个 Playwright worker，本地 `pnpm verify` 仍按顺序执行。
+[GitHub Actions](../.github/workflows/deploy.yml) 对 `work`、`master` 和面向这两个分支的 PR 并行运行三组检查，最多使用八台运行机。每台只运行一个 Playwright worker，避免争用端口和干扰播放采样。本地 `pnpm verify` 仍按顺序执行。
 
-- `verify` 执行 lint、[部署保护检查](../e2e/smoke/deploy-guards.sh)（本地 Git 和 Docker 命令替身）、带覆盖率的单元测试、非 P2P E2E、生产构建与冒烟、容器构建与冒烟。失败时上传 `playwright-results`。
-- `p2p` 直接从源码启动测试服务，执行真实 P2P E2E。失败时上传 `playwright-results-p2p`。
+- `verify` 执行 lint、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单元测试、生产构建与冒烟、容器构建与冒烟。
+- `e2e` 把常规浏览器测试分成五片。例如 `pnpm test:no-p2p --workers=1 --shard=3/5` 只跑第三片。
+- `p2p` 把真实 WebRTC 测试分成两片。例如 `pnpm test --grep P2P --workers=1 --shard=1/2` 只跑第一片。
 
-只有两项均通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
+分片总数取自各自的矩阵大小。失败时保留同组其他分片的运行结果，按任务及分片编号上传失败现场。只有三组全部通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
 
 ## 依赖维护
 
