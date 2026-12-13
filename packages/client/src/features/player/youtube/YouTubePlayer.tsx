@@ -41,7 +41,7 @@ function Embed({
   const controller = useRef<YouTubePlayback | null>(null)
   const [status, setStatus] = useState<PlayerStatus>()
   const [error, setError] = useState('')
-  const [slow, setSlow] = useState(false)
+  const [delay, setDelay] = useState<'slow' | 'timeout'>()
   const host = useAppStore(s => s.hostId === s.currentUser?.id)
   const playing = useAppStore(s => s.media.playback?.state === 'playing')
 
@@ -83,14 +83,14 @@ function Embed({
         if (!active) return
         const element = document.createElement('div')
         container.replaceChildren(element)
-        // Large player scripts may still be downloading. Offer a retry
-        // without throwing away their progress at the first deadline.
+        // A slow iframe may still be downloading the player. Keep the room's
+        // timeout signal, but let this same iframe finish without restarting.
         timer = setTimeout(() => {
-          setSlow(true)
-          timer = setTimeout(
-            () => fail('YouTube 播放器连接超时，请检查网络'),
-            40_000,
-          )
+          setDelay('slow')
+          timer = setTimeout(() => {
+            reportFailure(sessionKey)
+            setDelay('timeout')
+          }, 40_000)
         }, 20_000)
         player = new Player(element, {
           videoId,
@@ -106,7 +106,7 @@ function Embed({
             onReady: ({ target }) => {
               if (!active || controller.current) return
               clearTimeout(timer)
-              setSlow(false)
+              setDelay(undefined)
               controller.current = new YouTubePlayback(
                 target,
                 sessionKey,
@@ -131,6 +131,17 @@ function Embed({
     return close
   }, [videoId, sessionKey, consent])
 
+  const externalLink = (
+    <a
+      className="inline-flex min-h-11 shrink-0 items-center underline"
+      href={'https://www.youtube.com/watch?v=' + videoId}
+      title="在 YouTube 打开，不与房间同步"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      单独观看
+    </a>
+  )
   if (error)
     return (
       <div className="m-auto flex flex-wrap items-center justify-center gap-3 p-4 text-center">
@@ -140,25 +151,33 @@ function Embed({
         <Button variant="primary" onClick={retry}>
           重试
         </Button>
-        <a
-          className="underline"
-          href={'https://www.youtube.com/watch?v=' + videoId}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          在 YouTube 打开
-        </a>
+        {externalLink}
       </div>
     )
   const { message, followAction } = playbackNotice(status, host, playing)
   return (
     <>
       <div ref={root} className="youtube-viewport" />
-      <div className="bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-3 px-2 py-1 text-xs">
-        <span role="status">
-          {slow ? 'YouTube 加载较慢，仍在连接' : message}
-        </span>
-        {slow && <Button onClick={retry}>重试</Button>}
+      <div className="bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-2 px-2 py-1 text-xs">
+        {delay ? (
+          <>
+            {delay === 'timeout' ? (
+              <span role="alert">播放器连接超时，仍在等待</span>
+            ) : (
+              <span role="status">加载较慢，仍在连接</span>
+            )}
+            <button
+              type="button"
+              className="text-action text-ready min-h-11 min-w-11 shrink-0 font-semibold"
+              onClick={retry}
+            >
+              重试
+            </button>
+            {externalLink}
+          </>
+        ) : (
+          <span role="status">{message}</span>
+        )}
         {!host && followAction && (
           <Button
             variant="primary"
@@ -177,7 +196,7 @@ function playbackNotice(
   host: boolean,
   playing: boolean,
 ): { message: string; followAction?: string } {
-  if (!status) return { message: '正在连接 YouTube…' }
+  if (!status) return { message: '正在加载 YouTube 播放器…' }
   if (status === 'offline') return { message: '连接中断' }
   if (status === 'waiting') return { message: '缓冲等待' }
   if (host) return { message: '房主控制 · 在播放器内播放或拖动进度' }

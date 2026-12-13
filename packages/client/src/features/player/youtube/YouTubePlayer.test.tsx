@@ -66,7 +66,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe 并可重新连接', async () => {
+it('脚本请求合并，超时后仅在主动重试时释放旧 iframe', async () => {
   delete window.YT
   const { socket } = mount(true, true)
   const script = document.head.querySelector(
@@ -102,7 +102,7 @@ it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe �
     vi.advanceTimersByTime(60_000)
   })
   expect(screen.getByRole('alert')).toHaveTextContent('播放器连接超时')
-  expect(frame(0).destroy).toHaveBeenCalledOnce()
+  expect(frame(0).destroy).not.toHaveBeenCalled()
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
   })
@@ -110,6 +110,38 @@ it('脚本请求合并，加载失败后重试，未就绪超时释放 iframe �
   expect(screen.getByRole('status')).toHaveTextContent('房主控制')
   expect(frame(1).cueVideoById).toHaveBeenCalledWith(id, 5)
   expect(frame(0).destroy).toHaveBeenCalledOnce()
+})
+
+it('播放器脚本超过一分钟才加载完时，原播放器仍可就绪和开播', async () => {
+  const { socket } = mount(true)
+  await act(async () => {
+    await Promise.resolve()
+    vi.advanceTimersByTime(95_000)
+  })
+  const player = frame(0)
+  expect(screen.getByRole('alert')).toHaveTextContent('仍在等待')
+  expect(screen.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://www.youtube.com/watch?v=' + id,
+  )
+  expect(player.destroy).not.toHaveBeenCalled()
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: null,
+  })
+  act(() => player.ready())
+  expect(screen.getByRole('status')).toHaveTextContent('房主控制')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByRole('link')).toBeNull()
+  await act(async () => {
+    player.state = 1
+    player.options.events.onStateChange()
+  })
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: 100,
+  })
+  expect(frames).toHaveLength(1)
 })
 
 it('慢连接可以主动重试，等待时仍能就绪，旧计时器不打断新播放器', async () => {

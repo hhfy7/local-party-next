@@ -265,7 +265,7 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 
 ## 分享链接和外部封面
 
-哔哩哔哩短链需要服务端能向 `bili2233.cn` 和 `b23.tv` 发送 HTTPS HEAD，并读取返回的 Location。无需开放任意跳转目标。若出口不允许 HEAD，可粘贴 BV 详情页。房主预览和已允许聊天封面的浏览器需要直接访问 `i` 加数字的 `hdslb.com` 子域或 `i.ytimg.com`。图片加载失败不影响选片。
+哔哩哔哩短链需要服务端能向 `bili2233.cn` 和 `b23.tv` 发送 HTTPS HEAD，并读取返回的 Location。无需开放任意跳转目标。若出口不允许 HEAD，可粘贴 BV 详情页。房主预览和未关闭聊天封面的浏览器需要直接访问 `i` 加数字的 `hdslb.com` 子域或 `i.ytimg.com`。图片加载失败不影响选片。
 
 ## YouTube 点播
 

@@ -28,6 +28,12 @@ async function offline(page: Page) {
         .toBe('127.0.0.1')
     },
   )
+  await page.route('https://{i0.hdslb.com,i.ytimg.com}/**', route =>
+    route.fulfill({
+      path: 'packages/client/src/assets/stills/afterglow.webp',
+      contentType: 'image/webp',
+    }),
+  )
 }
 
 async function peerPage(
@@ -41,12 +47,6 @@ async function peerPage(
 
 test.beforeEach(async ({ page }) => {
   await offline(page)
-  await page.route('https://{i0.hdslb.com,i.ytimg.com}/**', route =>
-    route.fulfill({
-      path: 'packages/client/src/assets/stills/afterglow.webp',
-      contentType: 'image/webp',
-    }),
-  )
 })
 
 test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次粘贴或取消', async ({
@@ -1055,6 +1055,42 @@ test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交
   }
 })
 
+test('YouTube 慢加载保留原播放器，短屏仍能重试或单独观看', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 568, height: 320 })
+  await new RoomHelper(page).createRoom('房主用户')
+  const main = await youtube(page)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  await page.route('**/youtube-fixture.mp4', async route => {
+    await gate
+    await serveRange(route)
+  })
+  await recommend(page, ytLink)
+  await cards(page).getByRole('button', { name: '放入房间' }).click()
+  await expect(main).toBeAttached()
+  try {
+    await page.clock.fastForward(21_000)
+    const stage = page.locator('.youtube-stage')
+    await expect(stage.getByRole('status')).toContainText('仍在连接')
+    await page.clock.fastForward(41_000)
+    await expect(stage.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(stage.getByRole('button', { name: '重试' })).toBeInViewport({
+      ratio: 1,
+    })
+    await expect(stage.getByRole('link', { name: '单独观看' })).toBeInViewport({
+      ratio: 1,
+    })
+    await expect(main).toBeAttached()
+  } finally {
+    release()
+  }
+  await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入播放器', async ({
   page,
 }) => {
@@ -1669,7 +1705,12 @@ test('三条分享在两端原位展示，同一影片长短链只排一次，�
       cards(guest).getByRole('button', { name: /放入房间|待播|选集/ }),
     ).toHaveCount(0)
     await expect(page.locator('video,iframe')).toHaveCount(0)
-    await expect(cards(page).locator('img')).toHaveCount(0)
+    for (const reader of [page, guest]) {
+      await expect(cards(reader).last().locator('img')).toHaveAttribute(
+        'src',
+        'https://i.ytimg.com/vi/m1TNr-eqEyY/mqdefault.jpg',
+      )
+    }
     const draft = page.getByRole('textbox', { name: '聊天消息' })
     await draft.fill('还在考虑')
     for (const { text, title } of shares) {
@@ -1893,9 +1934,7 @@ test('私有候选不受推荐影响，换片仅在原卡确认成功后生效',
   }
 })
 
-test('仅发文字不出卡，封面首次允许后只加载可视图片，坏图不影响推荐', async ({
-  page,
-}) => {
+test('仅发文字不查封面，可见推荐自动加载，坏图不影响推荐', async ({ page }) => {
   const images: string[] = []
   await page.route('https://i0.hdslb.com/**', route => {
     expect(route.request().headers().referer).toBeUndefined()
@@ -1909,10 +1948,9 @@ test('仅发文字不出卡，封面首次允许后只加载可视图片，坏�
   await input.press('Enter')
   await expect(page.getByRole('log')).toContainText(shares[0].text)
   await expect(cards(page)).toHaveCount(0)
+  expect(images).toHaveLength(0)
   await recommend(page, shares[0].text)
   await expect(cards(page)).toContainText('19:43')
-  expect(images).toHaveLength(0)
-  await cards(page).getByRole('button', { name: '显示封面' }).click()
   await expect.poll(() => images.length).toBe(1)
   await expect(cards(page).locator('img')).toHaveCount(0)
   await expect(cards(page)).toContainText('19:43')
@@ -1926,6 +1964,44 @@ test('仅发文字不出卡，封面首次允许后只加载可视图片，坏�
     cards(page).getByRole('button', { name: '显示封面' }),
   ).toHaveCount(2)
   await expect(cards(page)).toHaveCount(2)
+})
+
+test('隐藏聊天不加载封面，本机关闭后刷新保留，可重新开启', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser)
+  try {
+    await new RoomHelper(guest).joinRoom(url, '成员')
+    const images: string[] = []
+    page.on('request', request => {
+      if (request.url().startsWith('https://i.ytimg.com/'))
+        images.push(request.url())
+    })
+    await page.getByRole('button', { name: /^成员 ·/ }).click()
+    await recommend(guest, shares[2].text)
+    await expect(page.locator('.recommendation')).toContainText(shares[2].title)
+    await expect(cards(guest).locator('img')).toBeVisible()
+    expect(images).toHaveLength(0)
+    await page.getByRole('button', { name: /^聊天/ }).click()
+    const cover = cards(page).locator('img')
+    await expect(cover).toBeVisible()
+    expect(images).toHaveLength(1)
+    await cards(page).getByRole('button', { name: '关闭聊天外部封面' }).click()
+    await page.reload()
+    const show = cards(page).getByRole('button', { name: '显示封面' })
+    await expect(show).toBeVisible()
+    await expect(cover).toHaveCount(0)
+    expect(images).toHaveLength(1)
+    await show.click()
+    await expect(cover).toBeVisible()
+    await page.reload()
+    await expect(cover).toBeVisible()
+  } finally {
+    await guest.close()
+  }
 })
 
 test('推荐与私下选片切换横竖屏，保留草稿和候选，触控入口不溢出', async ({
