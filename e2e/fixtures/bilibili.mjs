@@ -9,6 +9,21 @@ globalThis.fetch = async (input, init) => {
   if (url.hostname !== 'api.bilibili.com')
     throw new Error('Unexpected external request in the offline test server')
   const bv = url.searchParams.get('bvid')
+  if (url.pathname === '/x/web-interface/view' && bv === 'BV1LPcourse1')
+    return Response.json({
+      code: 0,
+      data: {
+        bvid: bv,
+        aid: 400,
+        title: '编程入门课程',
+        pages: Array.from({ length: 164 }, (_, i) => ({
+          page: i + 1,
+          cid: 400 + i + 1,
+          duration: 30,
+          part: i === 106 ? '如何理解变量和函数' : '编程练习 ' + (i + 1),
+        })),
+      },
+    })
   if (
     url.pathname === '/x/web-interface/view' &&
     bv?.startsWith('BV1LPdemo00')

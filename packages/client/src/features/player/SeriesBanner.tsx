@@ -95,11 +95,14 @@ export function SeriesBanner({
   const advance = useEffectEvent(() => command('advance'))
   useEffect(() => {
     if (!ended || !host || !nextTitle || !connected) return
-    // Do not pull the host out of another selection or authorization dialog.
+    // Preserve other selections and authorization dialogs. Playback controls
+    // belong to the current run and should not interrupt an episode change.
     const timer = setTimeout(() => {
       if (
         document.hidden ||
-        document.querySelector('.source-picker,dialog[open],:popover-open')
+        document.querySelector(
+          '.source-picker,dialog[open],:popover-open:not(.rate-popup)',
+        )
       ) {
         setError('')
         setDeferred(true)

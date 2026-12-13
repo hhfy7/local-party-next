@@ -1,3 +1,4 @@
+import { ChoiceMenu } from '@/components/ui/Choices'
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import toast from 'react-hot-toast'
@@ -191,6 +192,7 @@ function CloseDialog({
   refresh: () => void
 }) {
   const [operation] = useState(createRandomId)
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [uncertain, setUncertain] = useState(false)
@@ -216,9 +218,8 @@ function CloseDialog({
       <form
         onSubmit={async event => {
           event.preventDefault()
-          if (busy || disabled || uncertain) return
+          if (busy || disabled || uncertain || !reason) return
           setBusy(true)
-          const reason = new FormData(event.currentTarget).get('reason')
           try {
             const response = await request<CloseRecord>('close', {
               sessionId: room.sessionId,
@@ -250,24 +251,17 @@ function CloseDialog({
           }
         }}
       >
-        <label className="my-4 block text-sm">
+        <div className="my-4 grid gap-1 text-sm">
           关房原因
-          <select
-            required
-            className="cinema-field mt-1"
-            name="reason"
-            defaultValue=""
-          >
-            <option value="" disabled>
-              请选择原因
-            </option>
-            {closeReasons.map(r => (
-              <option key={r} value={r}>
-                {labels[r]}
-              </option>
-            ))}
-          </select>
-        </label>
+          <ChoiceMenu
+            label="关房原因"
+            placeholder="请选择原因"
+            disabled={busy || disabled || uncertain}
+            value={reason}
+            options={closeReasons.map(r => ({ value: r, label: labels[r] }))}
+            onChange={setReason}
+          />
+        </div>
         {(error || disabled) && (
           <p role="alert" className="text-danger mb-3 text-sm">
             {error || '当前状态已变化，请关闭弹窗后重新确认。'}
@@ -284,7 +278,7 @@ function CloseDialog({
           ) : (
             <Button
               className="adm-danger"
-              disabled={disabled || busy}
+              disabled={disabled || busy || !reason}
               type="submit"
             >
               {busy ? '正在关闭…' : '确认关闭'}

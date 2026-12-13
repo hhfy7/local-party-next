@@ -58,6 +58,36 @@ test('管理接口独立鉴权，退出即失效，管理页无观影连接', as
   ).toBe(401)
 })
 
+test('管理页窄屏筛选可取消，影片来源立即生效，历史异常按查询提交和重置', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 730 })
+  await loginAdmin(page)
+  const source = page.getByRole('button', { name: '影片来源' })
+  await source.click()
+  await page.keyboard.press('End')
+  await expect(page.getByRole('option', { name: '候场' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(source).toBeFocused()
+  await expect(source).toHaveText('全部来源')
+  await source.click()
+  await page.getByRole('option', { name: '哔哩哔哩' }).click()
+  await expect(source).toHaveText('哔哩哔哩')
+  await page.getByRole('button', { name: '房间记录' }).click()
+  const type = page.getByRole('button', { name: '异常类型' })
+  await type.click()
+  await page.getByRole('option', { name: '片源请求失败' }).click()
+  await expect(type).toHaveText('片源请求失败')
+  await expect(page).not.toHaveURL(/problem=/)
+  await page.getByRole('button', { name: '查询' }).click()
+  await expect(page).toHaveURL(/problem=sourceFailed/)
+  await page.reload()
+  await expect(type).toHaveText('片源请求失败')
+  await page.getByRole('button', { name: '重置' }).click()
+  await expect(type).toHaveText('全部异常类型')
+  await expect(page).not.toHaveURL(/problem=/)
+})
+
 test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次可恢复，历史只含代号', async ({
   page,
   browser,
@@ -103,7 +133,13 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     })
     await page.getByText('强制关房', { exact: true }).click()
     await expect(page.getByRole('dialog')).toContainText('2 人在线')
-    await page.getByLabel('关房原因').selectOption('support')
+    await expect(page.getByRole('button', { name: '确认关闭' })).toBeDisabled()
+    await page.getByRole('button', { name: '关房原因' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '关房原因' })).toBeFocused()
+    await expect(page.getByRole('button', { name: '确认关闭' })).toBeDisabled()
+    await page.getByRole('button', { name: '关房原因' }).click()
+    await page.getByRole('option', { name: '应成员请求', exact: true }).click()
     await page.getByRole('button', { name: '确认关闭' }).click()
     await expect(detail).toContainText('关房操作')
     for (const peer of [host, guest]) {
@@ -250,7 +286,8 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
     expect(liveRefs.size).toBe(3)
     await page.getByRole('button', { name: '强制关房' }).click()
     await expect(page.getByRole('dialog')).toContainText('3 笔分享将停止')
-    await page.getByLabel('关房原因').selectOption('maintenance')
+    await page.getByRole('button', { name: '关房原因' }).click()
+    await page.getByRole('option', { name: '房间故障', exact: true }).click()
     await page.getByRole('button', { name: '确认关闭' }).click()
     await expect(page.getByRole('article')).toContainText('关房操作')
     expect(new Set(await shareRefs.allInnerTexts())).toEqual(liveRefs)

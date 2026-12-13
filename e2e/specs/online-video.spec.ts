@@ -1051,10 +1051,12 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
       v.playbackRate = 1.5
     })
     await loginAdmin(admin)
-    await admin.getByLabel('影片来源').selectOption('file')
+    await admin.getByRole('button', { name: '影片来源' }).click()
+    await admin.getByRole('option', { name: '本地文件', exact: true }).click()
     const row = admin.getByRole('complementary').getByText(new RegExp(roomId))
     await expect(row).toHaveCount(0)
-    await admin.getByLabel('影片来源').selectOption('bilibili')
+    await admin.getByRole('button', { name: '影片来源' }).click()
+    await admin.getByRole('option', { name: '哔哩哔哩', exact: true }).click()
     await row.click()
     await expect(detail).toContainText('哔哩哔哩 · P2')
     await expect(detail).toContainText('1/2 就绪')
@@ -1092,7 +1094,8 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
       /第一集|第二集|分离音轨|放映室测试短片|coverUrl|hdslb|bilivideo|BV1PnnK61E6r/,
     )
     await detail.getByText('强制关房', { exact: true }).click()
-    await admin.getByLabel('关房原因').selectOption('support')
+    await admin.getByRole('button', { name: '关房原因' }).click()
+    await admin.getByRole('option', { name: '应成员请求', exact: true }).click()
     await admin.getByRole('button', { name: '确认关闭' }).click()
     await expect(detail).toContainText('选片 1 次 · 哔哩哔哩')
     await expect(detail).toContainText('在线加载失败 1 次')
@@ -1128,6 +1131,61 @@ async function finishEpisode(page: Page) {
   })
 }
 
+test('长分 P 在电脑卡内和手机底部选集，筛选、键盘确认和取消只改预览', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await new RoomHelper(page).createRoom('房主用户')
+  await serveVideo(page)
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page
+    .getByLabel('视频链接')
+    .fill('https://www.bilibili.com/video/BV1LPcourse1/?p=107')
+  const pick = page.getByRole('button', { name: '选择分 P' })
+  const selected = page.getByRole('option', { selected: true })
+  const search = page.getByRole('searchbox', { name: '筛选分 P' })
+  const sheet = page.getByRole('dialog', { name: '选择分 P' })
+  await expect(pick).toContainText('P107')
+  await pick.press('ArrowDown')
+  await expect(sheet).toHaveCount(0)
+  await expect(selected).toBeFocused()
+  await expect(selected).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: '放入房间' })).toBeInViewport({
+    ratio: 1,
+  })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(pick).toContainText('P108')
+  await expect(pick).toBeFocused()
+  await pick.click()
+  await search.fill('不存在的标题')
+  await expect(page.getByText('没有找到匹配的分集')).toBeVisible()
+  await page.getByRole('button', { name: '清空筛选' }).click()
+  await expect(search).toBeFocused()
+  await search.fill('变量')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(sheet).toBeVisible()
+  await expect(search).toHaveValue('变量')
+  await search.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(selected).toBeInViewport({ ratio: 1 })
+  await search.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await expect(pick).toContainText('P108')
+  await pick.click()
+  await expect(selected).toBeFocused()
+  await expect(selected).toBeInViewport({ ratio: 1 })
+  await search.fill('P107')
+  await search.press('Enter')
+  await expect(pick).toContainText('如何理解变量和函数')
+  await expect(page.locator('video')).toHaveCount(0)
+  await page.getByRole('button', { name: '从P107连播' }).click()
+  await expect(page.locator('video')).toHaveAttribute('src', /\.com\/507\//)
+  await finishEpisode(page)
+  await expect(page.locator('video')).toHaveAttribute('src', /\.com\/508\//)
+})
+
 test('合集连播从第一集到末集，平板全屏、倍速和手机暂停意愿跨集保留', async ({
   page,
   browser,
@@ -1147,24 +1205,51 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await input.fill(seriesLink.replace('002', '009'))
     await expect(page.getByRole('heading', { name: '序章' })).toBeVisible()
     await expect(page.getByRole('button', { name: /连播/ })).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: /选择合集分集|选择分 P/ }),
+    ).toHaveCount(0)
     await page.getByText('更换链接').click()
     await input.fill(seriesLink)
-    const list = page.getByLabel('选择合集分集')
-    await expect(list).toHaveValue('1')
-    await list.selectOption('2')
+    const list = page.getByRole('button', { name: '选择合集分集' })
+    await expect(list).toContainText('第 2 集')
+    await list.click()
+    await expect(
+      page.getByRole('dialog', { name: '选择合集分集' }),
+    ).toBeVisible()
+    await expect(page.getByRole('option', { selected: true })).toContainText(
+      '山间的来信',
+    )
+    await expect(page.getByRole('searchbox')).toHaveCount(0)
+    await page.getByRole('button', { name: '筛选', exact: true }).click()
+    await page.getByRole('searchbox', { name: '筛选分集' }).fill('第 3 集')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await page.getByRole('option', { name: /归途/ }).click()
+    await expect(page.getByRole('button', { name: '放入房间' })).toBeInViewport(
+      { ratio: 1 },
+    )
     await expect(page.getByRole('heading', { name: '归途' })).toBeVisible()
     await expect(
       page.getByRole('button', { name: /从第 .* 集连播/ }),
     ).toHaveCount(0)
     await expect(guest.locator('video')).toHaveCount(0)
-    await list.selectOption('1')
+    await list.click()
+    await page.getByRole('option', { name: /山间的来信/ }).click()
     await page.getByRole('button', { name: '从头连播' }).click()
     const h = page.locator('video'),
       g = guest.locator('video')
     await expect(h).toHaveAttribute('src', /\.com\/201\//)
     await expect(g).toHaveJSProperty('paused', false)
-    await page.getByLabel('播放速度').selectOption('1.25')
+    await page.getByRole('button', { name: '播放速度' }).click()
+    await page.getByRole('option', { name: '1.25×', exact: true }).click()
     await page.getByRole('button', { name: '全屏', exact: true }).click()
+    const speed = page.getByRole('button', { name: '播放速度' })
+    await speed.press('ArrowUp')
+    await expect(page.getByRole('option', { selected: true })).toHaveText(
+      '1.25×',
+    )
+    await page.keyboard.press('Escape')
+    await expect(speed).toBeFocused()
+    await expect(page.getByRole('listbox')).toHaveCount(0)
     await guest.locator('.player-picture').tap()
     await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
     await g.evaluate((v: HTMLVideoElement) => {
@@ -1180,9 +1265,13 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
     await guest.locator('.player-picture').tap()
     await expect(g).toHaveJSProperty('paused', false)
+    // Inspecting the current speed at the boundary must not suspend the run.
+    await speed.press('ArrowDown')
+    await expect(page.getByRole('listbox', { name: '播放速度' })).toBeVisible()
     await finishEpisode(page)
     await expect(g).toHaveAttribute('src', /\.com\/203\//)
     await expect(g).toHaveJSProperty('paused', false)
+    await expect(h).toHaveJSProperty('playbackRate', 1.25)
     await finishEpisode(page)
     await expect(page.getByText('最后一集已播完')).toBeVisible()
     await expect(h).toHaveJSProperty('ended', true)

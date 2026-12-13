@@ -249,6 +249,68 @@ it('识别失败重试，过期候选不能继续提交，手动重识别确认�
   expect(close).toHaveBeenCalledOnce()
 })
 
+it('合集和分 P 共存时分别预览，中文输入法确认不会误选或开播', async () => {
+  const parts = ['中字', '英语', '原声', '讲解'].map((title, i) => ({
+    id: 'p' + (i + 1),
+    label: 'P' + (i + 1) + ' · ' + title,
+    durationSeconds: 10,
+  }))
+  emitWithAck
+    .mockResolvedValueOnce({
+      success: true,
+      candidate: {
+        ...candidate.candidate,
+        partLabel: '分 P',
+        parts,
+        collection: {
+          title: '编程故事',
+          index: 0,
+          episodes: ['预览影片', '2025 年回顾'].map(title => ({
+            title,
+            part: parts[0],
+          })),
+        },
+      },
+    })
+    .mockResolvedValueOnce({ success: true })
+  render(
+    <SourcePicker
+      revision={1}
+      initialLink={link}
+      onPick={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  )
+  await settle()
+  const open = (name: string) =>
+    fireEvent.click(screen.getByRole('button', { name }))
+  open('选择分 P')
+  fireEvent.click(screen.getByRole('option', { name: /原声/ }))
+  open('选择合集分集')
+  open('筛选')
+  const input = screen.getByRole('searchbox')
+  fireEvent.change(input, { target: { value: '2025' } })
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(screen.getByRole('option')).toHaveTextContent('2025 年回顾')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(screen.queryByRole('button', { name: '选择分 P' })).toBeNull()
+  open('选择合集分集')
+  fireEvent.click(screen.getByRole('option', { name: /预览影片/ }))
+  expect(screen.getByRole('button', { name: '选择分 P' })).toHaveTextContent(
+    'P3 · 原声',
+  )
+  expect(emitWithAck).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    open('放入房间')
+  })
+  expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+    revision: 1,
+    candidateId: 'review',
+    partId: 'p3',
+    episodeIndex: 0,
+  })
+})
+
 it('候选与本地文件入口分开，编辑链接不再提交旧候选，Escape 关闭后返回原按钮', async () => {
   emitWithAck.mockResolvedValueOnce(candidate)
   render(<HostPicker />)

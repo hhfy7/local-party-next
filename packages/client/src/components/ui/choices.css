@@ -1,0 +1,108 @@
+.choice-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  background: var(--page);
+}
+.choice-trigger > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.choice-trigger svg,
+.choice-list svg {
+  flex: none;
+  height: 17px;
+  width: 17px;
+}
+.choice-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.choice-trigger[aria-expanded='true'] svg,
+.player-rate[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.choice-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--body);
+  background: var(--panel);
+  box-shadow: 0 6px 22px #10211926;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.choice-popup:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.choice-list {
+  position: relative;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  max-height: 336px;
+  min-height: 0;
+}
+.choice-list > button {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: left;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.choice-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.choice-index {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.choice-list > button[aria-selected='false'] svg {
+  visibility: hidden;
+}
+.choice-list > button[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.choice-list [aria-selected='true'] .choice-index {
+  color: inherit;
+}
+.choice-list > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.choice-list > button:active {
+  background: var(--raised);
+}
+@media (hover: hover) {
+  .choice-list [aria-selected='false']:hover {
+    background: var(--raised);
+  }
+  .choice-trigger:not(:disabled):hover {
+    border-color: var(--accent);
+  }
+}
+@media (pointer: coarse), (max-width: 599px) {
+  .choice-list > button {
+    min-height: 46px;
+  }
+}

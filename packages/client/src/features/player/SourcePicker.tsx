@@ -8,6 +8,7 @@ import {
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
+import { EpisodePicker } from './EpisodePicker'
 import { SourceChoices } from './SourceChoices'
 import { useVideoPaste } from './useSourcePicker'
 import { identifyVideo, selectVideo } from './onlineSelection'
@@ -41,51 +42,6 @@ function Cover({ src }: { src: string | undefined }) {
   )
 }
 
-function PartPicker({
-  candidate,
-  value,
-  disabled,
-  onChange,
-}: {
-  candidate: VideoCandidate
-  value: string
-  disabled: boolean
-  onChange: (id: string) => void
-}) {
-  const { parts, partLabel } = candidate
-  if (parts.length <= 1) return null
-  const label = '选择' + partLabel
-  return parts.length <= 3 && parts.every(p => p.label.length <= 14) ? (
-    <div className="source-parts" role="group" aria-label={label}>
-      {parts.map(p => (
-        <button
-          type="button"
-          key={p.id}
-          aria-pressed={p.id === value}
-          disabled={disabled}
-          onClick={() => onChange(p.id)}
-        >
-          {p.label}
-        </button>
-      ))}
-    </div>
-  ) : (
-    <select
-      className={fieldClass}
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={e => onChange(e.target.value)}
-    >
-      {parts.map(p => (
-        <option key={p.id} value={p.id}>
-          {p.label}
-        </option>
-      ))}
-    </select>
-  )
-}
-
 export function SourcePicker({
   initialLink,
   revision,
@@ -104,6 +60,7 @@ export function SourcePicker({
     link: string
   }>()
   const candidate = preview?.candidate
+  const [expanded, setExpanded] = useState<'collection' | 'parts'>()
   const [episodeIndex, setEpisodeIndex] = useState<number>()
   const [partId, setPartId] = useState('')
   const [error, setError] = useState('')
@@ -130,6 +87,14 @@ export function SourcePicker({
   const multiple = candidate?.provider.id === 'bilibili' && count > 1
   const number = (n: number) =>
     collection ? '第 ' + (n + 1) + ' 集' : 'P' + (n + 1)
+  const shortParts =
+    candidate &&
+    candidate.parts.length <= 3 &&
+    candidate.parts.every(p => p.label.length <= 14)
+  const choosePart = (id: string) => {
+    setPartId(id)
+    setError('')
+  }
   const choosing = input === undefined
   useVideoPaste(!confirming, edit)
 
@@ -139,6 +104,7 @@ export function SourcePicker({
   if (candidateRevision !== revision) {
     setCandidateRevision(revision)
     setPreview(undefined)
+    setExpanded(undefined)
     setChecking(false)
     setAction(null)
     setError('')
@@ -172,12 +138,14 @@ export function SourcePicker({
         !document.querySelector('dialog[open],:popover-open') &&
         !document.fullscreenElement &&
         !confirming
-      )
-        onClose()
+      ) {
+        if (expanded) setExpanded(undefined)
+        else onClose()
+      }
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
-  }, [confirming, onClose])
+  }, [confirming, expanded, onClose])
   useEffect(() => {
     if (!query || !connected || !socket) return
     let current = true
@@ -221,12 +189,14 @@ export function SourcePicker({
     setError('')
     setChecking(false)
     setPreview(undefined)
+    setExpanded(undefined)
     setQuery(auto && value.trim() ? { text: value } : null)
   }
   async function confirm(mode: WatchMode) {
     if (!socket?.connected || !candidate || !part || confirming) return
     const current = () =>
       panel.current && useAppStore.getState().media.revision === revision
+    setExpanded(undefined)
     setAction(mode)
     setError('')
     try {
@@ -312,39 +282,62 @@ export function SourcePicker({
             </div>
           </div>
           {collection && (
-            <label className="source-collection">
-              <span>
-                {collection.title} · 共 {count} 集
-              </span>
-              <select
-                className={fieldClass}
-                aria-label="选择合集分集"
+            <>
+              <span className="source-collection">{collection.title}</span>
+              <EpisodePicker
+                label="选择合集分集"
                 disabled={confirming}
-                value={index}
-                onChange={event => {
-                  setEpisodeIndex(Number(event.target.value))
+                expanded={expanded === 'collection'}
+                onExpand={open => setExpanded(open ? 'collection' : undefined)}
+                value={String(index)}
+                options={collection.episodes.map((item, i) => ({
+                  value: String(i),
+                  number: number(i),
+                  label: item.title,
+                }))}
+                onChange={id => {
+                  setEpisodeIndex(Number(id))
                   setError('')
                 }}
+              />
+            </>
+          )}
+          {!episode &&
+            candidate.parts.length > 1 &&
+            (shortParts ? (
+              <div
+                className="source-parts"
+                role="group"
+                aria-label={'选择' + candidate.partLabel}
               >
-                {collection.episodes.map((item, i) => (
-                  <option key={i} value={i}>
-                    {number(i)} · {item.title}
-                  </option>
+                {candidate.parts.map(p => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    aria-pressed={p.id === partId}
+                    disabled={confirming}
+                    onClick={() => choosePart(p.id)}
+                  >
+                    {p.label}
+                  </button>
                 ))}
-              </select>
-            </label>
-          )}
-          {!episode && (
-            <PartPicker
-              candidate={candidate}
-              value={partId}
-              disabled={confirming}
-              onChange={id => {
-                setPartId(id)
-                setError('')
-              }}
-            />
-          )}
+              </div>
+            ) : (
+              <EpisodePicker
+                parts
+                label={'选择' + candidate.partLabel}
+                disabled={confirming}
+                expanded={expanded === 'parts'}
+                onExpand={open => setExpanded(open ? 'parts' : undefined)}
+                value={partId}
+                options={candidate.parts.map(p => ({
+                  value: p.id,
+                  number: p.id.toUpperCase(),
+                  label: p.label.replace(/^P\d+ · /, ''),
+                }))}
+                onChange={choosePart}
+              />
+            ))}
           {multiple && (
             <>
               {replacing && (

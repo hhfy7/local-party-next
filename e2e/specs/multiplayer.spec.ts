@@ -179,7 +179,8 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
     await guest.page
       .getByRole('region', { name: '视频播放器' })
       .press('ArrowRight')
-    await host.page.getByLabel('播放速度').selectOption('1.25')
+    await host.page.getByRole('button', { name: '播放速度' }).click()
+    await host.page.getByRole('option', { name: '1.25×', exact: true }).click()
     await expect(gv).toHaveJSProperty('playbackRate', 1.25)
     await expect(gv).toHaveJSProperty('paused', true)
     await expect(gv).toHaveJSProperty('currentTime', held)

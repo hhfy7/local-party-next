@@ -34,7 +34,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect
       .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
       .toBeCloseTo(7, 1)
-    await page.getByRole('combobox', { name: '播放速度' }).selectOption('1.75')
+    await page.getByRole('button', { name: '播放速度' }).click()
+    await page.getByRole('option', { name: '1.75×', exact: true }).click()
     await expect(video).toHaveJSProperty('playbackRate', 1.75)
     const draft = page.getByRole('textbox', { name: '聊天消息' })
     await draft.fill('不会丢失的草稿')

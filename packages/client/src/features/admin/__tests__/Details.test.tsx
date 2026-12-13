@@ -59,9 +59,8 @@ function openConfirmation() {
   )
   const { rerender } = render(view(room))
   fireEvent.click(screen.getByRole('button', { name: '强制关房' }))
-  fireEvent.change(screen.getByLabelText('关房原因'), {
-    target: { value: 'support' },
-  })
+  fireEvent.click(screen.getByRole('button', { name: '关房原因' }))
+  fireEvent.click(screen.getByRole('option', { name: '应成员请求' }))
   const confirm = screen.getByRole('button', { name: '确认关闭' })
   return {
     fetch,

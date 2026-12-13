@@ -451,9 +451,9 @@
   border-top: 1px solid var(--line);
   margin-top: 8px;
 }
-.adm-source-filter select {
+.adm-source-filter .choice-trigger {
   width: auto;
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 12px;
   font-size: 14px;
 }

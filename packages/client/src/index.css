@@ -1026,8 +1026,7 @@ button:not(:disabled) {
   font-weight: 650;
   font-size: 16px;
 }
-.source-picker input,
-.source-picker select {
+.source-picker input {
   background: var(--page);
 }
 .source-result {
@@ -1104,17 +1103,10 @@ button:not(:disabled) {
   flex-basis: 100%;
 }
 .source-collection {
-  display: grid;
-  gap: 6px;
   font-size: 13px;
+  margin-bottom: -6px;
   color: var(--muted);
   overflow-wrap: anywhere;
-}
-.source-picker select {
-  min-width: 0;
-  width: 100%;
-  text-overflow: ellipsis;
-  color: var(--body);
 }
 .source-run {
   display: flex;

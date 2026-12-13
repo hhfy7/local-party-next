@@ -336,9 +336,8 @@ it('双击两侧只跳转，单击延后切换播放，音量、静音和倍速�
   })
   expect(video.volume).toBe(0.5)
   expect(video.muted).toBe(false)
-  fireEvent.change(screen.getByLabelText('播放速度'), {
-    target: { value: '1.5' },
-  })
+  fireEvent.click(screen.getByRole('button', { name: '播放速度' }))
+  fireEvent.click(screen.getByRole('option', { name: '1.5×' }))
   expect(video.playbackRate).toBe(1.5)
 })
 

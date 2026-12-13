@@ -1,0 +1,167 @@
+.episode-trigger[hidden] {
+  display: none;
+}
+.episode-trigger strong {
+  color: var(--accent);
+  font-size: 14px;
+}
+.episode-trigger span {
+  flex: 1;
+  font-size: 14px;
+}
+.source-picker:has(.source-result > .episode-panel),
+.source-result:has(> .episode-panel) {
+  display: flex;
+  flex-direction: column;
+}
+.source-result:has(> .episode-panel) {
+  min-height: 0;
+  gap: 12px;
+}
+.source-result:has(> .episode-panel) > :not(.episode-panel) {
+  flex: none;
+}
+.source-result:has(> .episode-panel) .source-collection {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-height: 800px) {
+  .source-picker:has(.source-result > .episode-panel) {
+    --inset: 16px;
+  }
+  .source-result:has(> .episode-panel) .source-summary h3 {
+    -webkit-line-clamp: 1;
+  }
+}
+.episode-panel {
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--body);
+  padding: 3px 5px 6px;
+  display: flex;
+  flex-direction: column;
+  min-height: 170px;
+}
+.episode-panel .choice-list {
+  max-height: min(34dvh, 300px);
+}
+.episode-panel .choice-list > button {
+  font-size: 13px;
+}
+.episode-panel .choice-index {
+  min-width: 3.5em;
+}
+.episode-head,
+.episode-head button,
+.episode-search,
+.episode-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.episode-head {
+  padding-left: 9px;
+}
+.episode-head strong {
+  font-size: 14px;
+}
+.episode-head span,
+.episode-empty {
+  font-size: 13px;
+  color: var(--muted);
+}
+.episode-head span {
+  margin-right: auto;
+}
+.episode-head button,
+.episode-empty button {
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  gap: 4px;
+}
+.episode-head button svg,
+.episode-search svg {
+  width: 17px;
+  flex: none;
+}
+.source-result > .episode-panel .episode-head button:last-child svg {
+  transform: rotate(180deg);
+}
+.episode-search {
+  padding: 0 10px;
+  margin: 0 4px 6px;
+  border: 1px solid var(--line);
+  background: var(--page);
+  border-radius: 9px;
+  color: var(--muted);
+}
+.episode-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.episode-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  color: var(--body);
+  font-size: 16px;
+  outline: none;
+}
+.episode-empty {
+  justify-content: center;
+  flex: 1;
+}
+.episode-sheet {
+  position: fixed;
+  inset: auto 0 calc(100dvh - var(--usable-viewport-height, 100dvh));
+  margin: 0 auto;
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: none;
+  border-radius: 20px 20px 0 0;
+  border: none;
+  padding: 0;
+  background: var(--panel);
+}
+.episode-sheet::backdrop {
+  background: #09150e66;
+}
+.episode-sheet .episode-panel {
+  padding: 10px max(10px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  border: none;
+  max-height: min(78dvh, var(--usable-viewport-height, 100dvh) - 16px);
+  min-height: 0;
+}
+.episode-sheet .episode-panel::before {
+  content: '';
+  flex: none;
+  background: var(--line);
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  margin: 0 auto 5px;
+}
+.episode-sheet .episode-head button,
+.episode-sheet .episode-search input {
+  min-height: 44px;
+  min-width: 44px;
+}
+.episode-sheet .choice-list {
+  max-height: 54dvh;
+  padding-block: 4px;
+}
+.episode-sheet .choice-list > button {
+  min-height: 48px;
+  font-size: 14px;
+}
+.episode-sheet .episode-empty {
+  min-height: 64px;
+}

@@ -69,14 +69,14 @@
   background: #090b0a;
 }
 .cinema-player[data-idle='true']:has(.player-captions[aria-pressed='true'])
-  .player-controls:not(:has(:focus-visible)):not(:has(:active)) {
+  .player-controls:not(:has(:focus-visible, :active, .rate-popup)) {
   position: absolute;
 }
 .cinema-player[data-idle='true'] .player-picture {
   cursor: none;
 }
 .cinema-player[data-idle='true']
-  .player-controls:not(:has(:focus-visible)):not(:has(:active)) {
+  .player-controls:not(:has(:focus-visible, :active, .rate-popup)) {
   opacity: 0;
   /* An opacity transition must never leave interactive children over the picture. */
   & * {
@@ -89,14 +89,12 @@
   align-items: center;
   gap: 3px;
 }
-.player-tools button,
-.player-tools select,
+.player-tools > button,
 .player-controls [role='progressbar'],
 .player-controls input {
   pointer-events: auto;
 }
-.player-tools button,
-.player-tools select {
+.player-tools > button {
   position: relative;
   display: grid;
   place-items: center;
@@ -111,8 +109,7 @@
   opacity: 0.55;
   cursor: default;
 }
-.player-tools button:enabled:hover,
-.player-tools select:hover {
+.player-tools > button:enabled:hover {
   background: #ffffff26;
 }
 .player-tools button[aria-pressed='true'] {
@@ -130,12 +127,24 @@
   height: 19px;
   width: 19px;
 }
-.player-tools select {
-  padding: 0 4px;
+.player-tools .player-rate {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding-inline: 3px;
+  font-variant-numeric: tabular-nums;
 }
-.player-tools option {
-  background: #222420;
-  color: var(--player-ink);
+.player-tools .player-rate svg {
+  width: 14px;
+}
+.player-tools .rate-popup {
+  --panel: #171e1b;
+  --line: #3c4941;
+  --raised: #28352f;
+  --body: var(--player-ink);
+  --accent: #d6f5e2;
+  --accent-soft: #315645;
+  font-variant-numeric: tabular-nums;
 }
 .player-spacer {
   flex: 1;
@@ -242,8 +251,7 @@
   .player-tools {
     gap: 0;
   }
-  .player-tools button,
-  .player-tools select {
+  .player-tools > button {
     min-width: 29px;
   }
 }
@@ -268,8 +276,7 @@
   .player-clock {
     display: none;
   }
-  .player-tools button,
-  .player-tools select {
+  .player-tools > button {
     height: 25px;
     min-width: 26px;
   }

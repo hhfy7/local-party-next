@@ -1,3 +1,4 @@
+import { ChoiceMenu } from '@/components/ui/Choices'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { LiveRoom } from '@local-party/shared'
@@ -120,21 +121,22 @@ function LiveList({
     <>
       <div className="adm-between adm-source-filter">
         <h3>房间列表</h3>
-        <select
-          className="cinema-field"
-          aria-label="影片来源"
+        <ChoiceMenu
+          label="影片来源"
           value={source}
-          onChange={e => {
-            setSource(e.target.value)
+          options={[
+            { value: '', label: '全部来源' },
+            { value: 'youtube', label: 'YouTube' },
+            { value: 'bilibili', label: '哔哩哔哩' },
+            { value: 'file', label: '本地文件' },
+            { value: 'lobby', label: '候场' },
+          ]}
+          onChange={next => {
+            if (next === source) return
+            setSource(next)
             if (selected) select('')
           }}
-        >
-          <option value="">全部来源</option>
-          <option value="youtube">YouTube</option>
-          <option value="bilibili">哔哩哔哩</option>
-          <option value="file">本地文件</option>
-          <option value="lobby">候场</option>
-        </select>
+        />
       </div>
       {!active.length && (
         <p className="adm-empty">{source ? '暂无匹配房间' : '当前无人观影'}</p>

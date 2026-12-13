@@ -566,7 +566,10 @@ for (const mib of sizes) {
             .getByText(new RegExp(new URL(url).pathname.split('/').at(-1)!))
             .click()
           await admin.getByRole('button', { name: '强制关房' }).click()
-          await admin.getByLabel('关房原因').selectOption('support')
+          await admin.getByRole('button', { name: '关房原因' }).click()
+          await admin
+            .getByRole('option', { name: '应成员请求', exact: true })
+            .click()
           await admin.getByRole('button', { name: '确认关闭' }).click()
           await expect(admin.getByRole('article')).toContainText('关房操作')
           const history = await (

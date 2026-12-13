@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject, type ComponentProps } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { ChoiceMenu } from '@/components/ui/Choices'
 import { PlayerTimeline } from './PlayerTimeline'
 import toast from 'react-hot-toast'
 
@@ -176,22 +177,19 @@ export function PlayerControls({
           <span className="player-spacer" />
           <span className="player-status">{status}</span>
           {isHost ? (
-            <select
-              aria-label="播放速度"
-              title="播放速度"
-              value={rate}
-              onChange={event => {
+            <ChoiceMenu
+              label="播放速度"
+              speed
+              value={String(rate)}
+              options={rates.map(speed => ({
+                value: String(speed),
+                label: Number(speed.toFixed(2)) + '×',
+              }))}
+              onChange={value => {
                 const video = mediaRef.current
-                if (video)
-                  video.playbackRate = Number(event.currentTarget.value)
+                if (video) video.playbackRate = Number(value)
               }}
-            >
-              {rates.map(speed => (
-                <option key={speed} value={speed}>
-                  {Number(speed.toFixed(2))}×
-                </option>
-              ))}
-            </select>
+            />
           ) : (
             rate !== 1 && <span className="px-1 text-xs">{rate}×</span>
           )}

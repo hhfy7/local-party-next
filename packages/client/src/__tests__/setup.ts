@@ -11,6 +11,16 @@ Object.assign(HTMLDialogElement.prototype, {
   },
 })
 
+// jsdom hides [popover] but does not implement the top-layer API.
+Object.assign(HTMLElement.prototype, {
+  showPopover(this: HTMLElement) {
+    this.style.display = 'block'
+  },
+  hidePopover(this: HTMLElement) {
+    this.style.display = 'none'
+  },
+})
+
 Object.defineProperty(HTMLVideoElement.prototype, 'play', {
   configurable: true,
   value: vi.fn().mockResolvedValue(undefined),

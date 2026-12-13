@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { ChoiceMenu } from '@/components/ui/Choices'
 import {
   historyPageSize,
   problems,
@@ -31,72 +33,7 @@ export function HistoryList({
   }
   return (
     <>
-      <form
-        className="adm-filter"
-        key={key}
-        onSubmit={event => {
-          event.preventDefault()
-          const next = new URLSearchParams({ view: 'history' })
-          for (const [key, value] of new FormData(event.currentTarget)) {
-            const input = String(value).trim()
-            if (input) next.set(key, input)
-          }
-          change(next)
-        }}
-      >
-        <label>
-          结束日期从
-          <input
-            name="from"
-            className="cinema-field"
-            type="date"
-            defaultValue={params.get('from') ?? ''}
-          />
-        </label>
-        <label>
-          到
-          <input
-            name="to"
-            className="cinema-field"
-            type="date"
-            defaultValue={params.get('to') ?? ''}
-          />
-        </label>
-        <input
-          className="cinema-field col-span-2"
-          name="sessionId"
-          placeholder="场次编号"
-          aria-label="场次编号"
-          pattern="[0-9a-f]{20}"
-          title="请输入完整的 20 位场次编号"
-          defaultValue={search ?? ''}
-        />
-        <select
-          name="problem"
-          aria-label="异常类型"
-          className="cinema-field"
-          defaultValue={params.get('problem') ?? ''}
-        >
-          <option value="">全部异常类型</option>
-          {problems.map(p => (
-            <option key={p} value={p}>
-              {labels[p]}
-            </option>
-          ))}
-        </select>
-        <div className="flex justify-end">
-          <Button
-            type="reset"
-            variant="quiet"
-            onClick={() => change(new URLSearchParams({ view: 'history' }))}
-          >
-            重置
-          </Button>
-          <Button variant="primary" type="submit">
-            查询
-          </Button>
-        </div>
-      </form>
+      <HistoryFilters key={key} params={params} change={change} />
       {page.rows.map(row => (
         <button
           key={row.sessionId}
@@ -163,5 +100,80 @@ export function HistoryList({
         </div>
       )}
     </>
+  )
+}
+
+function HistoryFilters({
+  params,
+  change,
+}: {
+  params: URLSearchParams
+  change: (params: URLSearchParams) => void
+}) {
+  const [problem, setProblem] = useState(params.get('problem') ?? '')
+  return (
+    <form
+      className="adm-filter"
+      onReset={() => setProblem('')}
+      onSubmit={event => {
+        event.preventDefault()
+        const next = new URLSearchParams({ view: 'history' })
+        for (const [key, value] of new FormData(event.currentTarget)) {
+          const input = String(value).trim()
+          if (input) next.set(key, input)
+        }
+        change(next)
+      }}
+    >
+      <label>
+        结束日期从
+        <input
+          name="from"
+          className="cinema-field"
+          type="date"
+          defaultValue={params.get('from') ?? ''}
+        />
+      </label>
+      <label>
+        到
+        <input
+          name="to"
+          className="cinema-field"
+          type="date"
+          defaultValue={params.get('to') ?? ''}
+        />
+      </label>
+      <input
+        className="cinema-field col-span-2"
+        name="sessionId"
+        placeholder="场次编号"
+        aria-label="场次编号"
+        pattern="[0-9a-f]{20}"
+        title="请输入完整的 20 位场次编号"
+        defaultValue={params.get('sessionId') ?? ''}
+      />
+      <input type="hidden" name="problem" value={problem} />
+      <ChoiceMenu
+        label="异常类型"
+        value={problem}
+        onChange={setProblem}
+        options={[
+          { value: '', label: '全部异常类型' },
+          ...problems.map(p => ({ value: p, label: labels[p] })),
+        ]}
+      />
+      <div className="flex justify-end">
+        <Button
+          type="reset"
+          variant="quiet"
+          onClick={() => change(new URLSearchParams({ view: 'history' }))}
+        >
+          重置
+        </Button>
+        <Button variant="primary" type="submit">
+          查询
+        </Button>
+      </div>
+    </form>
   )
 }
