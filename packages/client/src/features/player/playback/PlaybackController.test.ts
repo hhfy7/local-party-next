@@ -1309,3 +1309,38 @@ it('P1-10 开播仅落后一个心跳内可追回的距离，暂时调速并避�
   update({ ...snapshot(5, 'seek', 7, true), rate: 2 })
   expect(video.currentTime).toBe(7)
 })
+
+it.each(['换片', '解码失败', '已出帧'])(
+  '连播首帧恢复在%s后不再追加自动换址',
+  async reason => {
+    const { video, socket, controller, streamStatus } = setup(true, {
+      ...online,
+      series: { index: 1, total: 3, startRevision: 1, nextTitle: '下集' },
+    })
+    if (reason === '已出帧') {
+      video.readyState = 2
+      video.dispatchEvent(new Event('loadeddata'))
+    }
+    socket.emitWithAck.mockResolvedValueOnce({
+      success: true,
+      stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
+    })
+    const error = { code: 4 }
+    Object.defineProperty(video, 'error', { value: error })
+    video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+    if (reason === '解码失败') error.code = 3
+    video.dispatchEvent(new Event('error'))
+    if (reason === '换片') {
+      expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+      controller.dispose()
+    } else expect(streamStatus).toHaveBeenLastCalledWith('failed')
+    vi.advanceTimersByTime(5000)
+    expect(
+      socket.emitWithAck.mock.calls.filter(
+        ([action]) => action === 'refresh_stream',
+      ),
+    ).toHaveLength(1)
+  },
+)

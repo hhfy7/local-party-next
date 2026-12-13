@@ -1218,3 +1218,223 @@ it('近十分钟按请求计次，受影响场次与成员去重，窗口外不�
     recoveries: 0,
   })
 })
+
+describe('B 站合集与分 P 连播', () => {
+  const episodes = ['第一集', '第二集', '第三集'].map((title, i) => ({
+    title,
+    bvid: i === 1 ? id : 'BV1LPdemo00' + (i + 1),
+    cid: i === 1 ? 123 : 200 + i,
+    page: { page: 1, duration: 45 },
+  }))
+  const season = {
+    title: '合集',
+    ep_count: 3,
+    sections: [
+      { episodes: episodes.slice(0, 1) },
+      { episodes: episodes.slice(1) },
+    ],
+  }
+  const ended = (revision: number) => ({
+    revision,
+    state: 'ended',
+    kind: 'ended',
+    timestamp: 45,
+    rate: 1.25,
+  })
+  const command = (revision: number) => ({
+    revision,
+    sequence: 1,
+    action: 'advance',
+  })
+  it('只对房主返回完整有序目录；其他集仍复核详情和付费限制', async () => {
+    const { owner, fetch, room } = setup()
+    fetch.mockResolvedValueOnce(json({ ...view, ugc_season: season }))
+    const result = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      link,
+    )
+    if (!result.success) throw Error(result.error)
+    const { collection, candidateId } = result.candidate
+    expect(collection?.index).toBe(1)
+    expect(collection?.episodes.map(item => item.title)).toEqual([
+      '第一集',
+      '第二集',
+      '第三集',
+    ])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const choice = {
+      candidateId,
+      revision: room.media.revision,
+      partId: 'p1',
+      episodeIndex: 0,
+      continuous: true,
+    }
+    expect(
+      await owner.request('select_video', { ...choice, episodeIndex: 5 }),
+    ).toMatchObject({ success: false })
+    fetch.mockResolvedValueOnce(json({ ...view, rights: { pay: 1 } }))
+    expect(await owner.request('select_video', choice)).toMatchObject({
+      code: 'unsupported_source',
+    })
+    expect(room.media.source?.kind).toBe('file')
+    fetch.mockResolvedValueOnce(
+      json({ ...view, pages: [{ ...view.pages[0], cid: 200 }] }),
+    )
+    expect(await owner.request('select_video', choice)).toEqual({
+      success: true,
+    })
+    expect(room.media.source).toMatchObject({
+      videoId: episodes[0]?.bvid,
+      series: { index: 0, nextTitle: '第二集', total: 3 },
+    })
+    expect(JSON.stringify(room.media)).not.toContain('第三集')
+  })
+  it('残缺目录不阻断原片；单集和末集拒绝连播', async () => {
+    const { owner, fetch, room } = setup()
+    fetch.mockResolvedValueOnce(
+      json({
+        ...view,
+        pages: view.pages.slice(0, 1),
+        ugc_season: { ...season, ep_count: 5 },
+      }),
+    )
+    const result = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      link,
+    )
+    if (!result.success) throw Error(result.error)
+    expect(result.candidate.collection).toBeUndefined()
+    const arg = {
+      candidateId: result.candidate.candidateId,
+      partId: 'p1',
+      revision: room.media.revision,
+    }
+    expect(
+      await owner.request('select_video', { ...arg, continuous: true }),
+    ).toMatchObject({ success: false })
+    expect(await owner.request('select_video', arg)).toEqual({ success: true })
+    expect(room.media.source).not.toHaveProperty('series')
+  })
+  it('仅当前房主可在片尾推进一次；新序号与旧版本不能重复触发', async () => {
+    const { owner, member, identify, room, fetch } = setup()
+    const choice = await identify()
+    expect(
+      await owner.request('select_video', { ...choice, continuous: true }),
+    ).toMatchObject({ success: false })
+    await owner.request('select_video', {
+      ...choice,
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    const next = command(revision)
+    expect(await owner.request('series_control', next)).toMatchObject({
+      success: false,
+    })
+    owner.send('playback_command', ended(revision))
+    expect(await member.request('series_control', next)).toMatchObject({
+      code: 'forbidden',
+    })
+    expect(
+      await owner.request('series_control', { ...next, sequence: 2 }),
+    ).toMatchObject({ success: false })
+    expect(
+      await owner.request('series_control', { ...next, action: 'skip' }),
+    ).toMatchObject({ success: false })
+    const count = fetch.mock.calls.length
+    const switching = owner.request('series_control', next)
+    expect(await owner.request('series_control', next)).toMatchObject({
+      success: false,
+    })
+    expect(await switching).toEqual({ success: true })
+    expect(await owner.request('series_control', next)).toMatchObject({
+      success: false,
+    })
+    expect(fetch.mock.calls.length - count).toBe(2)
+    expect(room.media.playback).toMatchObject({
+      state: 'paused',
+      rate: 1.25,
+      timestamp: 0,
+    })
+    expect(room.media.source).toMatchObject({
+      part: { id: 'p2' },
+      series: { index: 1, total: 2, startRevision: revision },
+    })
+    expect(room.stream?.playlist).toBeUndefined()
+  })
+  it.each(['stop', 'seek'])('等待下一集时 %s 阻止旧请求换片', async action => {
+    const { owner, identify, room, fetch } = setup()
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    owner.send('playback_command', ended(revision))
+    let finish!: (r: Response) => void
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve
+        }),
+    )
+    const pending = owner.request('series_control', command(revision))
+    if (action === 'stop')
+      expect(
+        await owner.request('series_control', { ...command(revision), action }),
+      ).toEqual({ success: true })
+    else
+      owner.send('playback_command', {
+        ...ended(revision),
+        state: 'playing',
+        kind: 'seek',
+        timestamp: 3,
+      })
+    finish(json(view))
+    expect(await pending).toMatchObject({ success: false })
+    expect(room.media.revision).toBe(revision)
+    expect(room.media.source).toMatchObject({ part: { id: 'p1' } })
+  })
+  it('下一集 CID 消失时保留原片和目录，允许房主明确跳过', async () => {
+    const { owner, room, fetch } = setup()
+    const three = {
+      ...view,
+      pages: [
+        ...view.pages,
+        { page: 3, cid: 789, part: '第三集', duration: 40 },
+      ],
+    }
+    fetch.mockResolvedValueOnce(json(three))
+    const r = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      link,
+    )
+    if (!r.success) throw Error(r.error)
+    await owner.request('select_video', {
+      candidateId: r.candidate.candidateId,
+      revision: room.media.revision,
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    owner.send('playback_command', ended(revision))
+    fetch.mockResolvedValueOnce(
+      json({ ...view, pages: view.pages.slice(0, 1) }),
+    )
+    expect(
+      await owner.request('series_control', command(revision)),
+    ).toMatchObject({ code: 'part_missing', failedIndex: 1 })
+    expect(room.media.revision).toBe(revision)
+    fetch.mockResolvedValueOnce(json(three))
+    expect(
+      await owner.request('series_control', {
+        ...command(revision),
+        action: 'skip',
+      }),
+    ).toEqual({ success: true })
+    expect(room.media.source).toMatchObject({
+      part: { id: 'p3' },
+      series: { index: 2 },
+    })
+  })
+})

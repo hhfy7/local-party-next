@@ -8,6 +8,37 @@ globalThis.fetch = async (input, init) => {
     return originalFetch(input, init)
   if (url.hostname !== 'api.bilibili.com')
     throw new Error('Unexpected external request in the offline test server')
+  const bv = url.searchParams.get('bvid')
+  if (
+    url.pathname === '/x/web-interface/view' &&
+    bv?.startsWith('BV1LPdemo00')
+  ) {
+    const episodes = ['序章', '山间的来信', '归途'].map((title, i) => ({
+      bvid: 'BV1LPdemo00' + (i + 1),
+      title,
+      cid: 201 + i,
+      page: { page: 1, cid: 201 + i, part: title, duration: 30 },
+    }))
+    const selected = episodes.find(item => item.bvid === bv)
+    const single = !selected
+    const item = selected ?? episodes[0]
+    return Response.json({
+      code: 0,
+      data: {
+        bvid: bv,
+        aid: item.cid,
+        title: item.title,
+        pages: [item.page],
+        ...(!single && {
+          ugc_season: {
+            title: '山林三部曲',
+            ep_count: 3,
+            sections: [{ episodes }],
+          },
+        }),
+      },
+    })
+  }
   if (url.pathname === '/x/web-interface/view')
     return Response.json({
       code: 0,

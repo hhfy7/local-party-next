@@ -55,6 +55,7 @@ export function readVideoIdentity(
 export type OnlineSession = {
   kind: 'online'
   key: string
+  seriesStart?: number
   initialStreamVersion: number
 }
 export type PlaybackIdentity =
@@ -69,6 +70,9 @@ export function playbackIdentity(
     return {
       kind: 'online',
       key: onlineSessionKey(media)!,
+      ...(media.source.series && {
+        seriesStart: media.source.series.startRevision,
+      }),
       initialStreamVersion: media.source.stream.version,
     }
   }

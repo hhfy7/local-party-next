@@ -80,7 +80,13 @@ export class PlaybackController {
       this.onMediaLoaded()
   }
 
-  start() {
+  get temporarilyPaused() {
+    return !this.isHost && this.follower.state === 'paused'
+  }
+
+  start(hold = false) {
+    if (hold)
+      this.follower.holdForEpisode(useAppStore.getState().media.revision)
     const video = this.video
     for (const name of mediaEvents)
       video.addEventListener(name, this.onMediaLoaded)
@@ -187,8 +193,29 @@ export class PlaybackController {
     if (this.stream && !matches) return
     const host = hostId === this.socket.id
     const ready = this.hasMetadata()
-    if (!ready && (host || !matches)) return
+    // Start the actual media element even when mobile preload defers metadata.
+    // HostPlayback waits for play() to settle before publishing room progress.
+    const startSeries =
+      host &&
+      matches &&
+      !this.sessionKey &&
+      media.source?.kind === 'online' &&
+      media.source.series &&
+      media.playback?.sequence === 0 &&
+      media.playback.state === 'paused'
+    if (!ready && ((host && !startSeries) || !matches)) return
     const change = this.updateSession(host)
+    if (startSeries && media.playback) {
+      this.stream?.ready()
+      this.playIntent = true
+      this.host.restore({
+        timestamp: 0,
+        rate: media.playback.rate,
+        playing: true,
+      })
+      this.publishFollowState()
+      return
+    }
     if (!ready) {
       this.follower.sync(media, matches, null)
       this.loadPausedFrame()
@@ -456,7 +483,14 @@ export class PlaybackController {
       this.resume = {
         timestamp: loaded ? this.video.currentTime : snapshot.timestamp,
         rate: loaded ? this.video.playbackRate : snapshot.rate,
-        playing: this.playIntent ?? snapshot.state === 'playing',
+        playing:
+          this.playIntent ??
+          (snapshot.state === 'playing' ||
+            !!(
+              media.source?.kind === 'online' &&
+              media.source.series &&
+              snapshot.sequence === 0
+            )),
       }
       if (this.joined())
         this.socket.emit('playback_command', {
@@ -479,8 +513,9 @@ export class PlaybackController {
     this.clock.stop()
     if (document.visibilityState === 'visible' && this.joined()) {
       this.clock.start(this.socket)
-      if (this.isHost) this.send('heartbeat')
-      else if (this.follower.state === 'following') this.resync()
+      if (this.isHost) {
+        if (!this.video.ended) this.send('heartbeat')
+      } else if (this.follower.state === 'following') this.resync()
     }
   }
 

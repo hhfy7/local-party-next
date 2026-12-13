@@ -148,6 +148,8 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 [服务端单测](../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。`pnpm test online-video` 从正常选片入口运行[浏览器回归](../e2e/specs/online-video.spec.ts)。Playwright 的测试服务预加载[平台响应样本](../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。双端用例还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。`pnpm test online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后的匿名历史。
 
+B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普通单片、合集与分 P、片尾续播、末集停止、平板网页全屏、手机暂停、播放权限拒绝与首帧连续 403。首两条地址返回 403 时双端应合并取址，第三条正常时自动播放，第三条仍失败时显示手动重试。服务端[片源测试](../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录校验、失败处理和过期请求。外网与真机需按[验收案例](../research/2026-12-13-bilibili-autoplay.md#从用户入口验收)另测。
+
 手机回归模拟首帧时长为 0、缺失 `loadeddata` 和有声播放受限，检查补报、只读进度条、静音跟随及开启声音。成员临时暂停后房主快进只更新画面。房间暂停期间成员点播放，应回到跟随状态并等待房主开播。[本地文件回归](../e2e/specs/multiplayer.spec.ts)检查房主拖动前后暂停画面、普通成员的操作权限、三端成员列表和聊天记录。控制器单测还覆盖连续跳转、换址和重连错过跳转、元数据延迟与静音播放也被拒绝。
 
 ### 暂停后从邀请链接进房

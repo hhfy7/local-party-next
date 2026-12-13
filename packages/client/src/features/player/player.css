@@ -350,3 +350,43 @@
     display: none;
   }
 }
+
+.series-banner {
+  position: absolute;
+  z-index: 4;
+  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    auto max(8px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  background: #111811e0;
+  color: var(--player-ink);
+  padding: 0 5px 0 12px;
+  font-size: 13px;
+  pointer-events: none;
+}
+.series-banner span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-block: 9px;
+}
+.series-banner button {
+  pointer-events: auto;
+  color: var(--player-accent);
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 7px;
+  font-weight: 600;
+}
+.series-banner[data-error='true'] {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.series-banner[data-error='true'] span {
+  flex: 1 0 min(100%, 300px);
+  white-space: normal;
+  padding-bottom: 0;
+}

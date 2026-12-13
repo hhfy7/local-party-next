@@ -15,8 +15,10 @@ export function selectVideo(
   candidateId: string,
   partId: string,
   revision: number,
+  options: { episodeIndex?: number; continuous?: boolean } = {},
 ): Promise<Reply> {
-  return socket.timeout(12000).emitWithAck('select_video', {
+  return socket.timeout(23000).emitWithAck('select_video', {
+    ...options,
     candidateId,
     partId,
     revision,

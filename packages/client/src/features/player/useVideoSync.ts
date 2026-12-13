@@ -17,6 +17,7 @@ export function useVideoSync(
     key: string
     status: StreamStatus
   } | null>(null)
+  const pausedSeries = useRef<number | undefined>(undefined)
   const current = useRef<PlaybackController | null>(null)
 
   useEffect(() => {
@@ -41,8 +42,10 @@ export function useVideoSync(
       },
     )
     current.current = controller
-    controller.start()
+    const series = identity.kind === 'online' ? identity.seriesStart : undefined
+    controller.start(series !== undefined && pausedSeries.current === series)
     return () => {
+      pausedSeries.current = controller.temporarilyPaused ? series : undefined
       controller.dispose()
       current.current = null
     }

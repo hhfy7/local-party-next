@@ -13,6 +13,8 @@ import { useVideoPaste } from './useSourcePicker'
 import { identifyVideo, selectVideo } from './onlineSelection'
 import type { QueuedLink } from './useUpNext'
 
+type WatchMode = 'single' | 'here' | 'start'
+
 interface Props {
   initialLink?: string | undefined
   revision: number
@@ -102,16 +104,32 @@ export function SourcePicker({
     link: string
   }>()
   const candidate = preview?.candidate
+  const [episodeIndex, setEpisodeIndex] = useState<number>()
   const [partId, setPartId] = useState('')
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [action, setAction] = useState<WatchMode | null>(null)
+  const confirming = action !== null
   const [query, setQuery] = useState(() =>
     initialLink ? { text: initialLink } : null,
   )
   const field = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLElement>(null)
-  const part = candidate?.parts.find(p => p.id === partId)
+  const collection = candidate?.collection
+  const index = collection
+    ? (episodeIndex ?? collection.index)
+    : (candidate?.parts.findIndex(p => p.id === partId) ?? 0)
+  const episode =
+    collection && index !== collection.index
+      ? collection.episodes[index]
+      : undefined
+  const title = episode?.title ?? candidate?.title
+  const cover = episode ? episode.coverUrl : candidate?.coverUrl
+  const part = episode?.part ?? candidate?.parts.find(p => p.id === partId)
+  const count = collection?.episodes.length ?? candidate?.parts.length ?? 0
+  const multiple = candidate?.provider.id === 'bilibili' && count > 1
+  const number = (n: number) =>
+    collection ? '第 ' + (n + 1) + ' 集' : 'P' + (n + 1)
   const choosing = input === undefined
   useVideoPaste(!confirming, edit)
 
@@ -122,7 +140,7 @@ export function SourcePicker({
     setCandidateRevision(revision)
     setPreview(undefined)
     setChecking(false)
-    setConfirming(false)
+    setAction(null)
     setError('')
   }
 
@@ -179,6 +197,7 @@ export function SourcePicker({
           candidate: result.candidate,
           link: link.url.href,
         })
+        setEpisodeIndex(undefined)
         setPartId(previous =>
           result.candidate.parts.some(item => item.id === previous)
             ? previous
@@ -204,18 +223,24 @@ export function SourcePicker({
     setPreview(undefined)
     setQuery(auto && value.trim() ? { text: value } : null)
   }
-  async function confirm() {
+  async function confirm(mode: WatchMode) {
     if (!socket?.connected || !candidate || !part || confirming) return
     const current = () =>
       panel.current && useAppStore.getState().media.revision === revision
-    setConfirming(true)
+    setAction(mode)
     setError('')
     try {
+      const start = mode === 'start' ? 0 : index
+      const first = collection?.episodes[start]?.part ?? candidate.parts[start]
       const result = await selectVideo(
         socket,
         candidate.candidateId,
-        part.id,
+        mode === 'start' && first ? first.id : part.id,
         revision,
+        {
+          ...(collection && { episodeIndex: start }),
+          ...(mode !== 'single' && { continuous: true }),
+        },
       )
       // The media broadcast can retire this panel before its acknowledgement.
       if (!current()) return
@@ -227,7 +252,7 @@ export function SourcePicker({
     } catch {
       if (current()) setError('无法确认选片，请检查房间连接')
     } finally {
-      if (current()) setConfirming(false)
+      if (current()) setAction(null)
     }
   }
   return (
@@ -265,12 +290,12 @@ export function SourcePicker({
             onPick()
           }}
         />
-      ) : candidate && part ? (
+      ) : candidate && part && title ? (
         <article className="source-result">
           <div className="source-summary">
-            <Cover src={candidate.coverUrl} />
+            <Cover key={cover} src={cover} />
             <div className="min-w-0">
-              <h3 title={candidate.title}>{candidate.title}</h3>
+              <h3 title={title}>{title}</h3>
               <p className="text-muted mt-1 text-xs">
                 {candidate.provider.name} ·{' '}
                 {formatDuration(part.durationSeconds)}
@@ -286,27 +311,88 @@ export function SourcePicker({
               </button>
             </div>
           </div>
-          <PartPicker
-            candidate={candidate}
-            value={partId}
-            disabled={confirming}
-            onChange={id => {
-              setPartId(id)
-              setError('')
-            }}
-          />
+          {collection && (
+            <label className="source-collection">
+              <span>
+                {collection.title} · 共 {count} 集
+              </span>
+              <select
+                className={fieldClass}
+                aria-label="选择合集分集"
+                disabled={confirming}
+                value={index}
+                onChange={event => {
+                  setEpisodeIndex(Number(event.target.value))
+                  setError('')
+                }}
+              >
+                {collection.episodes.map((item, i) => (
+                  <option key={i} value={i}>
+                    {number(i)} · {item.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!episode && (
+            <PartPicker
+              candidate={candidate}
+              value={partId}
+              disabled={confirming}
+              onChange={id => {
+                setPartId(id)
+                setError('')
+              }}
+            />
+          )}
+          {multiple && (
+            <>
+              {replacing && (
+                <p className="text-muted text-xs">
+                  换片或连播会清除原字幕并结束当前分享。
+                </p>
+              )}
+              <div className="source-run" role="group" aria-label="连续播放">
+                <span>{collection ? '播至末集' : '播至 P' + count}</span>
+                {index > 0 && index < count - 1 && (
+                  <button
+                    type="button"
+                    disabled={!connected || confirming}
+                    onClick={() => confirm('here')}
+                  >
+                    {action === 'here'
+                      ? '正在加载…'
+                      : '从' + number(index) + '连播'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!connected || confirming}
+                  onClick={() => confirm('start')}
+                >
+                  {action === 'start' ? '加载中…' : '从头连播'}
+                </button>
+              </div>
+            </>
+          )}
           {candidate.provider.id === 'youtube' && (
             <p className="text-muted text-xs">
               使用 YouTube 官方播放器和字幕，成员需能访问 YouTube 并点击跟随。
             </p>
           )}
           <div
-            className={onQueue ? 'source-confirm with-queue' : 'source-confirm'}
+            className={
+              'source-confirm' +
+              (onQueue ? ' with-queue' : '') +
+              (multiple ? ' single-choice' : '')
+            }
           >
             <span>
-              {replacing
-                ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
-                : '确认后全员加载，等你开播'}
+              {multiple
+                ? '仅' + number(index)
+                : replacing
+                  ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
+                  : '确认后全员加载，等你开播'}
             </span>
             {onQueue && preview && (
               <Button
@@ -315,8 +401,12 @@ export function SourcePicker({
                 onClick={() => {
                   onQueue({
                     kind: 'online',
-                    link: preview.link,
-                    title: candidate.title,
+                    link: episode
+                      ? 'https://www.bilibili.com/video/' +
+                        episode.videoId +
+                        '/'
+                      : preview.link,
+                    title,
                     provider: candidate.provider,
                     part,
                   })
@@ -330,9 +420,13 @@ export function SourcePicker({
               type="button"
               variant="primary"
               disabled={confirming || !connected}
-              onClick={confirm}
+              onClick={() => confirm('single')}
             >
-              {confirming ? '正在确认…' : replacing ? '确认换片' : '放入房间'}
+              {action === 'single'
+                ? '正在确认…'
+                : replacing
+                  ? '确认换片'
+                  : '放入房间'}
             </Button>
           </div>
         </article>

@@ -38,6 +38,10 @@ export function UpNext({ queue, openFile, disabled }: Props) {
         if (ended === (prev.media.playback?.state === 'ended')) return
         if (!ended) setMode(old => (old === 'ended' ? null : old))
         else if (
+          !(
+            state.media.source?.kind === 'online' &&
+            state.media.source.series?.nextTitle
+          ) &&
           !disabled &&
           !document.querySelector('dialog[open],:popover-open')
         ) {

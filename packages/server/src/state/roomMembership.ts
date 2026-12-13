@@ -46,6 +46,17 @@ export function leaveRoom(
     return
   }
   roomStore.cancelHostProtection(room.id)
+  // A new connection cannot inherit permission to auto-publish more videos.
+  if (
+    room.stream?.playlist &&
+    previousMedia.source?.kind === 'online' &&
+    previousMedia.source.series
+  ) {
+    delete room.stream.playlist
+    delete room.stream.failedIndex
+    delete previousMedia.source.series.nextTitle
+    io.to(room.id).emit('media_updated', previousMedia)
+  }
   // Freeze the authoritative position until a host is available.
   if (previousMedia.playback) {
     room.media = {
@@ -95,6 +106,8 @@ export function promoteHost(io: RoomServer, current: RoomState) {
       if (isMatched(user, current.media)) user.matchedRevision = revision
     }
     if (current.stream) delete current.stream.pending
+    if (current.media.source?.kind === 'online')
+      delete current.media.source.series
     current.media = {
       ...current.media,
       revision,

@@ -12,11 +12,13 @@ const NO_PROGRESS_MS = 15000
 
 export type StreamStatus = 'offline' | 'refreshing' | 'failed' | null
 
-// One automatic replacement per failure. A second error before the new
-// stream has stayed playable requires explicit user action.
+// One automatic replacement per failure. At an episode boundary two
+// consecutive CDN addresses can both fail before the very first frame.
 export class StreamRecovery {
   private version: number
   private automatic = true
+  private episodeStartup: boolean
+  private startupTimer?: ReturnType<typeof setTimeout>
   private stableTimer?: ReturnType<typeof setTimeout>
   private status: StreamStatus = null
   private disposed = false
@@ -32,6 +34,7 @@ export class StreamRecovery {
     private notify: (value: StreamStatus) => void,
   ) {
     this.version = session.initialStreamVersion
+    this.episodeStartup = session.seriesStart !== undefined
   }
 
   get suspended() {
@@ -52,6 +55,7 @@ export class StreamRecovery {
 
   dispose() {
     this.disposed = true
+    clearTimeout(this.startupTimer)
     clearTimeout(this.loading)
     clearTimeout(this.stableTimer)
   }
@@ -125,6 +129,7 @@ export class StreamRecovery {
 
   private setStatus(status: StreamStatus) {
     if (this.status === status) return
+    if (status === 'failed') this.episodeStartup = false
     if (status === 'refreshing' || status === 'failed')
       this.reportRecovery(status === 'failed' ? 'retry' : 'refreshing')
     this.status = status
@@ -159,6 +164,7 @@ export class StreamRecovery {
       !this.needsFrame
     )
       return
+    this.episodeStartup = false
     this.readySocket = this.socket.id
     this.socket.emit('online_ready', {
       revision: useAppStore.getState().media.revision,
@@ -195,6 +201,13 @@ export class StreamRecovery {
     if (this.automatic && code !== 3 && (!navigator.onLine || !this.current()))
       return this.setStatus('offline')
     if (!replacing && this.current()) this.revokeReady()
+    // A cross-origin 403 surfaces as NETWORK or SRC_NOT_SUPPORTED. Keep
+    // waiting through one delayed renewal, never retry a decoder error.
+    if (replacing && this.episodeStartup && (code === 2 || code === 4)) {
+      this.episodeStartup = false
+      this.startupTimer = setTimeout(() => void this.replace(), 1500)
+      return
+    }
     if (!this.automatic || code === 3) this.setStatus('failed')
     else void this.retry()
   }
@@ -208,6 +221,10 @@ export class StreamRecovery {
 
   async retry() {
     if (this.status === 'refreshing') return
+    return this.replace()
+  }
+
+  private async replace() {
     if (!navigator.onLine || !this.current()) return this.setStatus('offline')
     this.automatic = false
     this.setStatus('refreshing')

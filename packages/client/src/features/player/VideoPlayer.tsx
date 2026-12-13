@@ -8,6 +8,7 @@ import {
 } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
+import { SeriesBanner } from './SeriesBanner'
 import { PlayerControls } from './PlayerControls'
 import { SubtitleTrack } from './SubtitleTrack'
 
@@ -91,6 +92,10 @@ export const VideoPlayer = memo(function VideoPlayer({
   }
   const [fullscreen, setFullscreen] = useState(false)
   const [localRate, setLocalRate] = useState(1)
+  const series = useAppStore(s =>
+    s.media.source?.kind === 'online' ? s.media.source.series : undefined,
+  )
+  const revision = useAppStore(s => s.media.revision)
   const roomRate = useAppStore(s => s.media.playback?.rate ?? 1)
   const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
   const roomPlaying = useAppStore(s => s.media.playback?.state === 'playing')
@@ -145,7 +150,9 @@ export const VideoPlayer = memo(function VideoPlayer({
           // Touch browsers can leave :hover stuck on a button after a tap.
           if (
             window.matchMedia?.('(hover: hover)').matches &&
-            panel.querySelector('.player-controls:hover')
+            panel.querySelector(
+              '.player-controls:hover, .series-banner button:hover',
+            )
           )
             return
           setIdle(true)
@@ -322,7 +329,11 @@ export const VideoPlayer = memo(function VideoPlayer({
           const controls =
             idle && container.current?.querySelector('.player-controls')
           wakeOnly.current =
-            !!controls && event.clientY >= controls.getBoundingClientRect().top
+            !!controls &&
+            (event.clientY >= controls.getBoundingClientRect().top ||
+              (!!series?.nextTitle &&
+                event.clientY <
+                  event.currentTarget.getBoundingClientRect().top + 52))
           if (wakeOnly.current)
             event.currentTarget.setPointerCapture(event.pointerId)
         }}
@@ -351,6 +362,20 @@ export const VideoPlayer = memo(function VideoPlayer({
         pausedAt !== null && (
           <PausedFramePrompt videoRef={mediaRef} position={pausedAt} />
         )}
+      {series && !streamStatus && (
+        <SeriesBanner
+          key={revision}
+          mediaRef={mediaRef}
+          revision={revision}
+          host={isHost}
+          series={series}
+          visible={!idle}
+          ready={frameReady}
+          followState={followState}
+          fullscreen={fullscreen}
+          resume={triggerResync}
+        />
+      )}
       {streamStatus && (
         <div
           role="status"

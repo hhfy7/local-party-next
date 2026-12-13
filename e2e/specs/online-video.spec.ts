@@ -1118,3 +1118,208 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
     await admin.close()
   }
 })
+
+const seriesLink = 'https://www.bilibili.com/video/BV1LPdemo002/'
+async function finishEpisode(page: Page) {
+  const player = page.locator('video')
+  await expect(player).toHaveJSProperty('paused', false)
+  await player.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = v.duration - 0.65
+  })
+}
+
+test('合集连播从第一集到末集，平板全屏、倍速和手机暂停意愿跨集保留', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 834, height: 1194 })
+  const guest = await peerPage(browser, {
+    viewport: { width: 390, height: 740 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    await Promise.all([serveVideo(page), serveVideo(guest)])
+    const { url } = await new RoomHelper(page).createRoom('房主用户')
+    await new RoomHelper(guest).joinRoom(url, '成员甲')
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    const input = page.getByLabel('视频链接')
+    await input.fill(seriesLink.replace('002', '009'))
+    await expect(page.getByRole('heading', { name: '序章' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /连播/ })).toHaveCount(0)
+    await page.getByText('更换链接').click()
+    await input.fill(seriesLink)
+    const list = page.getByLabel('选择合集分集')
+    await expect(list).toHaveValue('1')
+    await list.selectOption('2')
+    await expect(page.getByRole('heading', { name: '归途' })).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: /从第 .* 集连播/ }),
+    ).toHaveCount(0)
+    await expect(guest.locator('video')).toHaveCount(0)
+    await list.selectOption('1')
+    await page.getByRole('button', { name: '从头连播' }).click()
+    const h = page.locator('video'),
+      g = guest.locator('video')
+    await expect(h).toHaveAttribute('src', /\.com\/201\//)
+    await expect(g).toHaveJSProperty('paused', false)
+    await page.getByLabel('播放速度').selectOption('1.25')
+    await page.getByRole('button', { name: '全屏', exact: true }).click()
+    await guest.locator('.player-picture').tap()
+    await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
+    await g.evaluate((v: HTMLVideoElement) => {
+      v.muted = true
+    })
+    await finishEpisode(page)
+    await expect(g).toHaveAttribute('src', /\.com\/202\//)
+    await expect(h).toHaveJSProperty('paused', false)
+    await expect(h).toHaveJSProperty('playbackRate', 1.25)
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true)
+    await expect(g).toHaveJSProperty('paused', true)
+    await expect(g).toHaveJSProperty('muted', true)
+    await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
+    await guest.locator('.player-picture').tap()
+    await expect(g).toHaveJSProperty('paused', false)
+    await finishEpisode(page)
+    await expect(g).toHaveAttribute('src', /\.com\/203\//)
+    await expect(g).toHaveJSProperty('paused', false)
+    await finishEpisode(page)
+    await expect(page.getByText('最后一集已播完')).toBeVisible()
+    await expect(h).toHaveJSProperty('ended', true)
+    await expect(page.getByRole('button', { name: '停止连播' })).toHaveCount(0)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('手机分 P 连播从选中项开始，下一集失败保留原片，可停止', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await new RoomHelper(page).createRoom('房主用户')
+  await serveVideo(page)
+  await identify(page, link + '/?p=2')
+  await page.getByRole('button', { name: '从P2连播' }).click()
+  await expect(page.locator('video')).toHaveAttribute('src', /\.com\/102\//)
+  await finishEpisode(page)
+  await expect(page.getByText(/下一集加载失败/)).toBeVisible()
+  await page.getByRole('button', { name: '停止连播' }).click()
+  await expect(page.getByText(/下一集加载失败/)).toHaveCount(0)
+  await expect(page.locator('video')).toHaveAttribute('src', /\.com\/102\//)
+})
+
+test('手机从头连播遇到播放限制，房主授权后才开播，成员可单独追赶', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const guest = await peerPage(browser, {
+    viewport: { width: 834, height: 1194 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    await Promise.all([serveVideo(page), serveVideo(guest)])
+    const { url } = await new RoomHelper(page).createRoom('房主用户')
+    await new RoomHelper(guest).joinRoom(url, '成员甲')
+    for (const device of [page, guest]) {
+      await device.evaluate(() => {
+        const proto = HTMLMediaElement.prototype
+        const play = proto.play
+        let allowed = false
+        document.addEventListener(
+          'click',
+          event => {
+            if (
+              /点一下继续播放|点击播放并追赶/.test(
+                (event.target as Element).textContent ?? '',
+              )
+            )
+              allowed = true
+          },
+          true,
+        )
+        proto.play = function () {
+          return allowed
+            ? play.call(this)
+            : Promise.reject(new DOMException('Policy', 'NotAllowedError'))
+        }
+      })
+    }
+    await identify(page, link + '/?p=2')
+    await expect(page.getByRole('button', { name: '放入房间' })).toBeInViewport(
+      { ratio: 0.98 },
+    )
+    await page.getByRole('button', { name: '从头连播' }).click()
+    const h = page.locator('video')
+    const g = guest.locator('video')
+    await expect(h).toHaveAttribute('src', /\.com\/101\//)
+    const resume = page.getByRole('button', { name: '点一下继续播放' })
+    await expect(resume).toBeInViewport()
+    await expect(h).toHaveJSProperty('paused', true)
+    await expect(g).toHaveJSProperty('paused', true)
+    await resume.click()
+    await expect(h).toHaveJSProperty('paused', false)
+    await guest.getByRole('button', { name: '点击播放并追赶' }).tap()
+    await expect(g).toHaveJSProperty('paused', false)
+    await finishEpisode(page)
+    await expect(g).toHaveAttribute('src', /\.com\/102\//)
+    await expect(g).toHaveJSProperty('paused', false)
+    await page.getByRole('button', { name: '停止连播' }).click()
+    await expect(page.getByRole('button', { name: '停止连播' })).toHaveCount(0)
+    await finishEpisode(page)
+    await expect(h).toHaveJSProperty('ended', true)
+    await expect(h).toHaveAttribute('src', /\.com\/102\//)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('连播首帧连续两次 403 时合并双端换址，下一集自动恢复，持续失败时停止请求', async ({
+  page,
+  browser,
+}) => {
+  const guest = await peerPage(browser, {
+    viewport: { width: 390, height: 740 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  const second = new Set<string>()
+  const third = new Set<string>()
+  try {
+    for (const p of [page, guest]) {
+      await p.route(cdn, async route => {
+        const url = route.request().url()
+        if (url.includes('/201/')) return serveRange(route)
+        const requests = url.includes('/202/') ? second : third
+        requests.add(url)
+        if (requests === second && requests.size > 2) return serveRange(route)
+        return route.fulfill({ status: 403, body: 'denied' })
+      })
+    }
+    const { url } = await new RoomHelper(page).createRoom('房主用户')
+    await new RoomHelper(guest).joinRoom(url, '成员甲')
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByLabel('视频链接').fill(seriesLink)
+    await page.getByRole('button', { name: '从头连播' }).click()
+    await expect(guest.locator('video')).toHaveJSProperty('paused', false)
+    await finishEpisode(page)
+    const retry = (p: Page) =>
+      p.getByRole('button', { name: '重试', exact: true })
+    for (const p of [page, guest]) {
+      await expect(p.locator('video')).toHaveAttribute('src', /\.com\/202\//)
+      await expect(p.locator('video')).toHaveJSProperty('paused', false, {
+        timeout: 8000,
+      })
+      await expect(retry(p)).toHaveCount(0)
+    }
+    expect(second.size).toBe(3)
+    await finishEpisode(page)
+    for (const p of [page, guest])
+      await expect(retry(p)).toBeInViewport({ timeout: 8000 })
+    expect(third.size).toBe(3)
+    await expect(page.locator('video')).toHaveJSProperty('paused', true)
+  } finally {
+    await guest.close()
+  }
+})

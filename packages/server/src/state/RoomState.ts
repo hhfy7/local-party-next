@@ -2,6 +2,7 @@ import type { SessionWriter } from '../sessions/records'
 import type { IdentifiedVideo } from '../sources/types'
 import type {
   ChatMessage,
+  CollectionEpisode,
   SubtitleInfo,
   RoomMedia,
   StreamAddress,
@@ -43,6 +44,8 @@ export interface RoomState {
   media: RoomMedia
   subtitleBytes?: Buffer
   stream?: {
+    failedIndex?: number
+    playlist?: CollectionEpisode[]
     resolve: () => Promise<string>
     pending?: Promise<Reply<{ stream: StreamAddress }>>
     attempts: number[]

@@ -18,6 +18,10 @@ export class FollowerPlayback {
     private onCorrection: () => void,
   ) {}
 
+  holdForEpisode(revision: number) {
+    this.policy.pause(0, revision)
+  }
+
   get state() {
     return this.policy.state
   }

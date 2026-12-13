@@ -1,5 +1,5 @@
 import type { VideoLink } from '@local-party/shared/videoLinks'
-import type { Failure, VideoPart } from '@local-party/shared'
+import type { Failure, VideoPart, VideoCollection } from '@local-party/shared'
 
 export class SourceError extends Error {
   constructor(
@@ -15,9 +15,11 @@ export class SourceError extends Error {
 
 // Only native streams need a server-side address (and renewal).
 type SourcePart = { part: VideoPart } & (
-  { player: 'native'; resolve: () => Promise<string> } | { player: 'youtube' }
+  | { player: 'native'; cid: number; resolve: () => Promise<string> }
+  | { player: 'youtube' }
 )
 export interface VideoDetails {
+  collection?: VideoCollection
   coverUrl?: string
   videoId: string
   title: string

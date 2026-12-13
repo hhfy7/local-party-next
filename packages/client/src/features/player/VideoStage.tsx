@@ -19,6 +19,7 @@ interface VideoStageProps {
   youtubeId?: string | undefined
   videoUrl: string | null
   onlineKey: string | null
+  seriesStart?: number | undefined
   streamStatus: StreamStatus
   retryStream: () => void
   requiredVideo?: string | undefined
@@ -41,6 +42,7 @@ export const VideoStage = memo(function VideoStage({
   videoUrl,
   youtubeId,
   onlineKey,
+  seriesStart,
   streamStatus,
   retryStream,
   requiredVideo,
@@ -170,7 +172,11 @@ export const VideoStage = memo(function VideoStage({
               </div>
             )}
             <VideoPlayer
-              key={onlineKey ?? videoUrl}
+              key={
+                seriesStart !== undefined
+                  ? 'series-' + seriesStart
+                  : (onlineKey ?? videoUrl)
+              }
               streamStatus={streamStatus}
               retryStream={retryStream}
               ref={ref}

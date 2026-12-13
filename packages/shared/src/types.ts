@@ -114,7 +114,29 @@ export interface VideoPart {
   durationSeconds: number
 }
 
+export interface CollectionEpisode {
+  videoId: string
+  cid: number
+  title: string
+  coverUrl?: string
+  part: VideoPart
+}
+
+export interface VideoCollection {
+  title: string
+  index: number
+  episodes: CollectionEpisode[]
+}
+
+export interface SeriesPosition {
+  startRevision: number
+  index: number
+  total: number
+  nextTitle?: string
+}
+
 export interface VideoCandidate {
+  collection?: VideoCollection
   coverUrl?: string
   candidateId: string
   provider: { id: VideoSiteId; name: string }
@@ -130,6 +152,7 @@ export interface StreamAddress {
 }
 
 export type OnlineVideo = {
+  series?: SeriesPosition
   kind: 'online'
   provider: VideoCandidate['provider']
   videoId: string
@@ -361,8 +384,22 @@ export interface ClientToServerEvents {
     reply: (result: Reply<{ candidate: VideoCandidate }>) => void,
   ) => void
   select_video: (
-    data: { candidateId: string; partId: string; revision: number },
+    data: {
+      candidateId: string
+      partId: string
+      revision: number
+      episodeIndex?: number
+      continuous?: boolean
+    },
     reply: (result: Reply) => void,
+  ) => void
+  series_control: (
+    data: {
+      revision: number
+      sequence: number
+      action: 'advance' | 'stop' | 'skip'
+    },
+    reply: (result: Reply & { failedIndex?: number }) => void,
   ) => void
   online_ready: (data: { revision: number; duration: number | null }) => void
   refresh_stream: (

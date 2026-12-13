@@ -4,6 +4,8 @@ import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
   Failure,
+  Reply,
+  VideoCandidate,
   ServerToClientEvents,
 } from '@local-party/shared'
 import { screening } from '../../sessions/screening'
@@ -13,8 +15,14 @@ import {
 } from '@local-party/shared/videoLinks'
 import { identifyVideo } from '../../sources/registry'
 import { roomStore } from '../../state/roomStore'
-import { discardCandidate } from '../../state/RoomState'
-import { resetMedia, updateDevice } from '../../state/media'
+import { loadEpisode } from '../../sources/bilibili'
+import { selectEntry, position, type Selection } from '../../sources/series'
+import {
+  discardCandidate,
+  type RoomMember,
+  type RoomState,
+} from '../../state/RoomState'
+import { resetMedia, snapshotMedia, updateDevice } from '../../state/media'
 import { invalidateTransfers } from '../../state/transferState'
 
 const stale: Failure = {
@@ -100,6 +108,7 @@ export function registerSourceHandlers(
         success: true,
         candidate: {
           candidateId: host.candidate.id,
+          ...(video.collection && { collection: video.collection }),
           ...(video.coverUrl && { coverUrl: video.coverUrl }),
           provider: video.provider,
           title: video.title,
@@ -117,6 +126,90 @@ export function registerSourceHandlers(
     }
   })
 
+  // A series and a manual choice use the same atomic publication path.
+  async function publish(
+    room: RoomState,
+    host: RoomMember,
+    provider: VideoCandidate['provider'],
+    selection: Selection,
+    identifyMs: number,
+    current: () => boolean,
+  ): Promise<Reply> {
+    if (selecting || !allowSite(provider.id)) return busy
+    selecting = true
+    const monitor = screening(room)
+    let observation: ReturnType<typeof monitor.sources.start> | undefined
+    try {
+      let target = selection.target
+      if ('episode' in target) {
+        observation = monitor.sources.start(provider.id, 'identify')
+        observation.sent()
+        target = await loadEpisode(target.episode)
+        if (!current()) {
+          observation.discard()
+          return stale
+        }
+        identifyMs = observation.success()
+        observation = undefined
+      }
+      const { video, selected } = target
+      if (selected.player === 'native')
+        observation = monitor.sources.start(provider.id, 'resolve')
+      const playback =
+        selected.player === 'native'
+          ? {
+              player: selected.player,
+              stream: { version: 1, url: await selected.resolve() },
+            }
+          : { player: selected.player }
+      if (!current()) {
+        observation?.discard()
+        return stale
+      }
+      const resolveMs = observation?.success() ?? 0
+      const { series } = selection
+      const rate =
+        series && series.startRevision <= room.media.revision
+          ? room.media.playback?.rate
+          : undefined
+      invalidateTransfers(io, room.id)
+      resetMedia(room, {
+        kind: 'online',
+        provider,
+        videoId: video.videoId,
+        title: video.title,
+        part: selected.part,
+        ...(series && { series: position(series) }),
+        ...playback,
+      })
+      if (rate && room.media.playback) room.media.playback.rate = rate
+      monitor.media(
+        host,
+        true,
+        selected.player === 'native' ? { identifyMs, resolveMs } : undefined,
+      )
+      if (selected.player === 'native')
+        room.stream = {
+          resolve: selected.resolve,
+          attempts: [],
+          ...(series &&
+            series.entries[series.index + 1] && { playlist: series.entries }),
+        }
+      io.to(room.id).emit('media_updated', room.media)
+      for (const user of room.users)
+        io.to(room.id).emit('user_updated', publicUser(user))
+      return { success: true }
+    } catch (error) {
+      if (!current()) {
+        observation?.discard()
+        return stale
+      }
+      return observation?.failed(error) ?? stale
+    } finally {
+      selecting = false
+    }
+  }
+
   socket.on('select_video', async (data, reply) => {
     if (typeof reply !== 'function') return
     const room = currentRoom()
@@ -132,75 +225,94 @@ export function registerSourceHandlers(
       choice.revision !== room.media.revision
     )
       return reply(stale)
-    const { provider, title, videoId, parts } = choice.video
-    const selected = parts.find(item => item.part.id === data.partId)
-    if (!selected)
+    const selection = selectEntry(choice.video, data)
+    if (!selection)
       return reply({
         success: false,
         code: 'part_missing',
         error: '请重新选择分集',
       })
-    if (selecting || !allowSite(provider.id)) return reply(busy)
-    selecting = true
-    const monitor = screening(room)
-    const observation =
-      selected.player === 'native'
-        ? monitor.sources.start(provider.id, 'resolve')
-        : undefined
     const current = () =>
       currentRoom() === room &&
       room.hostId === socket.id &&
       room.media.revision === choice.revision &&
       choice.expires > Date.now() &&
       host.candidate === choice
-    try {
-      const playback =
-        selected.player === 'native'
-          ? {
-              player: selected.player,
-              stream: {
-                version: 1,
-                url: await selected.resolve(),
-              },
-            }
-          : { player: selected.player }
-      if (!current()) {
-        observation?.discard()
-        return reply(stale)
-      }
-      const resolveMs = observation?.success() ?? 0
-      discardCandidate(host)
-      invalidateTransfers(io, room.id)
-      resetMedia(room, {
-        kind: 'online',
-        provider,
-        videoId,
-        title,
-        part: selected.part,
-        ...playback,
-      })
-      monitor.media(
+    reply(
+      await publish(
+        room,
         host,
-        true,
-        selected.player === 'native'
-          ? { identifyMs: choice.identifyMs, resolveMs }
-          : undefined,
-      )
-      if (selected.player === 'native')
-        room.stream = { resolve: selected.resolve, attempts: [] }
-      io.to(room.id).emit('media_updated', room.media)
-      for (const user of room.users)
-        io.to(room.id).emit('user_updated', publicUser(user))
-      reply({ success: true })
-    } catch (error) {
-      if (!current()) {
-        observation?.discard()
-        return reply(stale)
-      }
-      reply(observation?.failed(error) ?? stale)
-    } finally {
-      selecting = false
+        choice.video.provider,
+        selection,
+        choice.identifyMs,
+        current,
+      ),
+    )
+  })
+
+  socket.on('series_control', async (data, reply) => {
+    if (typeof reply !== 'function') return
+    const room = currentRoom()
+    const host = room?.users.find(user => user.id === socket.id)
+    if (!room || !host || room.hostId !== socket.id) return reply(forbidden)
+    const { source, revision, playback } = room.media
+    const entries = room.stream?.playlist
+    if (
+      !entries ||
+      !room.stream ||
+      source?.kind !== 'online' ||
+      !source.series ||
+      revision !== data?.revision
+    )
+      return reply(stale)
+    const { index, startRevision } = source.series
+    if (data.action === 'stop') {
+      delete room.stream.playlist
+      delete room.stream.failedIndex
+      delete source.series.nextTitle
+      io.to(room.id).emit('media_updated', snapshotMedia(room))
+      return reply({ success: true })
     }
+    if (data.action !== 'advance' && data.action !== 'skip') return reply(stale)
+    if (
+      !playback ||
+      playback.state !== 'ended' ||
+      playback.sequence !== data.sequence
+    )
+      return reply(stale)
+    const failed = room.stream.failedIndex
+    if (data.action === 'skip' && failed === undefined) return reply(stale)
+    const next = (failed ?? index + 1) + (data.action === 'skip' ? 1 : 0)
+    const episode = entries[next]
+    if (!episode)
+      return reply({
+        success: false,
+        code: 'part_missing',
+        error: '已是最后一集，请重试或停止连播',
+      })
+    // Stopping, seeking back, leaving and changing films all invalidate an in-flight load.
+    const current = () =>
+      currentRoom() === room &&
+      room.hostId === socket.id &&
+      room.media.revision === revision &&
+      room.media.playback?.sequence === data.sequence &&
+      room.stream?.playlist === entries
+    const result = await publish(
+      room,
+      host,
+      source.provider,
+      {
+        target: { episode },
+        series: { entries, index: next, startRevision },
+      },
+      0,
+      current,
+    )
+    if (!result.success && result.code !== 'busy' && current() && room.stream) {
+      room.stream.failedIndex = next
+      return reply({ ...result, failedIndex: next })
+    }
+    reply(result)
   })
 
   socket.on('online_ready', data => {

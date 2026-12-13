@@ -47,10 +47,11 @@ function PlaybackAction({
     video.addEventListener('volumechange', sound)
     return () => video.removeEventListener('volumechange', sound)
   }, [videoRef])
+  const host = useAppStore(s => s.currentUser?.id === s.hostId)
   if (followState === 'blocked')
     return (
       <Button variant="primary" onClick={triggerResync}>
-        点击播放并追赶
+        {host ? '点一下继续播放' : '点击播放并追赶'}
       </Button>
     )
   if (!muted || followState !== 'following') return null
@@ -127,7 +128,16 @@ export function VideoActions({
         </h2>
         <p className="text-muted truncate text-xs">
           {online
-            ? online.provider.name + ' · ' + online.part.label
+            ? online.provider.name +
+              ' · ' +
+              (online.series
+                ? '第 ' +
+                  (online.series.index + 1) +
+                  ' / ' +
+                  online.series.total +
+                  ' 集 · '
+                : '') +
+              online.part.label
             : file && '本地视频 · ' + formatFileSize(file.size)}
         </p>
         {!host &&

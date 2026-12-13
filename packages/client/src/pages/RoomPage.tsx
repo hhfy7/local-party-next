@@ -267,6 +267,7 @@ const ActiveRoom = memo(function ActiveRoom({
                 ref={videoRef}
                 videoUrl={videoUrl}
                 onlineKey={onlineKey}
+                seriesStart={online?.series?.startRevision}
                 youtubeId={
                   online?.player === 'youtube' ? online.videoId : undefined
                 }

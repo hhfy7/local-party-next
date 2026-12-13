@@ -1,3 +1,4 @@
+import type { VideoCollection, CollectionEpisode } from '@local-party/shared'
 import { parseBilibili } from '@local-party/shared/videoLinks'
 import { SourceError, type VideoDetails } from './types'
 
@@ -79,12 +80,83 @@ function coverUrl(pic?: string) {
   return url.href
 }
 
+interface SeasonEntry {
+  bvid: string
+  title: string
+  cid: number
+  page?: { page: number; duration: number; cid: number }
+  arc?: { pic?: string; duration?: number }
+}
+
 interface View {
+  bvid?: string
+  ugc_season?: {
+    title: string
+    ep_count?: number
+    sections: { episodes: SeasonEntry[] }[]
+  }
+
   pic?: string
   title: string
   aid: number
   pages: { page: number; cid: number; duration: number; part: string }[]
   rights?: { pay?: number; is_stein_gate?: number }
+}
+
+// A malformed or truncated catalogue must not turn into a shorter "whole"
+// series. The linked video remains selectable independently.
+function collectionFor(
+  season: View['ugc_season'],
+  bvid: string,
+  cid: number,
+): VideoCollection | undefined {
+  if (
+    !season ||
+    !Array.isArray(season.sections) ||
+    typeof season.title !== 'string'
+  )
+    return
+  const episodes: CollectionEpisode[] = []
+  for (const section of season.sections) {
+    if (!Array.isArray(section?.episodes)) return
+    for (const entry of section.episodes) {
+      const page = entry?.page?.page ?? 1
+      const duration = entry?.page?.duration ?? entry?.arc?.duration
+      if (
+        episodes.length >= 1000 ||
+        typeof entry?.bvid !== 'string' ||
+        !/^BV[0-9A-Za-z]{10}$/.test(entry.bvid) ||
+        typeof entry.title !== 'string' ||
+        !entry.title.trim() ||
+        !Number.isSafeInteger(entry.cid) ||
+        entry.cid <= 0 ||
+        (entry.page?.cid !== undefined && entry.page.cid !== entry.cid) ||
+        !Number.isSafeInteger(page) ||
+        page < 1 ||
+        !duration ||
+        !Number.isFinite(duration) ||
+        duration <= 0
+      )
+        return
+      const cover = coverUrl(entry.arc?.pic)
+      episodes.push({
+        videoId: entry.bvid,
+        title: entry.title.slice(0, 200),
+        cid: entry.cid,
+        ...(cover && cover.length <= 512 && { coverUrl: cover }),
+        part: { id: 'p' + page, label: 'P' + page, durationSeconds: duration },
+      })
+    }
+  }
+  if (
+    episodes.length < 2 ||
+    (season.ep_count !== undefined && season.ep_count !== episodes.length)
+  )
+    return
+  const exact = episodes.findIndex(e => e.videoId === bvid && e.cid === cid)
+  const index = exact >= 0 ? exact : episodes.findIndex(e => e.videoId === bvid)
+  if (index < 0) return
+  return { title: season.title.slice(0, 150), index, episodes }
 }
 
 export async function identifyBilibili(
@@ -93,12 +165,33 @@ export async function identifyBilibili(
 ): Promise<VideoDetails> {
   const parsed = parseBilibili(link)
   if (!parsed.success) throw new SourceError(parsed.code, parsed.error)
-  const { bvid, page } = parsed
   onRequest?.()
-  const { title, aid, pages, rights, pic } = await api<View>(
-    'web-interface/view',
-    { bvid },
+  return loadVideo(parsed.bvid, parsed.page)
+}
+
+export async function loadEpisode(episode: CollectionEpisode) {
+  const video = await loadVideo(
+    episode.videoId,
+    Number(episode.part.id.slice(1)),
+    episode.cid,
   )
+  const selected = video.parts.find(
+    p => p.player === 'native' && p.cid === episode.cid,
+  )
+  if (!selected || selected.player !== 'native')
+    throw new SourceError('part_missing', '目录已更新，请重新选集')
+  return { video, selected }
+}
+
+async function loadVideo(
+  bvid: string,
+  page: number,
+  cid?: number,
+): Promise<VideoDetails> {
+  const data = await api<View>('web-interface/view', { bvid })
+  const { title, aid, pages, rights, pic } = data
+  if (data.bvid !== undefined && data.bvid !== bvid)
+    throw new Error('Unexpected video')
   if (rights?.pay || rights?.is_stein_gate)
     throw new SourceError('unsupported_source', '暂不支持付费或互动视频')
   if (
@@ -121,21 +214,31 @@ export async function identifyBilibili(
     )
   )
     throw new Error('Invalid video metadata')
-  const selected = pages.find(p => p.page === page)
+  const selected = pages.find(p =>
+    cid === undefined ? p.page === page : p.cid === cid,
+  )
   if (!selected)
     throw new SourceError(
       'part_missing',
-      '未找到这个分 P，请修改或移除链接中的 p 参数',
+      cid === undefined
+        ? '未找到这个分 P，请修改或移除链接中的 p 参数'
+        : '该集已移除或替换，请重新选集',
     )
+  const collection =
+    cid === undefined
+      ? collectionFor(data.ugc_season, bvid, selected.cid)
+      : undefined
   const cover = coverUrl(pic)
   return {
     videoId: bvid,
+    ...(collection && { collection }),
     ...(cover && { coverUrl: cover }),
     title: title.slice(0, 300),
     partLabel: '分 P',
     selectedPartId: 'p' + selected.page,
     parts: pages.map(p => ({
       player: 'native',
+      cid: p.cid,
       part: {
         id: 'p' + p.page,
         label:
