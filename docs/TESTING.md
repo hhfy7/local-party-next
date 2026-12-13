@@ -111,7 +111,14 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 用独立的浏览器上下文模拟各成员；同配置下普通标签页共享成员身份，会触发连接替换。
 
-运行 `pnpm test --grep '首片发布晚到|待播|P1-07 目标文件' --workers=1` 可集中复测选片和恢复入口。[手机回归](../e2e/specs/mobile-layout.spec.ts)先拦住首片发布，打开换片面板并输入后再放行，核对输入和焦点。[待播回归](../e2e/specs/online-video.spec.ts)覆盖聊天点击前零识别请求、双端分享与字幕保留、置顶和分集重识别、片尾稍后再说、本地换片及在线失败保留列表。[直传回归](../e2e/specs/p2p.spec.ts)在指定文件写入后切断完成确认，重连后从卡片打开已校验的文件，检查双方恢复可播放。
+复测短链与推荐可运行 `pnpm test online-video --grep '三条分享|私有候选|推荐失败|仅发文字|切换横竖屏'`。两条哔哩哔哩 App 文案使用模拟短码，YouTube 使用固定 ID 和受控的 Data API 响应。对照[样本与真机清单](proposals/0004-video-sharing.md#验收与留档)。
+
+- [共享解析](../packages/server/src/__tests__/unit/sharedRules.test.ts)与[来源测试](../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查嵌套标题、多链接、短码、跳转目标和分 P。检查 HEAD 不带分享参数、不跟跳，再次识别不能使用旧候选。
+- [服务端聊天测试](../packages/server/src/__tests__/unit/syncHandler.test.ts)同一场内七人重复发长短链，预期一次展开、一次详情、七条消息。还覆盖限流、缺密钥、重复重试、清聊、历史淘汰与关房后的迟到结果。
+- [浏览器回归](../e2e/specs/online-video.spec.ts)对照房主与成员卡片，检查推荐不创建播放器、封面默认不请求、允许后不发来源页、坏图可关闭、刷新恢复、当前片和待播去重、换片失败保留进度。用同一房间连续切换 13 种窗口，断言输入框和操作可见、按钮至少 44 × 44、卡片不溢出、私有候选只识别一次。真机另测软键盘、读屏、放大字号和跨设备访问。
+- [手机直传](../e2e/specs/p2p.spec.ts)在邀请发出后把视口从 390 × 420 缩到 320 × 270，同时检查输入框和「取消传输」完整可见。新增首次推荐引导时曾把后者挤出可视区，极矮窗口只隐藏空输入框上方的引导。
+
+运行 `pnpm test --grep '首片发布晚到|待播|P1-07 目标文件' --workers=1` 可集中复测选片和恢复入口。[手机回归](../e2e/specs/mobile-layout.spec.ts)先拦住首片发布，打开换片面板并输入后再放行，核对输入和焦点。[待播回归](../e2e/specs/online-video.spec.ts)覆盖推荐和加入待播不申请房主候选、双端分享与字幕保留、置顶和分集重识别、片尾稍后再说、本地换片及在线失败保留列表。[直传回归](../e2e/specs/p2p.spec.ts)在指定文件写入后切断完成确认，重连后从卡片打开已校验的文件，检查双方恢复可播放。
 
 - 房间：总数含房主，第七人可加入，第八人被拒，空位可重入。建房、邀请失效后改密、从首页/链接加入、修改昵称、手动离开、短断后恢复、5 秒后房主移交。刷新后已有聊天仍显示正确归属。[邀请与回房](../e2e/specs/auth-security.spec.ts)从首页粘贴同号旧场链接，核对普通与免密邀请均被拒，手机按新邀请入房再回房仍保留同一代号。[迟到的确认](../packages/client/src/features/room/__tests__/roomRequests.test.ts)不得影响同号新场。
 - [聊天确认与去重](../packages/server/src/__tests__/unit/syncHandler.test.ts)覆盖消息滚出可见历史后重试。浏览器[百条聊天回归](../e2e/specs/performance.spec.ts)逐条等待服务端确认、输入框清空，再提交下一条，最后核对消息总数和输入时的渲染开销。
@@ -165,7 +172,9 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 旧版复现时两端均已就绪。时长为零导致上报被拒是在受控测试中复现，未取得用户手机的媒体事件记录。真机需对照系统浏览器与 Chrome，检查房间可播放人数、画面控件及实际进度。
 
-仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `pnpm test:bilibili:live`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从粘贴视频链接开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mjs https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
+仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `pnpm test:bilibili:live`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴选片」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mjs https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
+
+2026-12-13 用生产构建从「粘贴选片」输入调研两条 BV 详情页。两个 Chromium 会话都能解码 1280 × 720 视频与音频，同步暂停后拖到约 82%，均收到新的 206 分段响应并恢复播放。`BV1wLyTzHEHN` 首次未在 60 秒内双端就绪，复测通过，恢复后取样约 972 秒。`BV1Uqga6eEDk` 恢复后取样约 693 秒。首次失败未捕获明确的外部响应原因。上述播放结果与[真实短域跳转和详情验证](proposals/0004-video-sharing.md#平台实测与边界)分开记录。
 
 2026-12-12 在同一云环境使用生产构建复测，两个 Chromium 会话均通过房间界面选片或跟随。默认样本 `BV1B7411m7LV` 第 1 P 解码为 1080p，跳至约 484 秒。`BV1PnnK61E6r` 返回单段 `mp4720`，首次未在 20 秒内双端就绪，复测两端均解码为 720p，跳至约 4514 秒。两条样本跳转时均收到新的 206 响应并恢复音视频播放。换用自动识别入口后再次验证 `BV1PnnK61E6r`，预览时房主浏览器成功解码封面，成员尚未加载影片。确认后两端均解码 720p 并通过同步暂停、跳转和恢复播放。这些结果无法推断跨公网、真机或整片播放的稳定性。平台限制和故障样本见[前期调研](../research/multi-video-sources/bilibili/README.md)。
 

@@ -32,33 +32,102 @@ export function videoUrl({ provider, videoId, partId }: VideoLink) {
   return partId === 'p1' ? base : base + '?p=' + partId.slice(1)
 }
 
-// Chat previews require a single standalone URL. Keep this check stricter
-// than URL(), which also accepts spaces and nested links in query strings.
-export function chatVideoLink(text: string) {
+export interface ShortLink {
+  provider: { id: 'bilibili'; name: '哔哩哔哩' }
+  host: 'bili2233.cn' | 'b23.tv'
+  code: string
+}
+
+export type VideoInput = VideoLink | ShortLink
+
+export function inputUrl(link: VideoInput) {
+  return 'code' in link
+    ? 'https://' + link.host + '/' + link.code
+    : videoUrl(link)
+}
+
+const invalid = {
+  success: false,
+  code: 'invalid_input',
+  error: '请粘贴完整的视频链接',
+} as const
+
+// Match the literal host and path before URL() can normalize dot segments.
+export function parseVideoInput(input: unknown): Reply<VideoInput> {
+  if (typeof input !== 'string' || input.length > MAX_VIDEO_LINK_LENGTH)
+    return invalid
+  const text = input.trim()
   if (
-    text.length > MAX_VIDEO_LINK_LENGTH ||
-    !/^https?:\/\/\S+$/i.test(text) ||
-    text.match(/https?:\/\//gi)?.length !== 1
+    !/^https?:\/\/[^/]/i.test(text) ||
+    /\s|\\/.test(text) ||
+    multipleLinks(text)
+  )
+    return invalid
+  const match = text.match(
+    /^https:\/\/(bili2233\.cn|b23\.tv)\/([a-z0-9]{1,32})\/?(?:[?#].*)?$/i,
+  )
+  const host = match?.[1]?.toLowerCase()
+  if ((host === 'bili2233.cn' || host === 'b23.tv') && match?.[2])
+    return {
+      success: true,
+      provider: { id: 'bilibili', name: '哔哩哔哩' },
+      host,
+      code: match[2],
+    }
+  return parseVideoLink(text)
+}
+
+export function multipleLinks(input: string) {
+  return (input.match(/https?:\/\//gi)?.length ?? 0) > 1
+}
+
+// The URL must have a clear boundary. Never discard a user's comment, or
+// interpret a URL nested in another URL as a standalone recommendation.
+export function videoShare(input: string) {
+  const text = input.trim()
+  if (
+    !text ||
+    text.length > MAX_VIDEO_LINK_LENGTH + MAX_CONTENT_LEN ||
+    multipleLinks(text)
   )
     return
-  const link = parseVideoLink(text)
-  return link.success ? link : undefined
+  const match = /https?:\/\/[^\s，。！？、；【】「」“”<>]+/i.exec(text)
+  if (!match) return
+  const before = text.slice(0, match.index)
+  const url = match[0].replace(/[.,!?;:)\]}'"）】》…]+$/u, '')
+  const after = text.slice(match.index + url.length)
+  if (before && !/[\s:：[(（【「“<】]$/u.test(before)) return
+  const link = parseVideoInput(url)
+  if (!link.success) return
+  const prefix = before
+    .trim()
+    .replace(/[（(【「“<]$/u, '')
+    .trim()
+  const suffix = after
+    .replace(/^[.,!?;:)\]}'"）】》…，。！？、；」”>]+/u, '')
+    .trim()
+  const comment = [prefix, suffix].filter(Boolean).join(' ')
+  const appTitle =
+    link.provider.id === 'bilibili' &&
+    /^【.+-哔哩哔哩】$/su.test(prefix) &&
+    !suffix
+  return { link, comment, appTitle }
+}
+
+export function pickerLink(input: string): Reply<VideoInput> {
+  if (multipleLinks(input)) return { ...invalid, error: '请只保留一个视频链接' }
+  return videoShare(input)?.link ?? parseVideoInput(input)
 }
 
 // Never cut a URL at the chat limit: p or v can come after sharing parameters.
 export function chatContent(input: string) {
   const text = input.trim()
   if (text.length <= MAX_CONTENT_LEN) return text
-  const link = chatVideoLink(text)
-  return link ? videoUrl(link) : null
+  const link = parseVideoInput(text)
+  return link.success ? inputUrl(link) : null
 }
 
 export function parseVideoLink(input: unknown): Reply<VideoLink> {
-  const invalid = {
-    success: false,
-    code: 'invalid_input',
-    error: '请粘贴完整的视频链接',
-  } as const
   if (typeof input !== 'string' || input.length > MAX_VIDEO_LINK_LENGTH)
     return invalid
   let url: URL

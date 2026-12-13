@@ -16,7 +16,14 @@ import {
   type TransferResult,
   type User,
 } from '@local-party/shared'
-import { parseVideoLink, videoUrl } from '@local-party/shared/videoLinks'
+import {
+  parseVideoInput,
+  videoShare,
+  pickerLink,
+  inputUrl,
+  parseVideoLink,
+  videoUrl,
+} from '@local-party/shared/videoLinks'
 
 it('昵称按 12 个 UTF-16 码元截断，保留完整表情并去掉截断后露出的空格', () => {
   for (const [input, expected] of [
@@ -218,4 +225,54 @@ it('播放位置按整秒显示，满一小时才显示小时', () => {
   expect(formatDuration(3599.999)).toBe('59:59')
   expect(formatDuration(3600)).toBe('01:00:00')
   expect(formatDuration(3661.9)).toBe('01:01:01')
+})
+
+describe('分享文案和选片输入', () => {
+  it.each([
+    [
+      '【【狼人杀】觉醒守卫大战狼巫加四狼，力挽狂澜-哔哩哔哩】  https://bili2233.cn/sample1?share_source=test  ',
+      'https://bili2233.cn/sample1',
+    ],
+    [
+      '【【你听狼人杀】裸点四狼还要操心女巫，这个家没预言家真得散！-哔哩哔哩】\nhttps://b23.tv/sample2。',
+      'https://b23.tv/sample2',
+    ],
+    [
+      '（https://youtu.be/m1TNr-eqEyY?si=test&t=42）',
+      'https://www.youtube.com/watch?v=m1TNr-eqEyY',
+    ],
+  ])('两个入口保留身份且删除分享参数 %s', (input, url) => {
+    const share = videoShare(input)
+    if (!share) throw new Error('未识别')
+    expect(inputUrl(share.link)).toBe(url)
+    expect(pickerLink(input)).toEqual(share.link)
+    expect(share.appTitle).toBe(url.includes('bili') || url.includes('b23'))
+  })
+  it('保留评论，多个或嵌套链接不自动推荐', () => {
+    const url = 'https://youtu.be/m1TNr-eqEyY'
+    expect(videoShare('想看 ' + url + ' 今晚一起？')?.comment).toBe(
+      '想看 今晚一起？',
+    )
+    for (const mixed of [url + ' ' + url, url + '?next=' + url]) {
+      expect(videoShare(mixed)).toBeUndefined()
+      expect(pickerLink(mixed)).toMatchObject({
+        success: false,
+        error: '请只保留一个视频链接',
+      })
+    }
+    expect(videoShare('  ')).toBeUndefined()
+  })
+  it.each([
+    'http://b23.tv/abc',
+    'https://bili2233.cn.evil.org/abc',
+    'https://b23.tv:8080/abc',
+    'https://me@b23.tv/a',
+    'https://b23.tv/../abc',
+    'https://b23.tv/x%2Fy',
+    'https://b23.tv/' + 'a'.repeat(33),
+    'https://2333.com/abc',
+  ])('拒绝非法短链 %s', input => {
+    expect(parseVideoInput(input).success).toBe(false)
+    expect(videoShare(input)).toBeUndefined()
+  })
 })

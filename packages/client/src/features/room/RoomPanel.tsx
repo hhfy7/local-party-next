@@ -26,7 +26,8 @@ export function RoomPanel({
   )
   const latest = useAppStore(s =>
     s.messages.reduce<string | undefined>(
-      (last, m) => (m.type === 'text' ? m.id : last),
+      (last, m) =>
+        m.type === 'text' || m.type === 'recommendation' ? m.id : last,
       undefined,
     ),
   )

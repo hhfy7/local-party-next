@@ -271,7 +271,7 @@ it('本机首片发布晚到时保留换片输入，真正换片后撤销草稿'
     fireEvent.click(button('确认打开'))
   })
   fireEvent.click(button('换片'))
-  fireEvent.click(button('粘贴视频链接'))
+  fireEvent.click(button('粘贴选片'))
   const field = screen.getByLabelText('视频链接')
   fireEvent.change(field, { target: { value: 'https://www.bilibili.com/' } })
   showFrame()
@@ -391,30 +391,80 @@ it('待播不打开或公开本地文件，交出房主权限后清空列表', a
   )
 })
 
+const videoId = 'BV1PnnK61E6r'
+const recommendation = {
+  type: 'recommendation',
+  id: 'link',
+  content: '',
+  timestamp: 1,
+  memberId: member.clientId,
+  username: member.username,
+  provider: { id: 'bilibili', name: '哔哩哔哩' },
+  state: {
+    status: 'ready',
+    video: {
+      videoId,
+      title: '推荐',
+      part: { id: 'p1', label: 'P1', durationSeconds: 10 },
+      multiple: true,
+      multiPart: true,
+    },
+  },
+} as const
+
+it.each(['清聊', '移交房主', '分 P 已失效'])(
+  '推荐放入房间时%s，不使用迟到或不匹配的候选',
+  async reason => {
+    enter()
+    act(() => useAppStore.setState({ messages: [recommendation] }))
+    let reply: (value: unknown) => void
+    const ack = vi.fn().mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          reply = resolve
+        }),
+    )
+    const socket = useAppStore.getState().socket!
+    socket.emitWithAck = ack
+    fireEvent.click(button('放入房间'))
+    expect(ack).toHaveBeenCalledWith(
+      'identify_video',
+      'https://www.bilibili.com/video/' + videoId + '/',
+    )
+    await act(async () => {
+      if (reason === '清聊') useAppStore.setState({ messages: [] })
+      if (reason === '移交房主') useAppStore.setState({ hostId: member.id })
+      reply({
+        success: true,
+        candidate: {
+          candidateId: 'candidate',
+          provider: recommendation.provider,
+          videoId,
+          parts: [{ id: reason === '分 P 已失效' ? 'p2' : 'p1' }],
+        },
+      })
+    })
+    if (reason === '分 P 已失效')
+      expect(screen.getByRole('alert')).toHaveTextContent('分集已不可用')
+    else expect(screen.queryByRole('button', { name: '放入房间' })).toBeNull()
+    expect(ack).toHaveBeenCalledOnce()
+  },
+)
+
 it('聊天推荐不能覆盖换片草稿，清除原消息后关闭对应预览', async () => {
-  const url = 'https://youtu.be/M7lc1UVf-VE'
-  useAppStore.setState({
-    messages: [
-      {
-        type: 'text',
-        id: 'link',
-        content: url,
-        timestamp: 1,
-        memberId: member.clientId,
-        username: member.username,
-      },
-    ],
-  })
+  const url = 'https://www.bilibili.com/video/' + videoId + '/'
   await openFilm()
   fireEvent.click(button('换片'))
-  fireEvent.click(button('粘贴视频链接'))
+  fireEvent.click(button('粘贴选片'))
   fireEvent.change(screen.getByLabelText('视频链接'), {
     target: { value: '草稿' },
   })
-  fireEvent.click(button('预览影片'))
+  act(() => useAppStore.setState({ messages: [recommendation] }))
+  expect(button('选集')).toBeDisabled()
+  fireEvent.click(button('选集'))
   expect(screen.getByLabelText('视频链接')).toHaveValue('草稿')
   fireEvent.click(button('取消选片'))
-  fireEvent.click(button('预览影片'))
+  fireEvent.click(button('选集'))
   expect(screen.getByLabelText('视频链接')).toHaveValue(url)
   act(() => useAppStore.setState({ messages: [] }))
   expect(screen.queryByLabelText('选片')).toBeNull()

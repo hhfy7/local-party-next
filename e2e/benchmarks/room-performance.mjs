@@ -116,7 +116,7 @@ try {
     await page.getByPlaceholder('例如: Jack').fill('性能评审')
     await page.getByRole('button', { name: '创建并进入' }).click()
     await page.waitForURL('**/room/*')
-    const input = page.getByPlaceholder('聊点什么...')
+    const input = page.getByPlaceholder('聊天或粘贴链接')
     for (let i = 0; i < 100; i++) {
       await input.fill('聊天消息 ' + i)
       await input.press('Enter')
@@ -128,7 +128,7 @@ try {
       () => document.querySelectorAll('[data-message-id]').length === 100,
     )
     const dom = await page.evaluate(() => ({
-      inputs: document.querySelectorAll('input[placeholder="聊点什么..."]')
+      inputs: document.querySelectorAll('input[placeholder="聊天或粘贴链接"]')
         .length,
       messages: document.querySelectorAll('[data-message-id]').length,
       elements: document.querySelectorAll('*').length,

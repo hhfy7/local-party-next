@@ -15,6 +15,7 @@ const settle = () =>
 const candidate = {
   success: true,
   candidate: {
+    videoId: 'BV1PnnK61E6r',
     candidateId: 'review',
     provider: { id: 'bilibili', name: '哔哩哔哩' },
     partLabel: '分集',
@@ -320,7 +321,7 @@ it('候选与本地文件入口分开，编辑链接不再提交旧候选，Esca
   const open = screen.getByRole('button', { name: '换片' })
   open.focus()
   fireEvent.click(open)
-  fireEvent.click(screen.getByRole('button', { name: '粘贴视频链接' }))
+  fireEvent.click(screen.getByRole('button', { name: '粘贴选片' }))
   const input = screen.getByLabelText('视频链接')
   expect(input).toHaveFocus()
   fireEvent.change(input, { target: { value: link } })

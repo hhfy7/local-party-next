@@ -25,7 +25,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
   await expect(draft).toHaveValue('稍后再发')
   const tabTop = (await chat.boundingBox())!.y
   await expect(
-    page.getByPlaceholder('聊点什么...').filter({ visible: true }),
+    page.getByPlaceholder('聊天或粘贴链接').filter({ visible: true }),
   ).toBeInViewport()
   await expect(
     page
@@ -112,7 +112,7 @@ test('首片发布晚到时保留已打开的换片面板和输入', async ({ pa
   await expect.poll(() => !!publish).toBe(true)
   const change = page.getByRole('button', { name: '换片' })
   await change.press('Enter')
-  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByRole('button', { name: '粘贴选片' }).click()
   const field = page.getByRole('textbox', { name: '视频链接' })
   await field.fill('https://www.bilibili.com/video/')
   publish!()

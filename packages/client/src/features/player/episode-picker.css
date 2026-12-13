@@ -30,9 +30,6 @@
   .source-picker:has(.source-result > .episode-panel) {
     --inset: 16px;
   }
-  .source-result:has(> .episode-panel) .source-summary h3 {
-    -webkit-line-clamp: 1;
-  }
 }
 .episode-panel {
   border-radius: 13px;

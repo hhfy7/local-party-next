@@ -1,0 +1,119 @@
+.recommendation {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--body);
+  overflow-wrap: anywhere;
+}
+[data-own='true'] > .recommendation {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 24%, var(--panel));
+}
+.recommendation .source-summary {
+  gap: 10px;
+  align-items: flex-start;
+}
+.recommendation .source-cover {
+  width: clamp(66px, 32%, 112px);
+  min-height: 44px;
+  font-size: 12px;
+}
+.recommendation .source-summary h3 {
+  font-size: 15px;
+}
+.recommendation .cinema-button {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 12px;
+  font-size: 14px;
+}
+.recommend-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.recommend-warning {
+  background: var(--attention-soft);
+  color: var(--attention);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.recommend-intent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0 10px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.recommend-intent button,
+.recommend-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+  font-size: 13px;
+}
+.chat-hint {
+  margin: 0 4px 8px;
+  line-height: 1.5;
+}
+.chat-composer input {
+  min-height: 48px;
+}
+.chat-panel {
+  container: chat / inline-size;
+}
+@container chat (max-width: 300px) {
+  .recommendation {
+    padding: 9px;
+  }
+  .recommendation .cinema-button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .recommendation .source-summary h3 {
+    font-size: 14px;
+  }
+  .recommend-actions {
+    gap: 4px;
+  }
+  .chat-panel [role='log'] {
+    padding-inline: 10px;
+  }
+}
+/* Leave room for the transfer actions above an empty composer. */
+@container room (max-height: 360px) {
+  .chat-composer:has(input:placeholder-shown) .chat-hint {
+    display: none;
+  }
+}
+@container room (max-height: 400px) {
+  .chat-hint {
+    margin-bottom: 3px;
+    line-height: 1.25;
+  }
+  .chat-composer input {
+    min-height: 44px;
+  }
+  .chat-composer {
+    padding-block: 3px;
+  }
+  .chat-composer:has(.recommend-intent) [role='status']:not(.sr-only) {
+    max-height: 2.5em;
+    overflow: auto;
+  }
+}

@@ -1,6 +1,11 @@
-import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
-import { ChatPreviewContext } from '@/features/player/useSourcePicker'
-import { chatContent, chatVideoLink } from '@local-party/shared/videoLinks'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { Recommendation } from './Recommendation'
+import {
+  chatContent,
+  videoShare,
+  inputUrl,
+  multipleLinks,
+} from '@local-party/shared/videoLinks'
 import { useAppStore } from '@/stores/useAppStore'
 import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
@@ -11,27 +16,6 @@ const timeFormat = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   second: '2-digit',
 })
-
-function ChatPreview({
-  message,
-}: {
-  message: Extract<ChatMessage, { type: 'text' }>
-}) {
-  const preview = useContext(ChatPreviewContext)
-  if (!preview || !chatVideoLink(message.content)) return null
-  return (
-    <button
-      type="button"
-      className="text-action text-ready mt-1 flex min-h-10 items-center text-sm"
-      aria-disabled={preview.disabled}
-      onClick={() => {
-        if (!preview.disabled) preview.open(message.content, message.id)
-      }}
-    >
-      预览影片
-    </button>
-  )
-}
 
 const Message = memo(function Message({
   message,
@@ -60,6 +44,22 @@ const Message = memo(function Message({
       </div>
     )
   }
+  if (message.type === 'recommendation')
+    return (
+      <div
+        data-message-id={message.id}
+        data-own={own}
+        className={animate ? 'animate-message-in' : ''}
+      >
+        <div className="text-muted mb-1 flex items-center justify-between gap-2 px-1 text-xs">
+          <span className="font-semibold">{own ? '我' : message.username}</span>
+          <time dateTime={new Date(message.timestamp).toISOString()}>
+            {time}
+          </time>
+        </div>
+        <Recommendation message={message} />
+      </div>
+    )
   return (
     <div
       data-message-id={message.id}
@@ -75,7 +75,6 @@ const Message = memo(function Message({
         className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words ${own ? 'bg-accent-soft text-accent rounded-tr-none' : 'border-line bg-panel text-body rounded-tl-none border'}`}
       >
         <span>{message.content}</span>
-        <ChatPreview message={message} />
         <time
           dateTime={new Date(message.timestamp).toISOString()}
           className={`mt-1 block text-right text-[10px] ${own ? 'text-accent' : 'text-muted'}`}
@@ -145,7 +144,7 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
           key={message.id}
           message={message}
           animate={!initialIds.has(message.id)}
-          own={message.type === 'text' && message.memberId === memberId}
+          own={'memberId' in message && message.memberId === memberId}
         />
       ))}
     </div>
@@ -158,12 +157,26 @@ interface ComposerProps {
 
 function ChatComposer({ followRef }: ComposerProps) {
   const [draft, setDraft] = useState('')
+  const [plain, setPlain] = useState(false)
+  const [used, setUsed] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
   const content = chatContent(draft)
+  const share = !plain && content && videoShare(draft)
+  const recommendation = share ? inputUrl(share.link) : undefined
+  const hint = multipleLinks(draft)
+    ? '多个链接将按文字发送，请单独推荐'
+    : plain || /https?:\/\//i.test(draft)
+      ? '按普通文字发送，内容对全房可见'
+      : !used && !draft
+        ? '粘贴哔哩哔哩或 YouTube 链接，推荐给大家'
+        : ''
   const pendingGuard = useRef(false)
   const composing = useRef(false)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
-  const retry = useRef<{ id: string; content: string } | null>(null)
+  const retry = useRef<{ id: string; draft: string; plain: boolean } | null>(
+    null,
+  )
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
@@ -180,18 +193,31 @@ function ChatComposer({ followRef }: ComposerProps) {
       return
     pendingGuard.current = true
     followRef.current = true
-    const data =
-      retry.current?.content === content
+    const attempt =
+      retry.current?.draft === draft && retry.current.plain === plain
         ? retry.current
-        : { id: createRandomId(), content }
-    retry.current = data
+        : { id: createRandomId(), draft, plain }
+    retry.current = attempt
+    const data =
+      share && recommendation
+        ? {
+            id: attempt.id,
+            content: share.comment,
+            recommendation,
+            ...(share.appTitle && { appTitle: true }),
+          }
+        : { id: attempt.id, content }
     setPending(true)
     setFailed(false)
     try {
       const reply = await socket.timeout(5000).emitWithAck('send_message', data)
       if (!reply.success) throw new Error('Message not confirmed')
       retry.current = null
-      setDraft(current => (current === draft ? '' : current))
+      setUsed(true)
+      if (field.current?.value === draft) {
+        setDraft('')
+        setPlain(false)
+      }
     } catch {
       setFailed(true)
     } finally {
@@ -201,13 +227,37 @@ function ChatComposer({ followRef }: ComposerProps) {
   }
   return (
     <form onSubmit={handleSend} className="chat-composer shrink-0 p-3">
+      {share ? (
+        <div className="recommend-intent">
+          <span>推荐给大家 · {share.link.provider.name}</span>
+          <button
+            type="button"
+            className="text-action"
+            disabled={pending}
+            onClick={() => {
+              setPlain(true)
+              field.current?.focus()
+            }}
+          >
+            仅发文字
+          </button>
+        </div>
+      ) : (
+        content !== null &&
+        hint && <p className="chat-hint text-muted text-xs">{hint}</p>
+      )}
       <div className="relative flex items-center gap-2">
         <input
+          ref={field}
           type="text"
           aria-label="聊天消息"
           value={draft}
           aria-invalid={content === null}
-          onChange={e => setDraft(e.currentTarget.value)}
+          onChange={e => {
+            setDraft(e.currentTarget.value)
+            setPlain(false)
+            setFailed(false)
+          }}
           onCompositionStart={() => {
             composing.current = true
           }}
@@ -221,14 +271,14 @@ function ChatComposer({ followRef }: ComposerProps) {
             )
               event.preventDefault()
           }}
-          placeholder="聊点什么..."
+          placeholder="聊天或粘贴链接"
           className="bg-raised text-body placeholder:text-muted focus:ring-accent min-w-0 flex-1 rounded-xl py-3 pr-12 pl-4 outline-none focus:ring-2 md:text-sm"
         />
         <button
           type="submit"
-          aria-label="发送消息"
+          aria-label={share ? '发送推荐' : '发送消息'}
           disabled={!content || !connected || pending}
-          className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-2 rounded-lg p-2 transition-colors disabled:bg-transparent"
+          className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-0.5 grid size-11 place-items-center rounded-xl transition-colors disabled:bg-transparent"
         >
           <svg
             className="h-5 w-5"

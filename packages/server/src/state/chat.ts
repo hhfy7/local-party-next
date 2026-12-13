@@ -28,15 +28,11 @@ export function appendMessage(
   }
   room.messages = mergeChatMessage(room.messages, message)
   io.to(room.id).emit('receive_message', message)
+  return message
 }
 
-export function appendText(
-  io: Server<ClientToServerEvents, ServerToClientEvents>,
-  room: RoomState,
-  user: User,
-  data: Parameters<ClientToServerEvents['send_message']>[0],
-) {
-  const id = user.clientId + ':' + data.id
+export function claimMessage(room: RoomState, user: User, requestId: string) {
+  const id = user.clientId + ':' + requestId
   const receipts = (room.chatReceipts ??= new Map())
   const now = Date.now()
   // Keep acknowledgement IDs beyond the visible history; retries do not duplicate messages.
@@ -47,16 +43,7 @@ export function appendText(
   if (!receipts.has(id) && !room.messages.some(message => message.id === id)) {
     receipts.set(id, now)
     while (receipts.size > 2048) receipts.delete(receipts.keys().next().value!)
-    appendMessage(
-      io,
-      room,
-      {
-        type: 'text',
-        memberId: user.clientId,
-        username: user.username,
-        content: data.content,
-      },
-      id,
-    )
+    return id
   }
+  return undefined
 }

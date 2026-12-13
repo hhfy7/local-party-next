@@ -12,7 +12,7 @@ export function SourceChoices({
     <div className="source-choices">
       <Button type="button" onClick={onLink}>
         <ControlIcon name="link" />
-        粘贴视频链接
+        粘贴选片
       </Button>
       <Button type="button" onClick={onPick}>
         <ControlIcon name="folder" />

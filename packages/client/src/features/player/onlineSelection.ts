@@ -1,14 +1,21 @@
 import type { Reply, VideoCandidate } from '@local-party/shared'
-import { videoUrl, type VideoLink } from '@local-party/shared/videoLinks'
-import type { AppState } from '@/stores/useAppStore'
+import {
+  inputUrl,
+  type VideoLink,
+  type VideoInput,
+} from '@local-party/shared/videoLinks'
+import { canPublish, publicationIntent } from './localMedia'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
 
 type RoomSocket = NonNullable<AppState['socket']>
 
 export function identifyVideo(
   socket: RoomSocket,
-  link: VideoLink,
+  link: VideoInput,
 ): Promise<Reply<{ candidate: VideoCandidate }>> {
-  return socket.timeout(12000).emitWithAck('identify_video', videoUrl(link))
+  return socket
+    .timeout('code' in link ? 16000 : 12000)
+    .emitWithAck('identify_video', inputUrl(link))
 }
 
 export function selectVideo(
@@ -24,4 +31,33 @@ export function selectVideo(
     partId,
     revision,
   })
+}
+
+// Neither a chat summary nor a saved queue entry is a playback credential.
+export async function selectFromLink(link: VideoLink, messageId?: string) {
+  const state = useAppStore.getState()
+  const { socket } = state
+  const intent = publicationIntent(state)
+  if (!socket || !intent) return
+  const result = await identifyVideo(socket, link)
+  const latest = useAppStore.getState()
+  if (
+    !canPublish(intent, latest) ||
+    (messageId && !latest.messages.some(m => m.id === messageId))
+  )
+    return
+  if (!result.success) return result
+  const { candidate } = result
+  if (
+    candidate.videoId !== link.videoId ||
+    candidate.provider.id !== link.provider.id ||
+    !candidate.parts.some(p => p.id === link.partId)
+  )
+    return { success: false, error: '这个分集已不可用，请重新选片' } as const
+  return selectVideo(
+    socket,
+    candidate.candidateId,
+    link.partId,
+    intent.revision,
+  )
 }

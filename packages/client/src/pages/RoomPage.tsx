@@ -28,10 +28,8 @@ import { StageFrame } from '@/features/player/StageFrame'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
 import { SourcePicker } from '@/features/player/SourcePicker'
-import {
-  ChatPreviewContext,
-  useSourcePicker,
-} from '@/features/player/useSourcePicker'
+import { useSourcePicker } from '@/features/player/useSourcePicker'
+import { Recommendations } from '@/features/chat/Recommendation'
 import { UpNext } from '@/features/player/UpNext'
 import { useUpNext } from '@/features/player/useUpNext'
 import { VideoActions } from '@/features/player/VideoActions'
@@ -175,10 +173,6 @@ const ActiveRoom = memo(function ActiveRoom({
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
   const previewDisabled = !!picker || !!pending
-  const chatPreview = useMemo(
-    () => (isHost ? { open: openPicker, disabled: previewDisabled } : null),
-    [isHost, openPicker, previewDisabled],
-  )
   const queue = useUpNext(isHost, canShare ? fileObject : null)
   const upNext =
     isHost && queue.items.length > 0 ? (
@@ -429,9 +423,19 @@ const ActiveRoom = memo(function ActiveRoom({
               onCancel={() => setSharing(false)}
             />
           )}
-          <ChatPreviewContext.Provider value={chatPreview}>
+          <Recommendations
+            host={
+              isHost
+                ? {
+                    open: openPicker,
+                    queue,
+                    disabled: previewDisabled || isReading,
+                  }
+                : null
+            }
+          >
             <RoomPanel tab={tab} onTabChange={setTab} open={sidebarOpen} />
-          </ChatPreviewContext.Provider>
+          </Recommendations>
         </div>
         <input
           id="hidden-file-input"

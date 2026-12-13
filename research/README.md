@@ -4,7 +4,7 @@
 
 ## 2026-12-13 · 哔哩哔哩和 YouTube 短链分享
 
-[短链调研](2026-12-13-video-sharing.md)对照三条实测样本和 GitHub 上的公开实现。[离线示意稿](2026-12-13-chat-demo.html)可切换成员和房主，体验聊天卡片原位加载、待播和换片。另见[房主私下选片](2026-12-13-chat-demo.html#preview)与[手机、平板和电脑布局](2026-12-13-video-sharing.md#手机平板和电脑怎样排)。推荐卡和 B 站短链仍在调研。
+[短链调研](2026-12-13-video-sharing.md)对照三条实测样本和 GitHub 上的公开实现。[离线示意稿](2026-12-13-chat-demo.html)可切换成员和房主，体验聊天卡片原位加载、待播和换片。另见[房主私下选片](2026-12-13-chat-demo.html#preview)与[手机、平板和电脑布局](2026-12-13-video-sharing.md#手机平板和电脑怎样排)。[提案 0004](../docs/proposals/0004-video-sharing.md)已实施，实测范围和真机待验项见[验收记录](../docs/proposals/0004-video-sharing.md#验收与留档)。
 
 ## 2026-12-13 · 聊天长链接修复
 

@@ -103,7 +103,7 @@ try {
     host.on('request', req => {
       if (/youtube|ytimg/.test(req.url())) youtubeRequests.push(req.url())
     })
-    await host.getByRole('button', { name: '粘贴视频链接' }).click()
+    await host.getByRole('button', { name: '粘贴选片' }).click()
     await host.getByLabel('视频链接').fill('https://youtu.be/M7lc1UVf-VE')
     await expect(host.getByRole('alert')).toContainText('暂不支持 YouTube 播放')
     await expect(host.locator('iframe')).toHaveCount(0)

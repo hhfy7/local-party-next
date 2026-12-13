@@ -12,7 +12,7 @@ test('拖入本地视频先核对文件名，确认后打开，取消更换会�
 }) => {
   await new RoomHelper(page).createRoom('房主用户')
   const stage = page.locator('.video-stage')
-  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByRole('button', { name: '粘贴选片' }).click()
   const picker = page.getByRole('region', { name: '选片' })
   await picker.drop({ files: videoPath })
   await expect(page.getByRole('dialog')).toContainText('small-video.mp4')
@@ -61,7 +61,9 @@ test('房间名称、昵称修改和刷新在两端一致', async ({ page, brows
       page.getByText('放映员', { exact: true }).first(),
     ).toBeVisible()
     await expect(guest.getByText('放映员', { exact: true })).toBeVisible()
-    const chat = page.getByPlaceholder('聊点什么...').filter({ visible: true })
+    const chat = page
+      .getByPlaceholder('聊天或粘贴链接')
+      .filter({ visible: true })
     await chat.fill('新昵称发送的消息')
     await chat.press('Enter')
     await expect(
@@ -101,7 +103,7 @@ test('短屏成员可加入，手机可改昵称且聊天草稿保留', async ({
     await mobile.getByRole('button', { name: '进入房间' }).click()
     await mobile.setViewportSize({ width: 390, height: 844 })
     const chat = mobile
-      .getByPlaceholder('聊点什么...')
+      .getByPlaceholder('聊天或粘贴链接')
       .filter({ visible: true })
     await mobile.getByRole('button', { name: '聊天', exact: true }).tap()
     await chat.fill('尚未发送的草稿')

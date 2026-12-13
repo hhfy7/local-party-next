@@ -1,18 +1,8 @@
-import {
-  createContext,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { roomFile, sameFile, type FileIdentity } from '@local-party/shared'
 import type { Publication } from './localMedia'
+import { videoShare } from '@local-party/shared/videoLinks'
 import { useAppStore } from '@/stores/useAppStore'
-
-export const ChatPreviewContext = createContext<{
-  open: (link: string, messageId: string) => void
-  disabled: boolean
-} | null>(null)
 
 export function useSourcePicker(
   publication: Publication = null,
@@ -49,8 +39,8 @@ export function useSourcePicker(
       s.messages.some(
         m =>
           m.id === draft.messageId &&
-          m.type === 'text' &&
-          m.content === draft.link,
+          m.type === 'recommendation' &&
+          m.state.status === 'ready',
       ),
   )
   const active =
@@ -91,7 +81,7 @@ export function useVideoPaste(
       )
         return
       const value = event.clipboardData?.getData('text/plain').trim()
-      if (!value || !/^https?:\/\//i.test(value)) return
+      if (!value || (!/^https?:\/\//i.test(value) && !videoShare(value))) return
       event.preventDefault()
       accept(value)
     }

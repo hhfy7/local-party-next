@@ -100,10 +100,12 @@ test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次�
 async function identify(page: Page, input = link) {
   const field = page.getByRole('textbox', { name: '视频链接' })
   if (!(await field.isVisible()))
-    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByRole('button', { name: '粘贴选片' }).click()
   await field.fill(input)
   await expect(
-    page.getByRole('heading', { name: '放映室测试短片', level: 3 }),
+    page
+      .getByRole('region', { name: '选片' })
+      .getByRole('heading', { name: '放映室测试短片', level: 3 }),
   ).toBeVisible()
 }
 
@@ -145,7 +147,7 @@ function trackIdentifications(page: Page) {
 test('只接受完整视频链接，分享参数在发往房间前移除', async ({ page }) => {
   const requests = trackIdentifications(page)
   await new RoomHelper(page).createRoom('房主用户')
-  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByRole('button', { name: '粘贴选片' }).click()
   const field = page.getByLabel('视频链接')
   await field.fill('BV1PnnK61E6r')
   await expect(page.getByRole('alert')).toContainText('完整的视频链接')
@@ -182,17 +184,17 @@ test('聊天粘贴长链接先保留尾部的分 P 和 YouTube ID，超长普通
   await expect(chat).toHaveValue(bili)
   await expect(page.getByText('将发送精简链接 ' + link + '/?p=2')).toBeVisible()
   await chat.press('Enter')
-  await expect(page.getByRole('log')).toContainText(link + '/?p=2')
+  await expect(page.getByRole('log')).toContainText('P2 · 第二集 · 00:32')
   expect(requests).toHaveLength(0)
-  await page.getByRole('button', { name: '预览影片' }).click()
+  await page.getByRole('button', { name: '选集', exact: true }).click()
   await expect(
     page.getByRole('button', { name: 'P2 · 第二集' }),
   ).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: '取消选片' }).click()
   const youtube = 'https://www.youtube.com/watch?'
   await paste(youtube + param + '&v=M7lc1UVf-VE')
-  await send.click()
-  await expect(page.getByRole('log')).toContainText(youtube + 'v=M7lc1UVf-VE')
+  await page.getByRole('button', { name: '发送推荐' }).click()
+  await expect(page.getByRole('log')).toContainText('同步测试 M7lc1UVf-VE')
   await expect(chat).toHaveValue('')
   for (const value of [
     '字'.repeat(201),
@@ -220,15 +222,19 @@ test('待播按视频 ID 和分 P 去重，聊天与粘贴复用预览，确认�
   await new RoomHelper(page).createRoom('房主用户')
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true })
-  const add = button('加入待播')
-  const queued = button('已在待播')
+  const picker = page.getByRole('region', { name: '选片' })
+  const add = picker.getByRole('button', { name: '加入待播' })
+  const queued = picker.getByRole('button', { name: '已在待播' })
   await identify(page, link)
   await add.click()
   await expect(button('待播 1')).toBeVisible()
   const chat = page.getByRole('textbox', { name: '聊天消息' })
   await chat.fill(link.replace('www.', 'm.') + '/?p=1&vd_source=test#t=12')
   await chat.press('Enter')
-  await button('预览影片').click()
+  await page
+    .getByRole('article', { name: '影片推荐' })
+    .getByRole('button', { name: '选集' })
+    .click()
   await expect(queued).toBeDisabled()
   expect(requests).toHaveLength(1)
   await button('P2 · 第二集').click()
@@ -238,7 +244,7 @@ test('待播按视频 ID 和分 P 去重，聊天与粘贴复用预览，确认�
   await expect(queued).toBeDisabled()
   await expect(button('P2 · 第二集')).toHaveAttribute('aria-pressed', 'true')
   expect(requests).toHaveLength(1)
-  await button('放入房间').click()
+  await picker.getByRole('button', { name: '放入房间' }).click()
   await expect(page.locator('video')).toHaveAttribute(
     'src',
     /bilivideo\.com\/102\//,
@@ -257,7 +263,7 @@ test('YouTube 待播复用各形式链接，移除后再次识别，不合并不
   const requests = trackIdentifications(page)
   await new RoomHelper(page).createRoom('房主用户')
   const open = async (url: string) => {
-    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByRole('button', { name: '粘贴选片' }).click()
     await page.getByLabel('视频链接', { exact: true }).fill(url)
   }
   const id = 'M7lc1UVf-VE'
@@ -342,15 +348,23 @@ test('房主从聊天预览并混排待播，保留原片和分享，确认时�
       await input.press('Enter')
       await expect(input).toHaveValue('')
     }
-    const preview = page.getByRole('button', { name: '预览影片' })
-    await expect(preview).toHaveCount(1)
-    await expect(guest.getByRole('button', { name: '预览影片' })).toHaveCount(0)
+    const cardsForGuest = guest.getByRole('article', { name: '影片推荐' })
+    const cards = page.getByRole('article', { name: '影片推荐' })
+    await expect(cards).toHaveCount(2)
+    await expect(cards.first()).toContainText('推荐')
+    const preview = cards.last().getByRole('button', { name: '选集' })
+    await expect(
+      cardsForGuest.getByRole('button', { name: '选集' }),
+    ).toHaveCount(0)
     const draft = page.getByRole('textbox', { name: '聊天消息' })
     await draft.fill('我想看第二集')
     expect(requests).toHaveLength(0)
     await preview.click()
     await page.getByRole('button', { name: /P2 · 第二集/ }).click()
-    await add.click()
+    await page
+      .getByRole('region', { name: '选片' })
+      .getByRole('button', { name: '加入待播' })
+      .click()
     await expect(draft).toHaveValue('我想看第二集')
     await expect(queue).toHaveText('待播 2')
     await expect(guest.getByRole('button', { name: /^待播 / })).toHaveCount(0)
@@ -445,9 +459,7 @@ test('在线选片、分 P、同步、换片取消、字幕、移交与切回本
     })
     await serveVideo(page)
     await new RoomHelper(guest).joinRoom(url, '成员甲')
-    await expect(
-      guest.getByRole('button', { name: '粘贴视频链接' }),
-    ).toHaveCount(0)
+    await expect(guest.getByRole('button', { name: '粘贴选片' })).toHaveCount(0)
     await identify(page, link + '/?p=2')
     await expect(
       page.getByRole('button', { name: /P2 · 第二集/ }),
@@ -796,9 +808,7 @@ test('手机候场与换片共用选片流程，真实换片清空字幕并回�
   const host = new RoomHelper(page)
   await host.createRoom('房主用户')
   await serveVideo(page)
-  await expect(
-    page.getByRole('button', { name: '粘贴视频链接' }),
-  ).toBeInViewport()
+  await expect(page.getByRole('button', { name: '粘贴选片' })).toBeInViewport()
   await host.injectVideoFile(file)
   await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
   await page
@@ -881,9 +891,8 @@ async function youtube(page: Page) {
   return page.frameLocator('.youtube-viewport iframe').locator('video')
 }
 
-async function selectYouTube(page: Page, replace = false) {
-  if (replace) await page.getByRole('button', { name: '换片' }).click()
-  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+async function selectYouTube(page: Page) {
+  await page.getByRole('button', { name: '粘贴选片' }).click()
   await page.getByLabel('视频链接').fill(ytLink)
   await expect(page.getByText('YouTube · 00:30')).toBeVisible()
   await expect(page.locator('.source-cover img')).toHaveAttribute(
@@ -891,9 +900,7 @@ async function selectYouTube(page: Page, replace = false) {
     'https://i.ytimg.com/vi/M7lc1UVf-VE/mqdefault.jpg',
   )
   await expect(page.getByText(/使用 YouTube 官方播放器/)).toBeVisible()
-  await page
-    .getByRole('button', { name: replace ? '确认换片' : '放入房间' })
-    .click()
+  await page.getByRole('button', { name: '放入房间' }).click()
   await expect(page.getByText(/房主控制 ·/)).toBeVisible()
 }
 
@@ -924,8 +931,12 @@ test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续
     })
     await expect(other).toHaveJSProperty('paused', false)
     await page.getByRole('button', { name: '换片' }).click()
-    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByRole('button', { name: '粘贴选片' }).click()
     const error = page.getByRole('alert')
+    await recommend(guest, 'https://youtu.be/OverQuota01')
+    await expect(cards(page)).toContainText('暂不支持 YouTube 播放')
+    await expect(cards(guest)).toContainText('OverQuota01')
+    await expect(cards(guest)).not.toContainText('暂不支持 YouTube 播放')
     for (const id of ['BadKey00001', 'OverQuota01', 'RateLimit01']) {
       await page.getByLabel('视频链接').fill('https://youtu.be/' + id)
       await expect(error).toContainText('暂不支持 YouTube 播放')
@@ -999,6 +1010,13 @@ test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交
     })
     await expect(other).toHaveJSProperty('currentTime', 4)
     await expect(main).toHaveJSProperty('currentTime', 4)
+    await page.getByRole('button', { name: '换片' }).click()
+    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByLabel('视频链接').fill(ytLink)
+    await expect(page.getByText('已在房间')).toBeVisible()
+    await expect(page.getByRole('button', { name: '确认换片' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(main).toHaveJSProperty('currentTime', 4)
     await main.evaluate((v: HTMLVideoElement) => v.play())
     await expect(other).toHaveJSProperty('paused', false)
     await other.evaluate((v: HTMLVideoElement) => v.pause())
@@ -1019,7 +1037,10 @@ test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交
     await expect
       .poll(() => other.evaluate((v: HTMLVideoElement) => v.currentTime))
       .toBeGreaterThan(15)
-    await selectYouTube(page, true)
+    await recommend(guest, shares[2].text)
+    await cards(page).getByRole('button', { name: '换片' }).click()
+    await cards(page).getByRole('button', { name: '确认换片' }).click()
+    await expect(cards(page)).toContainText('已在房间')
     await expect(guest.getByText('正在跟随房主')).toBeVisible()
     await expect(other).toHaveJSProperty('currentTime', 0)
     await main.evaluate((v: HTMLVideoElement) => v.play())
@@ -1073,7 +1094,7 @@ test('YouTube 脚本按需加载，网络错误可重试，晚加入成员能从
     },
     { times: 1 },
   )
-  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByRole('button', { name: '粘贴选片' }).click()
   await page.getByLabel('视频链接').fill(ytLink)
   await expect(page.getByText('YouTube · 00:30')).toBeVisible()
   expect(attempts).toBe(0)
@@ -1263,7 +1284,7 @@ test('长分 P 在电脑卡内和手机底部选集，筛选、键盘确认和�
   await page.setViewportSize({ width: 1366, height: 768 })
   await new RoomHelper(page).createRoom('房主用户')
   await serveVideo(page)
-  await page.getByRole('button', { name: '粘贴视频链接' }).click()
+  await page.getByRole('button', { name: '粘贴选片' }).click()
   await page
     .getByLabel('视频链接')
     .fill('https://www.bilibili.com/video/BV1LPcourse1/?p=107')
@@ -1321,7 +1342,7 @@ test('合集按选中集的实际 BV 去重，两个 BV 的 P1 都可待播，�
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true })
   const open = async (url: string) => {
-    await button('粘贴视频链接').click()
+    await button('粘贴选片').click()
     await page.getByLabel('视频链接', { exact: true }).fill(url)
   }
   const choose = async (name: string) => {
@@ -1365,7 +1386,7 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await Promise.all([serveVideo(page), serveVideo(guest)])
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(guest).joinRoom(url, '成员甲')
-    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByRole('button', { name: '粘贴选片' }).click()
     const input = page.getByLabel('视频链接')
     await input.fill(seriesLink.replace('002', '009'))
     await expect(page.getByRole('heading', { name: '序章' })).toBeVisible()
@@ -1553,7 +1574,7 @@ test('连播首帧连续两次 403 时合并双端换址，下一集自动恢复
     }
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(guest).joinRoom(url, '成员甲')
-    await page.getByRole('button', { name: '粘贴视频链接' }).click()
+    await page.getByRole('button', { name: '粘贴选片' }).click()
     await page.getByLabel('视频链接').fill(seriesLink)
     await page.getByRole('button', { name: '从头连播' }).click()
     await expect(guest.locator('video')).toHaveJSProperty('paused', false)
@@ -1576,4 +1597,269 @@ test('连播首帧连续两次 403 时合并双端换址，下一集自动恢复
   } finally {
     await guest.close()
   }
+})
+
+const shares = [
+  {
+    text: '【【狼人杀】觉醒守卫大战狼巫加四狼，力挽狂澜-哔哩哔哩】 https://bili2233.cn/sample1?share=test',
+    title: '觉醒守卫',
+    duration: '19:43',
+  },
+  {
+    text: '【【你听狼人杀】裸点四狼还要操心女巫，这个家没预言家真得散！-哔哩哔哩】 https://bili2233.cn/sample2',
+    title: '裸点四狼',
+    duration: '14:04',
+  },
+  {
+    text: 'https://youtu.be/m1TNr-eqEyY?si=discard',
+    title: '同步测试 m1TNr-eqEyY',
+    duration: '00:30',
+  },
+] as const
+const cards = (page: Page) => page.getByRole('article', { name: '影片推荐' })
+async function recommend(page: Page, text: string) {
+  const input = page.getByRole('textbox', { name: '聊天消息' })
+  await input.fill(text)
+  await page.getByRole('button', { name: '发送推荐' }).click()
+  await expect(input).toHaveValue('')
+}
+
+test('三条分享在两端原位展示，同一影片长短链只排一次，私下选片不发消息', async ({
+  page,
+  browser,
+}) => {
+  const requests = trackIdentifications(page)
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    await new RoomHelper(guest).joinRoom(url, '小林', true)
+    let count = 0
+    for (const { text, title, duration } of shares) {
+      for (const sender of [guest, page]) {
+        await recommend(sender, text)
+        count++
+        for (const reader of [guest, page]) {
+          await expect(cards(reader)).toHaveCount(count)
+          await expect(cards(reader).last()).toContainText(title)
+          await expect(cards(reader).last()).toContainText(duration)
+        }
+      }
+    }
+    await expect(
+      cards(guest).getByRole('button', { name: /放入房间|待播|选集/ }),
+    ).toHaveCount(0)
+    await expect(page.locator('video,iframe')).toHaveCount(0)
+    await expect(cards(page).locator('img')).toHaveCount(0)
+    const draft = page.getByRole('textbox', { name: '聊天消息' })
+    await draft.fill('还在考虑')
+    for (const { text, title } of shares) {
+      const pair = cards(page).filter({ hasText: title })
+      await pair.last().getByRole('button', { name: '加入待播' }).click()
+      await expect(pair.getByRole('button', { name: '已在待播' })).toHaveCount(
+        2,
+      )
+      if (title === shares[0].title) expect(requests).toHaveLength(0)
+      await page.getByRole('button', { name: '粘贴选片' }).click()
+      const picker = page.getByRole('region', { name: '选片' })
+      await picker.getByLabel('视频链接').fill(text)
+      await expect(picker).toContainText(title)
+      await expect(
+        picker.getByRole('button', { name: '已在待播' }),
+      ).toBeDisabled()
+      await page.keyboard.press('Escape')
+    }
+    await expect(page.getByRole('button', { name: '待播 3' })).toBeVisible()
+    await expect(draft).toHaveValue('还在考虑')
+    await expect(cards(guest)).toHaveCount(count)
+    await expect(guest.getByText('仅房主可见')).toHaveCount(0)
+    await expect(guest.locator('video,iframe')).toHaveCount(0)
+    await recommend(guest, 'https://www.bilibili.com/video/BV1wLyTzHEHN/')
+    await expect(
+      cards(page).last().getByRole('button', { name: '已在待播' }),
+    ).toBeDisabled()
+    await guest.reload()
+    await expect(cards(guest)).toHaveCount(count + 1)
+    await expect(cards(guest).last()).toContainText(shares[0].title)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('推荐失败留在原卡，放入成功才移出待播，换片失败保留进度和待播', async ({
+  page,
+}) => {
+  await serveVideo(page)
+  await new RoomHelper(page).createRoom('房主用户')
+  await recommend(page, '想看 https://b23.tv/invalid')
+  const failed = cards(page).first()
+  await expect(failed).toContainText('想看')
+  await failed.getByRole('button', { name: '重试' }).click()
+  await expect(failed).toContainText('改发完整链接')
+  await expect(cards(page)).toHaveCount(1)
+  await recommend(page, 'https://b23.tv/sample1')
+  const first = cards(page).last()
+  await first.getByRole('button', { name: '加入待播' }).click()
+  await first.getByRole('button', { name: '放入房间' }).click()
+  await expect(first).toContainText('已在房间')
+  await expect(page.getByRole('button', { name: '待播 1' })).toHaveCount(0)
+  const video = page.locator('video')
+  await expect(video).toHaveAttribute('src', /\.com\/101\//)
+  await video.evaluate((el: HTMLVideoElement) => {
+    el.currentTime = 5
+  })
+  await recommend(page, link + '/?p=3')
+  const next = cards(page).last()
+  await next.getByRole('button', { name: '加入待播' }).click()
+  await next.getByRole('button', { name: '换片' }).click()
+  await next.getByRole('button', { name: '确认换片' }).click()
+  await expect(next.getByRole('alert')).toContainText('单段 MP4')
+  await expect(video).toHaveJSProperty('currentTime', 5)
+  await next.getByRole('button', { name: '取消' }).click()
+  await expect(next.getByRole('button', { name: '已在待播' })).toBeDisabled()
+})
+
+test('私有候选不受推荐影响，换片仅在原卡确认成功后生效', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser)
+  try {
+    await Promise.all([serveVideo(page), serveVideo(guest)])
+    await new RoomHelper(guest).joinRoom(url, '成员')
+    await page.getByRole('button', { name: '粘贴选片' }).click()
+    const picker = page.getByRole('region', { name: '选片' })
+    await picker.getByLabel('视频链接').fill('https://b23.tv/sample1')
+    await expect(picker).toContainText(shares[0].title)
+    await recommend(guest, link + '/?p=2')
+    await expect(cards(page)).toContainText('第二集')
+    await picker.getByRole('button', { name: '放入房间' }).click()
+    await expect(guest.locator('video')).toHaveAttribute('src', /\.com\/101\//)
+    const change = cards(page).getByRole('button', {
+      name: '换片',
+      exact: true,
+    })
+    await change.click()
+    await expect(
+      cards(page).getByRole('button', { name: '取消' }),
+    ).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(change).toBeFocused()
+    await expect(guest.locator('video')).toHaveAttribute('src', /\.com\/101\//)
+    await change.click()
+    await cards(page).getByRole('button', { name: '确认换片' }).click()
+    await expect(guest.locator('video')).toHaveAttribute('src', /\.com\/102\//)
+    await expect(guest.locator('video')).toHaveJSProperty('paused', true)
+    await expect(cards(page)).toContainText('已在房间')
+    await expect(
+      cards(guest).getByRole('button', { name: '换片' }),
+    ).toHaveCount(0)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('仅发文字不出卡，封面首次允许后只加载可视图片，坏图不影响推荐', async ({
+  page,
+}) => {
+  const images: string[] = []
+  await page.route('https://i0.hdslb.com/**', route => {
+    expect(route.request().headers().referer).toBeUndefined()
+    images.push(route.request().url())
+    return route.fulfill({ status: 404 })
+  })
+  await new RoomHelper(page).createRoom('房主用户')
+  const input = page.getByRole('textbox', { name: '聊天消息' })
+  await input.fill(shares[0].text)
+  await page.getByRole('button', { name: '仅发文字' }).click()
+  await input.press('Enter')
+  await expect(page.getByRole('log')).toContainText(shares[0].text)
+  await expect(cards(page)).toHaveCount(0)
+  await recommend(page, shares[0].text)
+  await expect(cards(page)).toContainText('19:43')
+  expect(images).toHaveLength(0)
+  await cards(page).getByRole('button', { name: '显示封面' }).click()
+  await expect.poll(() => images.length).toBe(1)
+  await expect(cards(page).locator('img')).toHaveCount(0)
+  await expect(cards(page)).toContainText('19:43')
+  await recommend(page, shares[1].text)
+  await expect.poll(() => images.length).toBe(2)
+  await cards(page)
+    .last()
+    .getByRole('button', { name: '关闭聊天外部封面' })
+    .click()
+  await expect(
+    cards(page).getByRole('button', { name: '显示封面' }),
+  ).toHaveCount(2)
+  await expect(cards(page)).toHaveCount(2)
+})
+
+test('推荐与私下选片切换横竖屏，保留草稿和候选，触控入口不溢出', async ({
+  page,
+}) => {
+  const requests = trackIdentifications(page)
+  await new RoomHelper(page).createRoom('房主用户')
+  await recommend(page, shares[1].text)
+  const card = cards(page)
+  await expect(card).toContainText(shares[1].title)
+  const draft = page.getByRole('textbox', { name: '聊天消息' })
+  await draft.fill('我在想下一部')
+  await page.getByRole('button', { name: '粘贴选片' }).click()
+  const picker = page.getByRole('region', { name: '选片' })
+  await picker.getByLabel('视频链接').fill(shares[0].text)
+  await expect(picker).toContainText('19:43')
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [568, 320],
+    [640, 360],
+    [844, 390],
+    [680, 780],
+    [720, 540],
+    [768, 1024],
+    [820, 1180],
+    [1024, 1366],
+    [1180, 820],
+    [1280, 720],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(picker).toContainText(shares[0].title)
+    await expect(draft).toHaveValue('我在想下一部')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const issues = await page
+      .locator('.source-picker,.recommendation,.chat-composer')
+      .evaluateAll(els =>
+        els.flatMap(el => {
+          const buttons = Array.from(el.querySelectorAll('button')).filter(
+            b => b.offsetWidth < 44 || b.offsetHeight < 44,
+          )
+          return [
+            ...buttons.map(b => b.textContent || b.getAttribute('aria-label')),
+            ...(el.scrollWidth > el.clientWidth + 1 ||
+            el.getBoundingClientRect().right > innerWidth + 1
+              ? [el.className]
+              : []),
+          ]
+        }),
+      )
+    expect.soft(issues, width + ' × ' + height).toEqual([])
+    await expect(draft).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: '发送消息' })).toBeInViewport(
+      { ratio: 1 },
+    )
+    await expect(
+      picker.getByRole('button', { name: '放入房间' }),
+    ).toBeInViewport()
+  }
+  await picker.getByRole('button', { name: '加入待播' }).click()
+  await expect(card).toHaveCount(1)
+  await expect(page.getByRole('button', { name: '待播 1' })).toBeVisible()
+  expect(requests).toHaveLength(1)
 })

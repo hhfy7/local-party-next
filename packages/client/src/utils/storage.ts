@@ -51,6 +51,10 @@ function write(key: string, value: string | null) {
   }
 }
 
+export const allowChatCovers = () => read('lp_chat_covers') === 'yes'
+export const saveChatCovers = (allow: boolean) =>
+  write('lp_chat_covers', allow ? 'yes' : null)
+
 export function saveNickname(value: string) {
   write(
     NICKNAME_KEY,

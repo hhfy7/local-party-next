@@ -1,6 +1,6 @@
 # 哔哩哔哩与 YouTube 短链分享
 
-2026-12-13 · 交互调研，供写提案时使用。正式版行为见[现状与实测依据](#现状与实测依据)。[已修复的长链接截断](2026-12-13-chat-link-length.md)单独留档。
+2026-12-13 · 下文保留[改动前实测](#现状与实测依据)与交互原型。当前行为见[提案 0004 和实施验证](../docs/proposals/0004-video-sharing.md)与[使用说明](../README.md#使用)。[已修复的长链接截断](2026-12-13-chat-link-length.md)单独留档。
 
 [试用房主视角](2026-12-13-chat-demo.html) · [试用成员视角](2026-12-13-chat-demo.html#guest) · [看候场选片卡](2026-12-13-chat-demo.html#preview) · [试试已有影片时换片](2026-12-13-chat-demo.html#playing)
 

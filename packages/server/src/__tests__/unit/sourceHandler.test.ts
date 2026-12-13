@@ -86,6 +86,7 @@ function setup() {
     if (!result.success) throw new Error(result.error)
     expect(result.candidate).toEqual({
       candidateId: expect.any(String),
+      videoId: id,
       provider: { id: 'bilibili', name: '哔哩哔哩' },
       title: '短片',
       partLabel: '分 P',
@@ -171,7 +172,7 @@ describe('哔哩哔哩输入边界', () => {
   it.each([
     id,
     'https://www.bilibili.com/video/BV123',
-    'https://b23.tv/abc',
+    'https://b23.tv/abc/more',
     'https://bilibili.com.evil.org/video/' + id,
     'https://evil.org@www.bilibili.com/video/' + id,
     'https://www.bilibili.com/video/' + id + '?p=-2',
@@ -1436,5 +1437,89 @@ describe('B 站合集与分 P 连播', () => {
       part: { id: 'p3' },
       series: { index: 2 },
     })
+  })
+})
+
+describe('房主私下粘贴短链', () => {
+  it.each(['b23.tv', 'bili2233.cn'])(
+    '只向 %s 发一次 HEAD，按目标分 P 提交，短码缓存不代替新候选',
+    async host => {
+      const { owner, fetch, room } = setup()
+      fetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: link + '/?share_session_id=secret&p=2' },
+        }),
+      )
+      const input = 'https://' + host + '/fakeCode?si=secret'
+      const first = await owner.request<{ candidate: VideoCandidate }>(
+        'identify_video',
+        input,
+      )
+      const second = await owner.request<{ candidate: VideoCandidate }>(
+        'identify_video',
+        input,
+      )
+      if (!first.success || !second.success) throw new Error('短链识别失败')
+      expect(second.candidate).toMatchObject({
+        videoId: id,
+        selectedPartId: 'p2',
+      })
+      expect(fetch).toHaveBeenNthCalledWith(
+        1,
+        'https://' + host + '/fakeCode',
+        expect.objectContaining({
+          method: 'HEAD',
+          redirect: 'manual',
+          credentials: 'omit',
+          signal: expect.any(AbortSignal),
+        }),
+      )
+      expect(
+        fetch.mock.calls.filter(([url]) => url.includes(host)),
+      ).toHaveLength(1)
+      expect(JSON.stringify([fetch.mock.calls, first, second])).not.toContain(
+        'secret',
+      )
+      const choose = (candidateId: string) =>
+        owner.request('select_video', {
+          candidateId,
+          partId: 'p2',
+          revision: room.media.revision,
+        })
+      expect(await choose(first.candidate.candidateId)).toMatchObject({
+        success: false,
+      })
+      expect(await choose(second.candidate.candidateId)).toEqual({
+        success: true,
+      })
+      expect(room.media.source).toMatchObject({
+        videoId: id,
+        part: { id: 'p2' },
+      })
+    },
+  )
+
+  it.each([
+    'http://www.bilibili.com/video/' + id,
+    'https://b23.tv/second',
+    'https://bili2233.cn/second',
+    'https://www.bilibili.com.evil.org/video/' + id,
+    'https://user@www.bilibili.com/video/' + id,
+    'https://www.bilibili.com:8080/video/' + id,
+    'https://www.bilibili.com/read/cv123',
+    link + '?p=0',
+    '/video/' + id,
+    '',
+  ])('短跳拒绝目标 %s，原片继续', async location => {
+    const { owner, fetch, room } = setup()
+    fetch.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location } }),
+    )
+    expect(
+      await owner.request('identify_video', 'https://b23.tv/sample'),
+    ).toMatchObject({ success: false })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(room.media.source).toMatchObject({ kind: 'file' })
   })
 })

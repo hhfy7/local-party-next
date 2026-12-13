@@ -19,7 +19,7 @@ export type VideoPreview = Omit<
   VideoCandidate,
   'candidateId' | 'selectedPartId'
 > & {
-  videoId: string
+  incomplete?: boolean
 }
 
 interface QueuedLink {
@@ -80,6 +80,7 @@ export function queuedPreview(items: QueuedMovie[], link: VideoLink) {
   for (const item of items) {
     if (
       sameVideo(item, link) &&
+      !item.video.incomplete &&
       item.video.parts.some(p => p.id === link.partId)
     )
       return item.video

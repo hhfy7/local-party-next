@@ -988,7 +988,7 @@ button:not(:disabled) {
   position: absolute;
   inset: auto auto var(--inset) var(--inset);
   --inset: clamp(18px, 3vw, 48px);
-  width: min(452px, 100% - 2 * var(--inset));
+  width: min(424px, 100% - 2 * var(--inset));
   max-height: calc(100% - 2 * var(--inset));
   overflow: auto;
   padding: 16px 20px 20px;
@@ -1038,14 +1038,10 @@ button:not(:disabled) {
   font-size: 16px;
   font-weight: 650;
   line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .source-summary button {
-  min-height: 30px;
+  min-height: 44px;
 }
 .source-summary button svg {
   width: 15px;
@@ -1053,7 +1049,7 @@ button:not(:disabled) {
 .source-cover {
   display: grid;
   place-items: center;
-  width: 30%;
+  width: min(30%, 132px);
   flex: none;
   aspect-ratio: 1.6;
   border-radius: 10px;
@@ -1430,7 +1426,7 @@ button:not(:disabled) {
     position: relative;
     inset: auto;
     width: 100%;
-    margin-top: -18px;
+    margin-top: 0;
     max-height: none;
     border: 1px solid var(--line);
     box-shadow: none;
@@ -1444,9 +1440,6 @@ button:not(:disabled) {
   }
   .source-summary h3 {
     font-size: 14px;
-  }
-  .source-summary button {
-    min-height: 33px;
   }
   .source-confirm span {
     font-size: 12px;
@@ -1573,7 +1566,7 @@ button:not(:disabled) {
   }
 }
 @container room (max-height: 650px) and (max-width: 599px) {
-  .stage-frame:has(.source-run) .video-stage {
+  .stage-frame:has(.source-result) .video-stage:not(.video-stage-active) {
     display: none;
   }
   .source-picker:has(.source-run) {
@@ -1595,9 +1588,11 @@ button:not(:disabled) {
   }
   .room-body .stage-frame:has(.source-picker) {
     height: auto;
-    max-height: calc(var(--usable-viewport-height, 100dvh) - 60px);
+    max-height: max(118px, 51cqh);
   }
-  .room-body .stage-frame:has(.source-picker) .video-stage {
+  .room-body
+    .stage-frame:has(.source-picker)
+    .video-stage:not(.video-stage-active) {
     display: none;
   }
   .room-body .source-picker {
@@ -1666,15 +1661,82 @@ button:not(:disabled) {
   height: 100%;
   min-height: 200px;
 }
-.stage-frame:has(.youtube-stage) .source-picker {
+/* Keep both players mounted and unobstructed while choosing another film. */
+.stage-frame:has(.video-stage-active):has(.source-picker) {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.stage-frame:has(.source-picker) .video-stage-active {
+  flex: 1 0 clamp(154px, 30cqh, 420px);
+}
+.stage-frame:has(.youtube-stage, .video-stage-active) .source-picker {
   position: relative;
   inset: auto;
   flex: none;
-  order: -1;
   margin: 0 auto;
-  width: min(100%, 500px);
+  width: min(100%, 680px);
   max-height: none;
+  border: 1px solid var(--line);
   box-shadow: none;
+}
+@media (min-width: 600px) and (max-width: 1199px) and (orientation: portrait) {
+  .stage-frame:has(.source-picker) {
+    height: auto;
+    max-height: 60cqh;
+    overflow: auto;
+  }
+  .stage-frame:has(.source-picker) .video-stage:not(.video-stage-active) {
+    height: min(18cqh, 180px);
+  }
+  .stage-frame .source-picker {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    max-height: none;
+    box-shadow: none;
+    border: 1px solid var(--line);
+  }
+}
+@media (min-width: 768px) {
+  .stage-frame:has(.video-stage-active, .youtube-stage)
+    .source-confirm.with-queue
+    span {
+    flex: 1 1 170px;
+  }
+}
+@media (min-width: 600px) and (orientation: portrait) {
+  .source-confirm.with-queue span {
+    flex: 1 1 170px;
+  }
+}
+/* A low split screen still has room for the composer beside the private card. */
+@container room (min-width: 500px) and (max-width: 599px) and (max-height: 450px) {
+  .room-body:has(.source-picker) {
+    flex-direction: row;
+  }
+  .cinema-main:has(.source-picker),
+  .room-body .stage-frame:has(.source-picker) {
+    flex: 1;
+    max-height: none;
+  }
+  .room-body:has(.source-picker) .cinema-room-panel {
+    flex: 0 0 46%;
+  }
+}
+@container room (max-height: 450px) and (min-width: 500px) {
+  .panel-users {
+    max-height: 18cqh;
+  }
+  .source-picker {
+    padding: 10px 12px;
+  }
+  .source-head {
+    margin-bottom: 2px;
+  }
+  .source-result {
+    gap: 8px;
+  }
 }
 @container room (min-height: 561px) {
   .stage-frame:has(.youtube-stage):not(:has(.source-picker)) {

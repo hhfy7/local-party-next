@@ -33,7 +33,7 @@ try {
       .click()
     await page.waitForURL(/room\//)
   }
-  await host.getByRole('button', { name: '粘贴视频链接' }).click()
+  await host.getByRole('button', { name: '粘贴选片' }).click()
   await host.getByLabel('视频链接').fill(link)
   await host.getByRole('button', { name: '放入房间' }).click()
   await host.getByText('2/2 可播放').waitFor({ timeout: 60000 })

@@ -1,10 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffectEvent, useEffect, useRef, useState } from 'react'
 import { formatDuration, type VideoCandidate } from '@local-party/shared'
-import {
-  MAX_VIDEO_LINK_LENGTH,
-  parseVideoLink,
-  videoSiteNames,
-} from '@local-party/shared/videoLinks'
+import { pickerLink, videoSiteNames } from '@local-party/shared/videoLinks'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
@@ -61,7 +57,8 @@ export function SourcePicker({
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
-  const replacing = useAppStore(s => !!s.media.source)
+  const source = useAppStore(s => s.media.source)
+  const replacing = !!source
   const [input, setInput] = useState(initialLink)
   const [preview, setPreview] = useState<{
     candidate: VideoPreview
@@ -94,6 +91,12 @@ export function SourcePicker({
   const part = episode?.part ?? candidate?.parts.find(p => p.id === partId)
   const movie = candidate && part && selectedMovie(candidate, part, index)
   const queued = items && movie && queuedEntry(items, movieLink(movie))
+  const inRoom =
+    source?.kind === 'online' &&
+    movie &&
+    source.provider.id === movie.video.provider.id &&
+    source.videoId === movie.video.videoId &&
+    source.part.id === part?.id
   const count = collection?.episodes.length ?? candidate?.parts.length ?? 0
   const multiple = candidate?.provider.id === 'bilibili' && count > 1
   const number = (n: number) =>
@@ -138,6 +141,10 @@ export function SourcePicker({
       !panel.current?.contains(document.activeElement)
     )
       return
+    const target = candidate
+      ? panel.current?.querySelector('.source-confirm')
+      : panel.current
+    target?.scrollIntoView?.({ block: 'nearest' })
     if (!candidate && !choosing) field.current?.focus({ preventScroll: true })
     else panel.current?.focus({ preventScroll: true })
   }, [candidate, choosing])
@@ -157,16 +164,20 @@ export function SourcePicker({
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   }, [confirming, expanded, onClose])
+  const findSaved = useEffectEvent(
+    (link: Parameters<typeof queuedPreview>[1]) =>
+      items && queuedPreview(items, link),
+  )
   useEffect(() => {
     if (!query || !connected || !socket) return
     let current = true
     const timer = setTimeout(async () => {
-      const link = parseVideoLink(query.text)
+      const link = pickerLink(query.text)
       if (!link.success) {
         setError(link.error)
         return
       }
-      const saved = items && queuedPreview(items, link)
+      const saved = 'videoId' in link && findSaved(link)
       if (saved) {
         showPreview(saved, link.partId)
         return
@@ -176,7 +187,7 @@ export function SourcePicker({
         const result = await identifyVideo(socket, link)
         if (!current) return
         if (!result.success) return setError(result.error)
-        showCandidate(result.candidate, link.videoId)
+        showCandidate(result.candidate)
       } catch {
         if (current) setError('识别超时，请重试')
       } finally {
@@ -187,7 +198,7 @@ export function SourcePicker({
       current = false
       clearTimeout(timer)
     }
-  }, [query, connected, socket, revision, items])
+  }, [query, connected, socket, revision])
 
   function showPreview(
     video: VideoPreview,
@@ -202,11 +213,12 @@ export function SourcePicker({
     )
   }
 
-  function showCandidate(
-    { candidateId, selectedPartId, ...video }: VideoCandidate,
-    videoId: string,
-  ) {
-    showPreview({ ...video, videoId }, selectedPartId, candidateId)
+  function showCandidate({
+    candidateId,
+    selectedPartId,
+    ...video
+  }: VideoCandidate) {
+    showPreview(video, selectedPartId, candidateId)
   }
 
   function edit(value: string, auto = true) {
@@ -250,7 +262,7 @@ export function SourcePicker({
               fresh.candidate.collection?.index !== collection?.index)) ||
           (!collection && mode !== 'single' && fresh.candidate.collection)
         ) {
-          showCandidate(fresh.candidate, candidate.videoId)
+          showCandidate(fresh.candidate)
           return setError('合集已更新，请重新选片')
         }
         id = fresh.candidate.candidateId
@@ -287,19 +299,20 @@ export function SourcePicker({
       aria-label="选片"
     >
       <div className="source-head">
-        <h2 aria-live="polite">
+        <h2 className="flex flex-wrap items-center gap-2" aria-live="polite">
           {choosing
             ? '选择新影片'
             : candidate
               ? '确认影片'
               : checking
                 ? '正在识别链接…'
-                : '粘贴视频链接'}
+                : '粘贴选片'}
+          <small className="text-muted text-xs font-normal">仅房主可见</small>
         </h2>
         <button
           type="button"
           aria-label="取消选片"
-          className="icon-action grid size-10 place-items-center"
+          className="icon-action grid size-11 place-items-center"
           onClick={onClose}
           disabled={confirming}
         >
@@ -321,8 +334,9 @@ export function SourcePicker({
             <div className="min-w-0">
               <h3 title={title}>{title}</h3>
               <p className="text-muted mt-1 text-xs">
-                {candidate.provider.name} ·{' '}
-                {formatDuration(part.durationSeconds)}
+                {candidate.provider.name}
+                {part.durationSeconds > 0 &&
+                  ' · ' + formatDuration(part.durationSeconds)}
               </p>
               <button
                 type="button"
@@ -435,13 +449,15 @@ export function SourcePicker({
             }
           >
             <span>
-              {multiple
-                ? '仅' + number(index)
-                : replacing
-                  ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
-                  : '确认后全员加载，等你开播'}
+              {inRoom
+                ? '已在房间'
+                : multiple
+                  ? '仅' + number(index)
+                  : replacing
+                    ? '确认换片后全员从头暂停，清除原字幕并结束文件分享。'
+                    : '确认后全员加载，等你开播'}
             </span>
-            {queue && movie && (
+            {!inRoom && queue && movie && (
               <Button
                 type="button"
                 disabled={!!queued || confirming || !connected}
@@ -453,18 +469,20 @@ export function SourcePicker({
                 {queued ? '已在待播' : '加入待播'}
               </Button>
             )}
-            <Button
-              type="button"
-              variant="primary"
-              disabled={confirming || !connected}
-              onClick={() => confirm('single')}
-            >
-              {action === 'single'
-                ? '正在确认…'
-                : replacing
-                  ? '确认换片'
-                  : '放入房间'}
-            </Button>
+            {!inRoom && (
+              <Button
+                type="button"
+                variant="primary"
+                disabled={confirming || !connected}
+                onClick={() => confirm('single')}
+              >
+                {action === 'single'
+                  ? '正在确认…'
+                  : replacing
+                    ? '确认换片'
+                    : '放入房间'}
+              </Button>
+            )}
           </div>
         </article>
       ) : (
@@ -478,12 +496,12 @@ export function SourcePicker({
           <input
             className={fieldClass}
             ref={field}
-            type="url"
+            type="text"
+            inputMode="url"
             aria-label="视频链接"
             autoComplete="off"
             spellCheck={false}
             autoCapitalize="none"
-            maxLength={MAX_VIDEO_LINK_LENGTH}
             placeholder="在这里粘贴视频链接"
             value={input}
             onFocus={e => e.currentTarget.select()}
@@ -505,7 +523,7 @@ export function SourcePicker({
             {error && (
               <button
                 type="submit"
-                className="text-action text-ready min-h-9"
+                className="text-action text-ready min-h-11"
                 disabled={!connected}
               >
                 重新识别

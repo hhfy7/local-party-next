@@ -538,3 +538,212 @@ describe('聊天确认和历史', () => {
     expect(room.messages).toEqual([])
   })
 })
+
+describe('聊天推荐', () => {
+  const short = 'https://bili2233.cn/synthetic'
+  const url = 'https://www.bilibili.com/video/BV1PnnK61E6r/'
+  const redirect = () =>
+    new Response(null, {
+      status: 302,
+      headers: { location: url + '?session=private&p=2' },
+    })
+  const view = () =>
+    Response.json({
+      code: 0,
+      data: {
+        title: '样片',
+        aid: 1,
+        pic: 'https://evil.org/1.jpg',
+        pages: [
+          { page: 1, cid: 1, part: '开场', duration: 20 },
+          { page: 2, cid: 2, part: '收尾', duration: 60 },
+        ],
+      },
+    })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('七人同时发送长短链及不同分 P，共用一次展开和一份详情，历史只保留摘要', async () => {
+    const { member, owner, room, connection, notify } = setupRoom()
+    const fetch = vi.fn(async (target: string) =>
+      target === short ? redirect() : view(),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const clients = [
+      owner,
+      member,
+      ...Array.from({ length: 5 }, (_, i) => {
+        const user = buildMockUser({ id: 'u' + i, clientId: 'u' + i })
+        roomStore.addMember(room, user)
+        return connection(user.id)
+      }),
+    ]
+    clients.forEach((client, i) => {
+      const request = {
+        id: 'same',
+        content: '一起看',
+        recommendation: i === 0 ? url : short,
+      }
+      const ack = vi.fn()
+      client.send_message(request, ack)
+      client.send_message(request, ack)
+      expect(ack).toHaveBeenCalledTimes(2)
+    })
+    expect(room.messages).toHaveLength(7)
+    expect(room.messages[0]).toMatchObject({ state: { status: 'loading' } })
+    await vi.waitFor(() =>
+      expect(room.messages[6]).toMatchObject({ state: { status: 'ready' } }),
+    )
+    expect(room.messages[0]).toMatchObject({
+      state: { video: { part: { id: 'p1', durationSeconds: 20 } } },
+    })
+    expect(room.messages[1]).toMatchObject({
+      state: { video: { part: { id: 'p2', durationSeconds: 60 } } },
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(notify).toHaveBeenCalledTimes(14)
+    expect(JSON.stringify(notify.mock.calls)).not.toMatch(
+      /synthetic|private|candidateId|coverUrl|parts|stream|cid/,
+    )
+    expect(room.users[0]).not.toHaveProperty('candidate')
+    expect(room.media.source).toBeNull()
+  })
+
+  it('同一场次短期复用成功结果，五分钟后重新展开和查详情', async () => {
+    const { member, room } = setupRoom()
+    const fetch = vi.fn(async (target: string) =>
+      target === short ? redirect() : view(),
+    )
+    vi.stubGlobal('fetch', fetch)
+    async function send(id: string) {
+      member.send_message({ id, content: '', recommendation: short }, vi.fn())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(room.messages.at(-1)).toMatchObject({ state: { status: 'ready' } })
+    }
+    await send('first')
+    await send('repeat')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    await send('later')
+    expect(fetch.mock.calls.filter(([url]) => url === short)).toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(4)
+  })
+
+  it('超时保留消息，按原目标重试，重复重试不新增消息或请求', async () => {
+    const { member, room, owner } = setupRoom()
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('private', 'TimeoutError'))
+      .mockResolvedValueOnce(redirect())
+      .mockResolvedValueOnce(view())
+    vi.stubGlobal('fetch', fetch)
+    member.send_message(
+      { id: 'a', content: '', recommendation: short },
+      vi.fn(),
+    )
+    await vi.waitFor(() =>
+      expect(room.messages[0]).toMatchObject({ state: { status: 'failed' } }),
+    )
+    const first = itemAt(room.messages, 0)
+    member.retry_recommendation(first.id)
+    owner.retry_recommendation(first.id)
+    expect(room.messages[0]).toMatchObject({ state: { status: 'loading' } })
+    await vi.waitFor(() =>
+      expect(room.messages[0]).toMatchObject({
+        id: first.id,
+        timestamp: first.timestamp,
+        state: { status: 'ready' },
+      }),
+    )
+    expect(room.messages).toHaveLength(1)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['清聊', '淘汰', '关房后同号重建'])(
+    '%s 后不再查询详情或广播旧卡',
+    async reason => {
+      const { member, owner, room, notify } = setupRoom()
+      const pending = Promise.withResolvers<Response>()
+      const fetch = vi.fn().mockReturnValueOnce(pending.promise)
+      vi.stubGlobal('fetch', fetch)
+      member.send_message(
+        { id: 'a', content: '', recommendation: short },
+        vi.fn(),
+      )
+      if (reason === '清聊') owner.clear_chat_history()
+      else if (reason === '淘汰')
+        for (let i = 0; i < 100; i++)
+          owner.send_message({ id: String(i), content: '普通聊天' }, vi.fn())
+      else {
+        roomStore.deleteRoom(room.id)
+        roomStore.createRoom(buildMockRoom({ id: room.id }))
+      }
+      notify.mockClear()
+      pending.resolve(redirect())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(notify).not.toHaveBeenCalled()
+    },
+  )
+
+  it('伪造来源和房外重试无效，纯文本不查询，推荐限频不影响正常聊天', async () => {
+    const { member, room, connection } = setupRoom()
+    const fetch = vi.fn().mockImplementation(async () => view())
+    vi.stubGlobal('fetch', fetch)
+    const ack = vi.fn()
+    const input = {
+      id: 'a',
+      content: '',
+      recommendation: 'https://b23.tv.evil.org/x',
+    }
+    member.send_message(input, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: false })
+    member.send_message({ id: 'a', content: short }, ack)
+    expect(room.messages[0]).toMatchObject({ type: 'text', content: short })
+    expect(fetch).not.toHaveBeenCalled()
+    for (let i = 0; i < 9; i++)
+      member.send_message(
+        {
+          ...input,
+          id: String(i),
+          recommendation: url.replace('E6r', 'E6' + i),
+        },
+        ack,
+      )
+    const last = itemAt(room.messages, 9)
+    expect(last).toMatchObject({
+      state: { status: 'failed', error: expect.stringContaining('频繁') },
+    })
+    connection('outsider').retry_recommendation(last.id)
+    member.send_message({ id: 'hello', content: '你好' }, ack)
+    expect(room.messages.at(-1)).toMatchObject({
+      type: 'text',
+      content: '你好',
+    })
+    expect(fetch).toHaveBeenCalledTimes(8)
+  })
+
+  it('YouTube 缺少密钥仍显示 ID，无展开或平台请求', async () => {
+    vi.stubEnv('YOUTUBE_API_KEY', '')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const { owner, room } = setupRoom()
+    owner.send_message(
+      {
+        id: 'yt',
+        content: '',
+        recommendation: 'https://youtu.be/m1TNr-eqEyY?si=secret',
+      },
+      vi.fn(),
+    )
+    await vi.waitFor(() =>
+      expect(room.messages[0]).toMatchObject({
+        videoId: 'm1TNr-eqEyY',
+        state: { status: 'failed', providerUnavailable: true },
+      }),
+    )
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})

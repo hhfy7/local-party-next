@@ -10,9 +10,10 @@ import type {
 } from '@local-party/shared'
 import { screening } from '../../sessions/screening'
 import {
-  parseVideoLink,
+  parseVideoInput,
   type VideoSiteId,
 } from '@local-party/shared/videoLinks'
+import { expandShortLink } from '../../sources/sharing'
 import { identifyVideo } from '../../sources/registry'
 import { roomStore } from '../../state/roomStore'
 import { loadEpisode } from '../../sources/bilibili'
@@ -77,7 +78,7 @@ export function registerSourceHandlers(
     const generation = ++request
     const revision = room.media.revision
     discardCandidate(host)
-    const link = parseVideoLink(input)
+    const link = parseVideoInput(input)
     if (!link.success) return reply(link)
     if (!allowSite(link.provider.id)) return reply(busy)
     const observation = screening(room).sources.start(
@@ -91,7 +92,9 @@ export function registerSourceHandlers(
       room.hostId === socket.id &&
       room.media.revision === revision
     try {
-      const video = await identifyVideo(link, observation.sent)
+      const resolved = 'code' in link ? await expandShortLink(room, link) : link
+      if (!current()) return reply(stale)
+      const video = await identifyVideo(resolved, observation.sent)
       if (!current()) {
         observation.discard()
         return reply(stale)
@@ -108,6 +111,7 @@ export function registerSourceHandlers(
         success: true,
         candidate: {
           candidateId: host.candidate.id,
+          videoId: video.videoId,
           ...(video.collection && { collection: video.collection }),
           ...(video.coverUrl && { coverUrl: video.coverUrl }),
           provider: video.provider,

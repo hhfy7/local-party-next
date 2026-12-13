@@ -53,7 +53,31 @@ export interface ShareMessage extends MessageBase {
   state: { status: 'offered' | 'accepted' } | TransferResult
 }
 
+export interface RecommendationMessage extends MessageBase {
+  type: 'recommendation'
+  memberId: string
+  username: string
+  provider: VideoCandidate['provider']
+  videoId?: string
+  partId?: string
+  appTitle?: boolean
+  state:
+    | { status: 'loading' }
+    | { status: 'failed'; error: string; providerUnavailable?: boolean }
+    | { status: 'ready'; video: VideoSummary }
+}
+
+export interface VideoSummary {
+  videoId: string
+  title: string
+  coverUrl?: string
+  part: VideoPart
+  multiple: boolean
+  multiPart: boolean
+}
+
 export type ChatMessage =
+  | RecommendationMessage
   | ShareMessage
   | (MessageBase & { type: 'text'; memberId: string; username: string })
   | (MessageBase & {
@@ -136,6 +160,7 @@ export interface SeriesPosition {
 }
 
 export interface VideoCandidate {
+  videoId: string
   collection?: VideoCollection
   coverUrl?: string
   candidateId: string
@@ -370,9 +395,15 @@ export interface ClientToServerEvents {
   leave_room: (requestId: string) => void
   update_nickname: (nickname: string, callback: (res: Reply) => void) => void
   send_message: (
-    data: { id: string; content: string },
+    data: {
+      id: string
+      content: string
+      recommendation?: string
+      appTitle?: boolean
+    },
     reply: (result: { success: boolean }) => void,
   ) => void
+  retry_recommendation: (id: string) => void
   publish_file: (data: {
     requestId: string
     revision: number

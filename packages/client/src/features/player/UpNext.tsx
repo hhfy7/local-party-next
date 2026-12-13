@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { canPublish, publicationIntent } from './localMedia'
-import { identifyVideo, selectVideo } from './onlineSelection'
+import { selectFromLink } from './onlineSelection'
 import { describeMovie, movieLink, type useUpNext } from './useUpNext'
 import type { useFileHandler } from './useFileHandler'
 
@@ -55,8 +55,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
   async function play() {
     const state = useAppStore.getState()
     const intent = publicationIntent(state)
-    const { socket } = state
-    if (!next || busy || !intent || !socket) return
+    if (!next || busy || !intent) return
     setBusy(true)
     setError('')
     try {
@@ -69,18 +68,8 @@ export function UpNext({ queue, openFile, disabled }: Props) {
         void openFile(next.file, next.handle, intent)
         return
       }
-      const result = await identifyVideo(socket, movieLink(next))
-      if (!canPublish(intent, useAppStore.getState())) return
-      if (!result.success) return setError(result.error)
-      const { candidate } = result
-      if (!candidate.parts.some(p => p.id === next.part.id))
-        return setError('这个分集已不可用，请重新选片')
-      const selected = await selectVideo(
-        socket,
-        candidate.candidateId,
-        next.part.id,
-        intent.revision,
-      )
+      const selected = await selectFromLink(movieLink(next))
+      if (!selected) return
       if (!selected.success) return setError(selected.error)
       queue.remove(next)
       setMode(null)
@@ -111,7 +100,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
       </button>
       {mode && (
         <Dialog
-          sheet
+          anchored
           title={mode === 'ended' ? '这部看完了，接着看？' : '待播列表'}
           onCancel={() => {
             if (!busy) setMode(null)

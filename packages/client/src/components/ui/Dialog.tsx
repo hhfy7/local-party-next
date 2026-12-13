@@ -5,11 +5,13 @@ export function Dialog({
   children,
   onCancel,
   sheet = false,
+  anchored = false,
 }: {
   title: string
   children: ReactNode
   onCancel: () => void
   sheet?: boolean
+  anchored?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -31,9 +33,11 @@ export function Dialog({
         onCancel()
       }}
       className={`bg-panel text-body max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 p-5 shadow-xl backdrop:bg-black/50 ${
-        sheet
-          ? 'room-sheet fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] md:inset-0 md:m-auto md:max-w-md md:rounded-2xl'
-          : 'room-dialog m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl'
+        anchored
+          ? 'queue-panel fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] md:right-auto md:bottom-5 md:left-5 md:max-w-md md:rounded-2xl'
+          : sheet
+            ? 'room-sheet fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] md:inset-0 md:m-auto md:max-w-md md:rounded-2xl'
+            : 'room-dialog m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl'
       }`}
     >
       <h2 id={id} className="mb-3 text-lg font-semibold">

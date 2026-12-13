@@ -136,6 +136,34 @@ it('确认丢失保留草稿，原文重试使用相同 ID，成功后只清除�
   )
 })
 
+it('改成仅发文字后使用新的请求 ID，原文和推荐意图不会混发', async () => {
+  const { write, send } = panel()
+  const text = '一起看 https://b23.tv/sample?share=private'
+  write(text)
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+  socket.emitWithAck
+    .mockRejectedValueOnce(new Error('失联'))
+    .mockResolvedValueOnce({ success: true })
+  fireEvent.click(send)
+  await screen.findByRole('alert')
+  const [event, data] = socket.emitWithAck.mock.calls[0]!
+  expect(event).toBe('send_message')
+  expect(data).toEqual({
+    id: expect.any(String),
+    content: '一起看',
+    recommendation: 'https://b23.tv/sample',
+  })
+  fireEvent.click(screen.getByRole('button', { name: '仅发文字' }))
+  await act(async () => {
+    fireEvent.click(send)
+  })
+  expect(socket.emitWithAck).toHaveBeenLastCalledWith('send_message', {
+    id: expect.any(String),
+    content: text,
+  })
+  expect(socket.emitWithAck.mock.calls[1]![1].id).not.toBe(data.id)
+})
+
 it('拼音组合与等待回执期间不重复提交，回执不会清空下一条草稿', async () => {
   const { draft, send, write } = panel()
   const form = draft.closest('form')
