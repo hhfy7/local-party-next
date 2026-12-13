@@ -6,6 +6,9 @@ import express from 'express'
 import { afterEach, expect, it, vi } from 'vitest'
 import { clientAddress, createLogin } from '../../admin/login'
 import { adminRouter } from '../../admin/router'
+import { roomStore } from '../../state/roomStore'
+import { buildMockRoom, buildMockUser } from '../utils/testUtils'
+import type { Dashboard } from '@local-party/shared'
 
 const password = randomBytes(32).toString('base64url')
 const salt = randomBytes(16)
@@ -136,19 +139,66 @@ it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地
   })
 })
 
+async function loginAdmin(base: string) {
+  const headers = {
+    Origin: base,
+    'Content-Type': 'application/json',
+    'X-Local-Party': 'admin',
+  }
+  const login = await fetch(base + '/api/admin/login', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ password }),
+  })
+  expect(login.status).toBe(200)
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]!
+  return { ...headers, cookie }
+}
+
+it('关房确认前成员变化返回 409，房间保留且不写入关房意图', async () => {
+  vi.useRealTimers()
+  await withServer(hash, async base => {
+    const headers = await loginAdmin(base)
+    const host = buildMockUser()
+    const room = roomStore.createRoom(
+      buildMockRoom({
+        instanceId: 'a'.repeat(20),
+        hostId: host.id,
+        users: [host],
+      }),
+    )
+    try {
+      const live = await fetch(base + '/api/admin/live', { headers })
+      const board = (await live.json()) as Dashboard
+      const { sessionId, impact } = board.rooms[0]!
+      roomStore.addMember(room, buildMockUser())
+      const operation = 'b'.repeat(32)
+      const close = await fetch(base + '/api/admin/close', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sessionId,
+          impact,
+          operation,
+          reason: 'support',
+        }),
+      })
+      expect(close.status).toBe(409)
+      expect(roomStore.getRoom(room.id)?.users).toHaveLength(2)
+      const lookup = await fetch(base + '/api/admin/operations/' + operation, {
+        headers,
+      })
+      expect(lookup.status).toBe(404)
+    } finally {
+      roomStore.deleteRoom(room.id)
+    }
+  })
+})
+
 it('历史接口只接受安全的分页范围和已知查询模式', async () => {
   vi.useRealTimers()
   await withServer(hash, async base => {
-    const login = await fetch(base + '/api/admin/login', {
-      method: 'POST',
-      headers: {
-        Origin: base,
-        'Content-Type': 'application/json',
-        'X-Local-Party': 'admin',
-      },
-      body: JSON.stringify({ password }),
-    })
-    const cookie = login.headers.get('set-cookie')!.split(';')[0]
+    const { cookie } = await loginAdmin(base)
     const query = (filter: string) =>
       fetch(base + '/api/admin/history?' + filter, { headers: { cookie } })
     for (const filter of [

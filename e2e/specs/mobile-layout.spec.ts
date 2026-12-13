@@ -87,6 +87,7 @@ test('P2-04 短屏减少动效，品牌、人数和换片可读，键盘关闭�
   await expect(change).toBeInViewport()
   await expect(change).toHaveCSS('transition-duration', '0s')
   await change.press('Enter')
+  await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
   await expect(page.getByRole('heading', { name: '选择新影片' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(change).toBeFocused()

@@ -23,6 +23,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: bash e2e/smoke/deploy-guards.sh
       - run: pnpm test:coverage
       - run: pnpm test:install
       - run: pnpm test:no-p2p

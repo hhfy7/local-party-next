@@ -6,7 +6,12 @@ import {
   type OnlineVideo,
   type RoomMedia,
 } from '@local-party/shared'
-import { getNickname, getRoomSession } from '@/utils/storage'
+import {
+  getNickname,
+  getRoomSession,
+  saveRoomSession,
+  getLastRoom,
+} from '@/utils/storage'
 
 const { listeners, socket } = vi.hoisted(() => {
   const listeners = new Map<string, (...args: unknown[]) => void>()
@@ -23,6 +28,7 @@ const { listeners, socket } = vi.hoisted(() => {
   return { listeners, socket }
 })
 vi.mock('socket.io-client', () => ({ io: () => socket }))
+vi.mock('idb-keyval', () => ({ del: vi.fn().mockResolvedValue(undefined) }))
 const user = {
   id: socket.id,
   username: '房主',
@@ -56,6 +62,7 @@ function joinRoom(media: RoomMedia = emptyMedia()) {
 describe('房间 Socket 状态', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    socket.id = user.id
     localStorage.clear()
     useAppStore.setState(useAppStore.getInitialState(), true)
     useAppStore.getState().connect()
@@ -100,6 +107,51 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().hostId).toBe(peer.id)
     listeners.get('user_left')?.(peer.id)
     expect(useAppStore.getState().users).toEqual([user])
+  })
+  it('旧场次关房通知不能清掉当前席位和凭据，本场关房才结束会话', () => {
+    joinRoom()
+    const close = listeners.get('room_closed')!
+    close('previous', true)
+    expect(useAppStore.getState().currentUser).toEqual(user)
+    expect(getRoomSession('room')?.resumeToken).toBe('private-token')
+
+    close('instance', true)
+    expect(useAppStore.getState().currentUser).toBeNull()
+    expect(getRoomSession('room')).toBeUndefined()
+    expect(useAppStore.getState().kicked).toContain('文件分享已停止')
+  })
+  it.each(['removed', 'replaced', 'timeout'] as const)(
+    '被断开（%s）后不再自动重入，只有移除成员才删除本人的恢复凭据',
+    async cause => {
+      joinRoom()
+      const stop = useAppStore.getState().visitRoom('room')
+      await Promise.resolve()
+      const saved = getRoomSession('room')
+      socket.emit.mockClear()
+      listeners.get('kicked')!('已离开', cause)
+      expect(useAppStore.getState()).toMatchObject({
+        currentUser: null,
+        kicked: '已离开',
+      })
+      expect(getRoomSession('room')).toEqual(
+        cause === 'removed' ? undefined : saved,
+      )
+      expect(getLastRoom()).toBe(cause === 'removed' ? null : 'room')
+      listeners.get('disconnect')!()
+      socket.id = 'reconnected'
+      listeners.get('connect')!()
+      expect(socket.emit).not.toHaveBeenCalled()
+      stop()
+    },
+  )
+  it('旧标签收到移除通知不误删新标签在同一场次保存的凭据', () => {
+    joinRoom()
+    const replacement = { instanceId: 'instance', resumeToken: 'new-tab' }
+    saveRoomSession('room', replacement)
+    listeners.get('kicked')!('已移除', 'removed')
+    expect(useAppStore.getState().currentUser).toBeNull()
+    expect(getRoomSession('room')).toEqual(replacement)
+    expect(getLastRoom()).toBe('room')
   })
   it('收到本人的昵称变更时同时更新成员、身份卡和重连使用的昵称', () => {
     joinRoom()

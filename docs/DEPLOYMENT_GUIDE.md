@@ -122,7 +122,7 @@ docker compose start local-party
 
 手动部署不查询 GitHub Actions 的检查结果，可能发布仍在验证的版本。需要限定版本时运行 `DEPLOY_COMMIT=<完整哈希> ./deploy.sh`。显式传入空值或格式错误的哈希会报错，拉取后版本不符会跳过构建和切换。
 
-在开发机上运行 `bash e2e/smoke/deploy-guards.sh`，用本地 Git 克隆和 Docker 命令替身检查手动快进、指定版本、工作区保护及活动房间保护。
+CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机可直接运行同一命令，用本地 Git 克隆和 Docker 命令替身检查手动快进、指定版本、工作区保护及活动房间保护。
 
 ## 从推送到上线
 

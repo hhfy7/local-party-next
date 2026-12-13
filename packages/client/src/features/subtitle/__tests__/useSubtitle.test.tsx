@@ -9,7 +9,7 @@ import {
 import { assert, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
-import { emptyMedia } from '@local-party/shared'
+import { emptyMedia, SUBTITLE_CHUNK_BYTES } from '@local-party/shared'
 import { SubtitlePicker } from '../SubtitlePicker'
 import { useSubtitle } from '../useSubtitle'
 
@@ -277,23 +277,28 @@ it('按版本拉取，旧轨迟到不能覆盖同名新轨，未匹配不下载'
   expect(read).toHaveBeenCalledTimes(2)
 })
 
-it('A5 旧字幕确认晚于换片时不给新片显示成功提示', async () => {
+it('A5 换片后旧字幕首块才确认，不再发送余块或给新片显示成功提示', async () => {
+  vi.stubGlobal('CompressionStream', undefined)
   const { result } = await mountSubtitle()
   let complete!: () => void
   emitWithAck.mockImplementationOnce(
     () =>
       new Promise(resolve => {
-        complete = () => resolve({ success: true })
+        complete = () => resolve({ success: true, version: 'previous' })
       }),
   )
   const pending = result.current.handleUploadSubtitle(
-    new File([source], '旧.srt'),
+    new File([source + '字'.repeat(SUBTITLE_CHUNK_BYTES)], '旧.srt'),
   )
   await finishTrack()
   await vi.advanceTimersByTimeAsync(0)
   expect(emitWithAck).toHaveBeenCalledOnce()
+  expect(emitWithAck.mock.calls[0]?.[1].subtitle.size).toBeGreaterThan(
+    SUBTITLE_CHUNK_BYTES,
+  )
   act(() => useAppStore.setState({ media: emptyMedia(8) }))
   complete()
   await pending
+  expect(emitWithAck).toHaveBeenCalledOnce()
   expect(toast.success).not.toHaveBeenCalled()
 })

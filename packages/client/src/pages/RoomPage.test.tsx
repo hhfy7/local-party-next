@@ -166,20 +166,6 @@ beforeEach(() => {
     blob => 'blob:' + (blob as File).name,
   )
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  browserFeature(
-    HTMLDialogElement.prototype,
-    'showModal',
-    function (this: HTMLDialogElement) {
-      this.open = true
-    },
-  )
-  browserFeature(
-    HTMLDialogElement.prototype,
-    'close',
-    function (this: HTMLDialogElement) {
-      this.open = false
-    },
-  )
 })
 afterEach(() => {
   cleanup()
@@ -278,6 +264,27 @@ it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单�
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:movie.mp4')
 })
 
+it('本机首片发布晚到时保留换片输入，真正换片后撤销草稿', async () => {
+  enter()
+  await drop(film.fileName)
+  await act(async () => {
+    fireEvent.click(button('确认打开'))
+  })
+  fireEvent.click(button('换片'))
+  fireEvent.click(button('粘贴视频链接'))
+  const field = screen.getByLabelText('视频链接')
+  fireEvent.change(field, { target: { value: 'https://www.bilibili.com/' } })
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(1)
+  act(() => useAppStore.setState({ media: { ...media, revision: 1 } }))
+  expect(screen.getByLabelText('视频链接')).toHaveValue(
+    'https://www.bilibili.com/',
+  )
+  expect(field).toHaveFocus()
+  act(() => useAppStore.setState({ media: emptyMedia(2) }))
+  expect(screen.queryByLabelText('选片')).not.toBeInTheDocument()
+})
+
 it('房主确认拖入的新片后撤回原片，等新版本的首帧就绪再发布', async () => {
   await openFilm()
   await drop('new.mp4', '22')
@@ -289,15 +296,28 @@ it('房主确认拖入的新片后撤回原片，等新版本的首帧就绪再�
     revision: 2,
     file: null,
   })
+  fireEvent.click(button('换片'))
   act(() => useAppStore.setState({ media: emptyMedia(3) }))
+  expect(screen.getByRole('region', { name: '选片' })).toBeVisible()
   expect(sent('publish_file')).toHaveLength(1)
   showFrame()
   expect(sent('publish_file')).toHaveLength(2)
+  const file = { ...film, fileName: 'new.mp4', fileSize: 2 }
   expect(emit).toHaveBeenCalledWith('publish_file', {
     requestId: 'entered',
     revision: 3,
-    file: { ...film, fileName: 'new.mp4', fileSize: 2 },
+    file,
   })
+  // Even the expected revision cannot keep a draft over a different file.
+  act(() =>
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(4),
+        source: { kind: 'file', file: { ...file, fileHash: 'b'.repeat(64) } },
+      },
+    }),
+  )
+  expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
 })
 
 it('拖入后房间已换片，旧确认不能撤回新片，首帧就绪也不能覆盖新片', async () => {

@@ -3,6 +3,7 @@
  * 测试本地存储和 IndexedDB 相关的持久化函数
  */
 
+import { del } from 'idb-keyval'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   saveNickname,
@@ -187,9 +188,9 @@ vi.mock('idb-keyval', () => ({
     records.set(key, data)
   },
   get: async (key: string) => records.get(key),
-  del: async (key: string) => {
+  del: vi.fn(async (key: string) => {
     records.delete(key)
-  },
+  }),
 }))
 
 describe('文件句柄只属于当前场次', () => {
@@ -250,6 +251,21 @@ describe('P2-05 本标签的恢复信息', () => {
       expect(storage.getLastRoom()).toBeNull()
     },
   )
+  it('关房时 IndexedDB 同步拒绝访问也不能打断退房或保留回房入口', async () => {
+    vi.resetModules()
+    const storage = await import('../storage')
+    const session = { instanceId: 'active', resumeToken: 'token' }
+    storage.saveRoomSession('ROOM1', session)
+    storage.saveLastRoom('ROOM1')
+    vi.mocked(del).mockImplementationOnce(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+
+    expect(() => storage.clearRoomSession('ROOM1', session)).not.toThrow()
+    expect(del).toHaveBeenCalledWith('lp_video_instance_active')
+    expect(storage.getRoomSession('ROOM1')).toBeUndefined()
+    expect(storage.getLastRoom()).toBeNull()
+  })
   it('同号新房不继承无归属的旧值，旧房晚清理不删除新凭据', async () => {
     vi.resetModules()
     const storage = await import('../storage')

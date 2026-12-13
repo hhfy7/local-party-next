@@ -143,6 +143,71 @@ it('A5 聊天粘贴和非链接不选片，旧确认不能关闭新版本选片�
   expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
 })
 
+it('本地发布使旧候选失效，保留链接和分集，用新版本重新识别，迟到确认不关闭面板', async () => {
+  const close = vi.fn()
+  let finish!: () => void
+  emitWithAck
+    .mockResolvedValueOnce(candidate)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = () =>
+            resolve({ success: false, code: 'invalid_media', error: '已过期' })
+        }),
+    )
+    .mockResolvedValueOnce({
+      success: true,
+      candidate: { ...candidate.candidate, candidateId: 'fresh' },
+    })
+    .mockResolvedValueOnce({ success: true })
+  const picker = (revision: number) => (
+    <SourcePicker
+      revision={revision}
+      initialLink=""
+      onPick={vi.fn()}
+      onClose={close}
+    />
+  )
+  const { rerender } = render(picker(1))
+  fireEvent.change(screen.getByLabelText('视频链接'), {
+    target: { value: link },
+  })
+  await settle()
+  fireEvent.click(screen.getByText('第二集'))
+  fireEvent.click(screen.getByText('放入房间'))
+  act(() =>
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(2),
+        source: {
+          kind: 'file',
+          file: {
+            fileName: 'movie.mp4',
+            fileSize: 100,
+            fileHash: 'a'.repeat(64),
+          },
+        },
+      },
+    }),
+  )
+  rerender(picker(2))
+  expect(screen.getByLabelText('视频链接')).toHaveValue(link)
+  expect(screen.queryByText('确认换片')).toBeNull()
+  await settle()
+  await act(async () => finish())
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(close).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.click(screen.getByText('确认换片'))
+  })
+  expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+    revision: 2,
+    candidateId: 'fresh',
+    partId: 'p2',
+  })
+  expect(close).toHaveBeenCalledOnce()
+})
+
 it('识别失败重试，过期候选不能继续提交，手动重识别确认当前版本', async () => {
   const close = vi.fn()
   emitWithAck

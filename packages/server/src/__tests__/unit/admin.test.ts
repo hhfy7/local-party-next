@@ -243,6 +243,58 @@ it('只认同场同版本递增的本人反馈，房主等待只算一次，缺�
   ])
 })
 
+it('临时暂停期间迟到的缓冲、漂移和播放反馈不计故障或共同开播，恢复跟随后才记录共同开播', () => {
+  const {
+    session,
+    room,
+    users: [host, guest],
+  } = setup()
+  resetMedia(room, {
+    kind: 'file',
+    file: { fileName: 'film', fileHash: 'digest', fileSize: 100 },
+  })
+  const revision = room.media.revision
+  for (const user of [host, guest])
+    Object.assign(user, { matchedRevision: revision, playbackStatus: 'ready' })
+  guest.followState = 'paused'
+  const heartbeat = () => {
+    recordPlayback(room, {
+      kind: 'heartbeat',
+      afterSequence: room.media.playback!.sequence,
+      revision,
+      state: 'playing',
+      timestamp: 0,
+      rate: 1,
+    })
+    session.playback.hostUpdate()
+  }
+  const input = receiveDiagnostic(guest.id)
+  const report = {
+    sessionId: session.id,
+    revision,
+    kind: 'player' as const,
+    playing: true,
+    issue: null,
+  }
+  heartbeat()
+  input({ ...report, seq: 1, issue: 'buffering', playing: false })
+  input({ ...report, seq: 2, issue: 'drift' })
+  input({ ...report, seq: 3 })
+  vi.advanceTimersByTime(90_000)
+  heartbeat()
+  session.tick(Date.now())
+  expect(session.live(false)).toMatchObject({
+    attention: false,
+    missing: false,
+    together: null,
+  })
+  expect(session.events.filter(e => e.member === 'B')).toHaveLength(0)
+
+  guest.followState = 'following'
+  input({ ...report, seq: 4 })
+  expect(session.summary.together).toBe(Date.now())
+})
+
 it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒绝迟到的进度', () => {
   const {
     session,
@@ -276,6 +328,53 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
   session.transfers.finish('invite', { status: 'completed' })
   session.report(guest, data)
   expect(session.live(false).tasks).toHaveLength(0)
+})
+
+it('接收反馈满 30 秒过期，不能把停滞记成恢复，收到新进度才清除缺报', () => {
+  const {
+    session,
+    room,
+    users: [host, guest],
+  } = setup()
+  const report = {
+    seq: 1,
+    kind: 'receive' as const,
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId: 'invite',
+    step: 'transferring' as const,
+    bytes: 3,
+    stalled: true,
+  }
+  session.transfers.invite({ id: report.transferId }, host, guest, 100)
+  session.transfers.step(report.transferId, 'connecting')
+  session.report(guest, report)
+  vi.advanceTimersByTime(29_999)
+  session.tick(Date.now())
+  expect(session.live(false).tasks).toMatchObject([
+    { stalled: true, stale: false },
+  ])
+
+  vi.advanceTimersByTime(1)
+  session.tick(Date.now())
+  expect(session.live(false).tasks).toMatchObject([
+    { stalled: false, stale: true },
+  ])
+  session.report(guest, { ...report, seq: 2, bytes: 4, stalled: false })
+  expect(session.live(false)).toMatchObject({
+    missing: false,
+    tasks: [{ percent: 4, stale: false }],
+  })
+  expect(
+    session.events
+      .filter(e => e.kind === 'stalled' || e.kind === 'missing')
+      .map(e => [e.kind, e.outcome]),
+  ).toEqual([
+    ['stalled', 'started'],
+    ['stalled', 'unknown'],
+    ['missing', 'started'],
+    ['missing', 'recovered'],
+  ])
 })
 
 it('双人并发发送和第三人排队时只关房一次，无递补，旧操作不影响同号新场', async () => {

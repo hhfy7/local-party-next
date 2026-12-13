@@ -1,25 +1,45 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { roomFile, sameFile, type FileIdentity } from '@local-party/shared'
+import type { Publication } from './localMedia'
 import { useAppStore } from '@/stores/useAppStore'
 
-export function useSourcePicker() {
+export function useSourcePicker(
+  publication: Publication = null,
+  file: FileIdentity | null = null,
+) {
   const hostId = useAppStore(s =>
     s.currentUser?.id === s.hostId ? s.hostId : null,
   )
   const revision = useAppStore(s => s.media.revision)
+  // The host can start a new draft while the current local preview is
+  // withdrawing its predecessor or waiting for its own publication.
+  const scope = useAppStore(s => {
+    const media = s.media
+    if (publication && publication.requestId === s.requestId) {
+      const offset = media.revision - publication.revision
+      if (
+        offset === -1 ||
+        offset === 0 ||
+        (offset === 1 && sameFile(file, roomFile(media)))
+      )
+        return publication
+    }
+    return media.revision
+  })
   const [draft, setDraft] = useState<{
     hostId: string
-    revision: number
+    scope: typeof scope
     link: string | undefined
   } | null>(null)
   const active =
-    draft && draft.hostId === hostId && draft.revision === revision
-      ? draft
+    draft && draft.hostId === hostId && draft.scope === scope
+      ? { link: draft.link, revision }
       : null
   const open = useCallback(
     (link?: string) => {
-      if (hostId) setDraft({ hostId, revision, link })
+      if (hostId) setDraft({ hostId, scope, link })
     },
-    [hostId, revision],
+    [hostId, scope],
   )
   const close = useCallback(() => setDraft(null), [])
   useVideoPaste(!!hostId && !active, open)

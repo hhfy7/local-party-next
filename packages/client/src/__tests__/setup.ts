@@ -1,6 +1,16 @@
 import '@testing-library/jest-dom/vitest'
 import { vi } from 'vitest'
 
+// jsdom does not implement modal dialogs. Playwright covers native focus.
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) {
+    this.open = true
+  },
+  close(this: HTMLDialogElement) {
+    this.open = false
+  },
+})
+
 Object.defineProperty(HTMLVideoElement.prototype, 'play', {
   configurable: true,
   value: vi.fn().mockResolvedValue(undefined),

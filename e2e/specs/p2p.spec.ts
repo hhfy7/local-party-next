@@ -82,7 +82,7 @@ test.describe('P2P 房主向成员分享视频', () => {
   test.describe.configure({ timeout: 90_000 })
   for (const mobile of [false, true]) {
     test(
-      (mobile ? '手机布局' : '桌面布局') +
+      (mobile ? '手机布局' : '@quick 桌面布局') +
         '：从邀请到字节一致的文件，再同步播放',
       async ({ browser }) => {
         await withRoom(browser, mobile, async (host, guest) => {

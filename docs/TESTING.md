@@ -9,6 +9,7 @@
 | `pnpm lint`                        | 文档及 research 相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、Oxlint、TypeScript、Shell 语法 |
 | `pnpm typecheck`                   | TypeScript 7 检查 shared、前后端、构建与测试配置、单元测试和 E2E                                      |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
+| `pnpm test:quick`                  | 全量单测及四条 `@quick` 浏览器回归，单 worker，含小文件真实 WebRTC 直传                                 |
 | `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
 | `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                                      |
@@ -16,9 +17,11 @@
 | `pnpm test`                        | 全部 E2E                                                                                               |
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |
 
+日常改动先跑相关 Vitest 文件，再用 `pnpm test:quick` 检查[断线只恢复一个席位](../e2e/specs/room-session.spec.ts)、[双端跟播和暂停](../e2e/specs/lifecycle.spec.ts)、[桌面端直传字节一致](../e2e/specs/p2p.spec.ts)和[管理关房回执丢失](../e2e/specs/admin.spec.ts)。只重跑这四条可用 `pnpm test --grep @quick --workers=1`。完整验收仍执行 `pnpm verify`。
+
 [GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 在两台独立的运行机上并行验证，避免争用测试端口和干扰播放采样。两边各用一个 Playwright worker，本地 `pnpm verify` 仍按顺序执行。
 
-- `verify` 执行 lint、带覆盖率的单元测试、非 P2P E2E、生产构建与冒烟、容器构建与冒烟。失败时上传 `playwright-results`。
+- `verify` 执行 lint、[部署保护检查](../e2e/smoke/deploy-guards.sh)（本地 Git 和 Docker 命令替身）、带覆盖率的单元测试、非 P2P E2E、生产构建与冒烟、容器构建与冒烟。失败时上传 `playwright-results`。
 - `p2p` 直接从源码启动测试服务，执行真实 P2P E2E。失败时上传 `playwright-results-p2p`。
 
 只有两项均通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
@@ -65,6 +68,9 @@
 - [影片摘要](../packages/client/src/features/player/__tests__/videoIdentity.test.ts)、[文件切换](../packages/client/src/features/player/__tests__/useFileHandler.test.ts)与[导出](../packages/client/src/utils/__tests__/fileHelpers.test.ts)验证末尾分片、取消、迟到的缓存及写入失败。
 - [入房回执](../packages/client/src/features/room/__tests__/roomRequests.test.ts)、[聊天](../packages/server/src/__tests__/unit/syncHandler.test.ts)、[选片](../packages/server/src/__tests__/unit/sourceHandler.test.ts)与[维护接口](../packages/server/src/__tests__/unit/app.test.ts)验证错配、落盘失败、去重、限流和恢复。
 - [房间页面](../packages/client/src/pages/RoomPage.test.tsx)从拖放、换片确认、邀请和字幕入口验证角色及版本变化。[文件选择器](../packages/client/src/features/player/__tests__/useFileHandler.test.ts)验证取消时保留缓存，旧选择的读写失败不会干扰新片。
+- [选片卡](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)验证同一次本机发布后保留输入、重新识别和忽略旧回执。[字幕上传](../packages/client/src/features/subtitle/__tests__/useSubtitle.test.tsx)验证换片后停止发送旧片分块。
+- [会话状态](../packages/client/src/stores/__tests__/useAppStore.test.ts)与[本地存储](../packages/client/src/utils/__tests__/storage.test.ts)验证旧场次关房通知、标签页接管和缓存删除失败时的凭据处理。
+- [管理接口](../packages/server/src/__tests__/unit/adminLogin.test.ts)用本地 HTTP 和内存 SQLite 验证关房确认冲突。[管理详情](../packages/client/src/features/admin/__tests__/Details.test.tsx)验证回执丢失后按操作号核对，避免重复关房。[诊断](../packages/server/src/__tests__/unit/admin.test.ts)区分临时暂停、停滞、缺报和恢复。
 - [原生播放](../packages/client/src/features/player/playback/PlaybackController.test.ts)验证新地址出帧后稳定满 5 秒才能再次自动换址。[YouTube](../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)验证心跳纠偏间隔、显式跳转和倍速恢复。[播放器控件](../packages/client/src/features/player/__tests__/VideoStage.test.tsx)用模拟的浏览器接口验证全屏、画中画及投屏订阅释放。
 - [入房与接管](../packages/server/src/__tests__/unit/authHandler.test.ts)验证新标签接管后旧传输立即结束、按接受顺序补位。[传输会话](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)验证协商失败时立即结算，不等建连超时。
 

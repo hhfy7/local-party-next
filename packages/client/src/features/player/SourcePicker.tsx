@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatDuration, type VideoCandidate } from '@local-party/shared'
+import {
+  formatDuration,
+  type Reply,
+  type VideoCandidate,
+} from '@local-party/shared'
 import {
   MAX_VIDEO_LINK_LENGTH,
   parseVideoLink,
@@ -107,6 +111,17 @@ export function SourcePicker({
   const choosing = input === undefined
   useVideoPaste(!confirming, edit)
 
+  // resetMedia invalidates server candidates even when our local preview
+  // just finished publishing. Keep the input, re-identify before confirming.
+  const [candidateRevision, setCandidateRevision] = useState(revision)
+  if (candidateRevision !== revision) {
+    setCandidateRevision(revision)
+    setCandidate(undefined)
+    setChecking(false)
+    setConfirming(false)
+    setError('')
+  }
+
   const [previous] = useState(() => document.activeElement)
   useEffect(() => {
     return () => {
@@ -152,13 +167,17 @@ export function SourcePicker({
       }
       setChecking(true)
       try {
-        const result = await socket
+        const result: Reply<{ candidate: VideoCandidate }> = await socket
           .timeout(12000)
           .emitWithAck('identify_video', link.url.href)
         if (!current) return
         if (!result.success) return setError(result.error)
         setCandidate(result.candidate)
-        setPartId(result.candidate.selectedPartId)
+        setPartId(previous =>
+          result.candidate.parts.some(part => part.id === previous)
+            ? previous
+            : result.candidate.selectedPartId,
+        )
       } catch {
         if (current) setError('识别超时，请重试')
       } finally {
@@ -169,10 +188,11 @@ export function SourcePicker({
       current = false
       clearTimeout(timer)
     }
-  }, [query, connected, socket])
+  }, [query, connected, socket, revision])
 
   function edit(value: string, auto = true) {
     setInput(value)
+    setPartId('')
     setError('')
     setChecking(false)
     setCandidate(undefined)
@@ -180,6 +200,8 @@ export function SourcePicker({
   }
   async function confirm() {
     if (!socket?.connected || !candidate || !part || confirming) return
+    const current = () =>
+      panel.current && useAppStore.getState().media.revision === revision
     setConfirming(true)
     setError('')
     try {
@@ -189,16 +211,16 @@ export function SourcePicker({
         revision,
       })
       // The media broadcast can retire this panel before its acknowledgement.
-      if (!panel.current) return
+      if (!current()) return
       if (result.success) onClose()
       else {
         if (result.code === 'invalid_media') setCandidate(undefined)
         setError(result.error)
       }
     } catch {
-      setError('无法确认选片，请检查房间连接')
+      if (current()) setError('无法确认选片，请检查房间连接')
     } finally {
-      setConfirming(false)
+      if (current()) setConfirming(false)
     }
   }
   return (

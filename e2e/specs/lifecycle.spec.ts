@@ -8,7 +8,7 @@ const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
-test('房主播放中跳转，成员随后打开同一文件并跟随播放、暂停', async ({
+test('@quick 房主播放中跳转，成员随后打开同一文件并跟随播放、暂停', async ({
   browser,
 }) => {
   const hostContext = await browser.newContext()

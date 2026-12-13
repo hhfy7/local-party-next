@@ -151,5 +151,5 @@ export async function getVideoHandle(
   return null
 }
 
-export const clearVideoHandle = (instanceId: string) =>
+export const clearVideoHandle = async (instanceId: string) =>
   del(getVideoKey(instanceId))

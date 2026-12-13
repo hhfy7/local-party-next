@@ -107,11 +107,6 @@ const ActiveRoom = memo(function ActiveRoom({
     openChat,
     showMessage,
   } = useRoomLayout()
-  const {
-    active: picker,
-    open: openPicker,
-    close: closePicker,
-  } = useSourcePicker()
   const [leaving, setLeaving] = useState(false)
   const [sharing, setSharing] = useState(false)
   const navigate = useNavigate()
@@ -146,6 +141,11 @@ const ActiveRoom = memo(function ActiveRoom({
     videoUrl: localUrl,
     setVideoFile,
   } = useFileHandler(instanceId)
+  const {
+    active: picker,
+    open: openPicker,
+    close: closePicker,
+  } = useSourcePicker(publication, fileIdentity)
   const identity = useAppStore(
     useShallow(s => playbackIdentity(s.media, fileIdentity)),
   )
