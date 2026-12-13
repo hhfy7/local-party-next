@@ -57,11 +57,11 @@ pnpm dev
 
 ## 测试
 
-首次运行 E2E 前执行 `pnpm test:install`，随后用 `pnpm verify` 运行完整门禁，包含真实 WebRTC 直传。测试服务独立启动，不占用日常开发房间。可单独运行 `pnpm lint`、`pnpm test:unit`、`pnpm build`。用 `pnpm test:coverage` 运行与 CI 一致的单测及覆盖率检查。生产构建后运行 `pnpm smoke:production`、`pnpm perf:room`，使用 FFmpeg 的组合压力探针为 `pnpm perf:combined`。
+首次运行 E2E 前执行 `pnpm test:install`，随后用 `pnpm verify` 运行本地验证，包含生产冒烟和真实 WebRTC 直传。测试服务独立启动，不占用日常开发房间。可单独运行 `pnpm lint`、`pnpm test:unit`、`pnpm build`。CI 还用 `pnpm test:coverage` 检查单测覆盖率，并构建和验证容器，复测命令见[测试说明](docs/TESTING.md)。生产构建后可运行 `pnpm smoke:production`、`pnpm perf:room`，使用 FFmpeg 的组合压力探针为 `pnpm perf:combined`。
 
 ## 项目文档
 
-从[问题与讨论历史索引](docs/history/README.md)查隐含规则、决定出处及待查问题。
+从[问题与讨论历史索引](docs/history/README.md)查隐含规则、决定出处及待查问题。改动交付前按[留档规则](docs/history/README.md#一次改动该留什么)核对需要更新的文档和回归证据。
 
 - [五阶段品质升级计划与深浅主题原型](docs/QUALITY_UPGRADE_PLAN.md)（产品目标与设计验收参考）
 - [当前架构和数据存储](docs/CURRENT_ARCHITECTURE.md)
