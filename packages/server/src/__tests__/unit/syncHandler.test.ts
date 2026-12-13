@@ -383,12 +383,13 @@ describe('媒体协议服务端权限', () => {
 })
 
 describe('聊天确认和历史', () => {
-  it('空白和无效 ID 不占用确认记录，修正后可重发并在去空白后限长', () => {
+  it('空白、超长和无效 ID 不占用确认记录，修正后可重发并在去空白后限长', () => {
     const { member, room, notify } = setupRoom()
     const ack = vi.fn()
     const id = 'x'.repeat(128)
     for (const message of [
       { id, content: ' \n\t ' },
+      { id, content: '好'.repeat(201) },
       { id: id + 'x', content: '过长' },
       { id: 'a:b', content: '分隔符' },
     ]) {
@@ -398,13 +399,37 @@ describe('聊天确认和历史', () => {
     }
     expect(notify).not.toHaveBeenCalled()
     const content = '好'.repeat(200)
-    member.send_message({ id, content: '  ' + content + '多余' }, ack)
+    member.send_message({ id, content: '  ' + content + '  ' }, ack)
     expect(ack).toHaveBeenLastCalledWith({ success: true })
     expect(room.messages).toMatchObject([{ type: 'text', content }])
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       'receive_message',
       room.messages[0],
     )
+  })
+
+  it('聊天单条长链接保留末尾的分 P，超限、混合及无效链接不能截成 P1', () => {
+    const { member, room, notify } = setupRoom()
+    const ack = vi.fn()
+    const base = 'https://www.bilibili.com/video/BV1PnnK61E6r/'
+    const long = base + '?from=' + 'a'.repeat(200)
+    const link = long + '&p=2'
+    const id = 'long-link'
+    for (const content of [
+      (link + '#').padEnd(2049, 'x'),
+      link + ' ' + base,
+      link + '&next=' + base,
+      link + ' 推荐',
+      long + '&p=0',
+    ]) {
+      member.send_message({ id, content }, ack)
+      expect(ack).toHaveBeenLastCalledWith({ success: false })
+    }
+    expect(notify).not.toHaveBeenCalled()
+    member.send_message({ id, content: (link + '#').padEnd(2048, 'x') }, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(room.messages).toMatchObject([{ content: base + '?p=2' }])
+    expect(notify).toHaveBeenCalledOnce()
   })
 
   it('不同成员可用相同请求 ID，同一成员重连后重试不再广播', () => {

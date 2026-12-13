@@ -2,7 +2,6 @@ import type { RoomState } from './RoomState'
 import { randomUUID } from 'node:crypto'
 import {
   mergeChatMessage,
-  MAX_CONTENT_LEN,
   type ChatMessage,
   type User,
 } from '@local-party/shared'
@@ -55,7 +54,7 @@ export function appendText(
         type: 'text',
         memberId: user.clientId,
         username: user.username,
-        content: data.content.trim().substring(0, MAX_CONTENT_LEN),
+        content: data.content,
       },
       id,
     )

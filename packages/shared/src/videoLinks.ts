@@ -1,4 +1,4 @@
-import type { Reply } from './types.ts'
+import { MAX_CONTENT_LEN, type Reply } from './types'
 
 // The browser strips sharing identifiers before sending. The server applies
 // the same rules again, independently of the client.
@@ -30,6 +30,27 @@ export function videoUrl({ provider, videoId, partId }: VideoLink) {
     return 'https://www.youtube.com/watch?v=' + videoId
   const base = 'https://www.bilibili.com/video/' + videoId + '/'
   return partId === 'p1' ? base : base + '?p=' + partId.slice(1)
+}
+
+// Chat previews require a single standalone URL. Keep this check stricter
+// than URL(), which also accepts spaces and nested links in query strings.
+export function chatVideoLink(text: string) {
+  if (
+    text.length > MAX_VIDEO_LINK_LENGTH ||
+    !/^https?:\/\/\S+$/i.test(text) ||
+    text.match(/https?:\/\//gi)?.length !== 1
+  )
+    return
+  const link = parseVideoLink(text)
+  return link.success ? link : undefined
+}
+
+// Never cut a URL at the chat limit: p or v can come after sharing parameters.
+export function chatContent(input: string) {
+  const text = input.trim()
+  if (text.length <= MAX_CONTENT_LEN) return text
+  const link = chatVideoLink(text)
+  return link ? videoUrl(link) : null
 }
 
 export function parseVideoLink(input: unknown): Reply<VideoLink> {

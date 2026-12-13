@@ -1,6 +1,6 @@
 import { memo, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { ChatPreviewContext } from '@/features/player/useSourcePicker'
-import { parseVideoLink } from '@local-party/shared/videoLinks'
+import { chatContent, chatVideoLink } from '@local-party/shared/videoLinks'
 import { useAppStore } from '@/stores/useAppStore'
 import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
@@ -18,14 +18,7 @@ function ChatPreview({
   message: Extract<ChatMessage, { type: 'text' }>
 }) {
   const preview = useContext(ChatPreviewContext)
-  const text = message.content.trim()
-  if (
-    preview === null ||
-    !/^https?:\/\/\S+$/i.test(text) ||
-    text.match(/https?:\/\//gi)?.length !== 1
-  )
-    return null
-  if (!parseVideoLink(text).success) return null
+  if (!preview || !chatVideoLink(message.content)) return null
   return (
     <button
       type="button"
@@ -164,8 +157,8 @@ interface ComposerProps {
 }
 
 function ChatComposer({ followRef }: ComposerProps) {
-  const input = useRef<HTMLInputElement>(null)
-  const [hasText, setHasText] = useState(false)
+  const [draft, setDraft] = useState('')
+  const content = chatContent(draft)
   const pendingGuard = useRef(false)
   const composing = useRef(false)
   const [pending, setPending] = useState(false)
@@ -177,9 +170,8 @@ function ChatComposer({ followRef }: ComposerProps) {
   )
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault()
-    const draft = input.current?.value ?? ''
     if (
-      !draft.trim() ||
+      !content ||
       !socket?.connected ||
       !connected ||
       pendingGuard.current ||
@@ -189,9 +181,9 @@ function ChatComposer({ followRef }: ComposerProps) {
     pendingGuard.current = true
     followRef.current = true
     const data =
-      retry.current?.content === draft
+      retry.current?.content === content
         ? retry.current
-        : { id: createRandomId(), content: draft }
+        : { id: createRandomId(), content }
     retry.current = data
     setPending(true)
     setFailed(false)
@@ -199,10 +191,7 @@ function ChatComposer({ followRef }: ComposerProps) {
       const reply = await socket.timeout(5000).emitWithAck('send_message', data)
       if (!reply.success) throw new Error('Message not confirmed')
       retry.current = null
-      if (input.current?.value === data.content) {
-        input.current.value = ''
-        setHasText(false)
-      }
+      setDraft(current => (current === draft ? '' : current))
     } catch {
       setFailed(true)
     } finally {
@@ -216,9 +205,9 @@ function ChatComposer({ followRef }: ComposerProps) {
         <input
           type="text"
           aria-label="聊天消息"
-          maxLength={MAX_CONTENT_LEN}
-          ref={input}
-          onChange={e => setHasText(Boolean(e.currentTarget.value.trim()))}
+          value={draft}
+          aria-invalid={content === null}
+          onChange={e => setDraft(e.currentTarget.value)}
           onCompositionStart={() => {
             composing.current = true
           }}
@@ -238,7 +227,7 @@ function ChatComposer({ followRef }: ComposerProps) {
         <button
           type="submit"
           aria-label="发送消息"
-          disabled={!hasText || !connected || pending}
+          disabled={!content || !connected || pending}
           className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-2 rounded-lg p-2 transition-colors disabled:bg-transparent"
         >
           <svg
@@ -256,7 +245,18 @@ function ChatComposer({ followRef }: ComposerProps) {
           </svg>
         </button>
       </div>
-      {failed && (
+      {content === null ? (
+        <p role="alert" className="text-danger mt-1 text-xs">
+          消息超过 {MAX_CONTENT_LEN} 字，请精简内容或检查视频链接
+        </p>
+      ) : (
+        content !== draft.trim() && (
+          <p role="status" className="text-muted mt-1 text-xs break-all">
+            将发送精简链接 {content}
+          </p>
+        )
+      )}
+      {failed && content !== null && (
         <p role="alert" className="text-danger mt-1 text-xs">
           发送未确认，草稿已保留，点击发送重试
         </p>

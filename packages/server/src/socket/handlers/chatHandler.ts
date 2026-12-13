@@ -1,4 +1,5 @@
 import type { Server, Socket } from 'socket.io'
+import { chatContent } from '@local-party/shared/videoLinks'
 import {
   isActiveShare,
   type ClientToServerEvents,
@@ -21,14 +22,15 @@ export function registerChatHandlers(
       !user ||
       !data ||
       typeof data.content !== 'string' ||
-      !data.content.trim() ||
       typeof data.id !== 'string' ||
       !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
     ) {
       reply({ success: false })
       return
     }
-    appendText(io, room, user, data)
+    const content = chatContent(data.content)
+    if (!content) return reply({ success: false })
+    appendText(io, room, user, { id: data.id, content })
     reply({ success: true })
   })
 

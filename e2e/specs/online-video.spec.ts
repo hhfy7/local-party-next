@@ -161,6 +161,57 @@ test('只接受完整视频链接，分享参数在发往房间前移除', async
   expect(requests[0]).toContain(JSON.stringify(link + '/?p=2'))
 })
 
+test('聊天粘贴长链接先保留尾部的分 P 和 YouTube ID，超长普通消息留在草稿', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const requests = trackIdentifications(page)
+  await new RoomHelper(page).createRoom('房主用户')
+  const chat = page.getByRole('textbox', { name: '聊天消息' })
+  const send = page.getByRole('button', { name: '发送消息' })
+  const paste = async (value: string) => {
+    await chat.focus()
+    await chat.selectText()
+    await page.evaluate(text => navigator.clipboard.writeText(text), value)
+    await page.keyboard.press('ControlOrMeta+v')
+  }
+  const param = 'from=' + 'a'.repeat(200)
+  const bili = link + '/?' + param + '&p=2'
+  await paste(bili)
+  await expect(chat).toHaveValue(bili)
+  await expect(page.getByText('将发送精简链接 ' + link + '/?p=2')).toBeVisible()
+  await chat.press('Enter')
+  await expect(page.getByRole('log')).toContainText(link + '/?p=2')
+  expect(requests).toHaveLength(0)
+  await page.getByRole('button', { name: '预览影片' }).click()
+  await expect(
+    page.getByRole('button', { name: 'P2 · 第二集' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '取消选片' }).click()
+  const youtube = 'https://www.youtube.com/watch?'
+  await paste(youtube + param + '&v=M7lc1UVf-VE')
+  await send.click()
+  await expect(page.getByRole('log')).toContainText(youtube + 'v=M7lc1UVf-VE')
+  await expect(chat).toHaveValue('')
+  for (const value of [
+    '字'.repeat(201),
+    '推荐 ' + bili,
+    bili + link,
+    (bili + '#').padEnd(2049, 'x'),
+  ]) {
+    await paste(value)
+    await expect(send).toBeDisabled()
+    await chat.press('Enter')
+    await expect(chat).toHaveValue(value)
+    await expect(page.getByRole('alert')).toContainText('200')
+  }
+  await paste('字'.repeat(200))
+  await send.click()
+  await expect(page.getByRole('log')).toContainText('字'.repeat(200))
+  expect(requests).toHaveLength(1)
+})
+
 test('待播按视频 ID 和分 P 去重，聊天与粘贴复用预览，确认时才重新识别', async ({
   page,
 }) => {
