@@ -4,6 +4,7 @@ import { createRef, type ComponentProps } from 'react'
 import { emptyMedia } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
+import { exitPageFullscreen } from '../usePlayerFullscreen'
 import { VideoStage } from '../VideoStage'
 
 function mount(overrides: Partial<ComponentProps<typeof VideoStage>> = {}) {
@@ -411,6 +412,24 @@ it('没有标准全屏接口时使用视频原生接口，均不可用时提示�
   fireEvent.click(button('全屏'))
   expect(enter).toHaveBeenCalledOnce()
   expect(toast.error).toHaveBeenCalledOnce()
+})
+
+it('原生竖片不交给仅支持视频全屏的浏览器，退出后按新画面尺寸切回横片', () => {
+  const { video } = mount()
+  const takeOver = vi.fn()
+  browserFeature(document, 'fullscreenEnabled', false)
+  browserFeature(video, 'webkitEnterFullscreen', takeOver)
+  browserFeature(video, 'videoWidth', 720)
+  browserFeature(video, 'videoHeight', 1280)
+  fireEvent.loadedMetadata(video)
+  fireEvent.click(button('全屏'))
+  expect(takeOver).not.toHaveBeenCalled()
+  expect(button('退出全屏')).toBeVisible()
+  act(() => exitPageFullscreen())
+  browserFeature(video, 'videoWidth', 1920)
+  fireEvent.resize(video)
+  fireEvent.click(button('全屏'))
+  expect(takeOver).toHaveBeenCalledOnce()
 })
 
 it('画中画请求失败后仍可进入，已有画中画时改为退出', async () => {

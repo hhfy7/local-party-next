@@ -810,6 +810,51 @@ describe('YouTube 官方播放器', () => {
       pic.endsWith('mqdefault.jpg') ? pic : undefined,
     )
   })
+  it.each([
+    ['720', '1280', 9 / 16],
+    ['1280', '720', 16 / 9],
+    ['720', '720', 1],
+    ['720', '0', undefined],
+    ['bad', '1280', undefined],
+  ] as const)(
+    '同一次识别读取嵌入宽高 %s × %s，异常值不阻止播放',
+    async (embedWidth, embedHeight, ratio) => {
+      const { owner, fetch, room } = setup()
+      vi.stubEnv('YOUTUBE_API_KEY', 'fixture')
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          items: [
+            {
+              ...item,
+              player: { embedWidth, embedHeight, embedHtml: 'private' },
+            },
+          ],
+        }),
+      )
+      const result = await owner.request<{ candidate: VideoCandidate }>(
+        'identify_video',
+        url,
+      )
+      if (!result.success) throw new Error(result.error)
+      const params = new URL(itemAt(fetch.mock.calls, 0)[0]).searchParams
+      expect(params.get('part')?.split(',')).toContain('player')
+      expect(params.get('fields')).toContain('player(embedWidth,embedHeight)')
+      expect(params.get('maxWidth')).toBe('1280')
+      expect(params.get('maxHeight')).toBe('1280')
+      expect(
+        await owner.request('select_video', {
+          candidateId: result.candidate.candidateId,
+          partId: 'main',
+          revision: room.media.revision,
+        }),
+      ).toEqual({ success: true })
+      const source = room.media.source
+      if (source?.kind !== 'online') throw new Error('未放入房间')
+      expect(source.part.aspectRatio).toBe(ratio)
+      expect(JSON.stringify([result, source])).not.toContain('embedHtml')
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
   it('只由服务端查询元数据，不发布密钥、视频流或外部字幕，仍由房主控制', async () => {
     const { owner, member, fetch, emit, room } = setup()
     const secret = 'fixture-credential'

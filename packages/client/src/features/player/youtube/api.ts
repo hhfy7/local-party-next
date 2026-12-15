@@ -18,7 +18,13 @@ interface Options {
   width: string
   height: string
   videoId: string
-  playerVars: { origin: string; playsinline: 1; autoplay: 0; controls: 1 }
+  playerVars: {
+    origin: string
+    playsinline: 1
+    autoplay: 0
+    controls: 1
+    fs: 0 | 1
+  }
   events: {
     onReady: (event: { target: Player }) => void
     onStateChange: () => void

@@ -8,6 +8,7 @@ interface Video {
     liveBroadcastContent?: string
     thumbnails?: { medium?: { url?: string } }
   }
+  player?: { embedWidth?: string; embedHeight?: string }
   status?: {
     privacyStatus?: string
     embeddable?: boolean
@@ -54,9 +55,13 @@ export async function identifyYouTube(
     })
   const params = new URLSearchParams({
     id: videoId,
-    part: 'id,snippet,status,contentDetails',
+    // Request a bounding box so videos.list returns the actual embed ratio,
+    // even for Shorts shared as ordinary watch or youtu.be links.
+    part: 'id,snippet,status,contentDetails,player',
+    maxWidth: '1280',
+    maxHeight: '1280',
     fields:
-      'items(id,snippet(title,liveBroadcastContent,thumbnails/medium/url),status(privacyStatus,embeddable,madeForKids),contentDetails(duration,contentRating/ytRating))',
+      'items(id,player(embedWidth,embedHeight),snippet(title,liveBroadcastContent,thumbnails/medium/url),status(privacyStatus,embeddable,madeForKids),contentDetails(duration,contentRating/ytRating))',
   })
   onRequest?.()
   const response = await fetch(
@@ -108,6 +113,13 @@ export async function identifyYouTube(
   const title = item.snippet.title
   if (typeof title !== 'string' || !title.trim())
     throw new Error('Invalid YouTube title')
+  const width = Number(item.player?.embedWidth)
+  const height = Number(item.player?.embedHeight)
+  const hasSize =
+    Number.isSafeInteger(width) &&
+    width > 0 &&
+    Number.isSafeInteger(height) &&
+    height > 0
   const coverUrl = previewUrl(videoId, item.snippet.thumbnails?.medium?.url)
   return {
     videoId,
@@ -118,7 +130,12 @@ export async function identifyYouTube(
     parts: [
       {
         player: 'youtube',
-        part: { id: 'main', label: '点播', durationSeconds: seconds },
+        part: {
+          id: 'main',
+          label: '点播',
+          durationSeconds: seconds,
+          ...(hasSize && { aspectRatio: width / height }),
+        },
       },
     ],
   }

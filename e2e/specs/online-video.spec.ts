@@ -110,18 +110,19 @@ async function identify(page: Page, input = link) {
 }
 
 const bytes = readFileSync(file)
-function serveRange(route: Route) {
+const portrait = readFileSync('e2e/test-assets/portrait.mp4')
+function serveRange(route: Route, media = bytes) {
   const match = /^bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
   const start = Number(match?.[1] || 0)
-  const end = Math.min(Number(match?.[2] || bytes.length - 1), bytes.length - 1)
+  const end = Math.min(Number(match?.[2] || media.length - 1), media.length - 1)
   return route.fulfill({
     status: 206,
     headers: {
       'accept-ranges': 'bytes',
-      'content-range': 'bytes ' + start + '-' + end + '/' + bytes.length,
+      'content-range': 'bytes ' + start + '-' + end + '/' + media.length,
     },
     contentType: 'video/mp4',
-    body: bytes.subarray(start, end + 1),
+    body: media.subarray(start, end + 1),
   })
 }
 
@@ -880,14 +881,14 @@ test('双端首播失败只换一次地址，确认换分 P 后清除临时暂�
 
 const ytApi = 'https://www.youtube.com/iframe_api'
 const ytLink = 'https://youtu.be/M7lc1UVf-VE?si=discard&t=3'
-async function youtube(page: Page) {
+async function youtube(page: Page, media = bytes) {
   await page.route(ytApi, route =>
     route.fulfill({
       path: 'e2e/fixtures/youtube-player.js',
       contentType: 'application/javascript',
     }),
   )
-  await page.route('**/youtube-fixture.mp4', route => serveRange(route))
+  await page.route('**/youtube-fixture.mp4', route => serveRange(route, media))
   return page.frameLocator('.youtube-viewport iframe').locator('video')
 }
 
@@ -903,6 +904,131 @@ async function selectYouTube(page: Page) {
   await page.getByRole('button', { name: '放入房间' }).click()
   await expect(page.getByText(/房主控制 ·/)).toBeVisible()
 }
+
+test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全屏不影响另一端跟随', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser, {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    const main = await youtube(page, portrait)
+    const other = await youtube(guest, portrait)
+    await new RoomHelper(guest).joinRoom(url, '成员')
+    await recommend(guest, 'https://youtube.com/shorts/J0SsvMpSXv4?si=discard')
+    await cards(page).getByRole('button', { name: '放入房间' }).click()
+    await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+    const frame = guest.locator('.youtube-viewport iframe')
+    const enter = guest.getByRole('button', { name: '全屏', exact: true })
+    const follow = guest.getByRole('button', { name: '开启跟随' })
+    await expect(follow).toBeVisible()
+    const original = await frame.elementHandle()
+    for (const [width, height] of [
+      [320, 480],
+      [568, 320],
+      [844, 390],
+      [768, 1024],
+      [1024, 768],
+      [390, 844],
+    ] as const) {
+      await guest.setViewportSize({ width, height })
+      for (const control of [frame, enter, follow])
+        await expect(control).toBeInViewport({ ratio: 1 })
+      const box = await frame.boundingBox()
+      expect(box?.height).toBeGreaterThanOrEqual(200)
+      expect(box?.width).toBeGreaterThanOrEqual(200)
+      if (height >= 768) {
+        expect(box!.height).toBeGreaterThan(box!.width)
+        await expect(guest.getByLabel('聊天消息')).toBeInViewport({ ratio: 1 })
+      }
+    }
+    await enter.tap()
+    await expect(guest.locator('.youtube-stage:fullscreen')).toHaveCount(1)
+    await expect(follow).toBeInViewport({ ratio: 1 })
+    const full = await frame.boundingBox()
+    expect(full!.height).toBeGreaterThan(740)
+    expect(full!.width).toBe(390)
+    await follow.tap()
+    await main.evaluate((v: HTMLVideoElement) => v.play())
+    await expect(other).toHaveJSProperty('paused', false)
+    await guest.getByRole('button', { name: '退出全屏' }).tap()
+    await expect(enter).toBeVisible()
+    expect(await original.evaluate(el => el.isConnected)).toBe(true)
+    await expect(other).toHaveJSProperty('paused', false)
+    await page.getByRole('button', { name: '全屏', exact: true }).click()
+    await expect(page.locator('.youtube-stage:fullscreen')).toHaveCount(1)
+    const desktop = await page.locator('.youtube-viewport iframe').boundingBox()
+    expect(desktop!.height).toBe(page.viewportSize()!.height)
+    expect(desktop!.width / desktop!.height).toBeCloseTo(9 / 16, 2)
+    await page.evaluate(() => document.exitFullscreen())
+    await expect(
+      page.getByRole('button', { name: '全屏', exact: true }),
+    ).toBeVisible()
+    await expect(main).toHaveJSProperty('paused', false)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('竖屏全屏被拒绝时在网页内展开，退出后换回横片恢复聊天与布局', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await new RoomHelper(page).createRoom('房主用户')
+  await page.evaluate(() => {
+    HTMLElement.prototype.requestFullscreen = () =>
+      Promise.reject(new Error('blocked'))
+  })
+  await youtube(page, portrait)
+  await page.route(cdn, route =>
+    serveRange(
+      route,
+      route.request().url().includes('/101/') ? portrait : bytes,
+    ),
+  )
+  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByLabel('视频链接').fill('https://youtu.be/J0SsvMpSXv4')
+  await page.getByRole('button', { name: '放入房间' }).click()
+  const chat = page.getByLabel('聊天消息')
+  const enter = page.getByRole('button', { name: '全屏', exact: true })
+  await chat.fill('保留草稿')
+  await enter.click()
+  await expect(chat).toBeHidden()
+  await expect(page.getByRole('button', { name: '退出全屏' })).toBeInViewport({
+    ratio: 1,
+  })
+  const iframe = page.locator('.youtube-viewport iframe')
+  await expect(iframe).toBeInViewport({ ratio: 1 })
+  expect((await iframe.boundingBox())!.height).toBeGreaterThan(740)
+  await page.keyboard.press('Escape')
+  await expect(chat).toHaveValue('保留草稿')
+  await expect(chat).toBeInViewport()
+  await page.getByRole('button', { name: '换片' }).click()
+  await identify(page)
+  await page.getByRole('button', { name: '确认换片' }).click()
+  const video = page.locator('video')
+  await expect(video).toHaveJSProperty('videoHeight', 480)
+  expect((await video.boundingBox())!.height).toBeGreaterThan(440)
+  await enter.click()
+  await expect(page.getByRole('button', { name: '退出全屏' })).toBeInViewport()
+  expect((await video.boundingBox())!.height).toBe(844)
+  await page.getByRole('button', { name: '退出全屏' }).click()
+  await page.setViewportSize({ width: 568, height: 320 })
+  expect((await video.boundingBox())!.height).toBeGreaterThan(230)
+  await expect(enter).toBeInViewport({ ratio: 1 })
+  await expect(chat).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '换片' }).click()
+  await identify(page, link + '/?p=2')
+  await page.getByRole('button', { name: '确认换片' }).click()
+  await expect(video).toHaveJSProperty('videoHeight', 1080)
+  expect((await video.boundingBox())!.height).toBeCloseTo((370 * 9) / 16, 1)
+  await expect(chat).toHaveValue('保留草稿')
+})
 
 test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续同步并可再次选片', async ({
   page,

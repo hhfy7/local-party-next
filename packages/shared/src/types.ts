@@ -133,6 +133,7 @@ export interface FileIdentity {
 }
 
 export interface VideoPart {
+  aspectRatio?: number
   id: string
   label: string
   durationSeconds: number

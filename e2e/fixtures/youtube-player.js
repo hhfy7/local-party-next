@@ -10,6 +10,8 @@ window.YT = {
       if (
         playerVars.origin !== location.origin ||
         playerVars.autoplay !== 0 ||
+        playerVars.playsinline !== 1 ||
+        playerVars.fs !== (videoId === 'J0SsvMpSXv4' ? 0 : 1) ||
         !playerVars.controls
       )
         throw new Error('invalid player vars')
@@ -20,6 +22,7 @@ window.YT = {
         this.started = true
       })
       video.controls = true
+      if (!playerVars.fs) video.controlsList.add('nofullscreen')
       video.muted = true
       video.style.width = '100%'
       video.style.height = '100vh'

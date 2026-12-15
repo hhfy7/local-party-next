@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { onlineSessionKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
+import { ControlIcon } from '@/components/icons/ControlIcon'
+import { usePlayerFullscreen } from '../usePlayerFullscreen'
 import { Button } from '@/components/ui/CinemaUI'
 import { loadPlayer, playerError, type Player } from './api'
 import { YouTubePlayback, type PlayerStatus } from './YouTubePlayback'
 
 interface Props {
   videoId: string
+  aspectRatio?: number | undefined
   sessionKey: string
   consent: { current: boolean }
 }
@@ -33,10 +36,17 @@ function reportFailure(key: string) {
 
 function Embed({
   videoId,
+  aspectRatio,
   sessionKey,
   consent,
   retry,
 }: Props & { retry: () => void }) {
+  const stage = useRef<HTMLDivElement>(null)
+  const portrait = aspectRatio !== undefined && aspectRatio < 1
+  const { fullscreen, pageFullscreen, toggleFullscreen } = usePlayerFullscreen(
+    stage,
+    portrait,
+  )
   const root = useRef<HTMLDivElement>(null)
   const controller = useRef<YouTubePlayback | null>(null)
   const [status, setStatus] = useState<PlayerStatus>()
@@ -101,6 +111,9 @@ function Embed({
             playsinline: 1,
             autoplay: 0,
             controls: 1,
+            // The embedded player's fullscreen can rotate a phone to landscape.
+            // For vertical video fullscreen the containing element instead.
+            fs: portrait ? 0 : 1,
           },
           events: {
             onReady: ({ target }) => {
@@ -129,7 +142,7 @@ function Embed({
       })
       .catch(() => fail('无法加载 YouTube 播放器，请检查网络或浏览器设置'))
     return close
-  }, [videoId, sessionKey, consent])
+  }, [videoId, sessionKey, consent, portrait])
 
   const externalLink = (
     <a
@@ -144,21 +157,32 @@ function Embed({
   )
   if (error)
     return (
-      <div className="m-auto flex flex-wrap items-center justify-center gap-3 p-4 text-center">
-        <p className="w-full" role="alert">
-          {error}
-        </p>
-        <Button variant="primary" onClick={retry}>
-          重试
-        </Button>
-        {externalLink}
+      <div key="error" className="youtube-stage">
+        <div className="m-auto flex flex-wrap items-center justify-center gap-3 p-4 text-center">
+          <p className="w-full" role="alert">
+            {error}
+          </p>
+          <Button variant="primary" onClick={retry}>
+            重试
+          </Button>
+          {externalLink}
+        </div>
       </div>
     )
   const { message, followAction } = playbackNotice(status, host, playing)
   return (
-    <>
-      <div ref={root} className="youtube-viewport" />
-      <div className="bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-2 px-2 py-1 text-xs">
+    <div
+      ref={stage}
+      className="youtube-stage"
+      data-portrait={portrait}
+      data-page-fullscreen={pageFullscreen}
+    >
+      <div
+        ref={root}
+        className="youtube-viewport"
+        style={{ '--video-ratio': aspectRatio } as CSSProperties}
+      />
+      <div className="youtube-actions bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-2 px-2 py-1 text-xs">
         {delay ? (
           <>
             {delay === 'timeout' ? (
@@ -186,8 +210,19 @@ function Embed({
             {followAction}
           </Button>
         )}
+        {portrait && status && (
+          <button
+            type="button"
+            className="youtube-fullscreen"
+            aria-label={fullscreen ? '退出全屏' : '全屏'}
+            onClick={toggleFullscreen}
+          >
+            <ControlIcon name={fullscreen ? 'collapse' : 'fullscreen'} />
+            <span>{fullscreen ? '退出全屏' : '全屏'}</span>
+          </button>
+        )}
       </div>
-    </>
+    </div>
   )
 }
 

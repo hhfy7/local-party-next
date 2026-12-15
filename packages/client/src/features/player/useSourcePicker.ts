@@ -70,7 +70,9 @@ export function useVideoPaste(
       if (
         event.defaultPrevented ||
         document.fullscreenElement ||
-        document.querySelector('dialog[open],:popover-open')
+        document.querySelector(
+          'dialog[open],:popover-open,[data-page-fullscreen="true"]',
+        )
       )
         return
       const el = event.target

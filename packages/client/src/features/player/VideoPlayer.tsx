@@ -9,6 +9,7 @@ import {
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { SeriesBanner } from './SeriesBanner'
+import { usePlayerFullscreen } from './usePlayerFullscreen'
 import { PlayerControls } from './PlayerControls'
 import { SubtitleTrack } from './SubtitleTrack'
 
@@ -22,7 +23,6 @@ interface Props {
   followState: FollowState
   triggerResync: () => void
 }
-type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 type Zone = 'left' | 'center' | 'right'
 
 function PausedFramePrompt({
@@ -90,7 +90,16 @@ export const VideoPlayer = memo(function VideoPlayer({
   const checkFrame = (event: React.SyntheticEvent<HTMLVideoElement>) => {
     if (!frameReady && event.currentTarget.readyState >= 2) setFrameReady(true)
   }
-  const [fullscreen, setFullscreen] = useState(false)
+  const [portrait, setPortrait] = useState(false)
+  const updateSize = ({
+    currentTarget: video,
+  }: React.SyntheticEvent<HTMLVideoElement>) =>
+    setPortrait(video.videoWidth > 0 && video.videoHeight > video.videoWidth)
+  const { fullscreen, pageFullscreen, toggleFullscreen } = usePlayerFullscreen(
+    container,
+    portrait,
+    mediaRef,
+  )
   const [localRate, setLocalRate] = useState(1)
   const series = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source.series : undefined,
@@ -158,12 +167,10 @@ export const VideoPlayer = memo(function VideoPlayer({
           setIdle(true)
         }, 3000)
     }
-    const changed = () => setFullscreen(document.fullscreenElement === panel)
     const rateChanged = () => setLocalRate(video.playbackRate)
     const invalidatePlay = () => {
       pendingPlay.current++
     }
-    document.addEventListener('fullscreenchange', changed)
     video.addEventListener('ratechange', rateChanged)
     const interactions = [
       'pointermove',
@@ -181,7 +188,6 @@ export const VideoPlayer = memo(function VideoPlayer({
       clearTimeout(tap.current?.timer)
       tap.current = null
       invalidatePlay()
-      document.removeEventListener('fullscreenchange', changed)
       video.removeEventListener('ratechange', rateChanged)
       for (const event of interactions) panel.removeEventListener(event, wake)
       video.removeEventListener('play', wake)
@@ -226,21 +232,6 @@ export const VideoPlayer = memo(function VideoPlayer({
       Math.min(video.duration, video.currentTime + seconds),
     )
     flash((seconds > 0 ? '+' : '−') + Math.abs(seconds) + ' s')
-  }
-  const toggleFullscreen = async () => {
-    const video = mediaRef.current
-    const panel = container.current
-    if (!panel || !video) return
-    try {
-      if (document.fullscreenElement === panel) await document.exitFullscreen()
-      else if (panel.requestFullscreen && document.fullscreenEnabled)
-        await panel.requestFullscreen()
-      else if ((video as AppleVideo).webkitEnterFullscreen)
-        (video as AppleVideo).webkitEnterFullscreen!()
-      else toast.error('当前浏览器无法进入全屏')
-    } catch {
-      toast.error('当前无法切换全屏')
-    }
   }
   const wakeOnly = useRef(false)
   const pictureClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -298,6 +289,8 @@ export const VideoPlayer = memo(function VideoPlayer({
             break
         }
       }}
+      data-portrait={portrait}
+      data-page-fullscreen={pageFullscreen}
       data-frame-ready={frameReady}
       data-idle={idle}
       className="cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black"
@@ -311,7 +304,12 @@ export const VideoPlayer = memo(function VideoPlayer({
         x5-playsinline="true"
         x5-video-player-type="h5-page"
         preload="auto"
-        onEmptied={() => setFrameReady(false)}
+        onLoadedMetadata={updateSize}
+        onResize={updateSize}
+        onEmptied={() => {
+          setFrameReady(false)
+          setPortrait(false)
+        }}
         onLoadedData={() => setFrameReady(true)}
         onPlaying={checkFrame}
         onSeeked={checkFrame}

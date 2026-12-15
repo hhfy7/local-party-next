@@ -7,6 +7,7 @@ import {
 } from 'react'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
+import { exitPageFullscreen } from '@/features/player/usePlayerFullscreen'
 import { pendingOffer } from '@/features/transfer/transferInbox'
 import type { PanelTab } from './RoomPanel'
 
@@ -36,6 +37,7 @@ export function useRoomLayout() {
           return void toast.error('请先退出全屏查看分享')
         }
       }
+      exitPageFullscreen()
       openChat()
       setFocusShare({ id })
     },
@@ -85,7 +87,7 @@ export function useRoomLayout() {
       if (
         event.key === 'Escape' &&
         !document.querySelector(
-          'dialog[open],:popover-open,[data-source-picker]',
+          'dialog[open],:popover-open,[data-source-picker],[data-page-fullscreen="true"]',
         ) &&
         !document.fullscreenElement
       )

@@ -29,6 +29,10 @@ globalThis.fetch = async (input, init) => {
           embeddable: true,
           madeForKids: false,
         },
+        player:
+          id === 'J0SsvMpSXv4'
+            ? { embedWidth: '720', embedHeight: '1280' }
+            : { embedWidth: '1280', embedHeight: '720' },
         contentDetails: { duration: 'PT30S' },
       },
     ],

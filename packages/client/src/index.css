@@ -1733,31 +1733,38 @@ button:not(:disabled) {
     flex: 1 0 min(100%, 290px);
   }
 }
-/* A low split screen still has room for the composer beside the private card or iframe. */
+/* Keep chat beside a vertical film, iframe or picker in a low split screen. */
 @container room (min-width: 500px) and (max-width: 599px) and (max-height: 450px) {
-  .room-body:has(.source-picker, .youtube-stage) {
+  .room-body:has(.source-picker, .youtube-stage, [data-portrait='true']) {
     flex-direction: row;
   }
-  .cinema-main:has(.source-picker, .youtube-stage),
-  .room-body .stage-frame:has(.source-picker, .youtube-stage) {
+  .cinema-main:has(.source-picker, .youtube-stage, [data-portrait='true']),
+  .room-body
+    .stage-frame:has(.source-picker, .youtube-stage, [data-portrait='true']) {
     flex: 1;
+    height: auto;
     max-height: none;
   }
   .room-body:has(.source-picker) .cinema-room-panel,
-  .room-body:has(.youtube-stage):not(:has(.source-picker)) .cinema-room-panel {
+  .room-body:has(.youtube-stage, [data-portrait='true']):not(
+      :has(.source-picker)
+    )
+    .cinema-room-panel {
     flex: 0 0 46%;
   }
 }
 @container room (min-width: 500px) and (max-height: 360px) {
-  .cinema-main:has(.youtube-stage):not(:has(.source-picker)) {
+  .cinema-main:has(.youtube-stage, [data-portrait='true']):not(
+      :has(.source-picker)
+    ) {
     flex-direction: row;
     gap: 4px;
   }
-  .cinema-main:has(.youtube-stage) .media-tools {
+  .cinema-main:has(.youtube-stage, [data-portrait='true']) .media-tools {
     flex-direction: column;
     justify-content: center;
   }
-  .cinema-main:has(.youtube-stage) .stage-filename {
+  .cinema-main:has(.youtube-stage, [data-portrait='true']) .stage-filename {
     display: none;
   }
 }
@@ -1779,4 +1786,101 @@ button:not(:disabled) {
   .stage-frame:has(.youtube-stage):not(:has(.source-picker)) {
     min-height: 252px;
   }
+}
+
+/* Reserve the rest of a stacked room for the header, tools and conversation.
+   Side-by-side layouts already use the full available height. */
+@media (max-width: 1199px) and (orientation: portrait) {
+  .stage-frame:has([data-portrait='true']):not(:has(.source-picker)) {
+    height: clamp(32cqh, 100cqh - 21rem, 60cqh);
+  }
+  /* The iframe's action row is separate from the picture. */
+  .stage-frame:has(.youtube-stage[data-portrait='true']):not(
+      :has(.source-picker)
+    ) {
+    height: clamp(56cqh, 100cqh - 21rem, 60cqh);
+  }
+}
+
+/* Match the official viewport to the film while keeping its controls usable
+   in a short window. Black margins belong to the stage, outside the iframe. */
+.youtube-stage[data-portrait='true'] .youtube-viewport {
+  container-type: size;
+}
+.youtube-stage[data-portrait='true'] iframe {
+  margin-inline: auto;
+  width: min(100%, max(320px, 100cqh * var(--video-ratio)));
+}
+.youtube-fullscreen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  gap: 6px;
+  padding-inline: 8px;
+  border-radius: 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.youtube-fullscreen:hover {
+  background: var(--accent-soft);
+}
+.youtube-stage:has(.youtube-fullscreen) .youtube-actions {
+  justify-content: space-between;
+  padding-block: 2px;
+  padding-left: 14px;
+}
+.youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: auto;
+}
+.youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) .youtube-actions {
+  background: black;
+  color: #ccc;
+  .youtube-fullscreen {
+    color: white;
+    --accent-soft: #ffffff24;
+  }
+}
+/* Use the side margin for actions so a wide display can show every row. */
+@media (min-aspect-ratio: 3/2) and (min-width: 640px) {
+  .youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) {
+    flex-direction: row;
+    --rail: min(16vw, 170px);
+  }
+  .youtube-stage:is(:fullscreen, [data-page-fullscreen='true'])
+    .youtube-viewport {
+    margin-inline-start: var(--rail);
+  }
+  .youtube-stage:is(:fullscreen, [data-page-fullscreen='true'])
+    .youtube-actions {
+    width: var(--rail);
+    flex-direction: column;
+    justify-content: flex-end;
+    text-align: center;
+    padding: 8px;
+  }
+}
+@media (max-width: 359px), (max-height: 450px) {
+  .youtube-fullscreen span {
+    display: none;
+  }
+}
+
+/* Keep the same video/iframe and its playback session on browsers that
+   cannot fullscreen a container. Hide the room from keyboard navigation. */
+.room-layout:has([data-page-fullscreen='true']) {
+  visibility: hidden;
+  dialog[open] {
+    visibility: visible;
+  }
+}
+[data-page-fullscreen='true'] {
+  position: fixed;
+  inset: 0;
+  visibility: visible;
+  border-radius: 0;
 }
