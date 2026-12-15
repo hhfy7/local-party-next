@@ -170,6 +170,8 @@ function Embed({
       </div>
     )
   const { message, followAction } = playbackNotice(status, host, playing)
+  const showNotice =
+    !portrait || delay || (status !== 'following' && status !== 'unmatched')
   return (
     <div
       ref={stage}
@@ -182,46 +184,47 @@ function Embed({
         className="youtube-viewport"
         style={{ '--video-ratio': aspectRatio } as CSSProperties}
       />
-      <div className="youtube-actions bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-2 px-2 py-1 text-xs">
-        {delay ? (
-          <>
-            {delay === 'timeout' ? (
-              <span role="alert">播放器连接超时，仍在等待</span>
-            ) : (
-              <span role="status">加载较慢，仍在连接</span>
-            )}
-            <button
-              type="button"
-              className="text-action text-ready min-h-11 min-w-11 shrink-0 font-semibold"
-              onClick={retry}
+      {showNotice && (
+        <div className="youtube-actions bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-2 px-2 py-1 text-xs">
+          {delay ? (
+            <>
+              {delay === 'timeout' ? (
+                <span role="alert">播放器连接超时，仍在等待</span>
+              ) : (
+                <span role="status">加载较慢，仍在连接</span>
+              )}
+              <button
+                type="button"
+                className="text-action text-ready min-h-11 min-w-11 shrink-0 font-semibold"
+                onClick={retry}
+              >
+                重试
+              </button>
+              {externalLink}
+            </>
+          ) : (
+            <span role="status">{message}</span>
+          )}
+          {!host && followAction && (
+            <Button
+              variant="primary"
+              onClick={() => controller.current?.catchUp()}
             >
-              重试
-            </button>
-            {externalLink}
-          </>
-        ) : (
-          <span role="status">{message}</span>
-        )}
-        {!host && followAction && (
-          <Button
-            variant="primary"
-            onClick={() => controller.current?.catchUp()}
-          >
-            {followAction}
-          </Button>
-        )}
-        {portrait && status && (
-          <button
-            type="button"
-            className="youtube-fullscreen"
-            aria-label={fullscreen ? '退出全屏' : '全屏'}
-            onClick={toggleFullscreen}
-          >
-            <ControlIcon name={fullscreen ? 'collapse' : 'fullscreen'} />
-            <span>{fullscreen ? '退出全屏' : '全屏'}</span>
-          </button>
-        )}
-      </div>
+              {followAction}
+            </Button>
+          )}
+        </div>
+      )}
+      {portrait && status && (
+        <button
+          type="button"
+          className="youtube-fullscreen"
+          aria-label={fullscreen ? '退出全屏' : '全屏'}
+          onClick={toggleFullscreen}
+        >
+          <ControlIcon name={fullscreen ? 'collapse' : 'fullscreen'} />
+        </button>
+      )}
     </div>
   )
 }

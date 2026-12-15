@@ -414,6 +414,44 @@ it('没有标准全屏接口时使用视频原生接口，均不可用时提示�
   expect(toast.error).toHaveBeenCalledOnce()
 })
 
+it('竖持触屏播放竖片时绕开系统旋转，返回手势退出后释放监听，横持时照常全屏', () => {
+  const { video } = mount()
+  const player = screen.getByRole('region', { name: '视频播放器' })
+  const enter = vi.fn()
+  let portrait = true
+  const destroy = vi.fn()
+  const back = new EventTarget()
+  browserFeature(
+    window,
+    'CloseWatcher',
+    class {
+      constructor() {
+        return Object.assign(back, { destroy })
+      }
+    },
+  )
+  browserFeature(navigator, 'maxTouchPoints', 5)
+  browserFeature(window, 'matchMedia', (query: string) => ({
+    matches: query === '(orientation: portrait)' && portrait,
+  }))
+  browserFeature(document, 'fullscreenEnabled', true)
+  browserFeature(player, 'requestFullscreen', enter)
+  browserFeature(video, 'videoWidth', 720)
+  browserFeature(video, 'videoHeight', 1280)
+  fireEvent.loadedMetadata(video)
+  fireEvent.click(button('全屏'))
+  expect(enter).not.toHaveBeenCalled()
+  expect(player).toHaveAttribute('data-page-fullscreen', 'true')
+  act(() => {
+    back.dispatchEvent(new Event('close'))
+  })
+  expect(player).toHaveAttribute('data-page-fullscreen', 'false')
+  expect(destroy).toHaveBeenCalledOnce()
+  portrait = false
+  fireEvent.click(button('全屏'))
+  expect(enter).toHaveBeenCalledOnce()
+})
+
 it('原生竖片不交给仅支持视频全屏的浏览器，退出后按新画面尺寸切回横片', () => {
   const { video } = mount()
   const takeOver = vi.fn()

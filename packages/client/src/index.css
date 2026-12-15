@@ -1794,7 +1794,7 @@ button:not(:disabled) {
   .stage-frame:has([data-portrait='true']):not(:has(.source-picker)) {
     height: clamp(32cqh, 100cqh - 21rem, 60cqh);
   }
-  /* The iframe's action row is separate from the picture. */
+  /* Leave room for follow and recovery actions on short screens. */
   .stage-frame:has(.youtube-stage[data-portrait='true']):not(
       :has(.source-picker)
     ) {
@@ -1802,72 +1802,63 @@ button:not(:disabled) {
   }
 }
 
-/* Match the official viewport to the film while keeping its controls usable
-   in a short window. Black margins belong to the stage, outside the iframe. */
-.youtube-stage[data-portrait='true'] .youtube-viewport {
-  container-type: size;
-}
-.youtube-stage[data-portrait='true'] iframe {
-  margin-inline: auto;
-  width: min(100%, max(320px, 100cqh * var(--video-ratio)));
+/* Keep the fullscreen target outside the official iframe. On tall screens
+   where the film needs the full width, use a separate bottom row. */
+.youtube-stage[data-portrait='true'] {
+  container: youtube / size;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: minmax(200px, 1fr) auto;
+  .youtube-viewport {
+    grid-area: 1 / 1 / 2 / -1;
+    container-type: size;
+  }
+  iframe {
+    margin-inline: auto;
+    /* Give the timeline and caption controls room on short phones. */
+    width: min(100%, max(320px, 100cqh * var(--video-ratio)));
+  }
+  .youtube-actions {
+    grid-row: 2;
+    background: black;
+    color: #eee;
+    padding-block: 2px;
+  }
 }
 .youtube-fullscreen {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  min-width: 44px;
-  gap: 6px;
-  padding-inline: 8px;
-  border-radius: 10px;
-  color: var(--accent);
-  font-weight: 600;
+  grid-area: 2 / 2;
+  place-self: end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: white;
+  svg {
+    width: 24px;
+    height: 24px;
+  }
 }
 .youtube-fullscreen:hover {
-  background: var(--accent-soft);
+  background: #ffffff24;
 }
-.youtube-stage:has(.youtube-fullscreen) .youtube-actions {
-  justify-content: space-between;
-  padding-block: 2px;
-  padding-left: 14px;
+/* With room for side margins, give the picture the entire available height
+   and keep a 44px tap target in the right margin. */
+@container youtube (min-width: 288px) and (min-aspect-ratio: 7/10) {
+  .youtube-viewport iframe {
+    max-width: calc(100% - 88px);
+  }
+  .youtube-fullscreen {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .youtube-actions {
+    grid-column: 1 / -1;
+  }
 }
 .youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) {
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow: auto;
-}
-.youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) .youtube-actions {
-  background: black;
-  color: #ccc;
-  .youtube-fullscreen {
-    color: white;
-    --accent-soft: #ffffff24;
-  }
-}
-/* Use the side margin for actions so a wide display can show every row. */
-@media (min-aspect-ratio: 3/2) and (min-width: 640px) {
-  .youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) {
-    flex-direction: row;
-    --rail: min(16vw, 170px);
-  }
-  .youtube-stage:is(:fullscreen, [data-page-fullscreen='true'])
-    .youtube-viewport {
-    margin-inline-start: var(--rail);
-  }
-  .youtube-stage:is(:fullscreen, [data-page-fullscreen='true'])
-    .youtube-actions {
-    width: var(--rail);
-    flex-direction: column;
-    justify-content: flex-end;
-    text-align: center;
-    padding: 8px;
-  }
-}
-@media (max-width: 359px), (max-height: 450px) {
-  .youtube-fullscreen span {
-    display: none;
-  }
 }
 
 /* Keep the same video/iframe and its playback session on browsers that

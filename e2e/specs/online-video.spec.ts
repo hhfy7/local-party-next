@@ -921,14 +921,26 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
     await new RoomHelper(guest).joinRoom(url, '成员')
     await recommend(guest, 'https://youtube.com/shorts/J0SsvMpSXv4?si=discard')
     await cards(page).getByRole('button', { name: '放入房间' }).click()
-    await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+    const desktopEnter = page.getByRole('button', { name: '全屏', exact: true })
+    await expect(desktopEnter).toBeVisible()
+    await expect(page.locator('.youtube-actions')).toHaveCount(0)
     const frame = guest.locator('.youtube-viewport iframe')
     const enter = guest.getByRole('button', { name: '全屏', exact: true })
     const follow = guest.getByRole('button', { name: '开启跟随' })
     await expect(follow).toBeVisible()
     const original = await frame.elementHandle()
+    // A phone can accept fullscreen but rotate it to landscape. Detect even
+    // successful requests, including ones immediately followed by an exit.
+    await guest.evaluate(() => {
+      const request = Element.prototype.requestFullscreen
+      Element.prototype.requestFullscreen = function (options) {
+        document.body.dataset.requestedFullscreen = 'yes'
+        return request.call(this, options)
+      }
+    })
     for (const [width, height] of [
       [320, 480],
+      [390, 651],
       [568, 320],
       [844, 390],
       [768, 1024],
@@ -941,13 +953,33 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
       const box = await frame.boundingBox()
       expect(box?.height).toBeGreaterThanOrEqual(200)
       expect(box?.width).toBeGreaterThanOrEqual(200)
+      const button = (await enter.boundingBox())!
+      expect(button.width).toBeGreaterThanOrEqual(44)
+      expect(button.height).toBeGreaterThanOrEqual(44)
+      expect(
+        button.y >= box!.y + box!.height || button.x >= box!.x + box!.width,
+      ).toBe(true)
+      // Allow the official timeline to use the margins on a short phone.
+      if (height === 651) expect(box!.width).toBeGreaterThanOrEqual(280)
       if (height >= 768) {
         expect(box!.height).toBeGreaterThan(box!.width)
         await expect(guest.getByLabel('聊天消息')).toBeInViewport({ ratio: 1 })
       }
+      if (width === 768) {
+        await enter.tap()
+        await expect(
+          guest.locator('[data-page-fullscreen="true"]'),
+        ).toBeVisible()
+        expect((await frame.boundingBox())!.height).toBeGreaterThan(950)
+        await guest.getByRole('button', { name: '退出全屏' }).tap()
+      }
     }
     await enter.tap()
-    await expect(guest.locator('.youtube-stage:fullscreen')).toHaveCount(1)
+    await expect(guest.locator('[data-page-fullscreen="true"]')).toBeVisible()
+    await expect(guest.locator('body')).not.toHaveAttribute(
+      'data-requested-fullscreen',
+      'yes',
+    )
     await expect(follow).toBeInViewport({ ratio: 1 })
     const full = await frame.boundingBox()
     expect(full!.height).toBeGreaterThan(740)
@@ -955,11 +987,48 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
     await follow.tap()
     await main.evaluate((v: HTMLVideoElement) => v.play())
     await expect(other).toHaveJSProperty('paused', false)
+    const audio = await other.evaluateHandle(
+      async (video: HTMLVideoElement) => {
+        video.muted = false
+        video.volume = 0.5
+        const context = new AudioContext()
+        await context.resume()
+        const analyser = context.createAnalyser()
+        context
+          .createMediaElementSource(video)
+          .connect(analyser)
+          .connect(context.destination)
+        return analyser
+      },
+    )
+    const hasSound = () =>
+      audio.evaluate(analyser => {
+        const samples = new Float32Array(analyser.fftSize)
+        analyser.getFloatTimeDomainData(samples)
+        return samples.some(sample => Math.abs(sample) > 0.005)
+      })
+    await expect.poll(hasSound).toBe(true)
     await guest.getByRole('button', { name: '退出全屏' }).tap()
     await expect(enter).toBeVisible()
+    await expect(guest.locator('.youtube-actions')).toHaveCount(0)
+    expect((await frame.boundingBox())!.height).toBeGreaterThan(500)
     expect(await original.evaluate(el => el.isConnected)).toBe(true)
     await expect(other).toHaveJSProperty('paused', false)
-    await page.getByRole('button', { name: '全屏', exact: true }).click()
+    await expect(other).toHaveJSProperty('muted', false)
+    await expect(other).toHaveJSProperty('volume', 0.5)
+    const before = await other.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await enter.tap()
+    await guest.setViewportSize({ width: 844, height: 390 })
+    await expect(
+      guest.getByRole('button', { name: '退出全屏' }),
+    ).toBeInViewport({ ratio: 1 })
+    await guest.setViewportSize({ width: 390, height: 844 })
+    await guest.getByRole('button', { name: '退出全屏' }).tap()
+    await expect
+      .poll(() => other.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(before)
+    await expect.poll(hasSound).toBe(true)
+    await desktopEnter.click()
     await expect(page.locator('.youtube-stage:fullscreen')).toHaveCount(1)
     const desktop = await page.locator('.youtube-viewport iframe').boundingBox()
     expect(desktop!.height).toBe(page.viewportSize()!.height)

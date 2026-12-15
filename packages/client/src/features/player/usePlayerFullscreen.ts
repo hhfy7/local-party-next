@@ -3,6 +3,10 @@ import toast from 'react-hot-toast'
 
 type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 
+// Browsers that implement CloseWatcher send the Android back gesture to the
+// topmost open surface, even when focus has moved inside an embedded player.
+type CloseWatcher = EventTarget & { destroy(): void }
+
 // A share marker can open chat from inside a fullscreen native player.
 export function exitPageFullscreen() {
   document.dispatchEvent(new Event('exitpagefullscreen'))
@@ -28,6 +32,11 @@ export function usePlayerFullscreen(
   useEffect(() => {
     if (mode !== 'page') return
     const close = () => setMode('inline')
+    const { CloseWatcher } = window as Window & {
+      CloseWatcher?: new () => CloseWatcher
+    }
+    const watcher = CloseWatcher && new CloseWatcher()
+    watcher?.addEventListener('close', close)
     const escape = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
@@ -38,6 +47,7 @@ export function usePlayerFullscreen(
     document.addEventListener('keydown', escape)
     document.addEventListener('exitpagefullscreen', close)
     return () => {
+      watcher?.destroy()
       document.removeEventListener('keydown', escape)
       document.removeEventListener('exitpagefullscreen', close)
     }
@@ -48,6 +58,16 @@ export function usePlayerFullscreen(
     if (!panel) return
     if (mode === 'page') return setMode('inline')
     const exiting = document.fullscreenElement === panel
+    // Some mobile browsers successfully fullscreen a container but rotate it
+    // to landscape. Keep a portrait touch viewport under the page's control.
+    if (
+      !exiting &&
+      portrait &&
+      window.matchMedia?.('(orientation: portrait)').matches &&
+      (navigator.maxTouchPoints > 0 ||
+        window.matchMedia('(pointer: coarse)').matches)
+    )
+      return setMode('page')
     try {
       if (exiting) await document.exitFullscreen()
       else if (panel.requestFullscreen && document.fullscreenEnabled)
