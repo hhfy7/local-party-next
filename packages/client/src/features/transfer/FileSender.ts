@@ -41,6 +41,10 @@ export class FileSender {
     return this.offset === this.file.size
   }
 
+  get bytesQueued() {
+    return this.offset
+  }
+
   start() {
     this.reader.onerror = () => this.onError('无法读取视频文件', 'read')
     this.reader.onload = () => {

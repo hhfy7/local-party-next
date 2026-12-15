@@ -74,6 +74,16 @@ function setup(
   }
 }
 
+it('停滞时直接显示等待步骤，保留进度和取消，隐藏过期速度', () => {
+  setup([
+    { ...view, delay: '接收端已收到分片，仍在等本机写入', bytesPerSecond: 12 },
+  ])
+  expect(screen.getByText(/仍在等本机写入/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '取消传输' })).toBeVisible()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45')
+  expect(screen.queryByText(/余 /)).toBeNull()
+})
+
 it('显示实际接收字节，只有确认完成后百分比才变为勾', () => {
   const { actions, update } = setup([view])
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45')
@@ -233,7 +243,8 @@ it('A4 复制诊断时只使用房间记录，重试定位当前连接，成员�
   })
   const { update, retry } = setup([])
   update({ status: 'failed', reason: '连接失败', details: '已确认 0 B' })
-  fireEvent.click(screen.getByText('传输详情'))
+  expect(screen.getByText('复制详情')).toBeVisible()
+  expect(screen.getByText('连接失败')).toBeVisible()
   fireEvent.click(screen.getByText('复制详情'))
   expect(await screen.findByText('已复制')).toBeVisible()
   expect(writeText).toHaveBeenCalledExactlyOnceWith('连接失败\n已确认 0 B')

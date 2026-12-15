@@ -6,6 +6,7 @@ import type {
 } from '@local-party/shared'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { activeTransfers } from '../../state/transferState'
+import { logRef } from '../../logger'
 import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
 import {
@@ -126,17 +127,25 @@ describe('两人房间的文件分享', () => {
     sent.mockClear()
     const reason = '错'.repeat(500)
     const details = '详'.repeat(300)
+    const ref = logRef(activeTransfers.get('t-guest')!)
     guest('end_transfer', 't-guest', {
       status: 'failed',
       reason: reason + '超长',
       details: details + '超长',
+      // @ts-expect-error 未经验证的浏览器不能向日志注入原始诊断
+      checkpoint: 'private-ice',
     })
     host('end_transfer', 't-guest', { status: 'cancelled' })
     const result = {
       status: 'failed',
       failure: 'unknown',
       reason,
-      details: details + '\n发送端版本 0123456789ab · 接收端版本 未知',
+      details: [
+        details,
+        '发送端版本 0123456789ab · 接收端版本 未知',
+        '服务端转发 offer 否 / answer 否 · ICE 发送端 0 / 接收端 0',
+        '分享日志编号 ' + ref,
+      ].join('\n'),
     }
     for (const id of ['host', 'guest'])
       expect(sent).toHaveBeenCalledWith(id, 'transfer_ended', 't-guest', result)
@@ -159,7 +168,7 @@ describe('两人房间的文件分享', () => {
       status: 'failed',
       failure: 'unknown',
       reason: '读文件失败',
-      details: '发送端版本 未知 · 接收端版本 未知',
+      details: expect.stringContaining('发送端版本 未知 · 接收端版本 未知'),
     }
     expect(sent).toHaveBeenCalledWith(
       'guest',

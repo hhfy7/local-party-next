@@ -131,12 +131,13 @@
 .share-failure {
   color: var(--danger);
   font-size: 12px;
+  line-height: 1.6;
   margin-top: 8px;
 }
 .share-failure button {
   color: var(--body);
   background: var(--raised);
-  margin-top: 4px;
+  margin: 4px 4px 0 0;
 }
 .share-card .share-recover {
   margin-top: 8px;

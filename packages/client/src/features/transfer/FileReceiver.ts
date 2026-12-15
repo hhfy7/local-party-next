@@ -229,6 +229,10 @@ export class FileReceiver {
     return this.queued === this.info.size
   }
 
+  get bytesQueued() {
+    return this.queued
+  }
+
   get whenIdle() {
     return this.writing
   }

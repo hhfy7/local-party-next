@@ -38,6 +38,57 @@ async function withRoom(
   }
 }
 
+test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详情并重新直传', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000)
+  await withRoom(browser, false, async (host, guest) => {
+    const pages = [host.page, guest.page]
+    for (const page of pages) {
+      // Use real ICE with no permitted paths for only the first connection.
+      await page.evaluate(() => {
+        const Peer = window.RTCPeerConnection
+        window.RTCPeerConnection = class extends Peer {
+          constructor() {
+            super({ iceServers: [], iceTransportPolicy: 'relay' })
+            window.RTCPeerConnection = Peer
+          }
+        }
+      })
+    }
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    const cards = pages.map(page =>
+      page.getByRole('region', { name: '文件传输' }).first(),
+    )
+    for (const card of cards) {
+      await expect(card.getByText(/已等待至少 15 秒/)).toBeVisible({
+        timeout: 25_000,
+      })
+      await expect(card.getByRole('button', { name: '取消传输' })).toBeVisible()
+    }
+    for (const card of cards) {
+      await expect(
+        card.getByText(/建立直连超时。(发送|接收)端还没找到/),
+      ).toBeVisible({
+        timeout: 40_000,
+      })
+      await expect(card.getByRole('button', { name: '复制详情' })).toBeVisible()
+      await card.getByText('传输详情').click()
+      await expect(card).toContainText(
+        '服务端转发 offer 是 / answer 是 · ICE 发送端 0 / 接收端 0',
+      )
+      await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
+    }
+    await expect(guest.page.locator('video')).toHaveCount(0)
+    await cards[0]!.getByRole('button', { name: '重新分享当前视频' }).click()
+    await guest.acceptTransfer()
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+      timeout: 50_000,
+    })
+  })
+})
+
 test('P2P 房间先收到成功卡，接收确认迟到时仍只交付一次', async ({
   browser,
 }) => {

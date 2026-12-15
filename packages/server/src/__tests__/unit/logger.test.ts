@@ -224,8 +224,16 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     sdp: 'private-sdp',
   })
   guest.send('send_ice_candidate', id, { candidate: 'private-ice' })
+  host.send('send_transfer_description', id, {
+    type: 'answer',
+    sdp: 'private-sdp',
+  })
+  host.send('send_ice_candidate', id, { candidate: '' })
   guest.send('end_transfer', id, {
     status: 'failed',
+    step: 'connecting',
+    failure: 'timeout',
+    checkpoint: 'description',
     reason: 'private-reason',
     details: 'private-details',
   })
@@ -252,6 +260,11 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
       transfer,
       phase: 'active',
       trigger: 'receiver',
+      checkpoint: 'description',
+      offerForwarded: true,
+      answerForwarded: false,
+      senderCandidates: 0,
+      receiverCandidates: 1,
     },
   ])
   const output = JSON.stringify([

@@ -1,5 +1,6 @@
 import {
   failureKinds,
+  transferCheckpoints,
   transferSteps,
   MAX_TRANSFER_BYTES,
   roomFile,
@@ -199,14 +200,23 @@ export const registerP2PHandlers = (
     if (session?.transfer.phase !== 'active') return
     const expected =
       socket.id === session.transfer.senderId ? 'offer' : 'answer'
-    if (description?.type === expected)
-      io.to(session.peerId).emit('transfer_description', id, description)
+    if (description?.type !== expected) return
+    const signals = session.transfer.signals
+    if (signals)
+      signals[expected === 'offer' ? 'offerForwarded' : 'answerForwarded'] =
+        true
+    io.to(session.peerId).emit('transfer_description', id, description)
   })
 
   socket.on('send_ice_candidate', (id, candidate) => {
     const session = currentSession(id)
-    if (session?.transfer.phase === 'active')
-      io.to(session.peerId).emit('ice_candidate', id, candidate)
+    if (session?.transfer.phase !== 'active') return
+    const { signals, senderId } = session.transfer
+    if (signals && candidate?.candidate)
+      signals[
+        socket.id === senderId ? 'senderCandidates' : 'receiverCandidates'
+      ]++
+    io.to(session.peerId).emit('ice_candidate', id, candidate)
   })
 
   const finish = (id: string, result: TransferResult) => {
@@ -249,6 +259,11 @@ export const registerP2PHandlers = (
               : 'unknown',
           ...(result.step &&
             transferSteps.includes(result.step) && { step: result.step }),
+          ...(transfer.phase === 'active' &&
+            result.checkpoint &&
+            transferCheckpoints.includes(result.checkpoint) && {
+              checkpoint: result.checkpoint,
+            }),
           details: [
             typeof result.details === 'string'
               ? result.details.slice(0, 300)

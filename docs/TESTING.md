@@ -75,6 +75,38 @@
 - [原生播放](../packages/client/src/features/player/playback/PlaybackController.test.ts)验证新地址出帧后稳定满 5 秒才能再次自动换址。[YouTube](../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)验证心跳纠偏间隔、显式跳转和倍速恢复。[播放器控件](../packages/client/src/features/player/__tests__/VideoStage.test.tsx)用模拟的浏览器接口验证全屏、画中画及投屏订阅释放。
 - [入房与接管](../packages/server/src/__tests__/unit/authHandler.test.ts)验证新标签接管后旧传输立即结束、按接受顺序补位。[传输会话](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)验证协商失败时立即结算，不等建连超时。
 
+## 单机检查与跨网排查
+
+先点失败卡上的「复制详情」。本机、对端均以详情第一行的报告端为准。两端会收到同一份结果，最先报告失败的一方不一定是故障来源。聊天室正常只证明能连到房间服务器。即使双方都能进房，两个浏览器之间也可能没有可用的直连路径。
+
+| 卡片上看到的进度 | 日志中的 `checkpoint` | 接下来查什么 |
+| --- | --- | --- |
+| 还没完成连接协商 | `description` | 对照两端版本、SDP 和服务器是否转发了 offer、answer。查看对端是否断线、页面被挂起或浏览器拒绝了协商。 |
+| 一端未发现或未收到候选 | `local_candidates`、`remote_candidates` | 先看报告端和收集状态，再对照服务器的两端候选消息数。零条也可能是描述中已有候选。 |
+| 已交换地址，仍没有直连路径 | `host_only`、`ice` | 先做下面的单机 STUN 检查，换一端网络对照。代理、VPN、UDP 受限、不同 NAT 的映射与过滤规则都可能影响结果。 |
+| 网络已连通，文件通道还没打开 | `channel` | ICE 检查已通过，检查浏览器版本、连接状态与数据通道。 |
+| 已开通道，发送端尚未发出第一片，或接收端未收到第一片 | `send`、`first_chunk` | 先发小文件。留意读文件失败、通道上限、首片大小。已确认 0 B 也可能出现在建连成功之后。 |
+| 传输中断、等下一片、等写入确认 | `interrupted`、`next_chunk`、`ack` | 对照已提交、通道缓冲和已确认字节。发送端仅凭缺少确认无法区分去程、写入和回程问题。检查网络切换、设备休眠和另一端状态。 |
+| 到达多于写入、收齐等待校验保存、发送端等待最终结果 | `write`、`commit`、`receipt` | 检查接收端站点配额、磁盘和房间连接。可尝试「选择保存位置并接收」。发完只说明分片已交给浏览器。 |
+
+明确的存储、校验、读文件等错误直接看原因、`step` 和 `failure`。用卡片末尾的分享日志编号查[服务端告警](DEPLOYMENT_GUIDE.md#服务端日志)。不需要发送邀请链接、完整 WebRTC 日志或地址。
+
+**只有一台电脑时**，在项目根目录分别执行以下检查。
+
+```sh
+pnpm test --grep 'P2P.*@quick' --workers=1
+pnpm diagnose:p2p
+pnpm test --grep 'P2P 双方没有可用候选' --workers=1
+```
+
+1. 第一条用两个独立的 Chromium 上下文，经过真实房间邀请、协商、文件传输和 SHA-256 比对。两端共享本机网络。若失败，先做下节同页对照。
+2. [单机诊断](../e2e/smoke/diagnose-p2p.mjs)使用项目的 Chromium，对[应用使用的每个 STUN 地址](../packages/client/src/features/transfer/rtcConfig.ts)分别收集最多 30 秒。只连配置中的 STUN 服务，不建房、不读视频、不打印 IP。换到手机热点再跑一次，比较两份输出。`host=1` 表示观察到本机候选，`srflx=1` 表示发现了映射地址。701 表示浏览器报告该 STUN 地址不可达，单个服务报错不会中止应用直连。未发现映射仍可能通过局域网或公网 IPv6 直连，找到映射也不保证双方能互通。这个检查依赖外部网络，不计入 CI。
+3. [无可用候选回归](../e2e/specs/p2p.spec.ts)只让第一轮连接尝试中继且不提供中继地址。使用真实浏览器验证 15 秒提示、45 秒超时、双方失败卡和重试成功。它只验证无路径时的应用行为。其他停滞与恢复见[计时和脱敏单测](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)。
+
+**验证指定的两个网络**需要同时在线的两个端点。可用电脑和手机打开同一 HTTPS 部署，保持页面在前台。先在同一 Wi-Fi 上传一段小视频，再让手机关闭 Wi-Fi，改用移动数据，重新入房后用同一文件对照。为避免已经匹配，第二次使用新房间。小文件成功后再试超过 128 MiB 的视频。先后接入不同网络的单机检查无法代替这组验证。没有可用直连路径时，本项目没有 TURN 中继，需换网络或各自打开同一文件。
+
+2026-12-14 在同机 Chromium 的两个独立上下文中做了两项受控检查。拦住服务器到浏览器的独立 ICE 消息时，服务端记录两个方向各转发一次，失败卡显示对端候选为空，复制内容与服务端日志编号一致。另一次保留真实 DataChannel，延迟接收端第一次写入，15 秒时两端同为 0 B，发送端提示等待确认，接收端提示已到达但等待写入。放行后双方都撤下提示，完成校验并恢复 2/2 可播放。这些现象无法推断现场哪条网络受限。
+
 ## P2P 快速检查
 
 本地 P2P 卡在建立连接时，先用[同页直连用例](../e2e/specs/transfer-limits.spec.ts)做对照。它不经过房间信令，也不依赖外部 STUN。第一条通过就用默认的 `pnpm verify`，超时再跑第二条。

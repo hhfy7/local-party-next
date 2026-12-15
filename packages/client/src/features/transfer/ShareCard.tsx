@@ -120,7 +120,7 @@ export const ShareCard = memo(function ShareCard({
     queued: '等待发送槽位',
     connecting: '正在建立直连',
     transferring: view?.direction === 'send' ? '正在发送' : '正在接收',
-    confirming: '正在校验文件',
+    confirming: view?.direction === 'send' ? '等待接收结果' : '正在校验与保存',
     settling: '正在确认结果',
     awaiting: '文件已校验，等待房间确认',
     discarded: '本机未保留影片',
@@ -259,7 +259,7 @@ export const ShareCard = memo(function ShareCard({
       )}
       {canCancel && (
         <div className="share-actions">
-          {measured && view.bytesPerSecond ? (
+          {measured && view.bytesPerSecond && !view.delay ? (
             <span
               title={
                 formatFileSize(view.bytes) +
@@ -278,14 +278,23 @@ export const ShareCard = memo(function ShareCard({
           </button>
         </div>
       )}
+      {canCancel && view.delay && (
+        <p className="text-muted mt-1 text-xs" aria-live="polite">
+          {view.delay}。已等待至少 15 秒，仍在尝试。
+        </p>
+      )}
       {(phase === 'saved' || phase === 'discarded') && <p>{view?.reason}</p>}
       {phase === 'failed' && (
         <div className="share-failure">
           {reason && <p>{reason}</p>}
           {details && (
-            <details>
-              <summary>传输详情</summary>
-              <p className="whitespace-pre-wrap select-text">{details}</p>
+            <>
+              <details>
+                <summary className="cursor-pointer py-1">传输详情</summary>
+                <p className="text-body wrap-anywhere whitespace-pre-wrap select-text">
+                  {details}
+                </p>
+              </details>
               <button
                 onClick={async () => {
                   try {
@@ -300,8 +309,8 @@ export const ShareCard = memo(function ShareCard({
               >
                 复制详情
               </button>
-              <span role="status">{copyStatus}</span>
-            </details>
+              {copyStatus && <span role="status">{copyStatus}</span>}
+            </>
           )}
           {peer && (
             <button onClick={() => context.retry(peer)}>

@@ -499,7 +499,27 @@ export type TransferResult =
       details?: string
       step?: TransferStep
       failure?: FailureKind
+      checkpoint?: TransferCheckpoint
     }
+
+// Last observation while waiting. It does not identify the cause or the party at fault.
+export const transferCheckpoints = [
+  'description',
+  'local_candidates',
+  'remote_candidates',
+  'host_only',
+  'ice',
+  'channel',
+  'interrupted',
+  'send',
+  'ack',
+  'first_chunk',
+  'next_chunk',
+  'write',
+  'commit',
+  'receipt',
+] as const
+export type TransferCheckpoint = (typeof transferCheckpoints)[number]
 
 export const formatDuration = (seconds: number) => {
   const h = Math.floor(seconds / 3600)

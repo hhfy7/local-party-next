@@ -14,6 +14,7 @@ import type {
 import { createRandomId } from '@/utils/randomId'
 import { RTC_CONFIG } from '@/features/transfer/rtcConfig'
 import { FileSender } from '@/features/transfer/FileSender'
+import { inspectTransfer } from './transferDiagnostics'
 import {
   FileReceiver,
   ReceiveError,
@@ -23,6 +24,7 @@ import {
 const P2P_CONNECTION_TIMEOUT = 45_000
 const CONFIRMATION_TIMEOUT = 8_000
 const STAGING_TIMEOUT = 30_000
+const SLOW_AFTER = 15_000
 
 export type TransferSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 export type TransferPhase =
@@ -49,6 +51,7 @@ export interface TransferView {
   bytesPerSecond?: number
   reason?: string | undefined
   details?: string | undefined
+  delay?: string | undefined
 }
 
 export class TransferSession {
@@ -68,8 +71,9 @@ export class TransferSession {
 
   private progressReport?: ReturnType<typeof setInterval>
   private stallTimer: ReturnType<typeof setTimeout> | undefined
-  private stalled = false
+  private lastProgressAt = 0
   private lastWritten = 0
+  private stunErrors = new Set<number>()
 
   private observeStep() {
     const { phase, id, revision } = this.view
@@ -90,30 +94,49 @@ export class TransferSession {
         transferId: id,
         step: phase as TransferStep,
         bytes: this.receiver?.bytesReceived ?? 0,
-        stalled: this.stalled,
+        stalled: phase === 'transferring' && !!this.view.delay,
       },
       revision,
     )
   }
 
-  private wrote() {
-    this.lastWritten = performance.now()
-    if (this.stalled) {
-      this.stalled = false
-      this.observeStep()
+  private inspect() {
+    if (!this.pc) return
+    return inspectTransfer(
+      this.view,
+      this.pc,
+      this.channel,
+      this.sender,
+      this.receiver,
+      this.stunErrors,
+    )
+  }
+
+  private watchDelay() {
+    this.lastProgressAt = performance.now()
+    if (this.view.delay) {
+      this.update({ delay: undefined })
+      if (this.view.phase === 'transferring') this.observeStep()
     }
     if (this.stallTimer) return
     const check = () => {
-      if (this.view.phase !== 'transferring') return
-      const remaining = 15000 - (performance.now() - this.lastWritten)
-      if (remaining > 0) this.stallTimer = setTimeout(check, remaining)
-      else {
-        this.stallTimer = undefined
-        this.stalled = true
-        this.observeStep()
+      const remaining = SLOW_AFTER - (performance.now() - this.lastProgressAt)
+      if (remaining > 0) {
+        this.stallTimer = setTimeout(check, remaining)
+        return
       }
+      if (this.stopped) return
+      const snapshot = this.inspect()
+      if (!snapshot) return
+      if (this.view.delay !== snapshot.observation) {
+        const started = !this.view.delay
+        this.update({ delay: snapshot.observation })
+        if (started && this.view.phase === 'transferring') this.observeStep()
+      }
+      // ICE gathering or a pending write can advance without an acknowledgement.
+      this.stallTimer = setTimeout(check, 5_000)
     }
-    this.stallTimer = setTimeout(check, 15000)
+    this.stallTimer = setTimeout(check, SLOW_AFTER)
   }
 
   private get stopped() {
@@ -253,12 +276,18 @@ export class TransferSession {
 
   private openPeer() {
     this.update({ phase: 'connecting' })
-    this.startTimer(
-      P2P_CONNECTION_TIMEOUT,
-      '双方未能建立直连。可以重新分享，或各自选择同一文件继续观看。',
-    )
+    this.startTimer(P2P_CONNECTION_TIMEOUT, '建立直连超时')
     const pc = new RTCPeerConnection(RTC_CONFIG)
     this.pc = pc
+    this.watchDelay()
+    pc.onicecandidateerror = ({ errorCode }) => {
+      if (
+        !this.stopped &&
+        this.stunErrors.size < 4 &&
+        Number.isInteger(errorCode)
+      )
+        this.stunErrors.add(errorCode)
+    }
     pc.onicecandidate = ({ candidate }) => {
       if (!candidate || this.stopped) return
       const {
@@ -297,14 +326,19 @@ export class TransferSession {
           if (this.stopped) return
           receiver.enqueue(
             event.data,
-            () =>
+            () => {
               this.update({
                 bytes: receiver.bytesReceived,
                 phase: 'confirming',
-              }),
-            video => {
-              if (this.view.phase === 'transferring') this.wrote()
+              })
               this.watchProgress()
+            },
+            video => {
+              // IndexedDB can buffer several chunks before committing a batch.
+              if (!video && receiver.bytesReceived > this.lastWritten) {
+                this.lastWritten = receiver.bytesReceived
+                this.watchProgress()
+              }
               if (video) {
                 this.receivedFile = video
                 this.requestEnd({ status: 'completed' })
@@ -346,8 +380,16 @@ export class TransferSession {
   private connectionLost(reason: string) {
     if (this.stopped) return
     // 最后一片入队后，对端可能已收齐并关闭通道，房间的完成通知仍在路上。
-    if (this.sender?.allQueued || this.receiver?.allQueued)
-      this.update({ phase: 'confirming' })
+    if (this.receiver?.allQueued) return
+    if (this.sender?.allQueued) {
+      if (this.view.phase !== 'confirming') {
+        this.update({ phase: 'confirming' })
+        this.watchDelay()
+      }
+      return
+    }
+    if (this.view.phase === 'connecting')
+      this.fail('建立直连失败', 'connection', true)
     else this.fail(reason, 'connection')
   }
 
@@ -397,11 +439,12 @@ export class TransferSession {
 
   private startTimer(ms: number, message: string) {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.fail(message, 'timeout'), ms)
+    this.timer = setTimeout(() => this.fail(message, 'timeout', !!this.pc), ms)
   }
 
   private watchProgress() {
-    this.startTimer(60_000, '传输长时间没有进展，请重新分享')
+    this.watchDelay()
+    this.startTimer(60_000, '传输超时')
   }
 
   private render = () => {
@@ -431,14 +474,15 @@ export class TransferSession {
       this.view.phase === 'transferring' &&
       (!change.phase || change.phase === this.view.phase)
     const changed = change.phase && change.phase !== this.view.phase
+    if (changed) {
+      clearTimeout(this.stallTimer)
+      this.stallTimer = undefined
+      change.delay = undefined
+    }
     this.view = { ...this.view, ...change }
     if (changed && this.view.direction === 'receive') {
       clearInterval(this.progressReport)
-      clearTimeout(this.stallTimer)
-      this.stallTimer = undefined
-      this.stalled = false
       if (change.phase === 'transferring') {
-        this.wrote()
         this.progressReport = setInterval(() => this.observeStep(), 10000)
       }
       this.observeStep()
@@ -457,6 +501,7 @@ export class TransferSession {
     failure: FailureKind = this.view.phase === 'connecting'
       ? 'connection'
       : 'unknown',
+    explainWait = false,
   ) {
     if (this.stopped) return
     const stages: Partial<Record<TransferPhase, string>> = {
@@ -466,20 +511,30 @@ export class TransferSession {
       queued: '排队',
       connecting: '建立直连',
       transferring: '传输',
-      confirming: '校验',
+      confirming: this.sender ? '等待接收结果' : '校验与保存',
     }
     const side = this.view.direction === 'receive' ? '接收端' : '发送端'
     const bytes = this.receiver?.bytesReceived ?? this.view.bytes
     const first = this.receiver?.firstChunk ?? this.sender?.firstChunk
     const limit = this.pc?.sctp?.maxMessageSize
+    const snapshot = this.inspect()
     const diagnostic = [
       `${side} · ${stages[this.view.phase] ?? '传输'} · 已确认 ${bytes} / ${this.view.file.size} B`,
       `首片 ${first === undefined ? '未观察到' : first + ' B'} · 通道上限 ${limit ? limit + ' B' : '未知'}`,
     ]
+    if (snapshot) diagnostic.push(snapshot.details)
+    if (explainWait && snapshot) {
+      const action =
+        this.view.phase === 'connecting'
+          ? '可换网络重试，或各自打开同一文件。'
+          : '请检查两端网络和接收设备的可用空间后重新分享。'
+      reason = `${reason}。${snapshot.observation}。${action}`
+    }
     this.requestEnd({
       status: 'failed',
       reason,
       failure,
+      ...(explainWait && snapshot && { checkpoint: snapshot.checkpoint }),
       step:
         this.view.phase === 'waiting'
           ? 'invited'
@@ -552,6 +607,7 @@ export class TransferSession {
     }
     if (this.pc) {
       this.pc.onicecandidate =
+        this.pc.onicecandidateerror =
         this.pc.onconnectionstatechange =
         this.pc.ondatachannel =
           null

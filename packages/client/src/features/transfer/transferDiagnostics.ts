@@ -1,0 +1,96 @@
+import type { TransferCheckpoint } from '@local-party/shared'
+import type { TransferView } from './TransferSession'
+import type { FileSender } from './FileSender'
+import type { FileReceiver } from './FileReceiver'
+
+const observations: Record<TransferCheckpoint, string> = {
+  description: '双方还没完成连接协商，视频尚未开始传输',
+  local_candidates: '还没找到可尝试的网络地址',
+  remote_candidates: '还没收到可用的对端网络地址',
+  host_only: '目前只看到双方的本机地址，还没找到直连路径',
+  ice: '双方已交换网络地址，还没找到可用的直连路径',
+  channel: '网络已连通，文件通道还没打开',
+  interrupted: '已建立的直连中断了',
+  send: '文件通道已打开，发送端还没发出第一片',
+  ack: '发送端已提交分片，仍在等接收端确认写入',
+  first_chunk: '文件通道已打开，接收端还没收到第一片',
+  next_chunk: '已写入部分视频，仍在等下一片',
+  write: '接收端已收到分片，仍在等本机写入',
+  commit: '接收端已收齐，仍在校验或保存文件',
+  receipt: '发送端已提交全部分片，仍在等接收结果',
+}
+
+// Current descriptions include both embedded and subsequently applied candidates.
+// Only these fixed type names may leave the browser, never the address or SDP.
+function candidates(description: RTCSessionDescription | null) {
+  const types = new Set<string>()
+  for (const match of (description?.sdp ?? '').matchAll(
+    /^a=candidate:.*? typ (host|srflx|prflx|relay)\b/gm,
+  ))
+    types.add(match[1]!)
+  return [...types]
+}
+
+export function inspectTransfer(
+  view: TransferView,
+  pc: RTCPeerConnection,
+  channel: RTCDataChannel | undefined,
+  sender: FileSender | undefined,
+  receiver: FileReceiver | undefined,
+  stunErrors: Set<number>,
+) {
+  const local = candidates(pc.localDescription)
+  const remote = candidates(pc.remoteDescription)
+  const queued = sender?.bytesQueued ?? receiver?.bytesQueued ?? 0
+  const ice = pc.iceConnectionState
+  function waitingFor(): TransferCheckpoint {
+    if (view.phase === 'connecting') {
+      if (!pc.localDescription || !pc.remoteDescription) return 'description'
+      if (
+        ice === 'connected' ||
+        ice === 'completed' ||
+        pc.connectionState === 'connected'
+      )
+        return 'channel'
+      if (!local.length) return 'local_candidates'
+      if (!remote.length) return 'remote_candidates'
+      if ([...local, ...remote].every(type => type === 'host'))
+        return 'host_only'
+      return 'ice'
+    }
+    if (view.phase === 'confirming')
+      return view.direction === 'send' ? 'receipt' : 'commit'
+    if (
+      ice === 'failed' ||
+      ice === 'disconnected' ||
+      pc.connectionState === 'failed' ||
+      channel?.readyState === 'closed'
+    )
+      return 'interrupted'
+    if (sender) return queued ? 'ack' : 'send'
+    if (!queued) return 'first_chunk'
+    return queued > (receiver?.bytesReceived ?? 0) ? 'write' : 'next_chunk'
+  }
+  const checkpoint = waitingFor()
+  const side = view.direction === 'send' ? '发送端' : '接收端'
+  const details = [
+    `SDP 本机 ${pc.localDescription?.type ?? '无'} / 对端 ${pc.remoteDescription?.type ?? '无'}`,
+    `候选 本机 ${local.join('+') || '无'} / 对端 ${remote.join('+') || '无'}`,
+    `收集 ${pc.iceGatheringState ?? '未知'} · ICE ${ice ?? '未知'} · 连接 ${pc.connectionState} · 通道 ${channel?.readyState ?? '未创建'}`,
+  ]
+  if (stunErrors.size) details.push('STUN 错误码 ' + [...stunErrors].join('/'))
+  if (view.phase !== 'connecting')
+    details.push(
+      view.direction === 'send'
+        ? `已提交 ${queued} B · 通道缓冲 ${channel?.bufferedAmount ?? 0} B`
+        : `已到达 ${queued} B · 已写入 ${receiver?.bytesReceived ?? 0} B`,
+    )
+  return {
+    checkpoint,
+    observation:
+      checkpoint === 'local_candidates' || checkpoint === 'remote_candidates'
+        ? side + observations[checkpoint]
+        : observations[checkpoint],
+    details: details.join('\n'),
+  }
+}

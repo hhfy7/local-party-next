@@ -1,4 +1,5 @@
 import { report } from '@/features/room/diagnostics'
+import { FileReceiver } from '../FileReceiver'
 vi.mock('@/features/room/diagnostics', () => ({ report: vi.fn() }))
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -25,6 +26,11 @@ class Peer {
   remoteDescription: RTCSessionDescriptionInit | null = null
   localDescription: RTCSessionDescriptionInit | null = null
   connectionState: RTCPeerConnectionState = 'connecting'
+  iceConnectionState: RTCIceConnectionState = 'checking'
+  iceGatheringState: RTCIceGatheringState = 'complete'
+  onicecandidateerror:
+    | ((event: { errorCode: number; errorText: string; url: string }) => void)
+    | null = null
   onconnectionstatechange: (() => void) | null = null
   channel = new Channel()
   onicecandidate: ((event: { candidate: RTCIceCandidateInit }) => void) | null =
@@ -105,12 +111,14 @@ describe('TransferSession', () => {
       1,
     )
     vi.advanceTimersByTime(1)
+    expect(session.view.delay).toContain('还没收到第一片')
     expect(report).toHaveBeenLastCalledWith(
       expect.objectContaining({ stalled: true }),
       1,
     )
     peer.channel.onmessage?.({ data: Uint8Array.of(49).buffer })
     await vi.advanceTimersByTimeAsync(1)
+    expect(session.view.delay).toBeUndefined()
     expect(report).toHaveBeenLastCalledWith(
       expect.objectContaining({ stalled: false, bytes: 1 }),
       1,
@@ -125,6 +133,100 @@ describe('TransferSession', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+  it.each([
+    ['host', '', 'checking', 'remote_candidates', '对端网络地址'],
+    ['host', 'host', 'checking', 'host_only', '只看到双方的本机地址'],
+    ['srflx', 'host', 'checking', 'ice', '已交换网络地址'],
+    ['srflx', 'host', 'connected', 'channel', '文件通道还没打开'],
+  ] as const)(
+    '建连停滞 %s / %s / %s 时保留分类和错误码，丢弃地址与原文',
+    async (local, remote, ice, checkpoint, explanation) => {
+      vi.useFakeTimers()
+      const { session, socket } = setup('send')
+      session.queue()
+      await session.startSending()
+      const peer = Peer.last
+      const sdp = (type: string) =>
+        'v=0\r\na=ice-pwd:private\r\n' +
+        (type ? `a=candidate:1 1 udp 123 192.0.2.10 9999 typ ${type}\r\n` : '')
+      peer.localDescription = { type: 'offer', sdp: sdp(local) }
+      await session.applyDescription({ type: 'answer', sdp: sdp(remote) })
+      peer.iceConnectionState = ice
+      peer.onicecandidateerror?.({
+        errorCode: 701,
+        errorText: 'private',
+        url: 'stun:private',
+      })
+      vi.advanceTimersByTime(14_999)
+      expect(session.view.delay).toBeUndefined()
+      vi.advanceTimersByTime(1)
+      expect(session.view.delay).toContain(explanation)
+      expect(session.view.phase).toBe('connecting')
+      vi.advanceTimersByTime(30_000)
+      expect(socket.emit).toHaveBeenLastCalledWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          failure: 'timeout',
+          step: 'connecting',
+          checkpoint,
+          reason: expect.stringContaining(explanation),
+          details: expect.stringContaining('STUN 错误码 701'),
+        }),
+      )
+      expect(JSON.stringify(socket.emit.mock.lastCall)).not.toMatch(
+        /private|192\.0\.2|9999|candidate:/,
+      )
+      session.settle({ status: 'cancelled' })
+      expect(peer.onicecandidateerror).toBeNull()
+    },
+  )
+  it('建立文件通道后撤回建连提示，未收到首片与尚未建连分开', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    vi.advanceTimersByTime(15_000)
+    expect(session.view.delay).toContain('连接协商')
+    peer.ondatachannel?.({ channel: peer.channel })
+    expect(session.view.delay).toBeUndefined()
+    vi.advanceTimersByTime(60_000)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        step: 'transferring',
+        failure: 'timeout',
+        checkpoint: 'first_chunk',
+        reason: expect.stringContaining('文件通道已打开'),
+      }),
+    )
+    session.settle({ status: 'cancelled' })
+  })
+  it('到达但尚未提交的分片不能掩盖写入停滞或延长 60 秒超时', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    peer.ondatachannel?.({ channel: peer.channel })
+    vi.advanceTimersByTime(14_000)
+    // IndexedDB accepts a partial batch but reports zero committed bytes.
+    const append = vi
+      .spyOn(FileReceiver.prototype, 'append')
+      .mockResolvedValueOnce(undefined)
+    peer.channel.onmessage?.({ data: new ArrayBuffer(1) })
+    await vi.advanceTimersByTimeAsync(1_000)
+    append.mockRestore()
+    expect(session.view.delay).toContain('等本机写入')
+    expect(peer.channel.send).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(45_000)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        checkpoint: 'write',
+        details: expect.stringContaining('已到达 1 B · 已写入 0 B'),
+      }),
+    )
+    session.settle({ status: 'cancelled' })
   })
   it('接受后建连，先到的 ICE 等 SDP 就绪再应用一次', async () => {
     const { session, socket, peer } = await startReceiver()
@@ -360,7 +462,8 @@ describe('TransferSession', () => {
       status: 'failed',
       failure: 'timeout',
       step: 'transferring',
-      reason: '传输长时间没有进展，请重新分享',
+      checkpoint: 'ack',
+      reason: expect.stringContaining('仍在等接收端确认写入'),
       details: expect.stringContaining('发送端 · 传输 · 已确认 2 /'),
     })
   })

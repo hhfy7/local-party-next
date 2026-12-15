@@ -22,6 +22,12 @@ interface Transfer {
   senderId: string
   receiverId: string
   phase: 'invited' | 'queued' | 'active'
+  signals?: {
+    offerForwarded: boolean
+    answerForwarded: boolean
+    senderCandidates: number
+    receiverCandidates: number
+  }
   queueOrder?: number
   invitationTimer?: ReturnType<typeof setTimeout>
 }
@@ -109,6 +115,12 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     if (session.phase !== 'queued') continue
     slots--
     session.phase = 'active'
+    session.signals = {
+      offerForwarded: false,
+      answerForwarded: false,
+      senderCandidates: 0,
+      receiverCandidates: 0,
+    }
     const room = roomStore.getRoom(roomId)
     if (room) screening(room).transfers.step(session.id, 'connecting')
     log('transfer.started', transferContext(session))
@@ -151,6 +163,10 @@ function finishTask(
     step: task?.step,
     failure: task?.failure ?? undefined,
     side: task?.side ?? undefined,
+    ...(result.status === 'failed' && {
+      ...transfer.signals,
+      checkpoint: result.checkpoint,
+    }),
     durationMs: task && Math.max(0, task.updated - task.started),
   })
 }
@@ -169,6 +185,20 @@ export function finishTransfer(
   promote = true,
 ) {
   if (activeTransfers.get(transfer.id) !== transfer) return
+  if (result.status === 'failed') {
+    const signals = transfer.signals
+    result = {
+      ...result,
+      details: [
+        result.details,
+        signals &&
+          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answerForwarded ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates}`,
+        `分享日志编号 ${logRef(transfer)}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }
+  }
   finishTask(transfer, result, trigger)
   publishState(io, transfer, result)
   io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)
