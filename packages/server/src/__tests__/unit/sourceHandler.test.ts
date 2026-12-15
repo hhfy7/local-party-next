@@ -1385,6 +1385,54 @@ describe('B 站合集与分 P 连播', () => {
     ).toEqual({ success: true })
     expect(room.stream?.playlist).toBeUndefined()
   })
+  it('心跳已到达服务端但房主尚未收到新快照时仍能停止连播', async () => {
+    const { owner, member, identify, room } = setup()
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    const playing = { revision, state: 'playing', rate: 1, timestamp: 5 }
+    owner.send('playback_command', { ...playing, kind: 'play' })
+    const stop = {
+      action: 'stop',
+      revision,
+      sequence: room.media.playback!.sequence,
+    }
+    owner.send('playback_command', {
+      ...playing,
+      kind: 'heartbeat',
+      timestamp: 7,
+      afterSequence: stop.sequence,
+    })
+    const latest = room.media.playback
+    expect(latest).toMatchObject({
+      kind: 'heartbeat',
+      sequence: stop.sequence + 1,
+      timestamp: 7,
+      state: 'playing',
+    })
+    expect(await member.request('series_control', stop)).toMatchObject({
+      code: 'forbidden',
+    })
+    for (const invalid of [
+      { revision: revision - 1 },
+      { sequence: stop.sequence - 1 },
+      { sequence: stop.sequence + 2 },
+      { sequence: String(stop.sequence) },
+    ])
+      expect(
+        await owner.request('series_control', { ...stop, ...invalid }),
+      ).toMatchObject({ code: 'invalid_media' })
+    expect(room.stream?.playlist).toBeDefined()
+    expect(await owner.request('series_control', stop)).toEqual({
+      success: true,
+    })
+    expect(room.stream?.playlist).toBeUndefined()
+    expect(room.media.playback).toBe(latest)
+    expect(room.media.revision).toBe(revision)
+  })
   it('仅当前房主可在片尾推进一次；新序号与旧版本不能重复触发', async () => {
     const { owner, member, identify, room, fetch } = setup()
     const choice = await identify()

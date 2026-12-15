@@ -267,9 +267,15 @@ export function registerSourceHandlers(
       source?.kind !== 'online' ||
       !source.series ||
       revision !== data?.revision ||
-      !playback ||
-      playback.sequence !== data.sequence
+      !playback
     )
+      return reply(stale)
+    // A heartbeat needs the last acknowledged sequence, so only one can be in flight.
+    const stopDuringHeartbeat =
+      data.action === 'stop' &&
+      playback.kind === 'heartbeat' &&
+      data.sequence === playback.sequence - 1
+    if (playback.sequence !== data.sequence && !stopDuringHeartbeat)
       return reply(stale)
     const { index, startRevision } = source.series
     if (data.action === 'stop') {
