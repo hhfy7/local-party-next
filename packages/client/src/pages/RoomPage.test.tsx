@@ -109,7 +109,11 @@ async function drop(name: string, contents = '1') {
 
 function showFrame() {
   const video = document.querySelector('video')!
-  Object.defineProperty(video, 'readyState', { configurable: true, value: 2 })
+  Object.defineProperties(video, {
+    readyState: { configurable: true, value: 2 },
+    videoWidth: { configurable: true, value: 640 },
+    videoHeight: { configurable: true, value: 360 },
+  })
   fireEvent.loadedData(video)
 }
 

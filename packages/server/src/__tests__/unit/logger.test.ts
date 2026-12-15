@@ -230,7 +230,10 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     sdpMLineIndex: 0,
     usernameFragment: null,
   }
-  guest.send('send_ice_candidate', id, { ...ice, candidate: 'private-ice' })
+  guest.send('send_ice_candidate', id, {
+    ...ice,
+    candidate: 'private-ice typ srflx',
+  })
   host.send('send_transfer_description', id, {
     round: 0,
     type: 'answer',
@@ -273,6 +276,7 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
       answerForwarded: false,
       senderCandidates: 0,
       receiverCandidates: 1,
+      receiverMappedRound: 0,
     },
   ])
   const output = JSON.stringify([

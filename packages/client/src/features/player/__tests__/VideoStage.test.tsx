@@ -41,6 +41,8 @@ function mount(overrides: Partial<ComponentProps<typeof VideoStage>> = {}) {
   Object.defineProperties(video, {
     play: { value: play },
     pause: { value: pause },
+    videoWidth: { configurable: true, value: 640 },
+    videoHeight: { configurable: true, value: 360 },
   })
   const renderState = (changes: Partial<ComponentProps<typeof VideoStage>>) =>
     view.rerender(<VideoStage {...props} {...changes} />)
@@ -85,6 +87,21 @@ afterEach(() => {
   localStorage.removeItem('lp_subtitles_visible')
 })
 
+it('本地文件可播放音轨但未解码出画面时提示兼容性，尺寸迟到后自动撤下', () => {
+  const { video } = mount()
+  browserFeature(video, 'videoWidth', 0)
+  browserFeature(video, 'readyState', 4)
+  fireEvent.canPlay(video)
+  expect(screen.getByText(/没有读到视频画面/)).toBeVisible()
+  browserFeature(video, 'videoWidth', 216)
+  fireEvent.resize(video)
+  expect(screen.queryByText(/没有读到视频画面/)).toBeNull()
+  expect(video.closest('.cinema-player')).toHaveAttribute(
+    'data-frame-ready',
+    'true',
+  )
+})
+
 it('验证中的预览、已解码首帧和换址失败给出各自的入口，重试不重建播放器', () => {
   const { video, props, renderState } = mount({
     isReading: true,
@@ -98,6 +115,7 @@ it('验证中的预览、已解码首帧和换址失败给出各自的入口，�
   fireEvent.loadedMetadata(video)
   expect(video.preload).toBe('auto')
   expect(region).toHaveAttribute('data-frame-ready', 'false')
+  browserFeature(video, 'readyState', 2)
   fireEvent.loadedData(video)
   expect(region).toHaveAttribute('data-frame-ready', 'true')
   renderState({ isReading: false, verificationFailed: true })

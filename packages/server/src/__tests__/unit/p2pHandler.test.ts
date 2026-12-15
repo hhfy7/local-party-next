@@ -185,6 +185,38 @@ it('只转发接收方当前轮的重启请求，忽略过期、超额与非整�
   expect(sent).not.toHaveBeenCalled()
 })
 
+it('保留各端最后一次独立映射候选的轮次，不泄露原文或把主机地址计为映射', () => {
+  const { host, guest, room } = negotiated()
+  const base = { sdpMid: '0', sdpMLineIndex: 0, usernameFragment: null }
+  host('send_ice_candidate', 't-guest', {
+    ...base,
+    round: 0,
+    candidate: 'private typ srflx',
+  })
+  host('send_transfer_description', 't-guest', {
+    round: 1,
+    type: 'offer',
+    sdp: 'new',
+  })
+  host('send_ice_candidate', 't-guest', {
+    ...base,
+    round: 1,
+    candidate: 'private typ host',
+  })
+  guest('send_ice_candidate', 't-guest', {
+    ...base,
+    round: 1,
+    candidate: 'private typ srflx raddr private',
+  })
+  guest('end_transfer', 't-guest', { status: 'failed', reason: '超时' })
+  expect(room.messages[0]).toMatchObject({
+    state: {
+      details: expect.stringContaining('发送端 首轮 / 接收端 第 1 次重启'),
+    },
+  })
+  expect(JSON.stringify(room.messages)).not.toContain('private')
+})
+
 it('保留原分享至已确认的接收页返回，信令和结束权限随连接更新', () => {
   vi.useFakeTimers()
   const { guest, host, connect, room, io, leave, sent } = negotiated()

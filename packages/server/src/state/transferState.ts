@@ -38,6 +38,8 @@ interface Transfer {
     answeredRound?: number
     senderCandidates: number
     receiverCandidates: number
+    senderMappedRound?: number
+    receiverMappedRound?: number
   }
   queueOrder?: number
   invitationTimer?: ReturnType<typeof setTimeout>
@@ -191,6 +193,11 @@ export function interruptTransfers(roomId: string) {
       finishTask(transfer, { status: 'interrupted' }, 'shutdown')
 }
 
+function lastMapping(round?: number) {
+  if (round === undefined) return '未见'
+  return round === 0 ? '首轮' : `第 ${round} 次重启`
+}
+
 export function finishTransfer(
   io: RoomServer,
   transfer: Transfer,
@@ -207,6 +214,9 @@ export function finishTransfer(
         result.details,
         signals &&
           `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answeredRound !== undefined ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重启 ${signals.iceRestarts} 次`,
+        signals &&
+          (signals.senderCandidates || signals.receiverCandidates) &&
+          `独立候选中最后见到映射地址 · 发送端 ${lastMapping(signals.senderMappedRound)} / 接收端 ${lastMapping(signals.receiverMappedRound)}`,
         `分享日志编号 ${logRef(transfer)}`,
       ]
         .filter(Boolean)

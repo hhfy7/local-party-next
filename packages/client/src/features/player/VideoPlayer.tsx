@@ -12,6 +12,7 @@ import { SeriesBanner } from './SeriesBanner'
 import { usePlayerFullscreen } from './usePlayerFullscreen'
 import { PlayerControls } from './PlayerControls'
 import { SubtitleTrack } from './SubtitleTrack'
+import { hasVideoPicture } from './localMedia'
 
 interface Props {
   ref: Ref<HTMLVideoElement>
@@ -87,8 +88,14 @@ export const VideoPlayer = memo(function VideoPlayer({
   const container = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
   const [frameReady, setFrameReady] = useState(false)
+  const [missingPicture, setMissingPicture] = useState(false)
   const checkFrame = (event: React.SyntheticEvent<HTMLVideoElement>) => {
-    if (!frameReady && event.currentTarget.readyState >= 2) setFrameReady(true)
+    const video = event.currentTarget
+    if (frameReady || (video.readyState < 2 && event.type !== 'loadeddata'))
+      return
+    const picture = !src.startsWith('blob:') || hasVideoPicture(video)
+    setMissingPicture(!picture && video.readyState >= 3 && !video.error)
+    if (picture) setFrameReady(true)
   }
   const [portrait, setPortrait] = useState(false)
   const updateSize = ({
@@ -305,21 +312,34 @@ export const VideoPlayer = memo(function VideoPlayer({
         x5-video-player-type="h5-page"
         preload="auto"
         onLoadedMetadata={updateSize}
-        onResize={updateSize}
+        onResize={event => {
+          updateSize(event)
+          checkFrame(event)
+        }}
         onEmptied={() => {
           setFrameReady(false)
+          setMissingPicture(false)
           setPortrait(false)
         }}
-        onLoadedData={() => setFrameReady(true)}
+        onLoadedData={checkFrame}
         onPlaying={checkFrame}
         onSeeked={checkFrame}
         onCanPlay={checkFrame}
         onTimeUpdate={frameReady ? undefined : checkFrame}
-        onError={onError}
+        onError={event => {
+          setMissingPicture(false)
+          onError?.(event)
+        }}
       >
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
       <div className="player-curtain" aria-hidden="true" />
+      {missingPicture && (
+        <span role="status" className="playback-notice pointer-events-none">
+          浏览器没有读到视频画面。请换用支持该编码的浏览器，或将视频转为 H.264
+          格式后重新打开。
+        </span>
+      )}
       <div
         className="player-picture"
         aria-hidden="true"

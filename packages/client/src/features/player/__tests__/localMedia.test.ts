@@ -23,6 +23,8 @@ function setup(host = false) {
     media: emptyMedia(2),
   })
   const video = document.createElement('video')
+  Object.defineProperty(video, 'videoWidth', { value: 640, writable: true })
+  Object.defineProperty(video, 'videoHeight', { value: 360, writable: true })
   Object.defineProperty(video, 'readyState', { value: 2, writable: true })
   return { video, socket, intent: publicationIntent(useAppStore.getState()) }
 }
@@ -90,6 +92,39 @@ it('P1-01 成员仅上报本机比较结果。目标变化按完整摘要和大�
     duration: 100,
   })
 })
+it('音轨可播放但没有画面时不发布本地影片，尺寸迟到后只发布一次', () => {
+  const { video, socket, intent } = setup(true)
+  Object.assign(video, { videoWidth: 0, videoHeight: 0, readyState: 4 })
+  stop = observeLocalFile(video, file, intent)
+  video.dispatchEvent(new Event('canplay'))
+  expect(socket.emit).not.toHaveBeenCalled()
+  Object.assign(video, { videoWidth: 1080, videoHeight: 1920 })
+  video.dispatchEvent(new Event('resize'))
+  video.dispatchEvent(new Event('canplay'))
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+    'publish_file',
+    expect.objectContaining({ file }),
+  )
+})
+
+it('同一文件只有音轨可用时报失败，解码到画面后恢复可播', () => {
+  const { video, socket, intent } = setup()
+  useAppStore.setState({ media: { ...emptyMedia(3), source: target } })
+  Object.assign(video, { videoWidth: 0, readyState: 4 })
+  stop = observeLocalFile(video, file, intent)
+  expect(socket.emit).toHaveBeenLastCalledWith('report_file_match', {
+    revision: 3,
+    matched: true,
+    status: 'failed',
+  })
+  Object.assign(video, { videoWidth: 640 })
+  video.dispatchEvent(new Event('resize'))
+  expect(socket.emit).toHaveBeenLastCalledWith(
+    'report_file_match',
+    expect.objectContaining({ status: 'ready' }),
+  )
+})
+
 it('P1-08 只有元数据仍在加载，解码异常撤销可播但仍匹配', () => {
   const { video, socket, intent } = setup()
   useAppStore.setState({ media: { ...emptyMedia(3), source: target } })

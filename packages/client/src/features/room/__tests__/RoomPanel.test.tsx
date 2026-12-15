@@ -41,13 +41,18 @@ const socket = {
   emitWithAck: vi.fn(),
 }
 
+const resize = new WeakMap<Element, () => void>()
+
 beforeEach(() => {
   vi.clearAllMocks()
   socket.connected = true
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe() {}
+      constructor(private update: () => void) {}
+      observe(el: Element) {
+        resize.set(el, this.update)
+      }
       disconnect() {}
     },
   )
@@ -192,6 +197,21 @@ it('拼音组合与等待回执期间不重复提交，回执不会清空下一�
   expect(draft).toHaveValue('下一句')
 })
 
+it('窗口缩小时前先触发滚动，列表仍然跟随最新消息', () => {
+  panel()
+  const log = screen.getByRole('log')
+  Object.defineProperties(log, {
+    clientHeight: { value: 300, writable: true },
+    scrollHeight: { value: 500 },
+  })
+  resize.get(log)!()
+  log.scrollTop = 200
+  Object.assign(log, { clientHeight: 100 })
+  fireEvent.scroll(log)
+  resize.get(log)!()
+  expect(log.scrollTop).toBe(500)
+})
+
 it('向上翻阅时新消息不强制滚到底部，重新接近底部后继续跟随', () => {
   panel()
   const log = screen.getByRole('log')
@@ -199,6 +219,7 @@ it('向上翻阅时新消息不强制滚到底部，重新接近底部后继续�
     clientHeight: { value: 100 },
     scrollHeight: { value: 500 },
   })
+  resize.get(log)!()
   log.scrollTop = 50
   fireEvent.scroll(log)
   act(() =>

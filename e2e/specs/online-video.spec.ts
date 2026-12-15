@@ -960,7 +960,18 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
         button.y >= box!.y + box!.height || button.x >= box!.x + box!.width,
       ).toBe(true)
       // Allow the official timeline to use the margins on a short phone.
-      if (height === 651) expect(box!.width).toBeGreaterThanOrEqual(280)
+      if (height === 651) {
+        expect(box!.width).toBeGreaterThanOrEqual(280)
+        await guest.getByRole('button', { name: '放大聊天区' }).tap()
+        await expect(frame).toBeHidden()
+        expect(
+          await guest.getByRole('log').evaluate(el => el.clientHeight),
+        ).toBeGreaterThan(300)
+        await expect(guest.getByLabel('聊天消息')).toBeInViewport({ ratio: 1 })
+        await guest.getByRole('button', { name: '还原播放区' }).tap()
+        await expect(follow).toBeInViewport({ ratio: 1 })
+        expect(await original.evaluate(el => el.isConnected)).toBe(true)
+      }
       if (height >= 768) {
         expect(box!.height).toBeGreaterThan(box!.width)
         await expect(guest.getByLabel('聊天消息')).toBeInViewport({ ratio: 1 })
@@ -1011,7 +1022,10 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
     await guest.getByRole('button', { name: '退出全屏' }).tap()
     await expect(enter).toBeVisible()
     await expect(guest.locator('.youtube-actions')).toHaveCount(0)
-    expect((await frame.boundingBox())!.height).toBeGreaterThan(500)
+    expect((await frame.boundingBox())!.height).toBeGreaterThan(440)
+    expect(
+      await guest.getByRole('log').evaluate(el => el.clientHeight),
+    ).toBeGreaterThan(120)
     expect(await original.evaluate(el => el.isConnected)).toBe(true)
     await expect(other).toHaveJSProperty('paused', false)
     await expect(other).toHaveJSProperty('muted', false)

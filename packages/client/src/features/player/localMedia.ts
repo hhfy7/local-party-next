@@ -64,12 +64,22 @@ export function beginReplacement(
   return { ...intent, revision: intent.revision + 1 }
 }
 
+// A browser can decode just the audio track of an unsupported MP4, fire
+// canplay and provide a valid duration without rendering a single pixel.
+export function hasVideoPicture(video: HTMLVideoElement) {
+  return video.videoWidth > 0 && video.videoHeight > 0
+}
+
 function matchReport(
   revision: number,
   video: HTMLVideoElement,
   decoded: boolean,
 ): FileMatch {
-  if (video.error) return { revision, matched: true, status: 'failed' }
+  if (
+    video.error ||
+    (!decoded && video.readyState >= 3 && !hasVideoPicture(video))
+  )
+    return { revision, matched: true, status: 'failed' }
   if (!decoded || !Number.isFinite(video.duration) || video.duration <= 0)
     return { revision, matched: true, status: 'loading' }
   return { revision, matched: true, status: 'ready', duration: video.duration }
@@ -102,6 +112,7 @@ export function observeLocalFile(
     else if (
       video &&
       video.readyState >= 2 &&
+      hasVideoPicture(video) &&
       Number.isFinite(video.duration) &&
       video.duration > 0
     )
@@ -142,6 +153,7 @@ export function observeLocalFile(
   const events = [
     'loadedmetadata',
     'loadeddata',
+    'resize',
     'durationchange',
     'seeked',
     'canplay',

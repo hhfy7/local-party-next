@@ -73,6 +73,19 @@ export function inspectTransfer(
   }
   const checkpoint = waitingFor()
   const side = view.direction === 'send' ? '发送端' : '接收端'
+  const peer = view.direction === 'receive' ? '发送端' : '接收端'
+  // Host candidates can be routable (e.g. IPv6). Describe the current
+  // observation without assuming which NAT or network blocked the path.
+  const hostOnly = (types: string[]) =>
+    types.length === 1 && types[0] === 'host'
+  const missingMapping =
+    checkpoint !== 'ice'
+      ? undefined
+      : hostOnly(remote) && local.includes('srflx')
+        ? peer
+        : hostOnly(local) && remote.includes('srflx')
+          ? side
+          : undefined
   const details = [
     `SDP 本机 ${pc.localDescription?.type ?? '无'} / 对端 ${pc.remoteDescription?.type ?? '无'}`,
     `候选 本机 ${local.join('+') || '无'} / 对端 ${remote.join('+') || '无'}`,
@@ -87,8 +100,10 @@ export function inspectTransfer(
     )
   return {
     checkpoint,
-    observation:
-      checkpoint === 'local_candidates' || checkpoint === 'remote_candidates'
+    missingMapping,
+    observation: missingMapping
+      ? `本轮只看到${missingMapping}的主机地址，另一端已取得网络映射地址，仍未连通`
+      : checkpoint === 'local_candidates' || checkpoint === 'remote_candidates'
         ? side + observations[checkpoint]
         : observations[checkpoint],
     details: details.join('\n'),

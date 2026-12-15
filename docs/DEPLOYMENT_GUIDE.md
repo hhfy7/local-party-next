@@ -217,7 +217,7 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"tran
 - 入房确认成功才发出 `room.created`、`room.joined` 或 `room.resumed`。未确认席位释放时 `room.left` 含 `confirmed=false` 和 `departure`，例如 `timeout`。
 - 请求的 `phase`、`result` 和 `durationMs` 对应历史中的阶段、结果和耗时。`upstream=false` 表示尚未发出平台请求。设备恢复首帧记录 `media.frame_recovered`，恢复同步播放记录 `media.resumed`，首次共同开播记录 `media.together`。
 - 分享失败用 `side`、`step` 和 `failure` 对照历史任务。比如 `receiver`、`preparing`、`quota` 表示接收端准备存储时空间不足。`phase` 表示服务端分配状态，`step` 表示具体传输步骤。两者可以不同。
-- `transfer.rejoined` 表示原页面在保护期内重新入房，服务端已恢复双方信令。它无法证明文件通道已恢复。查看 `transfer.ended` 或 `transfer.failed` 的 `iceRestarts`，0 表示没有转发重启请求对应的 offer，1 或 2 表示已尝试的重启轮次。候选计数跨轮累计。
+- `transfer.rejoined` 表示原页面在保护期内重新入房，服务端已恢复双方信令。它无法证明文件通道已恢复。查看 `transfer.ended` 或 `transfer.failed` 的 `iceRestarts`，0 表示没有转发重启请求对应的 offer，1 或 2 表示已尝试的重启轮次。候选计数跨轮累计。`transfer.failed` 的 `senderMappedRound` 和 `receiverMappedRound` 分别表示最后一次转发该端独立 srflx 候选时的轮次，0 为首轮。缺少字段表示未在独立候选消息中看到映射地址。只记录轮次，不保存地址。
 - 可从失败卡的「复制详情」取得 `transfer` 对应的分享日志编号。已分配槽位的 `transfer.failed` 另有 `offerForwarded`、`answerForwarded` 和 `senderCandidates`、`receiverCandidates`。后两项只数独立转发的非空候选消息，不统计描述里自带的候选。转发不保证对端收到或成功应用。浏览器提供的 `checkpoint` 只描述报告端当时在等什么，按[排查表](TESTING.md#单机检查与跨网排查)与卡片对照。常规日志级别即可检索，不记录地址、候选原文、文件字节数或卡片文本。
 - `admin.room_closed` 对每次关房只记录一次，含固定原因、影响人数、任务数和结果是否已落库的 `recorded`。若为假，稍后在管理页复核操作结果。写入意图后影响对象改变会记录 `admin.close_changed`。
 

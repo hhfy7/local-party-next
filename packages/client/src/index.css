@@ -1215,7 +1215,8 @@ button:not(:disabled) {
 .clear-chat svg {
   width: 16px;
 }
-.panel-tabs {
+.panel-tabs,
+.panel-expand {
   display: none;
 }
 .chat-panel {
@@ -1788,17 +1789,75 @@ button:not(:disabled) {
   }
 }
 
-/* Reserve the rest of a stacked room for the header, tools and conversation.
-   Side-by-side layouts already use the full available height. */
+/* In stacked rooms the composer and tabs need space in addition to the log. */
 @media (max-width: 1199px) and (orientation: portrait) {
   .stage-frame:has([data-portrait='true']):not(:has(.source-picker)) {
-    height: clamp(32cqh, 100cqh - 21rem, 60cqh);
+    height: clamp(min(22cqh, 135px), 100cqh - 25rem, 55cqh);
   }
-  /* Leave room for follow and recovery actions on short screens. */
-  .stage-frame:has(.youtube-stage[data-portrait='true']):not(
-      :has(.source-picker)
+  .room-body:has(.video-stage-active, .youtube-stage):not(
+      :has(.stage-frame .source-picker)
     ) {
-    height: clamp(56cqh, 100cqh - 21rem, 60cqh);
+    .panel-head {
+      gap: 0;
+      touch-action: pan-x pinch-zoom;
+    }
+    .panel-tabs {
+      gap: 10px;
+    }
+    .panel-head > h2 {
+      flex: 1;
+    }
+    .panel-expand {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      color: var(--accent);
+      border-radius: 12px;
+    }
+    .panel-expand svg {
+      background: var(--accent-soft);
+      border-radius: 99px;
+      width: 30px;
+      height: 24px;
+      padding: 2px;
+    }
+    .panel-expand[aria-expanded='false'] svg {
+      transform: rotate(180deg);
+    }
+    .chat-panel [role='log'] {
+      padding-block: 8px;
+      overscroll-behavior-y: contain;
+    }
+    &:has(.cinema-room-panel[data-expanded='true']) {
+      .stage-frame {
+        height: min(22cqh, 50vw, 210px);
+      }
+      .stage-frame:has(.youtube-stage) {
+        height: 252px;
+      }
+      .cinema-room-panel {
+        flex: 1;
+      }
+      .cinema-main:not(:has([data-page-fullscreen='true'], :fullscreen)) {
+        @container room (max-height: 590px) {
+          display: none;
+        }
+        /* The iframe cannot shrink below the space for its controls. */
+        @container room (max-height: 680px) {
+          &:has(.youtube-stage) {
+            display: none;
+          }
+        }
+      }
+    }
+  }
+  @container room (max-width: 359px) {
+    .room-body:has(.panel-expand) .panel-tabs {
+      gap: 6px;
+      font-size: 13px;
+    }
   }
 }
 

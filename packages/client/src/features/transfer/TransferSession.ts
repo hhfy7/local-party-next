@@ -137,7 +137,8 @@ export class TransferSession {
         this.update({ delay: snapshot.observation })
         if (started && this.view.phase === 'transferring') this.observeStep()
       }
-      if (this.view.phase === 'connecting') this.ice?.retryInitialCheck()
+      if (this.view.phase === 'connecting')
+        this.ice?.retryInitialCheck(performance.now() - this.lastProgressAt)
       // ICE gathering or a pending write can advance without an acknowledgement.
       this.stallTimer = setTimeout(check, 5_000)
     }
@@ -549,7 +550,9 @@ export class TransferSession {
     if (explainWait && snapshot) {
       const action =
         this.view.phase === 'connecting'
-          ? '可换网络重试，或各自打开同一文件。'
+          ? snapshot.missingMapping
+            ? `可先让${snapshot.missingMapping}换网络重试，或各自打开同一文件。`
+            : '可换网络重试，或各自打开同一文件。'
           : '请检查两端网络和接收设备的可用空间后重新分享。'
       reason = `${reason}。${snapshot.observation}。${action}`
     }

@@ -285,10 +285,13 @@ export const registerP2PHandlers = (
     )
       return
     const { signals, senderId } = session.transfer
-    if (address)
-      signals[
-        socket.id === senderId ? 'senderCandidates' : 'receiverCandidates'
-      ]++
+    if (address) {
+      const sender = socket.id === senderId
+      signals[sender ? 'senderCandidates' : 'receiverCandidates']++
+      // Retain only the round number. Never keep the candidate or its address.
+      if (/\styp srflx(?:\s|$)/.test(address))
+        signals[sender ? 'senderMappedRound' : 'receiverMappedRound'] = round
+    }
     io.to(session.peerId).emit('ice_candidate', id, {
       round,
       candidate: address,

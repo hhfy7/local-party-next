@@ -7,6 +7,7 @@ import type { TransferSocket } from './TransferSession'
 
 const DISCONNECT_GRACE = 3_000
 const RECHECK_AFTER = 12_000
+const INITIAL_GATHER_LIMIT = 25_000
 
 // Keep one offerer and one ordered channel. An ICE restart changes only the
 // network path, never the byte offset, receive sink or hash state.
@@ -106,7 +107,14 @@ export class IceNegotiation {
   }
 
   // A silent initial check may never produce 'failed' before our deadline.
-  retryInitialCheck() {
+  retryInitialCheck(elapsed: number) {
+    // A restart replaces the credentials and discards candidates in flight.
+    // Allow slow STUN to finish, leaving 12 + 8 s for the two retries.
+    if (
+      this.pc.iceGatheringState === 'gathering' &&
+      elapsed < INITIAL_GATHER_LIMIT
+    )
+      return
     if (
       this.offerer &&
       !this.connected &&

@@ -1,5 +1,6 @@
 import { activeShareFor, canPlay } from '@local-party/shared'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { SessionInfo } from './DiagnosticNotice'
@@ -19,6 +20,9 @@ export function RoomPanel({
   open: boolean
 }) {
   const [editing, setEditing] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   const user = useAppStore(s => s.currentUser)
   const count = useAppStore(s => s.users.length)
   const ready = useAppStore(
@@ -51,6 +55,53 @@ export function RoomPanel({
       className="cinema-room-panel"
       data-open={open}
       data-tab={tab}
+      data-expanded={expanded}
+      onTouchStart={event => {
+        swipe.current = null
+        const point = event.touches[0]
+        if (
+          !point ||
+          event.touches.length !== 1 ||
+          !expandButton.current?.offsetWidth
+        )
+          return
+        const target = event.target
+        if (!(target instanceof Element)) return
+        // The header always works. Inside the log only take an upward pull
+        // from the latest message, leaving normal history scrolling alone.
+        if (!target.closest('.panel-head')) {
+          const log = target.closest('[role="log"]')
+          if (
+            expanded ||
+            !log ||
+            log.scrollHeight - log.clientHeight - log.scrollTop > 2 ||
+            target.closest('button, summary, a, input, [data-source-picker]')
+          )
+            return
+        }
+        swipe.current = { x: point.clientX, y: point.clientY }
+      }}
+      onTouchEnd={event => {
+        const start = swipe.current
+        swipe.current = null
+        const point = event.changedTouches[0]
+        if (
+          !start ||
+          !point ||
+          event.touches.length ||
+          !expandButton.current?.offsetWidth
+        )
+          return
+        const dy = point.clientY - start.y
+        if (
+          Math.abs(dy) >= 36 &&
+          Math.abs(dy) > Math.abs(point.clientX - start.x)
+        )
+          setExpanded(dy < 0)
+      }}
+      onTouchCancel={() => {
+        swipe.current = null
+      }}
     >
       <div className="panel-head">
         <div className="tab-strip panel-tabs">
@@ -73,6 +124,16 @@ export function RoomPanel({
           )}
         </div>
         <h2 className="text-sm font-semibold">聊天</h2>
+        <button
+          ref={expandButton}
+          className="panel-expand"
+          aria-expanded={expanded}
+          aria-label={expanded ? '还原播放区' : '放大聊天区'}
+          title={expanded ? '下拉还原播放区' : '上拉放大聊天区'}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ControlIcon name="chevron" />
+        </button>
         <ClearChatButton />
       </div>
       <div className="panel-users">

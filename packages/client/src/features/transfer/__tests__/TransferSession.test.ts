@@ -244,7 +244,9 @@ describe('TransferSession', () => {
   it.each([
     ['host', '', 'checking', 'remote_candidates', '对端网络地址'],
     ['host', 'host', 'checking', 'host_only', '只看到双方的本机地址'],
-    ['srflx', 'host', 'checking', 'ice', '已交换网络地址'],
+    ['srflx', 'host', 'checking', 'ice', '只看到接收端的主机地址'],
+    ['host', 'srflx', 'checking', 'ice', '只看到发送端的主机地址'],
+    ['srflx', 'srflx', 'checking', 'ice', '已交换网络地址'],
     ['srflx', 'host', 'connected', 'channel', '文件通道还没打开'],
   ] as const)(
     '建连停滞 %s / %s / %s 时保留分类和错误码，丢弃地址与原文',
@@ -294,6 +296,64 @@ describe('TransferSession', () => {
       expect(peer.onicecandidateerror).toBeNull()
     },
   )
+  it('接收端观察到本机有映射但对端只有主机地址，建议发送端先换网络', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    const address = (type: string) =>
+      `a=candidate:1 1 udp 10 192.0.2.1 2000 typ ${type}\r\n`
+    await session.applyDescription({
+      type: 'offer',
+      round: 0,
+      sdp: address('host'),
+    })
+    peer.localDescription = {
+      type: 'answer',
+      sdp: address('host') + address('srflx'),
+    }
+    peer.iceGatheringState = 'gathering'
+    peer.onicecandidateerror?.({
+      errorCode: 701,
+      errorText: 'private',
+      url: 'private',
+    })
+    vi.advanceTimersByTime(45_000)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        checkpoint: 'ice',
+        reason: expect.stringContaining('可先让发送端换网络重试'),
+        details: expect.stringContaining('候选 本机 host+srflx / 对端 host'),
+      }),
+    )
+    expect(JSON.stringify(socket.emit.mock.lastCall)).not.toMatch(
+      /private|192\.0\.2/,
+    )
+    session.settle({ status: 'cancelled' })
+  })
+  it('首轮地址仍在收集时给慢响应留出时间，重启两次也不延长 45 秒上限', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('send')
+    session.queue()
+    await session.startSending()
+    const peer = Peer.last
+    peer.iceGatheringState = 'gathering'
+    await session.applyDescription({ type: 'answer', round: 0, sdp: 'v=0' })
+    await vi.advanceTimersByTimeAsync(24_999)
+    expect(session.view.delay).toBeDefined()
+    expect(peer.createOffer).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(peer.createOffer).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(peer.createOffer).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({ failure: 'timeout' }),
+    )
+    session.settle({ status: 'cancelled' })
+  })
   it('建立文件通道后撤回建连提示，未收到首片与尚未建连分开', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()

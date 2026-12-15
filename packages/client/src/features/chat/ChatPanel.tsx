@@ -93,10 +93,12 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
   )
   const memberId = useAppStore(s => s.currentUser?.clientId)
   const scroll = useRef<HTMLDivElement>(null)
+  const size = useRef({ width: 0, height: 0 })
   useLayoutEffect(() => {
     const el = scroll.current
     if (!el) return
     const move = () => {
+      size.current = { width: el.clientWidth, height: el.clientHeight }
       // The picker reveals its own controls. A new message or a resize must
       // not pull the catalogue out from under the host.
       if (el.querySelector('[data-source-picker]')) return
@@ -116,9 +118,16 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
       className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
       onScroll={event => {
         const el = event.currentTarget
-        if (el.clientHeight)
-          followRef.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 48
+        // Resizing can clamp scrollTop and fire scroll before ResizeObserver.
+        // Let the observer preserve the reader's position in that case.
+        if (
+          !el.clientHeight ||
+          el.clientHeight !== size.current.height ||
+          el.clientWidth !== size.current.width
+        )
+          return
+        followRef.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < 48
       }}
     >
       {messages.length === 0 && (

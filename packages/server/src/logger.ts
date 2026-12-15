@@ -75,6 +75,8 @@ const contextKeys = [
   'offerForwarded',
   'answerForwarded',
   'senderCandidates',
+  'senderMappedRound',
+  'receiverMappedRound',
   'iceRestarts',
   'receiverCandidates',
   'receiver',
