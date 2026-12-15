@@ -1361,6 +1361,30 @@ describe('B 站合集与分 P 连播', () => {
     expect(await owner.request('select_video', arg)).toEqual({ success: true })
     expect(room.media.source).not.toHaveProperty('series')
   })
+  it('停止连播校验当前播放序号，但无需等到片尾', async () => {
+    const { owner, identify, room } = setup()
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    owner.send('playback_command', {
+      ...ended(revision),
+      kind: 'play',
+      state: 'playing',
+    })
+    const stop = { revision, action: 'stop' }
+    for (const sequence of [undefined, '1', 0])
+      expect(
+        await owner.request('series_control', { ...stop, sequence }),
+      ).toMatchObject({ success: false })
+    expect(room.stream?.playlist).toBeDefined()
+    expect(
+      await owner.request('series_control', { ...stop, sequence: 1 }),
+    ).toEqual({ success: true })
+    expect(room.stream?.playlist).toBeUndefined()
+  })
   it('仅当前房主可在片尾推进一次；新序号与旧版本不能重复触发', async () => {
     const { owner, member, identify, room, fetch } = setup()
     const choice = await identify()

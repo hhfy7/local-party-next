@@ -74,7 +74,11 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
   if (!previous || command.revision !== room.media.revision) return null
   const { revision, kind, state, capturedAt, rate } = command
   const { sequence } = previous
-  if (kind === 'heartbeat' && command.afterSequence !== sequence) return null
+  if (
+    (kind === 'heartbeat' || command.afterSequence !== undefined) &&
+    command.afterSequence !== sequence
+  )
+    return null
   const host = room.users.find(user => user.id === room.hostId)
   if (host?.playbackStatus === 'failed' && state === 'playing') return null
   const duration = host?.videoDuration ?? Infinity

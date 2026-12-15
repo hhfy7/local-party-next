@@ -747,3 +747,28 @@ describe('聊天推荐', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+it('错误采样时间、序号、越权及旧版本播放请求不写快照、消息或广播', () => {
+  const { owner, member, room, notify } = setupRoom()
+  owner.publish_file({ requestId: 'current', file: film, revision: 0 })
+  const { revision, playback } = room.media
+  const play = {
+    revision,
+    kind: 'play',
+    state: 'playing',
+    timestamp: 4,
+    rate: 1,
+  } as const
+  notify.mockClear()
+  member.playback_command(play)
+  owner.playback_command({ ...play, revision: revision - 1 })
+  for (const capturedAt of [null, '42', -1, NaN, Infinity])
+    owner.playback_command({ ...play, capturedAt: capturedAt as number })
+  for (const afterSequence of [-1, 0.5, 1, '0'])
+    owner.playback_command({ ...play, afterSequence: afterSequence as number })
+  expect(room.media.playback).toBe(playback)
+  expect(room.messages).toEqual([])
+  expect(notify).not.toHaveBeenCalled()
+  owner.playback_command({ ...play, capturedAt: Date.now() - 2000.5 })
+  expect(room.media.playback).toMatchObject({ sequence: 1, timestamp: 4 })
+})

@@ -266,7 +266,9 @@ export function registerSourceHandlers(
       !room.stream ||
       source?.kind !== 'online' ||
       !source.series ||
-      revision !== data?.revision
+      revision !== data?.revision ||
+      !playback ||
+      playback.sequence !== data.sequence
     )
       return reply(stale)
     const { index, startRevision } = source.series
@@ -278,12 +280,7 @@ export function registerSourceHandlers(
       return reply({ success: true })
     }
     if (data.action !== 'advance' && data.action !== 'skip') return reply(stale)
-    if (
-      !playback ||
-      playback.state !== 'ended' ||
-      playback.sequence !== data.sequence
-    )
-      return reply(stale)
+    if (playback.state !== 'ended') return reply(stale)
     const failed = room.stream.failedIndex
     if (data.action === 'skip' && failed === undefined) return reply(stale)
     const next = (failed ?? index + 1) + (data.action === 'skip' ? 1 : 0)

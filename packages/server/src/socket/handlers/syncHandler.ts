@@ -41,6 +41,8 @@ function validCommand(command: PlaybackCommand) {
   return (
     !!command &&
     Number.isSafeInteger(command.revision) &&
+    (command.capturedAt === undefined ||
+      (Number.isFinite(command.capturedAt) && command.capturedAt >= 0)) &&
     Number.isFinite(command.timestamp) &&
     command.timestamp >= 0 &&
     Number.isFinite(command.rate) &&

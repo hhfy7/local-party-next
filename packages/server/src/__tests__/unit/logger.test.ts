@@ -224,13 +224,19 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     type: 'offer',
     sdp: 'private-sdp',
   })
-  guest.send('send_ice_candidate', id, { round: 0, candidate: 'private-ice' })
+  const ice = {
+    round: 0,
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    usernameFragment: null,
+  }
+  guest.send('send_ice_candidate', id, { ...ice, candidate: 'private-ice' })
   host.send('send_transfer_description', id, {
     round: 0,
     type: 'answer',
     sdp: 'private-sdp',
   })
-  host.send('send_ice_candidate', id, { round: 0, candidate: '' })
+  host.send('send_ice_candidate', id, { ...ice, candidate: '' })
   guest.send('end_transfer', id, {
     status: 'failed',
     step: 'connecting',

@@ -705,3 +705,64 @@ it('A3 只分享已发布目标，准备存储时已自行匹配的接收者不�
     expect.objectContaining({ success: false, code: 'invalid_media' }),
   )
 })
+
+it('错误 SDP 不占用协商轮次，重复应答和未应答轮次的重启请求不转发', () => {
+  const { host, guest, sent } = negotiated()
+  const id = 't-guest'
+  const offer = { round: 1, type: 'offer', sdp: 'new' } as const
+  const answer = { round: 1, type: 'answer', sdp: 'reply' } as const
+  for (const sdp of [undefined, null, 1, '', '  '])
+    host('send_transfer_description', id, { ...offer, sdp: sdp as string })
+  expect(sent).not.toHaveBeenCalled()
+  const extra = { ...offer, private: 'secret' }
+  host('send_transfer_description', id, extra)
+  guest('request_ice_restart', id, 1)
+  guest('send_transfer_description', id, { ...answer, sdp: '' })
+  guest('send_transfer_description', id, answer)
+  guest('send_transfer_description', id, answer)
+  guest('request_ice_restart', id, 1)
+  expect(sent.mock.calls).toEqual([
+    ['guest', 'transfer_description', id, offer],
+    ['host', 'transfer_description', id, answer],
+    ['host', 'ice_restart_requested', id, 1],
+  ])
+})
+
+it('ICE 字段错误、越权和轮次不符不计数也不转发，保留空串结束标记', () => {
+  const { host, guest, sent, peer } = negotiated()
+  const id = 't-guest'
+  const ice = {
+    round: 0,
+    candidate: 'candidate',
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    usernameFragment: null,
+  }
+  for (const invalid of [
+    { candidate: null },
+    { candidate: 1 },
+    { sdpMid: 2 },
+    { usernameFragment: {} },
+    { sdpMLineIndex: -1 },
+    { sdpMLineIndex: 1.5 },
+    { sdpMLineIndex: 65536 },
+    { sdpMid: null, sdpMLineIndex: null },
+    { round: 1 },
+  ])
+    guest('send_ice_candidate', id, { ...ice, ...invalid } as typeof ice)
+  peer('other')('send_ice_candidate', id, ice)
+  host('send_transfer_description', id, { type: 'offer', sdp: 'new', round: 1 })
+  guest('send_ice_candidate', id, ice)
+  expect(activeTransfers.get(id)?.signals?.receiverCandidates).toBe(0)
+  expect(sent).toHaveBeenCalledOnce()
+  const end = {
+    ...ice,
+    round: 1,
+    candidate: '',
+    sdpMid: null,
+    sdpMLineIndex: null,
+  }
+  const extra = { ...end, private: 'secret' }
+  guest('send_ice_candidate', id, extra)
+  expect(sent).toHaveBeenLastCalledWith('host', 'ice_candidate', id, end)
+})

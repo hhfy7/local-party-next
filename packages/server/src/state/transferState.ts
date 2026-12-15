@@ -35,7 +35,7 @@ interface Transfer {
   signals?: {
     iceRestarts: number
     offerForwarded: boolean
-    answerForwarded: boolean
+    answeredRound?: number
     senderCandidates: number
     receiverCandidates: number
   }
@@ -129,7 +129,6 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     session.signals = {
       iceRestarts: 0,
       offerForwarded: false,
-      answerForwarded: false,
       senderCandidates: 0,
       receiverCandidates: 0,
     }
@@ -179,6 +178,7 @@ function finishTask(
     iceRestarts: transfer.signals?.iceRestarts,
     ...(result.status === 'failed' && {
       ...transfer.signals,
+      answerForwarded: transfer.signals?.answeredRound !== undefined,
       checkpoint: result.checkpoint,
     }),
     durationMs: task && Math.max(0, task.updated - task.started),
@@ -206,7 +206,7 @@ export function finishTransfer(
       details: [
         result.details,
         signals &&
-          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answerForwarded ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重启 ${signals.iceRestarts} 次`,
+          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answeredRound !== undefined ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重启 ${signals.iceRestarts} 次`,
         `分享日志编号 ${logRef(transfer)}`,
       ]
         .filter(Boolean)
@@ -256,7 +256,7 @@ export function endTransferOnLeave(
       continue
     // Only a negotiated peer can survive a transport break. A single grace
     // period also bounds the slot when both sockets disappear together.
-    if (reconnect && transfer.signals?.answerForwarded) {
+    if (reconnect && transfer.signals?.answeredRound !== undefined) {
       transfer.waiting ??= {
         timer: setTimeout(
           () => lostPeer(io, transfer, !!transfer.waiting?.senderId),

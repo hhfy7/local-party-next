@@ -206,7 +206,8 @@ export const registerP2PHandlers = (
       session.transfer.phase !== 'active' ||
       session.transfer.waiting ||
       socket.id !== session.transfer.receiverId ||
-      !session.transfer.signals?.answerForwarded ||
+      !session.transfer.signals ||
+      session.transfer.signals.answeredRound !== round ||
       round !== session.transfer.signals.iceRestarts ||
       round >= MAX_ICE_RESTARTS
     )
@@ -219,7 +220,12 @@ export const registerP2PHandlers = (
     if (session?.transfer.phase !== 'active' || session.transfer.waiting) return
     const expected =
       socket.id === session.transfer.senderId ? 'offer' : 'answer'
-    if (description?.type !== expected) return
+    if (
+      description?.type !== expected ||
+      typeof description.sdp !== 'string' ||
+      !description.sdp.trim()
+    )
+      return
     const signals = session.transfer.signals
     const { round } = description
     if (
@@ -235,10 +241,19 @@ export const registerP2PHandlers = (
       signals.iceRestarts = round
       signals.offerForwarded = true
     } else {
-      if (!signals.offerForwarded || round !== signals.iceRestarts) return
-      signals.answerForwarded = true
+      if (
+        !signals.offerForwarded ||
+        round !== signals.iceRestarts ||
+        signals.answeredRound === round
+      )
+        return
+      signals.answeredRound = round
     }
-    io.to(session.peerId).emit('transfer_description', id, description)
+    io.to(session.peerId).emit('transfer_description', id, {
+      round,
+      type: expected,
+      sdp: description.sdp,
+    })
   })
 
   socket.on('send_ice_candidate', (id, candidate) => {
@@ -246,17 +261,41 @@ export const registerP2PHandlers = (
     if (
       session?.transfer.phase !== 'active' ||
       session.transfer.waiting ||
-      !Number.isInteger(candidate?.round) ||
-      candidate.round < (session.transfer.signals?.iceRestarts ?? 0) ||
-      candidate.round > MAX_ICE_RESTARTS
+      !session.transfer.signals ||
+      candidate?.round !== session.transfer.signals.iceRestarts
+    )
+      return
+    const {
+      round,
+      candidate: address,
+      sdpMid,
+      sdpMLineIndex,
+      usernameFragment,
+    } = candidate
+    if (
+      typeof address !== 'string' ||
+      (sdpMid !== null && typeof sdpMid !== 'string') ||
+      (usernameFragment !== null && typeof usernameFragment !== 'string') ||
+      (sdpMLineIndex !== null &&
+        (!Number.isInteger(sdpMLineIndex) ||
+          sdpMLineIndex < 0 ||
+          sdpMLineIndex > 65535)) ||
+      (address !== '' &&
+        (!address.trim() || (sdpMid === null && sdpMLineIndex === null)))
     )
       return
     const { signals, senderId } = session.transfer
-    if (signals && candidate?.candidate)
+    if (address)
       signals[
         socket.id === senderId ? 'senderCandidates' : 'receiverCandidates'
       ]++
-    io.to(session.peerId).emit('ice_candidate', id, candidate)
+    io.to(session.peerId).emit('ice_candidate', id, {
+      round,
+      candidate: address,
+      sdpMid,
+      sdpMLineIndex,
+      usernameFragment,
+    })
   })
 
   const finish = (id: string, result: TransferResult) => {
