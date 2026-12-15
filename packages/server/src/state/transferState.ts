@@ -1,3 +1,4 @@
+import { formatIceStatus } from './iceStatus'
 import { screening } from '../sessions/screening'
 import {
   MAX_PARALLEL_TRANSFERS,
@@ -6,6 +7,7 @@ import {
   type ClientToServerEvents,
   type ServerToClientEvents,
   type TransferResult,
+  type IceStatus,
   type User,
   type ShareMessage,
 } from '@local-party/shared'
@@ -32,6 +34,8 @@ interface Transfer {
     senderId?: Rejoining
     receiverId?: Rejoining
   }
+  senderIce?: IceStatus
+  receiverIce?: IceStatus
   signals?: {
     iceRestarts: number
     offerForwarded: boolean
@@ -208,9 +212,41 @@ export function finishTransfer(
   if (activeTransfers.get(transfer.id) !== transfer) return
   if (result.status === 'failed') {
     const signals = transfer.signals
+    const { senderIce, receiverIce } = transfer
+    const reported =
+      (senderIce || receiverIce) &&
+      (result.step === 'connecting' ||
+        result.failure === 'connection' ||
+        result.checkpoint === 'ice' ||
+        result.checkpoint === 'interrupted')
+    const noResponse =
+      result.checkpoint === 'ice' &&
+      [senderIce, receiverIce].every(
+        status =>
+          status &&
+          status.round === signals?.iceRestarts &&
+          status.ice !== 'connected' &&
+          status.ice !== 'completed' &&
+          status.checks &&
+          status.checks.tested > 0 &&
+          !status.checks.responded &&
+          !status.checks.succeeded,
+      )
     result = {
       ...result,
+      ...(noResponse && {
+        reason:
+          '最近一次检查时，双方都发出了直连探测，但都没收到回应。' +
+          result.reason,
+      }),
       details: [
+        reported && formatIceStatus('发送端', senderIce) + '\n',
+        reported && formatIceStatus('接收端', receiverIce) + '\n',
+        reported &&
+          [senderIce, receiverIce].some(status =>
+            status?.errors.some(error => error.code === 701),
+          ) &&
+          '701 表示浏览器未能联系对应的 STUN 服务，其他服务仍可能成功。',
         result.details,
         signals &&
           `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answeredRound !== undefined ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重启 ${signals.iceRestarts} 次`,

@@ -471,6 +471,7 @@ export interface ClientToServerEvents {
     description: TransferDescription,
   ) => void
   send_ice_candidate: (id: string, candidate: TransferIceCandidate) => void
+  report_ice_status: (id: string, status: IceStatus) => void
   end_transfer: (id: string, result: TransferResult) => void
 }
 
@@ -486,6 +487,30 @@ export interface TransferIceCandidate {
   sdpMid: string | null
   sdpMLineIndex: number | null
   usernameFragment: string | null
+}
+
+// The order is the wire identifier. Only configured endpoints can be named.
+export const STUN_SERVERS = [
+  'stun:stun.miwifi.com:3478',
+  'stun:stun.qq.com:3478',
+  'stun:stun1.l.google.com:19302',
+  'stun:stun2.l.google.com:19302',
+] as const
+export const iceStates = [
+  'new',
+  'checking',
+  'connected',
+  'completed',
+  'disconnected',
+  'failed',
+  'closed',
+] as const
+export interface IceStatus {
+  round: number
+  ice: (typeof iceStates)[number]
+  rejected: number
+  errors: { server: number; code: number }[]
+  checks?: { tested: number; responded: number; succeeded: number }
 }
 
 export const TRANSFER_OFFER_TIMEOUT = 120_000

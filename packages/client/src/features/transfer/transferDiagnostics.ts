@@ -1,4 +1,4 @@
-import type { TransferCheckpoint } from '@local-party/shared'
+import type { IceStatus, TransferCheckpoint } from '@local-party/shared'
 import type { TransferView } from './TransferSession'
 import type { FileSender } from './FileSender'
 import type { FileReceiver } from './FileReceiver'
@@ -37,7 +37,7 @@ export function inspectTransfer(
   channel: RTCDataChannel | undefined,
   sender: FileSender | undefined,
   receiver: FileReceiver | undefined,
-  stunErrors: Set<number>,
+  stunErrors: IceStatus['errors'],
 ) {
   const local = candidates(pc.localDescription)
   const remote = candidates(pc.remoteDescription)
@@ -91,7 +91,10 @@ export function inspectTransfer(
     `候选 本机 ${local.join('+') || '无'} / 对端 ${remote.join('+') || '无'}`,
     `收集 ${pc.iceGatheringState ?? '未知'} · ICE ${ice ?? '未知'} · 连接 ${pc.connectionState} · 通道 ${channel?.readyState ?? '未创建'}`,
   ]
-  if (stunErrors.size) details.push('STUN 错误码 ' + [...stunErrors].join('/'))
+  if (stunErrors.length)
+    details.push(
+      'STUN 错误码 ' + [...new Set(stunErrors.map(e => e.code))].join('/'),
+    )
   if (view.phase !== 'connecting')
     details.push(
       view.direction === 'send'
@@ -108,4 +111,22 @@ export function inspectTransfer(
         : observations[checkpoint],
     details: details.join('\n'),
   }
+}
+
+// Count paths, not packets. A missing counter does not mean zero responses.
+export function summarizeChecks(stats: RTCStatsReport): IceStatus['checks'] {
+  let tested = 0
+  let responded = 0
+  let succeeded = 0
+  for (const stat of stats.values()) {
+    if (stat.type !== 'candidate-pair') continue
+    if (stat.state === 'succeeded') succeeded++
+    if (stat.requestsSent == null || stat.responsesReceived == null)
+      return undefined
+    if (stat.requestsSent > 0) {
+      tested++
+      if (stat.responsesReceived > 0) responded++
+    }
+  }
+  return { tested, responded, succeeded }
 }

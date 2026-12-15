@@ -443,26 +443,105 @@ describe('TransferSession', () => {
     expect(end).toHaveBeenCalledOnce()
     expect(peer.close).toHaveBeenCalledOnce()
   })
-  it('SDP 就绪后应用 ICE 失败，只报告一次，不再转发后续地址', async () => {
+  it('浏览器拒绝一条早到的候选后继续协商并采用其他候选', async () => {
+    const { session, socket, peer } = await startReceiver()
+    peer.addIceCandidate.mockRejectedValueOnce(new Error('private'))
+    await session.addCandidate(candidate)
+    await session.addCandidate({ ...candidate, candidate: 'valid' })
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
+    expect(peer.addIceCandidate).toHaveBeenCalledTimes(2)
+    expect(peer.addIceCandidate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ candidate: 'valid' }),
+    )
+    expect(peer.createAnswer).toHaveBeenCalledOnce()
+    peer.ondatachannel?.({ channel: peer.channel })
+    expect(session.view.phase).toBe('transferring')
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.anything(),
+    )
+    session.settle({ status: 'cancelled' })
+  })
+  it('按 STUN 服务去重错误，统计检查过的路径，不发送地址与浏览器错误原文', async () => {
+    vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()
     await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
     socket.emit.mockClear()
-    peer.addIceCandidate.mockRejectedValueOnce(new Error('ICE rejected'))
+    peer.addIceCandidate.mockRejectedValueOnce(new Error('private'))
     await session.addCandidate(candidate)
-    await session.addCandidate(candidate)
-    peer.onicecandidate?.({ candidate })
-    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ candidate: candidate.candidate }),
+    Object.assign(peer, {
+      getStats: async () =>
+        new Map([
+          [
+            1,
+            {
+              type: 'candidate-pair',
+              requestsSent: 6,
+              responsesReceived: 0,
+              state: 'failed',
+            },
+          ],
+          [
+            2,
+            {
+              type: 'candidate-pair',
+              requestsSent: 1,
+              responsesReceived: 1,
+              state: 'succeeded',
+            },
+          ],
+          [3, { type: 'local-candidate', address: '192.0.2.9' }],
+        ]),
+    })
+    for (const url of [
+      'stun:stun.qq.com:3478',
+      'stun:stun.qq.com:3478',
+      'stun:private',
+    ])
+      peer.onicecandidateerror?.({ errorCode: 701, errorText: 'private', url })
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(socket.emit).toHaveBeenLastCalledWith('report_ice_status', 't1', {
+      round: 0,
+      ice: 'checking',
+      rejected: 1,
+      errors: [
+        { server: 1, code: 701 },
+        { server: -1, code: 701 },
+      ],
+      checks: { tested: 2, responded: 1, succeeded: 1 },
+    })
+    expect(JSON.stringify(socket.emit.mock.calls)).not.toMatch(
+      /private|192\.0\.2|stun:/,
     )
+    session.settle({ status: 'cancelled' })
+  })
+  it('统计迟到不覆盖下一轮，也不把缺少字段算作零回应', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
+    let resolve!: (value: Map<number, unknown>) => void
+    const late = new Promise<Map<number, unknown>>(done => {
+      resolve = done
+    })
+    Object.assign(peer, {
+      getStats: vi
+        .fn()
+        .mockReturnValueOnce(late)
+        .mockResolvedValue(new Map([[1, { type: 'candidate-pair' }]])),
+    })
+    vi.advanceTimersByTime(15000)
+    await session.applyDescription({ round: 1, type: 'offer', sdp: 'restart' })
+    socket.emit.mockClear()
+    resolve(new Map())
+    await vi.advanceTimersByTimeAsync(5000)
     expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
-      'end_transfer',
+      'report_ice_status',
       't1',
-      expect.objectContaining({
-        status: 'failed',
-        reason: expect.stringContaining('网络地址'),
-      }),
+      { round: 1, ice: 'checking', rejected: 0, errors: [] },
     )
-    session.settle({ status: 'failed', reason: '地址无效' })
+    session.settle({ status: 'cancelled' })
   })
   it('等待远端 SDP 时取消，迟到的成功结果不能应用 ICE 或发出 answer', async () => {
     const { session, socket, peer } = await startReceiver()
@@ -561,11 +640,16 @@ describe('TransferSession', () => {
     socket.emit.mockClear()
     vi.advanceTimersByTime(44_999)
     expect(session.view.phase).toBe('connecting')
-    expect(socket.emit).not.toHaveBeenCalled()
+    expect(
+      socket.emit.mock.calls.every(([name]) => name === 'report_ice_status'),
+    ).toBe(true)
 
     vi.advanceTimersByTime(1)
     expect(session.view.phase).toBe('settling')
-    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+    expect(
+      socket.emit.mock.calls.filter(([name]) => name === 'end_transfer'),
+    ).toHaveLength(1)
+    expect(socket.emit).toHaveBeenLastCalledWith(
       'end_transfer',
       't1',
       expect.objectContaining({

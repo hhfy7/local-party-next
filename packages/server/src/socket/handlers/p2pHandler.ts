@@ -15,6 +15,7 @@ import type {
   ServerToClientEvents,
   TransferResult,
 } from '@local-party/shared'
+import { readIceStatus } from '../../state/iceStatus'
 import { roomStore } from '../../state/roomStore'
 import {
   activeTransfers,
@@ -299,6 +300,16 @@ export const registerP2PHandlers = (
       sdpMLineIndex,
       usernameFragment,
     })
+  })
+
+  socket.on('report_ice_status', (id, value) => {
+    const transfer = currentSession(id)?.transfer
+    if (transfer?.phase !== 'active' || transfer.waiting || !transfer.signals)
+      return
+    const status = readIceStatus(value, transfer.signals.iceRestarts)
+    if (status)
+      transfer[socket.id === transfer.senderId ? 'senderIce' : 'receiverIce'] =
+        status
   })
 
   const finish = (id: string, result: TransferResult) => {

@@ -13,6 +13,7 @@ const INITIAL_GATHER_LIMIT = 25_000
 // network path, never the byte offset, receive sink or hash state.
 export class IceNegotiation {
   private round = 0
+  private rejected = 0
   private localRound = -1
   private remoteRound = -1
   private applying = -1
@@ -55,6 +56,18 @@ export class IceNegotiation {
         usernameFragment,
       })
     }
+  }
+
+  get currentRound() {
+    return this.round
+  }
+
+  get rejectedCandidates() {
+    return this.rejected
+  }
+
+  get descriptionsReady() {
+    return this.localRound === this.round && this.remoteRound === this.round
   }
 
   private matches(
@@ -219,8 +232,9 @@ export class IceNegotiation {
     try {
       await this.pc.addIceCandidate(candidate)
     } catch {
-      if (this.available && round === this.round)
-        this.onFailure('无法应用对端的网络地址，请重新分享')
+      // A bad candidate does not invalidate the SDP or the other paths.
+      if (this.available && round === this.round && candidate.candidate)
+        this.rejected = Math.min(this.rejected + 1, 999)
     }
   }
 

@@ -1,6 +1,11 @@
 import { report } from '@/features/room/diagnostics'
 import type { Socket } from 'socket.io-client'
-import { TRANSFER_OFFER_TIMEOUT, TRANSFER_REJOIN_MS } from '@local-party/shared'
+import {
+  STUN_SERVERS,
+  TRANSFER_OFFER_TIMEOUT,
+  TRANSFER_REJOIN_MS,
+  type IceStatus,
+} from '@local-party/shared'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
@@ -15,7 +20,7 @@ import { createRandomId } from '@/utils/randomId'
 import { RTC_CONFIG } from '@/features/transfer/rtcConfig'
 import { FileSender } from '@/features/transfer/FileSender'
 import { IceNegotiation } from './IceNegotiation'
-import { inspectTransfer } from './transferDiagnostics'
+import { inspectTransfer, summarizeChecks } from './transferDiagnostics'
 import {
   FileReceiver,
   ReceiveError,
@@ -77,7 +82,46 @@ export class TransferSession {
   private stallTimer: ReturnType<typeof setTimeout> | undefined
   private lastProgressAt = 0
   private lastWritten = 0
-  private stunErrors = new Set<number>()
+  private stunErrors: IceStatus['errors'] = []
+  private lastChecks: Pick<IceStatus, 'round' | 'checks'> | undefined
+
+  private reportIce() {
+    const { ice, pc, socket } = this
+    if (
+      !ice ||
+      !pc ||
+      this.stopped ||
+      this.roomTimer ||
+      !socket.connected ||
+      this.disconnected
+    )
+      return
+    const round = ice.currentRound
+    const checks = this.lastChecks?.round === round && this.lastChecks.checks
+    socket.emit('report_ice_status', this.view.id, {
+      round,
+      ice: pc.iceConnectionState,
+      rejected: ice.rejectedCandidates,
+      errors: [...this.stunErrors],
+      ...(checks && { checks }),
+    })
+  }
+
+  private async sampleIce() {
+    const { pc, ice } = this
+    if (!pc || !ice || this.roomTimer) return
+    if (!ice.descriptionsReady) return this.reportIce()
+    const round = ice.currentRound
+    try {
+      const checks = summarizeChecks(await pc.getStats())
+      if (round !== ice.currentRound || this.stopped || this.pc !== pc) return
+      if (checks) this.lastChecks = { round, checks }
+    } catch {
+      // Some browsers do not provide WebRTC stats. Keep the ICE observations.
+    }
+    if (round === ice.currentRound && this.view.phase === 'connecting')
+      this.reportIce()
+  }
 
   private observeStep() {
     const { phase, id, revision } = this.view
@@ -137,8 +181,10 @@ export class TransferSession {
         this.update({ delay: snapshot.observation })
         if (started && this.view.phase === 'transferring') this.observeStep()
       }
-      if (this.view.phase === 'connecting')
+      if (this.view.phase === 'connecting') {
         this.ice?.retryInitialCheck(performance.now() - this.lastProgressAt)
+        void this.sampleIce()
+      }
       // ICE gathering or a pending write can advance without an acknowledgement.
       this.stallTimer = setTimeout(check, 5_000)
     }
@@ -288,13 +334,17 @@ export class TransferSession {
     const pc = new RTCPeerConnection(RTC_CONFIG)
     this.pc = pc
     this.watchDelay()
-    pc.onicecandidateerror = ({ errorCode }) => {
+    pc.onicecandidateerror = ({ errorCode: code, url }) => {
+      if (this.stopped || !Number.isInteger(code) || code < 300 || code > 799)
+        return
+      const server = STUN_SERVERS.findIndex(entry => entry === url)
       if (
-        !this.stopped &&
-        this.stunErrors.size < 4 &&
-        Number.isInteger(errorCode)
+        this.stunErrors.length >= 8 ||
+        this.stunErrors.some(e => e.server === server && e.code === code)
       )
-        this.stunErrors.add(errorCode)
+        return
+      this.stunErrors.push({ server, code })
+      this.reportIce()
     }
     this.ice = new IceNegotiation(
       pc,
@@ -547,6 +597,13 @@ export class TransferSession {
       `首片 ${first === undefined ? '未观察到' : first + ' B'} · 通道上限 ${limit ? limit + ' B' : '未知'}`,
     ]
     if (snapshot) diagnostic.push(snapshot.details)
+    if (
+      this.view.phase === 'connecting' &&
+      (this.view.delay ||
+        this.stunErrors.length ||
+        this.ice?.rejectedCandidates)
+    )
+      this.reportIce()
     if (explainWait && snapshot) {
       const action =
         this.view.phase === 'connecting'

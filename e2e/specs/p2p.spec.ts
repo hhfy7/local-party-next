@@ -38,6 +38,63 @@ async function withRoom(
   }
 }
 
+test('P2P 浏览器拒绝错误候选后，后续有效地址仍能完成直传', async ({
+  browser,
+}) => {
+  const host = new RoomHelper(await browser.newPage())
+  const guest = new RoomHelper(await browser.newPage())
+  try {
+    // Inject a malformed candidate ahead of the real one on the same socket.
+    let injected = false
+    await guest.page.routeWebSocket(/socket\.io/, client => {
+      const server = client.connectToServer()
+      server.onMessage(data => {
+        if (
+          !injected &&
+          typeof data === 'string' &&
+          data.includes('"ice_candidate"')
+        ) {
+          const invalid = data.replace(
+            /"candidate":"candidate:[^"]+"/,
+            '"candidate":"invalid"',
+          )
+          if (invalid !== data) {
+            injected = true
+            client.send(invalid)
+          }
+        }
+        client.send(data)
+      })
+    })
+    const { url } = await host.createRoom('房主用户')
+    await host.injectVideoFile(videoPath)
+    await guest.joinRoom(url, '成员', true)
+    await guest.page.evaluate(() => {
+      const add = RTCPeerConnection.prototype.addIceCandidate
+      RTCPeerConnection.prototype.addIceCandidate = async function (candidate) {
+        try {
+          await Reflect.apply(add, this, [candidate])
+        } catch (error) {
+          if (candidate?.candidate === 'invalid')
+            document.body.dataset.rejected = 'yes'
+          throw error
+        }
+      }
+    })
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    await expect(guest.page.locator('body')).toHaveAttribute(
+      'data-rejected',
+      'yes',
+    )
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+      timeout: 15000,
+    })
+  } finally {
+    await Promise.all([host.page.close(), guest.page.close()])
+  }
+})
+
 test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成', async ({ browser }) => {
   test.setTimeout(80_000)
   const host = new RoomHelper(await browser.newPage())
@@ -231,6 +288,8 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
         '服务端转发 offer 是 / answer 是 · ICE 发送端 0 / 接收端 0',
       )
       await expect(card).toContainText('重启 2 次')
+      await expect(card).toContainText(/发送端 · 第 2 次重启 · ICE/)
+      await expect(card).toContainText(/接收端 · 第 2 次重启 · ICE/)
       await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
     }
     await expect(guest.page.locator('video')).toHaveCount(0)

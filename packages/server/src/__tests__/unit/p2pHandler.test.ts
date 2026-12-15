@@ -185,6 +185,60 @@ it('只转发接收方当前轮的重启请求，忽略过期、超额与非整�
   expect(sent).not.toHaveBeenCalled()
 })
 
+it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错轮次和多余字段', () => {
+  const { host, guest, peer, sent, room } = negotiated()
+  const status = {
+    round: 0,
+    ice: 'checking' as const,
+    rejected: 1,
+    errors: [{ server: 1, code: 701, url: 'private' }],
+    checks: { tested: 2, responded: 0, succeeded: 0, ip: 'private' },
+  }
+  host('report_ice_status', 't-guest', status)
+  guest('report_ice_status', 't-guest', { ...status, errors: [], rejected: 0 })
+  peer('other')('report_ice_status', 't-guest', status)
+  guest('report_ice_status', 't-guest', { ...status, round: 1 })
+  guest('report_ice_status', 't-guest', {
+    ...status,
+    errors: [{ server: 99, code: 701 }],
+  })
+  guest('report_ice_status', 't-guest', {
+    ...status,
+    checks: { tested: 1, responded: 2, succeeded: 0 },
+  })
+  expect(sent).not.toHaveBeenCalled()
+  expect(JSON.stringify(activeTransfers.get('t-guest'))).not.toContain(
+    'private',
+  )
+  guest('end_transfer', 't-guest', {
+    status: 'failed',
+    reason: '直连超时',
+    checkpoint: 'ice',
+  })
+  const card = JSON.stringify(room.messages)
+  expect(card).toContain('双方都发出了直连探测')
+  expect(card).toMatch(/发送端 · 首轮 .*拒绝 1 个候选地址.*stun.qq.com 701/)
+  expect(card).toMatch(/接收端 · 首轮 .*未报告 STUN 错误/)
+  expect(card).not.toContain('private')
+})
+it('没有另一端的报告时不推断另一端的网络或应答情况', () => {
+  const { host, room } = negotiated()
+  host('report_ice_status', 't-guest', {
+    round: 0,
+    ice: 'failed',
+    rejected: 0,
+    errors: [],
+    checks: { tested: 2, responded: 0, succeeded: 0 },
+  })
+  host('end_transfer', 't-guest', {
+    status: 'failed',
+    reason: '超时',
+    checkpoint: 'ice',
+  })
+  expect(JSON.stringify(room.messages)).toContain('接收端 · 未收到诊断')
+  expect(JSON.stringify(room.messages)).not.toContain('双方都发出了直连探测')
+})
+
 it('保留各端最后一次独立映射候选的轮次，不泄露原文或把主机地址计为映射', () => {
   const { host, guest, room } = negotiated()
   const base = { sdpMid: '0', sdpMLineIndex: 0, usernameFragment: null }
