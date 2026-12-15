@@ -257,7 +257,7 @@ it('清聊仅由房主确认发出，等待房间广播才清空历史并保留�
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(socket.emit).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '清空聊天记录' }))
-  fireEvent.click(screen.getByRole('button', { name: '清空' }))
+  fireEvent.click(screen.getByRole('button', { name: '确定' }))
   expect(socket.emit).toHaveBeenCalledWith('clear_chat_history')
   expect(screen.getByText('上一条')).toBeVisible()
   act(() => useAppStore.setState({ messages: [] }))

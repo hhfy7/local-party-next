@@ -2,12 +2,14 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 export function Dialog({
   title,
+  description,
   children,
   onCancel,
   sheet = false,
   anchored = false,
 }: {
   title: string
+  description?: ReactNode
   children: ReactNode
   onCancel: () => void
   sheet?: boolean
@@ -28,6 +30,7 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-labelledby={id}
+      aria-describedby={description ? `${id}-description` : undefined}
       onCancel={event => {
         event.preventDefault()
         onCancel()
@@ -43,6 +46,14 @@ export function Dialog({
       <h2 id={id} className="mb-3 text-lg font-semibold">
         {title}
       </h2>
+      {description && (
+        <p
+          id={`${id}-description`}
+          className="text-muted text-sm leading-relaxed"
+        >
+          {description}
+        </p>
+      )}
       {children}
     </dialog>
   )

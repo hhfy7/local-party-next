@@ -316,6 +316,14 @@
 .cinema-button--primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
+.cinema-button--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: transparent;
+}
+.cinema-button--danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
 .cinema-button--secondary:hover:not(:disabled),
 .cinema-button--quiet:hover:not(:disabled) {
   background: var(--raised);
@@ -1200,6 +1208,8 @@ button:not(:disabled) {
   border-top: 1px solid var(--line);
 }
 .clear-chat {
+  min-width: 44px;
+  min-height: 44px;
   color: var(--muted);
 }
 .clear-chat svg {
@@ -1496,7 +1506,7 @@ button:not(:disabled) {
     grid-row: auto;
     border: none;
   }
-  .panel-head h2,
+  .panel-head > h2,
   [data-tab='users'] .chat-panel,
   [data-tab='users'] .clear-chat,
   [data-tab='chat'] .panel-users {

@@ -53,7 +53,7 @@ export async function verifyDelayedOffer(browser, base) {
     await host.getByRole('button', { name: '清空聊天记录' }).click()
     await host
       .getByRole('dialog')
-      .getByRole('button', { name: '清空', exact: true })
+      .getByRole('button', { name: '确定', exact: true })
       .click()
     await expect.poll(() => events).toContain('chat_cleared')
     events.push('release RoomPage')

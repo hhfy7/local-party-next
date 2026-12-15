@@ -3,6 +3,35 @@ import { RoomHelper } from '../fixtures/room-helper'
 
 test.use({ ...devices['Pixel 5'] })
 
+test('手机清聊确认标题可见，取消保留消息，确定后保留草稿', async ({ page }) => {
+  await new RoomHelper(page).createRoom('房主')
+  const draft = page.getByRole('textbox', { name: '聊天消息' })
+  await draft.fill('已经发送')
+  await page.getByRole('button', { name: '发送消息' }).tap()
+  const message = page.getByRole('log').getByText('已经发送')
+  await expect(message).toBeVisible()
+  await draft.fill('尚未发送')
+
+  const clear = page.getByRole('button', { name: '清空聊天记录' })
+  await clear.tap()
+  const dialog = page.getByRole('dialog', { name: '清空聊天记录？' })
+  // 手机隐藏面板的「聊天」标题时，不能连带隐藏对话框里的标题。
+  await expect(
+    dialog.getByRole('heading', { name: '清空聊天记录？' }),
+  ).toBeInViewport()
+  await expect(dialog).toHaveAccessibleDescription(/所有成员.*无法恢复/)
+  await dialog.getByRole('button', { name: '取消' }).tap()
+  await expect(dialog).toBeHidden()
+  await expect(message).toBeVisible()
+  await expect(draft).toHaveValue('尚未发送')
+
+  await clear.tap()
+  await dialog.getByRole('button', { name: '确定' }).tap()
+  await expect(dialog).toBeHidden()
+  await expect(message).toHaveCount(0)
+  await expect(draft).toHaveValue('尚未发送')
+})
+
 test('手机在聊天与成员之间切换，草稿保留且可修改昵称', async ({
   page,
 }, testInfo) => {

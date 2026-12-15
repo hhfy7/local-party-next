@@ -467,10 +467,9 @@ test.describe('P2P 房主向成员分享视频', () => {
       )
       await host.shareVideo()
       await host.page.getByRole('button', { name: '清空聊天记录' }).click()
-      await host.page
-        .getByRole('dialog')
-        .getByRole('button', { name: '清空', exact: true })
-        .click()
+      const dialog = host.page.getByRole('dialog', { name: '清空聊天记录？' })
+      await expect(dialog).toHaveAccessibleDescription(/进行中的分享会保留/)
+      await dialog.getByRole('button', { name: '确定' }).click()
       await expect(invitations).toHaveCount(1)
       await history.getByRole('button', { name: '取消传输' }).click()
       await expect(invitations.last().getByRole('status')).toHaveText(
