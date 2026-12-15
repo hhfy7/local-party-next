@@ -6,6 +6,7 @@ import {
   roomFile,
   isMatched,
   MAX_SHARE_RECIPIENTS,
+  MAX_ICE_RESTARTS,
   type User,
 } from '@local-party/shared'
 import type { Server, Socket } from 'socket.io'
@@ -127,7 +128,10 @@ export const registerP2PHandlers = (
         })
       if (
         [...activeTransfers.values()].some(
-          t => t.roomId === room.id && t.receiverId === receiver.id,
+          t =>
+            t.roomId === room.id &&
+            (t.receiverId === receiver.id ||
+              t.waiting?.receiverId?.clientId === receiver.clientId),
         )
       )
         return reply({
@@ -195,22 +199,58 @@ export const registerP2PHandlers = (
     promoteTransfers(io, session.room.id)
   })
 
+  socket.on('request_ice_restart', (id, round) => {
+    const session = currentSession(id)
+    if (
+      !session ||
+      session.transfer.phase !== 'active' ||
+      session.transfer.waiting ||
+      socket.id !== session.transfer.receiverId ||
+      !session.transfer.signals?.answerForwarded ||
+      round !== session.transfer.signals.iceRestarts ||
+      round >= MAX_ICE_RESTARTS
+    )
+      return
+    io.to(session.peerId).emit('ice_restart_requested', id, round)
+  })
+
   socket.on('send_transfer_description', (id, description) => {
     const session = currentSession(id)
-    if (session?.transfer.phase !== 'active') return
+    if (session?.transfer.phase !== 'active' || session.transfer.waiting) return
     const expected =
       socket.id === session.transfer.senderId ? 'offer' : 'answer'
     if (description?.type !== expected) return
     const signals = session.transfer.signals
-    if (signals)
-      signals[expected === 'offer' ? 'offerForwarded' : 'answerForwarded'] =
-        true
+    const { round } = description
+    if (
+      !signals ||
+      !Number.isInteger(round) ||
+      round < signals.iceRestarts ||
+      round > MAX_ICE_RESTARTS
+    )
+      return
+    if (expected === 'offer') {
+      if (signals.offerForwarded ? round === signals.iceRestarts : round !== 0)
+        return
+      signals.iceRestarts = round
+      signals.offerForwarded = true
+    } else {
+      if (!signals.offerForwarded || round !== signals.iceRestarts) return
+      signals.answerForwarded = true
+    }
     io.to(session.peerId).emit('transfer_description', id, description)
   })
 
   socket.on('send_ice_candidate', (id, candidate) => {
     const session = currentSession(id)
-    if (session?.transfer.phase !== 'active') return
+    if (
+      session?.transfer.phase !== 'active' ||
+      session.transfer.waiting ||
+      !Number.isInteger(candidate?.round) ||
+      candidate.round < (session.transfer.signals?.iceRestarts ?? 0) ||
+      candidate.round > MAX_ICE_RESTARTS
+    )
+      return
     const { signals, senderId } = session.transfer
     if (signals && candidate?.candidate)
       signals[

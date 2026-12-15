@@ -106,6 +106,8 @@ export const useP2PManager = (
       claimed = pending
       const { id, file, revision } = pending
       const sourceGeneration = getGeneration()
+      let requestId = state.requestId
+      let receiverId = pending.receiverId
       const next: TransferView = {
         id,
         file,
@@ -124,12 +126,12 @@ export const useP2PManager = (
           if (
             mounted &&
             latest.instanceId === state.instanceId &&
-            latest.requestId === state.requestId &&
+            latest.requestId === requestId &&
             getGeneration() === sourceGeneration &&
             latest.roomId === roomId &&
-            latest.currentUser?.id === pending.receiverId &&
+            latest.currentUser?.id === receiverId &&
             socket.connected &&
-            socket.id === pending.receiverId &&
+            socket.id === receiverId &&
             latest.media.revision === revision &&
             sameFile(video.identity, roomFile(latest.media))
           ) {
@@ -141,6 +143,22 @@ export const useP2PManager = (
         () => {
           sessions.delete(id)
           if (mounted) claimOffer()
+        },
+        () => {
+          const latest = useAppStore.getState()
+          if (
+            !mounted ||
+            latest.instanceId !== state.instanceId ||
+            !latest.currentUser ||
+            latest.currentUser.clientId !== state.currentUser?.clientId ||
+            latest.currentUser.id !== socket.id ||
+            latest.media.revision !== revision ||
+            getGeneration() !== sourceGeneration
+          )
+            return false
+          requestId = latest.requestId
+          receiverId = latest.currentUser.id
+          return true
         },
       )
       sessions.set(id, session)
@@ -165,12 +183,22 @@ export const useP2PManager = (
     }
     const ended: ServerToClientEvents['transfer_ended'] = (id, result) =>
       sessions.get(id)?.settle(result)
+    const restart: ServerToClientEvents['ice_restart_requested'] = (
+      id,
+      round,
+    ) => sessions.get(id)?.restartIce(round)
+    const interrupted: ServerToClientEvents['transfer_interrupted'] = id =>
+      sessions.get(id)?.interruptRoom(false)
+    const rejoined: ServerToClientEvents['transfer_rejoined'] = (
+      id,
+      peerId,
+    ) => {
+      const session = sessions.get(id)
+      if (session) session.rejoinRoom(peerId)
+      else socket.emit('end_transfer', id, { status: 'cancelled' })
+    }
     const disconnected = () => {
-      for (const session of sessions.values())
-        session.settle({
-          status: 'failed',
-          reason: '房间连接已断开，请重新分享',
-        })
+      for (const session of sessions.values()) session.interruptRoom(true)
     }
     // Initial claim waits for React's mount cleanup, e.g. Strict Mode replay.
     queueMicrotask(() => {
@@ -202,6 +230,9 @@ export const useP2PManager = (
     socket.on('transfer_accepted', accepted)
     socket.on('transfer_description', description)
     socket.on('ice_candidate', candidate)
+    socket.on('ice_restart_requested', restart)
+    socket.on('transfer_interrupted', interrupted)
+    socket.on('transfer_rejoined', rejoined)
     socket.on('transfer_ended', ended)
     socket.on('disconnect', disconnected)
     return () => {
@@ -211,6 +242,9 @@ export const useP2PManager = (
       socket.off('transfer_accepted', accepted)
       socket.off('transfer_description', description)
       socket.off('ice_candidate', candidate)
+      socket.off('ice_restart_requested', restart)
+      socket.off('transfer_interrupted', interrupted)
+      socket.off('transfer_rejoined', rejoined)
       socket.off('transfer_ended', ended)
       socket.off('disconnect', disconnected)
       for (const session of sessions.values()) {

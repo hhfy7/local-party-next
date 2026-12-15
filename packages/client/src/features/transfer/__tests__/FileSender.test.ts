@@ -19,6 +19,22 @@ function makeSender(size: number, maxMessageSize: number | undefined) {
 }
 
 describe('FileSender', () => {
+  it('暂停后不受缓冲区或确认唤醒，恢复后从未发送的偏移继续', async () => {
+    const { sender, channel } = makeSender(10, 4)
+    channel.send.mockImplementationOnce(() => sender.setPaused(true))
+    sender.start()
+    await vi.waitFor(() => expect(sender.bytesQueued).toBe(4))
+    sender.acknowledge(4)
+    channel.onbufferedamountlow?.()
+    expect(sender.bytesQueued).toBe(4)
+    sender.setPaused(false)
+    sender.setPaused(false)
+    await vi.waitFor(() => expect(sender.allQueued).toBe(true))
+    expect(channel.send.mock.calls.map(([chunk]) => chunk.byteLength)).toEqual([
+      4, 4, 2,
+    ])
+    sender.stop()
+  })
   it('按协商上限分片，最后一片发送后才全部入队', async () => {
     const { sender, channel } = makeSender(10, 4)
     expect(sender.allQueued).toBe(false)

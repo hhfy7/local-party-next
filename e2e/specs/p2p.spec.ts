@@ -38,6 +38,158 @@ async function withRoom(
   }
 }
 
+test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成', async ({ browser }) => {
+  test.setTimeout(80_000)
+  const host = new RoomHelper(await browser.newPage())
+  const guest = new RoomHelper(await browser.newPage())
+  try {
+    const rounds: number[] = []
+    for (const { page } of [host, guest]) {
+      await page.routeWebSocket(/socket\.io/, client => {
+        const server = client.connectToServer()
+        server.onMessage(data => {
+          const message = String(data)
+          if (
+            message.includes('"ice_candidate"') &&
+            message.includes('"round":0')
+          )
+            return
+          if (
+            message.includes('"transfer_description"') &&
+            message.includes('"type":"offer"')
+          )
+            rounds.push(Number(message.match(/"round":(\d+)/)?.[1]))
+          client.send(data)
+        })
+      })
+    }
+    const { url } = await host.createRoom('房主用户')
+    await host.injectVideoFile(videoPath)
+    await guest.joinRoom(url, '成员', true)
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+      timeout: 50_000,
+    })
+    expect(rounds).toEqual([0, 1])
+  } finally {
+    await Promise.all([host.page.close(), guest.page.close()])
+  }
+})
+
+for (const interruption of ['房主的房间网络', '成员的房间网络', '接收端 ICE']) {
+  test(`P2P 传输中${interruption}中断后原页面重连，保留进度并通过文件校验`, async ({
+    browser,
+  }) => {
+    test.setTimeout(70_000)
+    const { path, cleanup } = await sizedVideo(8)
+    const host = new RoomHelper(await browser.newPage())
+    const guest = new RoomHelper(await browser.newPage())
+    const interrupted = interruption === '房主的房间网络' ? host : guest
+    const other = interrupted === host ? guest : host
+    try {
+      let cut: () => Promise<unknown>
+      let restarts = 0
+      await interrupted.page.routeWebSocket(/socket\.io/, client => {
+        const server = client.connectToServer()
+        cut = () => Promise.all([server.close(), client.close()])
+        server.onMessage(data => {
+          if (
+            String(data).includes('"transfer_description"') &&
+            String(data).includes('"round":1')
+          )
+            restarts++
+          client.send(data)
+        })
+      })
+      const { url } = await host.createRoom('房主用户')
+      await host.injectVideoFile(path)
+      await guest.joinRoom(url, '成员', true)
+      if (interruption === '接收端 ICE') {
+        await guest.page.evaluate(() => {
+          const Peer = window.RTCPeerConnection
+          window.RTCPeerConnection = class extends Peer {
+            constructor(configuration?: RTCConfiguration) {
+              super(configuration)
+              Object.assign(window, {
+                failIce: () => {
+                  // Only inject the failure notification. The ensuing restart is real.
+                  Object.defineProperty(this, 'iceConnectionState', {
+                    configurable: true,
+                    value: 'failed',
+                  })
+                  this.dispatchEvent(new Event('iceconnectionstatechange'))
+                  Reflect.deleteProperty(this, 'iceConnectionState')
+                },
+              })
+            }
+          }
+        })
+      }
+      // Withhold write acknowledgements so the 4 MiB window stops the sender mid-file.
+      await guest.page.evaluate(() => {
+        const send = RTCDataChannel.prototype.send
+        const held: (() => void)[] = []
+        RTCDataChannel.prototype.send = function (
+          this: RTCDataChannel,
+          data: unknown,
+        ) {
+          held.push(() => Reflect.apply(send, this, [data]))
+        }
+        Object.assign(window, {
+          heldAcks: () => held.length,
+          releaseAcks: () => {
+            RTCDataChannel.prototype.send = send
+            for (const ack of held) ack()
+          },
+        })
+      })
+      await host.shareVideo()
+      await guest.acceptTransfer()
+      await expect
+        .poll(
+          () => guest.page.evaluate(() => Reflect.get(window, 'heldAcks')()),
+          { timeout: 20_000 },
+        )
+        .toBeGreaterThan(0)
+      if (interruption === '接收端 ICE') {
+        await guest.page.evaluate(() => Reflect.get(window, 'failIce')())
+        await expect.poll(() => restarts).toBe(1)
+      } else {
+        // Rejoining can finish on HTTP polling before the WebSocket upgrade.
+        const resume = Promise.withResolvers<void>()
+        await interrupted.page.route(
+          /socket\.io.*transport=polling/,
+          async route => {
+            await resume.promise
+            await route.continue()
+          },
+        )
+        await cut!()
+        await expect(other.page.getByText('等待重新连接房间')).toBeVisible()
+        resume.resolve()
+        await expect(
+          other.page
+            .getByRole('region', { name: '文件传输' })
+            .getByRole('status'),
+        ).toHaveText(other === host ? '正在发送' : '正在接收', {
+          timeout: 8_000,
+        })
+      }
+      await guest.page.evaluate(() => Reflect.get(window, 'releaseAcks')())
+      await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+        timeout: 25_000,
+      })
+      await expect(
+        guest.page.getByRole('region', { name: '文件传输' }),
+      ).toHaveCount(1)
+    } finally {
+      await Promise.all([host.page.close(), guest.page.close()])
+      await cleanup()
+    }
+  })
+}
+
 test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详情并重新直传', async ({
   browser,
 }) => {
@@ -78,6 +230,7 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
       await expect(card).toContainText(
         '服务端转发 offer 是 / answer 是 · ICE 发送端 0 / 接收端 0',
       )
+      await expect(card).toContainText('重启 2 次')
       await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
     }
     await expect(guest.page.locator('video')).toHaveCount(0)

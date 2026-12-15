@@ -9,6 +9,7 @@ export class FileSender {
   firstChunk?: number
   private offset = 0
   private stopped = false
+  private paused = false
   private acknowledged = 0
   private reader = new FileReader()
   private chunkSize: number
@@ -48,7 +49,7 @@ export class FileSender {
   start() {
     this.reader.onerror = () => this.onError('无法读取视频文件', 'read')
     this.reader.onload = () => {
-      if (this.stopped) return
+      if (this.stopped || this.paused) return
       const chunk = this.reader.result
       if (!(chunk instanceof ArrayBuffer)) {
         this.onError('无法读取视频分片', 'read')
@@ -82,6 +83,7 @@ export class FileSender {
   private readNext() {
     if (
       this.stopped ||
+      this.paused ||
       this.offset >= this.file.size ||
       this.reader.readyState === FileReader.LOADING
     )
@@ -102,6 +104,13 @@ export class FileSender {
           ),
       ),
     )
+  }
+
+  setPaused(paused: boolean) {
+    if (this.stopped || this.paused === paused) return
+    this.paused = paused
+    // A read finishing during a pause never advanced the queue offset.
+    if (!paused) this.readNext()
   }
 
   stop() {

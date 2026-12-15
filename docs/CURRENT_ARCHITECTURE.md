@@ -66,9 +66,11 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 [transferInbox](../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。关闭写入器后若回读大小不符，保留用户文件并提示写入不完整。经确认交付后，[useFileHandler](../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
 
-房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端通过 STUN 尝试直接 ICE 路径；没有 TURN 中继、服务端视频上传或断点续传。受限 UDP、代理、NAT 或网络切换失败时，可重试分享或各自打开同一文件。
+房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
 
-[传输诊断](../packages/client/src/features/transfer/transferDiagnostics.ts)在等待或失败时从本端连接和文件队列提取状态，区分协商、找路、通道、分片、写入与确认。分享服务仅在活动任务上累计两种描述的转发标志和双方非空候选消息数，失败时连同日志编号返回。诊断不决定传输结果。[计时与信息范围](COMMUNICATION_PROTOCOL.md#webrtc-文件) · [跨网排查](TESTING.md#单机检查与跨网排查)
+[ICE 协商](../packages/client/src/features/transfer/IceNegotiation.ts)由发送端统一发起，建连迟迟不通或直连中断时最多重启两次。[传输会话](../packages/client/src/features/transfer/TransferSession.ts)暂停新读取，保留原通道、已写入分片和校验进度。[服务端](../packages/server/src/state/transferState.ts)在房间连接断开后，为已交换描述的分享保留原发送槽位 5 秒。同一页面重新入房并确认身份后更新连接。旧通道关闭后无法复用进度，见[大文件断点续传提案](proposals/0005-transfer-resume.md)。
+
+[传输诊断](../packages/client/src/features/transfer/transferDiagnostics.ts)在等待或失败时从本端连接和文件队列提取状态，区分协商、找路、通道、分片、写入与确认。分享服务仅在活动任务上累计两种描述的转发标志、重启轮次和双方非空候选消息数，失败时连同日志编号返回。诊断不决定传输结果。[计时与信息范围](COMMUNICATION_PROTOCOL.md#webrtc-文件) · [跨网排查](TESTING.md#单机检查与跨网排查)
 
 - 文件分享上限 8 GiB。128 MiB 及以下在内存分片接收；更大文件优先以 OPFS 可写流和 Web Locks 暂存。无法建立该写入器时，在接收设备上试写 IndexedDB Blob，在新片到达且积累满 1 MiB 或距上次提交满一秒时提交，尾片强制提交，完成时用有序 Blob 引用构造 File。估计可用空间小于影片时，邀请会显示估算值并提供选择。实际写入结果决定能否接收。支持系统保存选择器时，成员还可以明确选择设备文件作为目标，绕过站点暂存配额；原文件的改动在完整 SHA-256 匹配并关闭写入器后提交，应用清理只作用于自己的临时文件。进入房间时回收此前异常退出的临时文件，其他标签页持有的文件受锁或数据库连接保护。
 - 发送端同时限制 RTC 缓冲区及尚未被接收端确认的 4 MiB 窗口；接收端按已写入的字节报告进度并累积验证 SHA-256。收齐、完整性验证成功、服务端确认后才交付视频，不二次读取哈希。

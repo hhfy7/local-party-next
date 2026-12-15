@@ -5,7 +5,7 @@ import type {
   ServerToClientEvents,
 } from '@local-party/shared'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
-import { activeTransfers } from '../../state/transferState'
+import { activeTransfers, rejoinTransfers } from '../../state/transferState'
 import { logRef } from '../../logger'
 import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
@@ -91,6 +91,8 @@ function setup(guests = ['guest'], size = file.size) {
   }
   return {
     host,
+    io,
+    connect,
     get guest() {
       return peer('guest')
     },
@@ -111,10 +113,169 @@ function setup(guests = ['guest'], size = file.size) {
   }
 }
 afterEach(() => {
-  for (const transfer of activeTransfers.values())
+  for (const transfer of activeTransfers.values()) {
     clearTimeout(transfer.invitationTimer)
+    clearTimeout(transfer.waiting?.timer)
+  }
   activeTransfers.clear()
   roomStore.deleteRoom('room')
+  vi.useRealTimers()
+})
+
+function negotiated() {
+  const r = setup(['guest', 'other'])
+  r.room.resumeTokens.set('client-guest', {
+    requestId: 'previous',
+    token: 'token',
+  })
+  r.offer('guest')
+  r.guest('accept_transfer', 't-guest')
+  r.host('send_transfer_description', 't-guest', {
+    round: 0,
+    type: 'offer',
+    sdp: 'offer',
+  })
+  r.guest('send_transfer_description', 't-guest', {
+    round: 0,
+    type: 'answer',
+    sdp: 'answer',
+  })
+  r.sent.mockClear()
+  return r
+}
+
+it('只转发接收方当前轮的重启请求，忽略过期、超额与非整数轮次', () => {
+  const { host, guest, peer, sent } = negotiated()
+  peer('other')('request_ice_restart', 't-guest', 0)
+  host('request_ice_restart', 't-guest', 0)
+  guest('request_ice_restart', 't-guest', 1)
+  guest('request_ice_restart', 't-guest', 0)
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    'host',
+    'ice_restart_requested',
+    't-guest',
+    0,
+  )
+  host('send_transfer_description', 't-guest', {
+    round: 1,
+    type: 'offer',
+    sdp: 'new',
+  })
+  sent.mockClear()
+  guest('request_ice_restart', 't-guest', 0)
+  for (const round of [0, 1.5, 3, NaN]) {
+    host('send_transfer_description', 't-guest', {
+      round,
+      type: 'offer',
+      sdp: 'bad',
+    })
+    guest('send_transfer_description', 't-guest', {
+      round,
+      type: 'answer',
+      sdp: 'bad',
+    })
+    guest('send_ice_candidate', 't-guest', {
+      round,
+      candidate: 'bad',
+      sdpMid: null,
+      sdpMLineIndex: 0,
+      usernameFragment: null,
+    })
+  }
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('保留原分享至已确认的接收页返回，信令和结束权限随连接更新', () => {
+  vi.useFakeTimers()
+  const { guest, host, connect, room, io, leave, sent } = negotiated()
+  leave('guest')
+  expect(sent).toHaveBeenCalledWith('host', 'transfer_interrupted', 't-guest')
+  sent.mockClear()
+  host('send_transfer_description', 't-guest', {
+    round: 1,
+    type: 'offer',
+    sdp: 'stale',
+  })
+  expect(sent).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(4999)
+  const user = buildMockUser({
+    id: 'new',
+    roomId: 'room',
+    clientId: 'client-guest',
+  })
+  roomStore.addMember(room, user)
+  const returned = connect('new')
+  rejoinTransfers(io, room, user, 'previous')
+  expect(sent).toHaveBeenCalledWith(
+    'host',
+    'transfer_rejoined',
+    't-guest',
+    'new',
+  )
+  expect(sent).toHaveBeenCalledWith(
+    'new',
+    'transfer_rejoined',
+    't-guest',
+    'host',
+  )
+  vi.advanceTimersByTime(5000)
+  guest('end_transfer', 't-guest', { status: 'completed' })
+  expect(activeTransfers.size).toBe(1)
+  returned('end_transfer', 't-guest', { status: 'completed' })
+  expect(activeTransfers.size).toBe(0)
+  expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
+})
+
+it('两端先后断线共用一个期限，只有一方重入不能恢复或延长期限', () => {
+  vi.useFakeTimers()
+  const { room, io, leave, sent } = negotiated()
+  room.resumeTokens.set('client-host', { requestId: 'owner', token: 'token2' })
+  leave('guest')
+  vi.advanceTimersByTime(4000)
+  leave('host')
+  const user = buildMockUser({
+    id: 'new',
+    roomId: 'room',
+    clientId: 'client-guest',
+  })
+  roomStore.addMember(room, user)
+  sent.mockClear()
+  rejoinTransfers(io, room, user, 'previous')
+  expect(sent).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(999)
+  expect(activeTransfers.size).toBe(1)
+  vi.advanceTimersByTime(1)
+  expect(activeTransfers.size).toBe(0)
+  expect(sent).toHaveBeenCalledWith(
+    'new',
+    'transfer_ended',
+    't-guest',
+    expect.objectContaining({ status: 'failed', failure: 'disconnected' }),
+  )
+})
+
+it.each(['换页', '超时'])('接收方断线后%s不能接管旧传输', kind => {
+  vi.useFakeTimers()
+  const { room, io, leave, sent } = negotiated()
+  leave('guest')
+  const user = buildMockUser({
+    id: 'new',
+    roomId: 'room',
+    clientId: 'client-guest',
+  })
+  roomStore.addMember(room, user)
+  if (kind === '超时') vi.advanceTimersByTime(5000)
+  rejoinTransfers(io, room, user, kind === '超时' ? 'previous' : undefined)
+  expect(activeTransfers.size).toBe(0)
+  expect(sent).not.toHaveBeenCalledWith(
+    'host',
+    'transfer_rejoined',
+    't-guest',
+    'new',
+  )
+  expect(room.messages[0]).toMatchObject({
+    state: { status: 'failed', failure: 'disconnected' },
+  })
 })
 
 describe('两人房间的文件分享', () => {
@@ -143,7 +304,7 @@ describe('两人房间的文件分享', () => {
       details: [
         details,
         '发送端版本 0123456789ab · 接收端版本 未知',
-        '服务端转发 offer 否 / answer 否 · ICE 发送端 0 / 接收端 0',
+        '服务端转发 offer 否 / answer 否 · ICE 发送端 0 / 接收端 0 · 重启 0 次',
         '分享日志编号 ' + ref,
       ].join('\n'),
     }
@@ -417,9 +578,10 @@ it('SDP 和 ICE 只在获得槽位的双方间转发，SDP 还须匹配收发方
     a = peer('a'),
     b = peer('b'),
     c = peer('c')
-  const request = { type: 'offer', sdp: 'request' } as const
-  const answer = { type: 'answer', sdp: 'answer' } as const
+  const request = { round: 0, type: 'offer', sdp: 'request' } as const
+  const answer = { round: 0, type: 'answer', sdp: 'answer' } as const
   const ice = {
+    round: 0,
     candidate: 'candidate',
     sdpMid: '0',
     sdpMLineIndex: 0,

@@ -220,15 +220,17 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
   )
   guest.send('accept_transfer', id)
   host.send('send_transfer_description', id, {
+    round: 0,
     type: 'offer',
     sdp: 'private-sdp',
   })
-  guest.send('send_ice_candidate', id, { candidate: 'private-ice' })
+  guest.send('send_ice_candidate', id, { round: 0, candidate: 'private-ice' })
   host.send('send_transfer_description', id, {
+    round: 0,
     type: 'answer',
     sdp: 'private-sdp',
   })
-  host.send('send_ice_candidate', id, { candidate: '' })
+  host.send('send_ice_candidate', id, { round: 0, candidate: '' })
   guest.send('end_transfer', id, {
     status: 'failed',
     step: 'connecting',

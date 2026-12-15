@@ -27,6 +27,8 @@ class Peer {
   localDescription: RTCSessionDescriptionInit | null = null
   connectionState: RTCPeerConnectionState = 'connecting'
   iceConnectionState: RTCIceConnectionState = 'checking'
+  signalingState = 'stable'
+  oniceconnectionstatechange: (() => void) | null = null
   iceGatheringState: RTCIceGatheringState = 'complete'
   onicecandidateerror:
     | ((event: { errorCode: number; errorText: string; url: string }) => void)
@@ -85,6 +87,7 @@ async function startReceiver(saveToDevice = false) {
   return { ...context, peer: Peer.last }
 }
 const candidate = {
+  round: 0,
   candidate: 'candidate',
   sdpMid: '0',
   sdpMLineIndex: 0,
@@ -134,6 +137,110 @@ describe('TransferSession', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
+  it('瞬断先等自愈，持续断开时仅发送端重启，保留原通道并丢弃过期信令', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('send')
+    session.queue()
+    await session.startSending()
+    const peer = Peer.last
+    const answer = { round: 0, type: 'answer', sdp: 'v=0' } as const
+    await session.applyDescription(answer)
+    const change = (ice: RTCIceConnectionState) => {
+      peer.iceConnectionState = ice
+      peer.oniceconnectionstatechange?.()
+    }
+    change('disconnected')
+    expect(session.view.recovery).toBe('ice')
+    vi.advanceTimersByTime(2999)
+    change('connected')
+    expect(session.view.recovery).toBeUndefined()
+    vi.advanceTimersByTime(1000)
+    expect(peer.createOffer).toHaveBeenCalledOnce()
+    change('disconnected')
+    await vi.advanceTimersByTimeAsync(3000)
+    session.restartIce(0)
+    expect(peer.createOffer).toHaveBeenLastCalledWith({ iceRestart: true })
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'send_transfer_description',
+      't1',
+      expect.objectContaining({ type: 'offer', round: 1 }),
+    )
+    await session.addCandidate({ ...candidate, round: 1 })
+    await session.applyDescription(answer)
+    expect(peer.addIceCandidate).not.toHaveBeenCalled()
+    await session.applyDescription({
+      ...answer,
+      round: 1,
+      sdp: 'a=ice-ufrag:u',
+    })
+    await session.addCandidate(candidate)
+    await session.addCandidate({
+      ...candidate,
+      round: 1,
+      usernameFragment: 'late',
+    })
+    expect(peer.addIceCandidate).toHaveBeenCalledOnce()
+    change('completed')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(session.view.recovery).toBeUndefined()
+    expect(peer.createOffer).toHaveBeenCalledTimes(2)
+    expect(peer.createDataChannel).toHaveBeenCalledOnce()
+    session.settle({ status: 'cancelled' })
+  })
+  it('接收端先观察到 ICE 失败时只请求一次，收到重启 offer 后回复同轮 answer', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    const offer = { round: 0, type: 'offer', sdp: 'v=0' } as const
+    await session.applyDescription(offer)
+    socket.emit.mockClear()
+    peer.iceConnectionState = 'failed'
+    peer.oniceconnectionstatechange?.()
+    peer.onconnectionstatechange?.()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'request_ice_restart',
+      't1',
+      0,
+    )
+    await session.applyDescription({ ...offer, round: 1 })
+    await session.applyDescription(offer)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'send_transfer_description',
+      't1',
+      { round: 1, type: 'answer', sdp: 'answer' },
+    )
+    expect(peer.createOffer).not.toHaveBeenCalled()
+    peer.iceConnectionState = 'connected'
+    peer.oniceconnectionstatechange?.()
+    expect(session.view.recovery).toBeUndefined()
+    peer.iceConnectionState = 'disconnected'
+    peer.oniceconnectionstatechange?.()
+    session.settle({ status: 'cancelled' })
+    vi.advanceTimersByTime(60_000)
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+  })
+  it('房间中断时只等服务端确认重入，超时后清理且不重放断线事件', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer, end } = await startReceiver()
+    peer.iceConnectionState = 'connected'
+    session.interruptRoom(false)
+    expect(session.view.recovery).toBe('room')
+    vi.advanceTimersByTime(4000)
+    session.rejoinRoom('new-host')
+    expect(session.view.peerId).toBe('new-host')
+    expect(session.view.recovery).toBeUndefined()
+    socket.connected = false
+    socket.emit.mockClear()
+    session.interruptRoom(true)
+    vi.advanceTimersByTime(7999)
+    expect(end).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    socket.connected = true
+    session.rejoinRoom('late')
+    expect(end).toHaveBeenCalledOnce()
+    expect(peer.close).toHaveBeenCalledOnce()
+    expect(socket.emit).not.toHaveBeenCalled()
+    expect(session.view.phase).toBe('failed')
+  })
   it.each([
     ['host', '', 'checking', 'remote_candidates', '对端网络地址'],
     ['host', 'host', 'checking', 'host_only', '只看到双方的本机地址'],
@@ -151,7 +258,11 @@ describe('TransferSession', () => {
         'v=0\r\na=ice-pwd:private\r\n' +
         (type ? `a=candidate:1 1 udp 123 192.0.2.10 9999 typ ${type}\r\n` : '')
       peer.localDescription = { type: 'offer', sdp: sdp(local) }
-      await session.applyDescription({ type: 'answer', sdp: sdp(remote) })
+      await session.applyDescription({
+        round: 0,
+        type: 'answer',
+        sdp: sdp(remote),
+      })
       peer.iceConnectionState = ice
       peer.onicecandidateerror?.({
         errorCode: 701,
@@ -232,12 +343,14 @@ describe('TransferSession', () => {
     const { session, socket, peer } = await startReceiver()
     await session.addCandidate(candidate)
     expect(peer.addIceCandidate).not.toHaveBeenCalled()
-    await session.applyDescription({ type: 'offer', sdp: 'remote' })
-    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate)
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
+    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ candidate: candidate.candidate }),
+    )
     expect(socket.emit).toHaveBeenCalledWith(
       'send_transfer_description',
       't1',
-      { type: 'answer', sdp: 'answer' },
+      { round: 0, type: 'answer', sdp: 'answer' },
     )
     peer.onicecandidate?.({ candidate })
     expect(socket.emit).toHaveBeenCalledWith(
@@ -255,7 +368,7 @@ describe('TransferSession', () => {
       new Error('SDP rejected'),
     )
     socket.emit.mockClear()
-    await session.applyDescription({ type: 'offer', sdp: 'bad' })
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'bad' })
     expect(peer.addIceCandidate).not.toHaveBeenCalled()
     expect(peer.createAnswer).not.toHaveBeenCalled()
     expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
@@ -272,13 +385,15 @@ describe('TransferSession', () => {
   })
   it('SDP 就绪后应用 ICE 失败，只报告一次，不再转发后续地址', async () => {
     const { session, socket, peer } = await startReceiver()
-    await session.applyDescription({ type: 'offer', sdp: 'remote' })
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
     socket.emit.mockClear()
     peer.addIceCandidate.mockRejectedValueOnce(new Error('ICE rejected'))
     await session.addCandidate(candidate)
     await session.addCandidate(candidate)
     peer.onicecandidate?.({ candidate })
-    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate)
+    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ candidate: candidate.candidate }),
+    )
     expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
       'end_transfer',
       't1',
@@ -293,7 +408,11 @@ describe('TransferSession', () => {
     const { session, socket, peer } = await startReceiver()
     await session.addCandidate(candidate)
     socket.emit.mockClear()
-    const applying = session.applyDescription({ type: 'offer', sdp: 'remote' })
+    const applying = session.applyDescription({
+      round: 0,
+      type: 'offer',
+      sdp: 'remote',
+    })
     session.requestEnd({ status: 'cancelled' })
     await applying
     expect(peer.addIceCandidate).not.toHaveBeenCalled()

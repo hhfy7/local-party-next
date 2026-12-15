@@ -310,6 +310,9 @@ export interface ServerToClientEvents {
   ) => void
   transfer_queued: (id: string) => void
   transfer_accepted: (id: string) => void
+  transfer_interrupted: (id: string) => void
+  transfer_rejoined: (id: string, peerId: string) => void
+  ice_restart_requested: (id: string, round: number) => void
   transfer_description: (id: string, description: TransferDescription) => void
   ice_candidate: (id: string, candidate: TransferIceCandidate) => void
   transfer_ended: (id: string, result: TransferResult) => void
@@ -461,6 +464,7 @@ export interface ClientToServerEvents {
     callback: (result: Reply) => void,
   ) => void
   accept_transfer: (id: string) => void
+  request_ice_restart: (id: string, round: number) => void
   send_transfer_description: (
     id: string,
     description: TransferDescription,
@@ -470,11 +474,13 @@ export interface ClientToServerEvents {
 }
 
 export interface TransferDescription {
+  round: number
   type: 'offer' | 'answer'
   sdp: string
 }
 
 export interface TransferIceCandidate {
+  round: number
   candidate: string
   sdpMid: string | null
   sdpMLineIndex: number | null
@@ -482,6 +488,8 @@ export interface TransferIceCandidate {
 }
 
 export const TRANSFER_OFFER_TIMEOUT = 120_000
+export const TRANSFER_REJOIN_MS = 5_000
+export const MAX_ICE_RESTARTS = 2
 export const MAX_TRANSFER_BYTES = 8 * 1024 ** 3
 
 export interface TransferFileInfo {

@@ -16,7 +16,7 @@ import {
 } from '../../state/roomAdmission'
 import { publicUser } from '../../state/publicUser'
 import { resetMedia } from '../../state/media'
-import { endTransferOnLeave } from '../../state/transferState'
+import { endTransferOnLeave, rejoinTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { log, logRef, logRejections, memberNumber } from '../../logger'
 import {
@@ -112,6 +112,7 @@ export const registerAuthHandlers = (
     kind: 'created' | 'joined' | 'returned',
     existingToken?: string,
     replaced = false,
+    previousRequestId?: string,
   ) {
     challenge = undefined
     const previous = room.resumeTokens.get(member.clientId)
@@ -141,6 +142,8 @@ export const registerAuthHandlers = (
         room.interruptedReceipts?.delete(member.clientId)
         delete member.awaitingReceipt
         screening(room).confirmed(member, kind, replaced)
+        if (kind === 'returned')
+          rejoinTransfers(io, room, member, previousRequestId)
         if (!room.hostId) promoteHost(io, room)
       },
       rollback: interrupted => {
@@ -292,7 +295,17 @@ export const registerAuthHandlers = (
       const { duplicate } = seat
       if (duplicate) {
         if (duplicate.id !== socket.id)
-          endTransferOnLeave(io, room.id, duplicate.id)
+          endTransferOnLeave(
+            io,
+            room.id,
+            duplicate.id,
+            data.session && data.previousRequestId && !duplicate.awaitingReceipt
+              ? {
+                  clientId: duplicate.clientId,
+                  requestId: data.previousRequestId,
+                }
+              : undefined,
+          )
         roomStore.removeMember(room, duplicate.id)
         screening(room).leave(duplicate, 'replaced')
         if (duplicate.id !== socket.id) {
@@ -324,6 +337,7 @@ export const registerAuthHandlers = (
         data.session ? 'returned' : 'joined',
         data.session?.resumeToken,
         !!duplicate,
+        data.previousRequestId,
       )
       socket.to(room.id).emit('user_joined', publicUser(member))
     })

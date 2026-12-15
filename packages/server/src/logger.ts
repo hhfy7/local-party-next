@@ -47,6 +47,7 @@ const events = {
   'transfer.offered': ['info', '已发送分享邀请'],
   'transfer.queued': ['debug', '接收方已接受分享，等待发送槽位'],
   'transfer.started': ['info', '已分配发送槽位，双方可建立连接'],
+  'transfer.rejoined': ['info', '原页面已重新入房，恢复分享信令'],
   'transfer.ended': ['info', '分享已结束'],
   'transfer.failed': ['warn', '分享失败'],
 } satisfies Record<string, [Level, string]>
@@ -74,6 +75,7 @@ const contextKeys = [
   'offerForwarded',
   'answerForwarded',
   'senderCandidates',
+  'iceRestarts',
   'receiverCandidates',
   'receiver',
   'phase',

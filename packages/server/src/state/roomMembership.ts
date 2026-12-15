@@ -37,7 +37,23 @@ export function leaveRoom(
       : 'disconnect'
   const recoveryMs = departure === 'disconnect' ? HOST_RECOVERY_MS : 0
   screening(room).leave(member, departure, reason, recoveryMs)
-  endTransferOnLeave(io, room.id, socket.id)
+  const credential = room.resumeTokens.get(member.clientId)
+  const transient = [
+    'transport close',
+    'transport error',
+    'ping timeout',
+  ].includes(reason)
+  endTransferOnLeave(
+    io,
+    room.id,
+    socket.id,
+    transient &&
+      departure === 'disconnect' &&
+      !member.awaitingReceipt &&
+      credential
+      ? { clientId: member.clientId, requestId: credential.requestId }
+      : undefined,
+  )
   void socket.leave(room.id)
   io.to(room.id).emit('user_left', socket.id)
   if (!host) {

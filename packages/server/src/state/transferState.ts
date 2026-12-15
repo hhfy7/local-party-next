@@ -2,6 +2,7 @@ import { screening } from '../sessions/screening'
 import {
   MAX_PARALLEL_TRANSFERS,
   TRANSFER_OFFER_TIMEOUT,
+  TRANSFER_REJOIN_MS,
   type ClientToServerEvents,
   type ServerToClientEvents,
   type TransferResult,
@@ -15,6 +16,10 @@ import type { RoomState } from './RoomState'
 import { log, logRef, memberNumber } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
+interface Rejoining {
+  clientId: string
+  requestId: string
+}
 interface Transfer {
   id: string
   roomId: string
@@ -22,7 +27,13 @@ interface Transfer {
   senderId: string
   receiverId: string
   phase: 'invited' | 'queued' | 'active'
+  waiting?: {
+    timer: ReturnType<typeof setTimeout>
+    senderId?: Rejoining
+    receiverId?: Rejoining
+  }
   signals?: {
+    iceRestarts: number
     offerForwarded: boolean
     answerForwarded: boolean
     senderCandidates: number
@@ -116,6 +127,7 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
     slots--
     session.phase = 'active'
     session.signals = {
+      iceRestarts: 0,
       offerForwarded: false,
       answerForwarded: false,
       senderCandidates: 0,
@@ -145,6 +157,7 @@ function finishTask(
   trigger: Trigger | 'shutdown',
 ) {
   clearTimeout(transfer.invitationTimer)
+  clearTimeout(transfer.waiting?.timer)
   activeTransfers.delete(transfer.id)
   const room = roomStore.getRoom(transfer.roomId)
   const side =
@@ -163,6 +176,7 @@ function finishTask(
     step: task?.step,
     failure: task?.failure ?? undefined,
     side: task?.side ?? undefined,
+    iceRestarts: transfer.signals?.iceRestarts,
     ...(result.status === 'failed' && {
       ...transfer.signals,
       checkpoint: result.checkpoint,
@@ -192,7 +206,7 @@ export function finishTransfer(
       details: [
         result.details,
         signals &&
-          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answerForwarded ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates}`,
+          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answerForwarded ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重启 ${signals.iceRestarts} 次`,
         `分享日志编号 ${logRef(transfer)}`,
       ]
         .filter(Boolean)
@@ -206,29 +220,101 @@ export function finishTransfer(
   if (promote) promoteTransfers(io, transfer.roomId)
 }
 
+function lostPeer(
+  io: RoomServer,
+  transfer: Transfer,
+  sender: boolean,
+  promote = true,
+) {
+  finishTransfer(
+    io,
+    transfer,
+    {
+      status: 'failed',
+      reason: transfer.waiting
+        ? '未能恢复原房间连接，请重新分享'
+        : '对方已离开房间，请重新分享',
+      failure: 'disconnected',
+    },
+    sender ? 'sender_left' : 'receiver_left',
+    promote,
+  )
+}
+
 export function endTransferOnLeave(
   io: RoomServer,
   roomId: string,
   socketId: string,
+  reconnect?: Rejoining,
 ) {
   for (const transfer of activeTransfers.values()) {
+    const sender = transfer.senderId === socketId
     if (
-      transfer.roomId === roomId &&
-      (transfer.senderId === socketId || transfer.receiverId === socketId)
+      transfer.roomId !== roomId ||
+      (!sender && transfer.receiverId !== socketId)
     )
-      finishTransfer(
-        io,
-        transfer,
-        {
-          status: 'failed',
-          reason: '对方已离开房间，请重新分享',
-          failure: 'disconnected',
-        },
-        transfer.senderId === socketId ? 'sender_left' : 'receiver_left',
-        false,
+      continue
+    // Only a negotiated peer can survive a transport break. A single grace
+    // period also bounds the slot when both sockets disappear together.
+    if (reconnect && transfer.signals?.answerForwarded) {
+      transfer.waiting ??= {
+        timer: setTimeout(
+          () => lostPeer(io, transfer, !!transfer.waiting?.senderId),
+          TRANSFER_REJOIN_MS,
+        ),
+      }
+      transfer.waiting[sender ? 'senderId' : 'receiverId'] = reconnect
+      io.to(sender ? transfer.receiverId : transfer.senderId).emit(
+        'transfer_interrupted',
+        transfer.id,
       )
+    } else lostPeer(io, transfer, sender, false)
   }
   promoteTransfers(io, roomId)
+}
+
+// Called only after the authenticated room receipt. A new tab may hold the
+// room credential but cannot claim the old page's live PeerConnection.
+export function rejoinTransfers(
+  io: RoomServer,
+  room: RoomState,
+  user: User,
+  previousRequestId?: string,
+) {
+  for (const transfer of activeTransfers.values()) {
+    const waiting = transfer.waiting
+    if (!waiting || transfer.roomId !== room.id) continue
+    const key =
+      waiting.senderId?.clientId === user.clientId ? 'senderId' : 'receiverId'
+    const original = waiting[key]
+    if (original?.clientId !== user.clientId) continue
+    if (
+      previousRequestId !== original.requestId ||
+      room.media.revision !== transfer.revision ||
+      (key === 'senderId' ? room.hostId !== user.id : room.hostId === user.id)
+    ) {
+      lostPeer(io, transfer, key === 'senderId')
+      continue
+    }
+    transfer[key] = user.id
+    delete waiting[key]
+    if (key === 'receiverId')
+      screening(room).transfers.rebind(transfer.id, user.id)
+    if (waiting.senderId || waiting.receiverId) continue
+    clearTimeout(waiting.timer)
+    delete transfer.waiting
+    log('transfer.rejoined', transferContext(transfer))
+    io.to(transfer.receiverId).emit(
+      'transfer_rejoined',
+      transfer.id,
+      transfer.senderId,
+    )
+    io.to(transfer.senderId).emit(
+      'transfer_rejoined',
+      transfer.id,
+      transfer.receiverId,
+    )
+  }
 }
 
 export function invalidateTransfers(

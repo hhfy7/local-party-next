@@ -1,6 +1,6 @@
 import { report } from '@/features/room/diagnostics'
 import type { Socket } from 'socket.io-client'
-import { TRANSFER_OFFER_TIMEOUT } from '@local-party/shared'
+import { TRANSFER_OFFER_TIMEOUT, TRANSFER_REJOIN_MS } from '@local-party/shared'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
@@ -14,6 +14,7 @@ import type {
 import { createRandomId } from '@/utils/randomId'
 import { RTC_CONFIG } from '@/features/transfer/rtcConfig'
 import { FileSender } from '@/features/transfer/FileSender'
+import { IceNegotiation } from './IceNegotiation'
 import { inspectTransfer } from './transferDiagnostics'
 import {
   FileReceiver,
@@ -52,6 +53,7 @@ export interface TransferView {
   reason?: string | undefined
   details?: string | undefined
   delay?: string | undefined
+  recovery?: 'ice' | 'room' | undefined
 }
 
 export class TransferSession {
@@ -59,7 +61,9 @@ export class TransferSession {
   private channel: RTCDataChannel | undefined
   private sender?: FileSender
   private timer?: ReturnType<typeof setTimeout>
-  private pendingCandidates: TransferIceCandidate[] = []
+  private ice?: IceNegotiation
+  private roomTimer: ReturnType<typeof setTimeout> | undefined
+  private disconnected = false
   private readonly receiveLife = new AbortController()
   private receiver?: FileReceiver
   private receivedFile: ReceivedVideo | undefined
@@ -133,6 +137,7 @@ export class TransferSession {
         this.update({ delay: snapshot.observation })
         if (started && this.view.phase === 'transferring') this.observeStep()
       }
+      if (this.view.phase === 'connecting') this.ice?.retryInitialCheck()
       // ICE gathering or a pending write can advance without an acknowledgement.
       this.stallTimer = setTimeout(check, 5_000)
     }
@@ -154,6 +159,7 @@ export class TransferSession {
     private onChange: (view: TransferView) => void,
     private onReceived: (video: ReceivedVideo) => boolean,
     private onEnd: () => void,
+    private rebind?: () => boolean,
   ) {}
 
   waitForAcceptance() {
@@ -266,9 +272,10 @@ export class TransferSession {
           pc.sctp?.maxMessageSize,
           (reason, kind) => this.fail(reason, kind),
         )
+        this.sender.setPaused(!!this.view.recovery)
         this.sender.start()
       }
-      await this.sendDescription(pc, 'offer')
+      await this.ice!.sendDescription('offer')
     } catch {
       this.fail('无法发起 WebRTC 连接')
     }
@@ -288,25 +295,22 @@ export class TransferSession {
       )
         this.stunErrors.add(errorCode)
     }
-    pc.onicecandidate = ({ candidate }) => {
-      if (!candidate || this.stopped) return
-      const {
-        candidate: address,
-        sdpMid,
-        sdpMLineIndex,
-        usernameFragment,
-      } = candidate
-      this.socket.emit('send_ice_candidate', this.view.id, {
-        candidate: address,
-        sdpMid,
-        sdpMLineIndex,
-        usernameFragment,
-      })
-    }
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed')
-        this.connectionLost('P2P 连接中断，请重新分享')
-    }
+    this.ice = new IceNegotiation(
+      pc,
+      this.socket,
+      this.view.id,
+      this.view.direction === 'send',
+      recovering => {
+        if (this.stopped || this.roomTimer) return
+        this.sender?.setPaused(recovering)
+        this.update({ recovery: recovering ? 'ice' : undefined })
+      },
+      reason => {
+        if (this.sender?.allQueued || this.receiver?.allQueued)
+          this.connectionLost(reason)
+        else this.fail(reason, 'connection')
+      },
+    )
     if (this.view.direction === 'receive') {
       pc.ondatachannel = ({ channel }) => {
         if (this.stopped || this.channel) {
@@ -327,9 +331,11 @@ export class TransferSession {
           receiver.enqueue(
             event.data,
             () => {
+              this.ice?.close()
               this.update({
                 bytes: receiver.bytesReceived,
                 phase: 'confirming',
+                recovery: this.roomTimer ? 'room' : undefined,
               })
               this.watchProgress()
             },
@@ -341,7 +347,7 @@ export class TransferSession {
               }
               if (video) {
                 this.receivedFile = video
-                this.requestEnd({ status: 'completed' })
+                if (!this.roomTimer) this.requestEnd({ status: 'completed' })
               } else {
                 receiver.acknowledge(bytes => {
                   if (this.stopped || receiver.allQueued) return
@@ -382,8 +388,12 @@ export class TransferSession {
     // 最后一片入队后，对端可能已收齐并关闭通道，房间的完成通知仍在路上。
     if (this.receiver?.allQueued) return
     if (this.sender?.allQueued) {
+      this.ice?.close()
       if (this.view.phase !== 'confirming') {
-        this.update({ phase: 'confirming' })
+        this.update({
+          phase: 'confirming',
+          recovery: this.roomTimer ? 'room' : undefined,
+        })
         this.watchDelay()
       }
       return
@@ -393,48 +403,59 @@ export class TransferSession {
     else this.fail(reason, 'connection')
   }
 
-  private async sendDescription(
-    pc: RTCPeerConnection,
-    type: 'offer' | 'answer',
-  ) {
-    const description =
-      type === 'offer' ? await pc.createOffer() : await pc.createAnswer()
-    if (this.stopped) return
-    await pc.setLocalDescription(description)
-    if (!this.stopped && pc.localDescription) {
-      this.socket.emit('send_transfer_description', this.view.id, {
-        type,
-        sdp: pc.localDescription.sdp,
-      })
-    }
+  applyDescription(description: TransferDescription) {
+    return this.ice?.applyDescription(description)
   }
 
-  async applyDescription(description: TransferDescription) {
-    const pc = this.pc
-    if (!pc || this.stopped) return
-    try {
-      await pc.setRemoteDescription(description)
-      if (this.stopped) return
-      for (const candidate of this.pendingCandidates.splice(0))
-        await pc.addIceCandidate(candidate)
-      if (!this.stopped && description.type === 'offer')
-        await this.sendDescription(pc, 'answer')
-    } catch {
-      this.fail('双方未能协商连接，请重新分享')
-    }
+  addCandidate(candidate: TransferIceCandidate) {
+    return this.ice?.addCandidate(candidate)
   }
 
-  async addCandidate(candidate: TransferIceCandidate) {
-    if (this.stopped) return
-    if (!this.pc?.remoteDescription) {
-      this.pendingCandidates.push(candidate)
+  restartIce(round: number) {
+    if (this.view.direction === 'send') this.ice?.restart(round)
+  }
+
+  interruptRoom(local: boolean) {
+    if (this.finalized) return
+    if (
+      this.stopped ||
+      !this.ice ||
+      (local && this.view.phase === 'confirming')
+    ) {
+      if (local)
+        this.settle({ status: 'failed', reason: '房间连接已断开，请重新分享' })
       return
     }
-    try {
-      await this.pc.addIceCandidate(candidate)
-    } catch {
-      this.fail('无法应用对端的网络地址，请重新分享')
+    if (local) this.disconnected = true
+    if (this.roomTimer) return
+    this.sender?.setPaused(true)
+    this.ice.suspend()
+    this.update({ recovery: 'room' })
+    // The server holds the slot for five seconds. Allow for notification latency.
+    this.roomTimer = setTimeout(() => {
+      this.fail('未能及时恢复房间连接，请重新分享', 'disconnected')
+    }, TRANSFER_REJOIN_MS + 3_000)
+  }
+
+  rejoinRoom(peerId: string) {
+    if (this.stopped || !this.roomTimer || !this.socket.connected) return
+    if (this.disconnected && this.rebind && !this.rebind()) {
+      this.disconnected = false
+      this.requestEnd({ status: 'cancelled' })
+      return
     }
+    clearTimeout(this.roomTimer)
+    this.roomTimer = undefined
+    this.disconnected = false
+    this.update({ peerId, recovery: undefined })
+    if (this.receivedFile) this.requestEnd({ status: 'completed' })
+    else this.ice?.resume()
+  }
+
+  private stopRecovery() {
+    clearTimeout(this.roomTimer)
+    this.roomTimer = undefined
+    this.ice?.close()
   }
 
   private startTimer(ms: number, message: string) {
@@ -478,6 +499,8 @@ export class TransferSession {
       clearTimeout(this.stallTimer)
       this.stallTimer = undefined
       change.delay = undefined
+      if (this.stopped || change.phase === 'settling' || this.finalized)
+        change.recovery = undefined
     }
     this.view = { ...this.view, ...change }
     if (changed && this.view.direction === 'receive') {
@@ -546,10 +569,11 @@ export class TransferSession {
   requestEnd(result: TransferResult) {
     if (this.stopped) return
     if (result.status !== 'completed') this.receiveLife.abort()
+    this.stopRecovery()
     this.update({ phase: 'settling' })
     clearTimeout(this.timer)
     this.sender?.stop()
-    if (this.socket.connected) {
+    if (this.socket.connected && !this.disconnected) {
       const verified = result.status === 'completed' && !!this.receivedFile
       if (verified) this.closePeer()
       const timeout = () =>
@@ -569,7 +593,11 @@ export class TransferSession {
       }, CONFIRMATION_TIMEOUT)
       this.socket.emit('end_transfer', this.view.id, result)
     } else {
-      this.settle({ status: 'failed', reason: '房间连接已断开，请重新分享' })
+      this.settle(
+        result.status === 'failed' || result.status === 'cancelled'
+          ? result
+          : { status: 'failed', reason: '房间连接已断开，请重新分享' },
+      )
     }
   }
 
@@ -583,6 +611,7 @@ export class TransferSession {
     )
       return
     this.finalized = true
+    this.stopRecovery()
     if (result.status !== 'completed') this.receiveLife.abort()
     clearTimeout(this.timer)
     this.sender?.stop()
@@ -606,15 +635,10 @@ export class TransferSession {
       this.channel = undefined
     }
     if (this.pc) {
-      this.pc.onicecandidate =
-        this.pc.onicecandidateerror =
-        this.pc.onconnectionstatechange =
-        this.pc.ondatachannel =
-          null
+      this.pc.onicecandidateerror = this.pc.ondatachannel = null
       this.pc.close()
       this.pc = undefined
     }
-    this.pendingCandidates = []
   }
 
   private finish(result: TransferResult) {

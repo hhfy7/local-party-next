@@ -75,6 +75,10 @@ export class TransferQuality {
       t.record,
     )
   }
+  rebind(id: string, receiverId: string) {
+    const task = this.tasks.get(id)
+    if (task) task.receiverId = receiverId
+  }
   step(id: string, step: TransferStep) {
     const t = this.tasks.get(id)
     if (!t || t.record.status === step) return

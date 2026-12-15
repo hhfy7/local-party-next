@@ -220,7 +220,13 @@ export const ShareCard = memo(function ShareCard({
           <div className="share-meta">
             <span>{formatFileSize(message.size)}</span>
             <span aria-hidden="true">·</span>
-            <span role="status">{label}</span>
+            <span role="status">
+              {view?.recovery && canCancel
+                ? view.recovery === 'room'
+                  ? '等待重新连接房间'
+                  : '正在恢复直连'
+                : label}
+            </span>
           </div>
         </div>
       </div>
@@ -259,7 +265,7 @@ export const ShareCard = memo(function ShareCard({
       )}
       {canCancel && (
         <div className="share-actions">
-          {measured && view.bytesPerSecond && !view.delay ? (
+          {measured && view.bytesPerSecond && !view.delay && !view.recovery ? (
             <span
               title={
                 formatFileSize(view.bytes) +
