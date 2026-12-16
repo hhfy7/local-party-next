@@ -191,3 +191,9 @@
     margin: 0 0 -4px;
   }
 }
+
+@media (max-height: 360px) {
+  .share-card:has(> .share-actions) {
+    padding-bottom: 2px;
+  }
+}
