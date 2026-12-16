@@ -2,6 +2,10 @@
 
 从问题查原始证据和决定过程。当前实现见[架构](../docs/CURRENT_ARCHITECTURE.md)，已确认的取舍和待验证问题见[讨论历史](../docs/history/README.md)，需求范围和验收条件见[提案目录](../docs/proposals/README.md)。
 
+## 2026-12-16 · 手机观影走查
+
+[B1 现版对照](2026-12-16-mobile-b1/README.md)记录短屏控件被裁切、字幕提示遮挡草稿的复现条件，以及静音跟随和主动暂停的模拟结果。iPhone 与 Android 的真机记录待补。
+
 ## 2026-12-13 · 哔哩哔哩和 YouTube 短链分享
 
 [短链调研](2026-12-13-video-sharing.md)对照三条实测样本和 GitHub 上的公开实现。[离线示意稿](2026-12-13-chat-demo.html)可切换成员和房主，体验聊天卡片原位加载、待播和换片。另见[房主私下选片](2026-12-13-chat-demo.html#preview)与[手机、平板和电脑布局](2026-12-13-video-sharing.md#手机平板和电脑怎样排)。[提案 0004](../docs/proposals/0004-video-sharing.md)已实施，实测范围和真机待验项见[验收记录](../docs/proposals/0004-video-sharing.md#验收与留档)。
