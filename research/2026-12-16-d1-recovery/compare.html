@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>D1 · 现版和方案对照</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #efeee8;
+      color: #21251f;
+      margin: 0;
+      font:
+        15px/1.65 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1500px;
+      padding: 24px;
+      margin: auto;
+    }
+    header,
+    .tools,
+    .group {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    h1 {
+      font:
+        700 26px Georgia,
+        serif;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    p {
+      color: #5c6259;
+      margin: 6px 0 14px;
+    }
+    .tools {
+      margin-bottom: 12px;
+    }
+    button,
+    select,
+    .try {
+      font: 600 14px system-ui;
+      border: 1px solid #d9dad1;
+      color: #24483f;
+      background: white;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button[aria-pressed='true'],
+    .try {
+      background: #24483f;
+      color: white;
+    }
+    select {
+      width: min(100%, 340px);
+    }
+    article {
+      background: white;
+      border: 1px solid #d9dad1;
+      border-radius: 16px;
+      padding: 12px 20px;
+      margin: auto;
+    }
+    article.phone {
+      max-width: 862px;
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    figure {
+      margin: 0;
+      min-width: 0;
+    }
+    img {
+      display: block;
+      width: 100%;
+      border: 1px solid #d9dad1;
+      border-radius: 14px;
+    }
+    a {
+      color: #24483f;
+    }
+    figcaption {
+      font-weight: 600;
+      margin-bottom: 9px;
+      color: #24483f;
+      display: flex;
+      justify-content: space-between;
+    }
+    small {
+      font-size: 12px;
+      color: #5c6259;
+      font-weight: 400;
+    }
+    footer {
+      font-size: 13px;
+      color: #5c6259;
+      padding: 14px 0;
+    }
+    #note {
+      font-size: 14px;
+    }
+    @media (max-width: 670px) {
+      .pair {
+        grid-template-columns: 1fr;
+      }
+      main {
+        padding: 10px;
+      }
+      article {
+        padding: 10px;
+      }
+      h1 {
+        font-size: 20px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>D1 · 现版与方案</h1>
+      <a class="try" href="prototype.html">试用交互原型 ↗</a>
+    </header>
+    <p>
+      左图为应用实拍，基线
+      79c5a50。右图为设计稿，未开发。点击图片可看原图。窄屏上下排列。
+    </p>
+    <div class="tools">
+      <select id="scene" aria-label="选择对照"></select>
+      <div class="group">
+        <button data-type="phone">手机</button
+        ><button data-type="desktop">桌面</button
+        ><button id="next">下一组 →</button>
+      </div>
+    </div>
+    <article id="sample">
+      <h2 id="title"></h2>
+      <p id="note"></p>
+      <div class="pair">
+        <figure>
+          <figcaption>现版实拍 <small id="size"></small></figcaption>
+          <a><img id="current" alt="现版实拍" /></a>
+        </figure>
+        <figure>
+          <figcaption>候选原型 <small>模拟交互 · 未实现</small></figcaption>
+          <a><img id="mock" alt="设计原型" /></a>
+        </figure>
+      </div>
+    </article>
+    <footer>
+      实拍使用测试影片与受控故障，房间号已遮挡。右图用示意画面和虚构房间，版面随内容高度变化。请比较同一角色能看到的提示和操作，不用于测量像素位移或恢复耗时。
+    </footer>
+  </main>
+  <script>
+    const pairs = [
+      [
+        'offline',
+        '成员 · 断线与片源问题叠加',
+        '现版同时提示连接故障和重新选文件。方案只显示正在重连，取回最新房间信息后再检查片源。两边第二个故障分别是解码失败和地址过期。',
+      ],
+      [
+        'blocked',
+        '成员 · 手机或浏览器阻止播放',
+        '现版已有「点击播放并追赶」。方案补充点击后会跳到房主进度，只给被拦的一端操作。',
+      ],
+      [
+        'observer',
+        '房主 · 成员未授权',
+        '房主可以继续观看。保留成员状态，避免给房主一个无法代点的按钮。',
+      ],
+      [
+        'ok',
+        '成员 · 授权后播放',
+        '现版确认播放后授权按钮消失。方案延续该行为，保留已输入的草稿。',
+      ],
+      [
+        'net',
+        '房主 · 房间断开',
+        '现版顶部出现连接提示。方案放回画面外的操作区，等待期间不显示片源重试。',
+      ],
+      [
+        'decode',
+        '成员 · 本机解码失败',
+        '现版提示具体编码示例和重新选择。方案只解释已知事实，提醒无需重复传输。',
+      ],
+      [
+        'bili',
+        '房主 · B 站地址刷新后仍无法播放',
+        '现版重试位于画面中央。方案明确仅重试本机，保留画面位置。左图为持续返回 403 的平台替身。',
+      ],
+      [
+        'yt',
+        '房主 · YouTube 禁止站外播放',
+        '现版给出重试和单独观看。方案将明确禁止嵌入与网络延迟分开，先建议房主换片，单独观看前说明后果。',
+      ],
+    ]
+    const $ = id => document.getElementById(id)
+    let device = 'phone'
+    $('scene').innerHTML = pairs
+      .map(
+        (row, i) =>
+          '<option value="' +
+          i +
+          '">' +
+          (i + 1) +
+          ' / 8　' +
+          row[1] +
+          '</option>',
+      )
+      .join('')
+    function draw() {
+      const [id, title, note] = pairs[$('scene').selectedIndex]
+      $('sample').className = device
+      $('title').textContent = title
+      $('note').textContent = note
+      $('size').textContent =
+        device === 'phone' ? 'Chromium · 390 × 844' : 'Chromium · 1366 × 768'
+      document
+        .querySelectorAll('[data-type]')
+        .forEach(btn =>
+          btn.setAttribute('aria-pressed', btn.dataset.type === device),
+        )
+      for (const type of ['current', 'mock']) {
+        $(type).src = type + '/' + device + '-' + id + '.jpg'
+        $(type).parentElement.href = $(type).src
+      }
+    }
+    $('scene').onchange = draw
+    $('next').onclick = () => {
+      $('scene').selectedIndex = ($('scene').selectedIndex + 1) % pairs.length
+      draw()
+    }
+    document.querySelectorAll('[data-type]').forEach(
+      btn =>
+        (btn.onclick = () => {
+          device = btn.dataset.type
+          draw()
+        }),
+    )
+    draw()
+  </script>
+</html>
