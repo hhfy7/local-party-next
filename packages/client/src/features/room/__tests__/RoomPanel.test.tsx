@@ -470,3 +470,134 @@ it('YouTube 授权、倍速不支持与可播放资格独立，换片后等待�
     expect(memberPlayback(old, changed)).toBe('unknown')
   expect(playableCount({ ...changed, users: [host, unsupported] })).toBe(0)
 })
+
+const playingMedia: RoomMedia = {
+  ...fileMedia,
+  playback: { ...playback, kind: 'play', state: 'playing' },
+}
+const blocked: User = { ...peer, followState: 'blocked' }
+const mobileSummary = () =>
+  within(document.querySelector<HTMLElement>('.panel-tabs')!)
+
+it('双人只在聊天标签区展示对方异常，恢复后撤下且不打断输入', () => {
+  useAppStore.setState({ media: playingMedia, users: [host, blocked] })
+  const { draft, write, onTabChange, rerender } = panel()
+  const mobile = mobileSummary()
+  expect(mobile.getByRole('button', { name: /来宾待点击/ })).toBeVisible()
+  expect(
+    within(screen.getByRole('group', { name: '房间成员' })).queryByText(
+      '来宾待点击',
+    ),
+  ).toBeNull()
+  fireEvent.click(mobile.getByRole('button', { name: /来宾待点击/ }))
+  expect(onTabChange).toHaveBeenCalledWith('users')
+  rerender(<RoomPanel open tab="users" onTabChange={onTabChange} />)
+  expect(mobile.getByText('2 / 2 可播放')).toBeVisible()
+  rerender(<RoomPanel open tab="chat" onTabChange={onTabChange} />)
+  write('未发送的草稿')
+  draft.focus()
+  act(() =>
+    useAppStore.setState({ users: [host, { ...peer, followState: 'paused' }] }),
+  )
+  expect(mobile.getByText('2 / 2 可播放')).toBeVisible()
+  expect(mobile.queryByText(/待点击/)).toBeNull()
+  expect(draft).toHaveValue('未发送的草稿')
+  expect(draft).toHaveFocus()
+})
+
+it('短暂缓冲不闪烁，持续缓冲按人计算，主动暂停、断线和切片后立即撤下', () => {
+  vi.useFakeTimers()
+  try {
+    useAppStore.setState({ media: playingMedia, users: [host, peer] })
+    panel()
+    const mobile = mobileSummary()
+    const tick = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms)
+      })
+    tick(700)
+    expect(mobile.queryByText(/缓冲中/)).toBeNull()
+    act(() =>
+      useAppStore.setState({
+        users: [host, { ...peer, followState: 'paused' }],
+      }),
+    )
+    tick(2000)
+    expect(mobile.queryByText(/缓冲中/)).toBeNull()
+    act(() => useAppStore.setState({ users: [host, peer] }))
+    tick(1000)
+    const other = { ...peer, id: 'third', clientId: 'third' }
+    act(() => useAppStore.setState({ users: [host, peer, other] }))
+    tick(600)
+    expect(mobile.getByText('1 人缓冲中')).toBeVisible()
+    tick(1000)
+    expect(mobile.getByText('2 人缓冲中')).toBeVisible()
+    act(() => useAppStore.setState({ users: [host, peer] }))
+    expect(mobile.getByText('来宾缓冲中')).toBeVisible()
+    act(() => useAppStore.setState({ media: { ...playingMedia, revision: 2 } }))
+    expect(mobile.queryByText(/缓冲中/)).toBeNull()
+    act(() =>
+      useAppStore.setState({ media: playingMedia, users: [host, blocked] }),
+    )
+    expect(mobile.getByText('来宾待点击')).toBeVisible()
+    act(() => useAppStore.setState({ connected: false }))
+    expect(mobile.queryByText(/待点击/)).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('跟随者只看到真正缓冲的房主，本机操作和其他等待房主的成员不重复提示', () => {
+  vi.useFakeTimers()
+  try {
+    const leader = { ...peer }
+    useAppStore.setState({
+      hostId: leader.id,
+      media: fileMedia,
+      users: [
+        { ...host, followState: 'blocked' },
+        leader,
+        { ...peer, id: 'third', clientId: 'third' },
+      ],
+    })
+    panel()
+    act(() => {
+      vi.advanceTimersByTime(1600)
+    })
+    expect(mobileSummary().getByText('1 人缓冲中')).toBeVisible()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('长昵称退回人数，七人混合异常保留成员区可播放人数', () => {
+  useAppStore.setState({
+    media: playingMedia,
+    users: [host, { ...blocked, username: '很长很长的昵称' }],
+  })
+  panel()
+  const mobile = mobileSummary()
+  expect(mobile.getByText('1 人待点击')).toBeVisible()
+  const users = Array.from({ length: 5 }, (_, i) => ({
+    ...peer,
+    id: 'id' + i,
+    clientId: 'client' + i,
+    followState: 'paused' as const,
+  }))
+  act(() => useAppStore.setState({ users: [host, ...users, blocked] }))
+  const list = within(screen.getByRole('group', { name: '房间成员' }))
+  expect(list.getByText('1 人待点击')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      users: [
+        host,
+        ...users.slice(0, 4),
+        { ...users[4]!, playbackStatus: 'failed' },
+        blocked,
+      ],
+    }),
+  )
+  expect(mobile.getByText('2 人需关注')).toBeVisible()
+  expect(list.getByText('2 人需关注')).toBeVisible()
+  expect(list.getByText('6/7 可播放')).toBeVisible()
+})

@@ -31,13 +31,21 @@ const display = {
 
 interface Props {
   editName?: (() => void) | undefined
+  attention: boolean
   user: User
   isHost: boolean
   isMe: boolean
   amIHost: boolean
 }
 
-export function UserItem({ user, isHost, isMe, amIHost, editName }: Props) {
+export function UserItem({
+  attention,
+  user,
+  isHost,
+  isMe,
+  amIHost,
+  editName,
+}: Props) {
   const socket = useAppStore(s => s.socket)
   const [confirm, setConfirm] = useState(false)
   const [pending, setPending] = useState(false)
@@ -61,6 +69,8 @@ export function UserItem({ user, isHost, isMe, amIHost, editName }: Props) {
   }
   return (
     <article
+      data-attention={attention}
+      tabIndex={-1}
       aria-label={user.username}
       className="member-card group flex min-w-0 items-center justify-between gap-2 rounded-xl p-2 md:shrink-0"
       title={info}

@@ -150,3 +150,56 @@ test('首片发布晚到时保留已打开的换片面板和输入', async ({ pa
   await page.keyboard.press('Escape')
   await expect(change).toBeFocused()
 })
+
+test('成员待授权时手机房主可从聊天查看详情，授权后提示撤下，草稿不丢', async ({
+  browser,
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const host = new RoomHelper(page)
+  const guest = await RoomHelper.open(browser)
+  try {
+    const { url } = await host.createRoom('小苏')
+    await guest.joinRoom(url, '小林', true)
+    for (const peer of [host, guest])
+      await peer.injectVideoFile('e2e/test-assets/small-video.mp4')
+    const count = page.getByText('2 / 2 可播放', { exact: true })
+    await expect(count).toBeVisible()
+    const video = guest.page.locator('video')
+    await video.evaluate((el: HTMLVideoElement) => {
+      el.play = () =>
+        Promise.reject(new DOMException('Policy', 'NotAllowedError'))
+    })
+    const draft = page.getByRole('textbox', { name: '聊天消息' })
+    await draft.fill('开始吧')
+    await draft.press('Enter')
+    await expect(page.getByRole('log').getByText('开始吧')).toBeVisible()
+    await draft.fill('草稿还在')
+    await page.locator('video').evaluate((el: HTMLVideoElement) => el.play())
+    const summary = page.getByRole('button', { name: /小林待点击/ })
+    await expect(summary).toBeInViewport({ ratio: 1 })
+    await expect(draft).toBeFocused()
+    for (const name of ['放大聊天区', '清空聊天记录', '成员 · 2', '聊天']) {
+      await page.getByRole('button', { name, exact: true }).tap({ trial: true })
+    }
+    await summary.press('Enter')
+    const member = page.getByRole('article', { name: '小林' })
+    await expect(member).toBeFocused()
+    await expect(member).toContainText('等待手动播放')
+    await expect(count).toBeVisible()
+    const chat = page.getByRole('button', { name: '聊天', exact: true })
+    await chat.tap()
+    await expect(draft).toHaveValue('草稿还在')
+    await summary.focus()
+    await video.evaluate((el: HTMLVideoElement) =>
+      Reflect.deleteProperty(el, 'play'),
+    )
+    await guest.page.getByRole('button', { name: '点击播放并追赶' }).click()
+    await expect(summary).toBeHidden()
+    await expect(count).toBeVisible()
+    await expect(chat).toBeFocused()
+    await expect(draft).toHaveValue('草稿还在')
+  } finally {
+    await guest.page.close()
+  }
+})

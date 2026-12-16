@@ -1,10 +1,12 @@
 import { activeShareFor } from '@local-party/shared'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { SessionInfo } from './DiagnosticNotice'
 import { playableCount } from './memberPlayback'
+import { usePlaybackAttention } from './usePlaybackAttention'
+import { AttentionButton } from './AttentionButton'
 import { UserList } from './UserList'
 import { NameEditor } from './NameEditor'
 import { ClearChatButton } from './ClearChatDialog'
@@ -27,6 +29,24 @@ export function RoomPanel({
   const user = useAppStore(s => s.currentUser)
   const count = useAppStore(s => s.users.length)
   const ready = useAppStore(playableCount)
+  const attention = usePlaybackAttention()
+  const showNotice = tab === 'chat' && !!attention.label
+  const members = useRef<HTMLDivElement>(null)
+  const locate = useRef(false)
+  function focusMember() {
+    const panel = members.current
+    const row = panel?.querySelector<HTMLElement>('[data-attention="true"]')
+    if (!panel || !row) return
+    row.focus({ preventScroll: true })
+    const bounds = panel.getBoundingClientRect()
+    const card = row.getBoundingClientRect()
+    if (card.top < bounds.top || card.bottom > bounds.bottom)
+      panel.scrollTop += card.top - bounds.top
+  }
+  useLayoutEffect(() => {
+    if (tab === 'users' && locate.current) focusMember()
+    locate.current = false
+  }, [tab])
   const latest = useAppStore(s =>
     s.messages.reduce<string | undefined>(
       (last, m) =>
@@ -102,6 +122,9 @@ export function RoomPanel({
         swipe.current = null
       }}
     >
+      <span role="status" className="sr-only">
+        {attention.label}
+      </span>
       <div className="panel-head">
         <div className="tab-strip panel-tabs">
           <button
@@ -116,10 +139,20 @@ export function RoomPanel({
           >
             成员 · {count}
           </button>
-          {ready !== null && (
-            <span className="text-ready text-xs">
-              {ready} / {count} 可播放
-            </span>
+          {showNotice ? (
+            <AttentionButton
+              label={attention.label}
+              onOpen={() => {
+                locate.current = true
+                switchTab('users')
+              }}
+            />
+          ) : (
+            ready !== null && (
+              <span className="text-ready text-xs">
+                {ready} / {count} 可播放
+              </span>
+            )
           )}
         </div>
         <h2 className="text-sm font-semibold">聊天</h2>
@@ -135,8 +168,13 @@ export function RoomPanel({
         </button>
         <ClearChatButton />
       </div>
-      <div className="panel-users">
-        <UserList ready={ready} editName={() => setEditing(true)} />
+      <div className="panel-users" ref={members}>
+        <UserList
+          attention={attention}
+          onLocate={focusMember}
+          ready={ready}
+          editName={() => setEditing(true)}
+        />
         <SessionInfo />
       </div>
       <ChatPanel />
