@@ -23,21 +23,32 @@ function localListener(target) {
   )
 }
 
-function calls(files) {
+function calls(files, errors) {
+  let file
   const sent = new Set()
   const heard = new Set()
   const visitor = new Visitor({
     CallExpression(node) {
       const { callee } = node
-      if (callee.type !== 'MemberExpression' || callee.computed) return
-      const method = callee.property.name
+      if (callee.type !== 'MemberExpression') return
+      const method = callee.computed
+        ? eventName(callee.property)
+        : callee.property.name
+      if (!['on', 'emit', 'emitWithAck'].includes(method)) return
+      if (method === 'on' && localListener(callee.object)) return
       const name = eventName(node.arguments[0])
-      if (name == null) return
-      if (method === 'emit' || method === 'emitWithAck') sent.add(name)
-      if (method === 'on' && !localListener(callee.object)) heard.add(name)
+      if (name == null) {
+        const line = file.source.slice(0, node.start).split('\n').length
+        errors.push(
+          `${file.path ?? 'source.ts'}:${line} ${method} 事件名请使用字符串字面量或无插值模板字符串`,
+        )
+        return
+      }
+      if (method === 'on') heard.add(name)
+      else sent.add(name)
     },
   })
-  for (const { path, source } of files) visitor.visit(parse(source, path))
+  for (file of files) visitor.visit(parse(file.source, file.path))
   return { sent, heard }
 }
 
@@ -47,15 +58,15 @@ export function checkEvents({ shared, client, server, protocol }) {
       stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt,
     )
     .filter(node => node?.type === 'TSInterfaceDeclaration')
-  const browser = calls(client)
-  const service = calls(server)
+  const errors = []
+  const browser = calls(client, errors)
+  const service = calls(server, errors)
   const documented = new Set(
     Array.from(
       protocol.matchAll(/`([a-z_]+)(?:\(.*?\))?`/g),
       match => match[1],
     ),
   )
-  const errors = []
   for (const [type, sent, heard] of [
     ['ServerToClientEvents', service.sent, browser.heard],
     ['ClientToServerEvents', browser.sent, service.heard],

@@ -60,6 +60,22 @@
   },
   "overrides": [
     {
+      "files": ["packages/server/src/state/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)socket/",
+                "message": "请由 Socket 处理器调用领域操作。共用类型放在 state 或 shared 中。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
       "rules": {
         "no-var": "error",

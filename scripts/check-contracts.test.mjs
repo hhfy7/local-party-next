@@ -88,3 +88,21 @@ test('解析失败时指出源文件，避免用不完整的语法树检查协�
   input.client = [{ path: 'broken.ts', source: 'const x = ;' }]
   assert.throws(() => checkEvents(input), /broken\.ts/)
 })
+
+test('已有完整声明和静态调用时，额外的动态事件也不能绕过检查', () => {
+  for (const call of [
+    'socket.on(event, handler)',
+    'socket.emit(`leave_${action}`)',
+    'socket?.emitWithAck(name)',
+    'socket["emit"](name)',
+  ]) {
+    const input = wire({ shared, client, server, protocol })
+    input.client.push({ path: 'room.ts', source: '\n' + call })
+    assert.ok(
+      checkEvents(input).some(
+        error => error.includes('room.ts:2') && error.includes('字符串字面量'),
+      ),
+      call,
+    )
+  }
+})

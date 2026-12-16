@@ -37,11 +37,11 @@
 
 ## 静态检查与格式化
 
-[根配置](../tsconfig.json)统一开启 `strict`、未使用变量和参数检查、switch 穿透检查、返回路径检查、显式 `override`、索引访问检查和精确可选属性。测试继承同一套类型检查。TypeScript 同时校验依赖的声明文件，服务端的 Vitest 配置也参与类型检查。数组取值先确认元素存在，长度固定的数据可用元组。协议中没有值的可选字段应省略，明确需要清空的内部状态使用包含 `undefined` 的类型。
+类型错误见[编译选项](../tsconfig.json)。协议字段缺值时省略该字段，内部状态需要显式清空时才把 `undefined` 纳入类型。
 
-[Oxlint 配置](../.oxlintrc.json)显式列出原有的 JavaScript、TypeScript、React Hooks 和热更新检查。`oxlint-tsgolint` 提供 Promise 用法和 switch 分支完整性检查。React 事件属性允许异步回调，回调内部仍要处理异步任务。测试替身可使用显式 `any`。预期的格式由 [Prettier 配置](../.prettierrc)决定，运行 `pnpm format` 同时整理 Tailwind 类名。
+React 事件回调可以异步执行，仍需在回调内处理失败。检查规则见 [Oxlint](../.oxlintrc.json)。运行 `pnpm format` 会按 [Prettier 配置](../.prettierrc)整理整个仓库，包括 Tailwind 类名。
 
-[协议检查脚本](../scripts/contracts.mjs)用 `oxc-parser` 解析 TS 和 TSX，交叉核对共享接口、两端的静态事件名和协议文档。新增事件时使用字符串字面量或无插值的模板字符串。解析错误会指出文件名，单独运行 `node --test scripts/check-contracts.test.mjs` 可验证检查逻辑。
+单独验证[协议检查器](../scripts/contracts.mjs)和文档锚点检查时，运行 `node --test scripts/check-contracts.test.mjs`。
 
 ## 本地后台调试
 
@@ -145,7 +145,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 - [会话](../e2e/specs/room-session.spec.ts) 在 WebSocket 升级后分别推迟预确认、最终回执 8.45 秒，核对首页缓存、重试和对端人数。另在落盘后截断最终确认，检查恢复后只保留一个席位。还覆盖两轮主动离开、存储不可读／不可写／不可删除、配额耗尽。密码房邀请只在 fragment 携带凭据。
 - [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。播放精度的固定采样与性能分布见[性能规范](PERFORMANCE.md)。
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
-- `node --test scripts/check-contracts.test.mjs` 用故意缺失的事件和锚点验证检查器能失败。检查静态事件名，发送和监听使用字符串字面量。隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
+- 隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
 
 ### 读屏与键盘复核
