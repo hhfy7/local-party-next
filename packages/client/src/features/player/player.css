@@ -281,6 +281,49 @@
     min-width: 26px;
   }
 }
+/* Keep the three primary touch targets intact, even beside the follow action. */
+@media (pointer: coarse) {
+  .player-tools > button {
+    height: 44px;
+  }
+  .player-tools > .player-primary {
+    min-width: 44px;
+  }
+  @container (max-width: 400px) {
+    .player-volume {
+      display: none;
+    }
+  }
+  @container (max-width: 350px) {
+    .player-tools .player-skip {
+      display: none;
+    }
+  }
+}
+@container (max-width: 315px) {
+  .player-tools .player-output {
+    display: none;
+  }
+}
+@container (max-width: 258px) {
+  .player-tools .player-rate,
+  .player-rate-label {
+    display: none;
+  }
+}
+@container (max-width: 220px) and (max-height: 170px) {
+  .player-timeline {
+    display: none;
+  }
+  .player-tools {
+    flex: 1;
+  }
+}
+@container (max-width: 180px) {
+  .player-tools .player-captions {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .player-feedback {
     animation: none;

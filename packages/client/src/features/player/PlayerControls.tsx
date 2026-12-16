@@ -128,6 +128,7 @@ export function PlayerControls({
         />
         <div className="player-tools">
           <Tool
+            className="player-primary"
             icon={paused ? 'play' : 'pause'}
             label={paused ? (waitingForHost ? '等待房主播放' : '播放') : '暂停'}
             disabled={paused && waitingForHost}
@@ -150,6 +151,7 @@ export function PlayerControls({
             </>
           )}
           <Tool
+            className="player-primary"
             icon={volume ? 'volume' : 'muted'}
             label={volume ? '静音' : '取消静音'}
             onClick={() => {
@@ -191,7 +193,9 @@ export function PlayerControls({
               }}
             />
           ) : (
-            rate !== 1 && <span className="px-1 text-xs">{rate}×</span>
+            rate !== 1 && (
+              <span className="player-rate-label px-1 text-xs">{rate}×</span>
+            )
           )}
           {captions !== null && (
             <Tool
@@ -204,6 +208,7 @@ export function PlayerControls({
           )}
           {document.pictureInPictureEnabled && (
             <Tool
+              className="player-output"
               icon="pip"
               label="画中画"
               onClick={() => {
@@ -218,6 +223,7 @@ export function PlayerControls({
           )}
           {canCast && (
             <Tool
+              className="player-output"
               icon="cast"
               label="投屏"
               onClick={() => {
@@ -226,6 +232,7 @@ export function PlayerControls({
             />
           )}
           <Tool
+            className="player-primary"
             icon={fullscreen ? 'collapse' : 'fullscreen'}
             label={fullscreen ? '退出全屏' : '全屏'}
             onClick={onFullscreen}
