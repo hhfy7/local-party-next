@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>一起看 · 放映室交互草图</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #efeee7;
+      color: #21251f;
+      font:
+        14px/1.55 system-ui,
+        'Noto Sans CJK SC',
+        sans-serif;
+    }
+    main {
+      max-width: 1280px;
+      margin: auto;
+      padding: 24px;
+    }
+    header,
+    nav,
+    .bar,
+    .tools,
+    .row,
+    .action,
+    .tabs,
+    .people p,
+    .composer,
+    .msg {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header,
+    .row,
+    .bar,
+    .people p,
+    .composer {
+      justify-content: space-between;
+    }
+    nav,
+    header {
+      flex-wrap: wrap;
+    }
+    strong,
+    h1,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font:
+        700 28px/1.4 'Noto Serif CJK SC',
+        serif;
+    }
+    header p {
+      margin: 6px 0;
+      color: #575e54;
+    }
+    nav {
+      margin: 12px 0;
+    }
+    button {
+      min-height: 44px;
+      min-width: 44px;
+      cursor: pointer;
+      background: none;
+      border: 0;
+      padding: 0 12px;
+      color: inherit;
+      font: inherit;
+      border-radius: 10px;
+    }
+    nav button {
+      background: #fff;
+    }
+    nav button[aria-pressed='true'] {
+      background: #24493d;
+      color: white;
+    }
+    button:hover {
+      box-shadow: inset 0 0 0 1px currentColor;
+    }
+    button:focus-visible {
+      outline: 2px solid #d67b50;
+      outline-offset: 1px;
+    }
+    #views {
+      display: grid;
+      gap: 22px;
+      grid-template-columns: 1fr;
+      align-items: start;
+    }
+    #views:is([data-view='compare'], [data-view='transfer']) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    article {
+      min-width: 0;
+      container-type: inline-size;
+    }
+    .caption {
+      padding: 14px 2px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .caption b {
+      font:
+        600 17px 'Noto Serif CJK SC',
+        serif;
+    }
+    .caption small {
+      font: 600 13px monospace;
+      color: #935733;
+      border-right: 1px solid #bfbeb5;
+      padding-right: 12px;
+    }
+    .room {
+      --page: #141613;
+      --panel: #1c1f1b;
+      --raised: #292d27;
+      --ink: #f5f2ed;
+      --muted: #acb2a6;
+      --line: #3c4139;
+      --primary: #e6e7d6;
+      --on: #1c251d;
+      --green: #85d6b0;
+      --warn: #e7be85;
+      background: var(--page);
+      color: var(--ink);
+      padding: 0 14px 14px;
+      border-radius: 18px;
+      box-shadow: 0 8px 22px #252c1a12;
+    }
+    .light {
+      --page: #f8f7f2;
+      --panel: #fff;
+      --raised: #ecebe4;
+      --ink: #21251f;
+      --muted: #5c6259;
+      --line: #d9dad1;
+      --primary: #24493d;
+      --on: white;
+      --green: #187554;
+      --warn: #965b1e;
+    }
+    .bar {
+      height: 58px;
+      font-weight: 600;
+    }
+    .logo {
+      display: inline-block;
+      width: 24px;
+      height: 12px;
+      background: linear-gradient(
+        90deg,
+        #d67b50 33%,
+        #e7c077 33% 66%,
+        #73ac99 66%
+      );
+      transform: skew(-13deg);
+      margin-right: 9px;
+    }
+    .bar small {
+      color: var(--green);
+      font-weight: 500;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+    }
+    .film {
+      aspect-ratio: 16/9;
+      background:
+        linear-gradient(0deg, #0007, transparent 38%),
+        center/cover
+          url(../../packages/client/src/assets/stills/first-light.webp);
+      border-radius: 12px;
+      color: white;
+      display: flex;
+      flex-direction: column;
+      justify-content: end;
+      padding: 16px;
+    }
+    .film.next {
+      background-image:
+        linear-gradient(0deg, #0007, transparent 38%),
+        url(../../packages/client/src/assets/stills/afterglow.webp);
+    }
+    .film .row {
+      font: 12px monospace;
+      letter-spacing: 0.3px;
+    }
+    .track {
+      height: 3px;
+      border-radius: 2px;
+      background: #fff5;
+      margin: 0 0 10px;
+    }
+    .track:before {
+      display: block;
+      content: '';
+      height: 3px;
+      background: #fff;
+      width: var(--progress);
+    }
+    .tools {
+      min-height: 50px;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 13px;
+    }
+    .tools span,
+    .action span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .action {
+      padding: 8px 10px;
+      background: var(--raised);
+      border-radius: 10px;
+      gap: 6px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .action button {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 0 10px;
+    }
+    .action div {
+      flex: 1 1 auto;
+      font-size: 13px;
+    }
+    .primary {
+      background: var(--primary);
+      color: var(--on);
+    }
+    aside {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .people,
+    .chat {
+      padding: 14px;
+    }
+    .people {
+      border-bottom: 1px solid var(--line);
+    }
+    .people p {
+      padding: 12px 0;
+      gap: 8px;
+    }
+    .people p span {
+      margin-right: auto;
+    }
+    small,
+    .composer {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .avatar {
+      display: grid;
+      place-items: center;
+      background: var(--raised);
+      border-radius: 50%;
+      width: 34px;
+      height: 34px;
+      font-weight: 600;
+      font-style: normal;
+      flex: none;
+    }
+    .green {
+      color: var(--green);
+    }
+    .warn {
+      color: var(--warn);
+    }
+    .tabs {
+      display: none;
+    }
+    .chat {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 13px;
+    }
+    .msg {
+      align-items: start;
+      font-size: 13px;
+    }
+    .msg small {
+      display: block;
+      margin-bottom: 4px;
+    }
+    .msg i {
+      width: 30px;
+      height: 30px;
+    }
+    .composer {
+      background: var(--raised);
+      margin-top: auto;
+      border-radius: 10px;
+      padding: 0 14px;
+      min-height: 44px;
+      font-size: 14px;
+    }
+    .composer b {
+      font-size: 20px;
+    }
+    .hint {
+      margin: 12px 4px 0;
+      color: #50594f;
+      line-height: 1.7;
+    }
+    [data-view='phone'] {
+      max-width: 390px;
+      margin: auto;
+    }
+    @container (max-width:750px) {
+      .layout {
+        display: block;
+      }
+      .room {
+        padding: 0 10px 10px;
+      }
+      .bar {
+        height: 50px;
+        padding: 0 3px;
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid var(--line);
+        gap: 5px;
+        min-height: 46px;
+        padding: 0 8px;
+      }
+      .tabs button {
+        font-size: 13px;
+        padding: 0 3px;
+        border-radius: 0;
+      }
+      .tabs [aria-pressed='true'] {
+        box-shadow: inset 0 -2px var(--primary);
+        font-weight: 650;
+      }
+      .tabs :last-child {
+        margin-left: auto;
+        font-size: 12px;
+      }
+      .layout {
+        display: flex;
+        flex-direction: column;
+        min-height: calc(440px + 56.25cqw);
+        gap: 10px;
+      }
+      aside {
+        flex: 1;
+        min-height: 260px;
+      }
+      .chat > b,
+      .people,
+      [data-tab='members'] .chat {
+        display: none;
+      }
+      [data-tab='members'] .people {
+        display: block;
+        border: none;
+      }
+      .action {
+        min-height: 60px;
+      }
+      .film {
+        padding: 10px;
+      }
+    }
+    @media (max-width: 980px) {
+      #views:is([data-view='compare'], [data-view='transfer']) {
+        grid-template-columns: 1fr;
+        max-width: 390px;
+        margin: auto;
+      }
+      main {
+        padding: 12px;
+      }
+    }
+    @media (max-width: 480px) {
+      #wide {
+        display: none;
+      }
+      nav {
+        gap: 6px;
+      }
+      nav button {
+        padding: 0 8px;
+        font-size: 13px;
+      }
+    }
+    .share {
+      border: 1px solid var(--line);
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--panel);
+      display: grid;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .share .file {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .share .mark {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      background: var(--raised);
+      color: var(--warn);
+      border-radius: 50%;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .share h2 {
+      font-size: 16px;
+      margin: 0;
+    }
+    .share summary {
+      cursor: pointer;
+      line-height: 44px;
+    }
+    .share .diag {
+      padding: 10px;
+      background: var(--raised);
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.8;
+    }
+    .share button {
+      font-size: 13px;
+    }
+    .share footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .share .primary {
+      width: 100%;
+      font-weight: 600;
+    }
+    .share progress {
+      width: 100%;
+      accent-color: var(--green);
+    }
+    .share .note {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .transfer .chat {
+      padding: 10px;
+      gap: 10px;
+    }
+    .transfer .film {
+      aspect-ratio: 2.3;
+    }
+    .transfer .empty {
+      display: grid;
+      place-content: center;
+      text-align: center;
+      color: var(--muted);
+      background: var(--raised);
+    }
+    .transfer .empty b {
+      color: var(--ink);
+    }
+    .transfer aside {
+      min-height: 436px;
+    }
+    .transfer .share {
+      max-height: 300px;
+      overflow-y: auto;
+      align-content: start;
+    }
+    .transfer .share:has(details[open]) {
+      scroll-padding-block: 10px;
+    }
+    @container (max-width:750px) {
+      .transfer .film {
+        aspect-ratio: 2.8;
+      }
+      .transfer .tools {
+        min-height: 44px;
+      }
+    }
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <h1>一起看，少一点打扰</h1>
+        <p>
+          放映室草图 ·
+          试试展开传输详情、切换场景或取消连播。示例不联网，不读取文件或剪贴板。
+        </p>
+      </div>
+      <nav id="devices">
+        <button data-view="transfer">直传分享</button
+        ><button data-view="compare">同步观看</button
+        ><button data-view="phone">手机</button
+        ><button id="wide" data-view="desktop">桌面</button>
+      </nav>
+    </header>
+    <nav id="scenes" hidden></nav>
+    <div id="views"></div>
+    <nav>
+      <button id="reset">重置草图</button
+      ><button id="theme">切换日场 / 夜场</button>
+    </nav>
+  </main>
+  <script>
+    const views = document.querySelector('#views')
+    const scenes = document.querySelector('#scenes')
+    const transfers = {
+      connecting: [
+        '等待直连',
+        '成员',
+        '自动重试留在原卡，接收方不用点第二次。',
+      ],
+      unreachable: [
+        '直连超时',
+        '房主',
+        '先看建议。展开详情可对照两端数据，点复制详情可预览示例。',
+      ],
+      recovering: [
+        '传输中断',
+        '成员',
+        '保留已确认的进度。等待恢复时隐藏速度和预计剩余时间。',
+      ],
+      receiveError: [
+        '直连超时',
+        '成员',
+        '已有完整文件的成员可以在本机选片；没有文件则等房主重新分享。',
+      ],
+      invited: [
+        '重新邀请',
+        '房主',
+        '主动重新分享会产生新邀请，旧卡和诊断保留在聊天记录中。',
+      ],
+      stopped: ['分享已取消', '成员', '不自动重试，不删除用户原有文件。'],
+      pick: [
+        '核对文件',
+        '成员',
+        '正式版在本机选择并核对文件。草图不会打开设备或读取文件。',
+      ],
+    }
+    function shareCard(key) {
+      const retry = key === 'unreachable',
+        failed = retry || key === 'receiveError'
+      const [symbol, heading, body] = {
+        connecting: [
+          '···',
+          '正在尝试其他连接方式',
+          '已等待至少 15 秒，视频还没开始传。请保留页面，无需再次接受。',
+        ],
+        unreachable: [
+          '!',
+          '未能直连，视频还没开始传',
+          '建议两台设备先连同一个非访客 Wi-Fi，再重新分享。',
+        ],
+        receiveError: [
+          '!',
+          '未能直连，视频还没开始传',
+          '已有完整影片？可以在本机打开同一文件。否则请房主换网后再分享。',
+        ],
+        recovering: [
+          '62%',
+          '网络暂时中断，正在恢复',
+          '已确认 620 MB / 1,000 MB。请保留当前页面。',
+        ],
+        invited: [
+          '···',
+          '等待对方接受',
+          '这是新的邀请。接收方确认后才会开始连接。',
+        ],
+        stopped: ['×', '分享已取消', '本次传输已停止。'],
+        pick: ['…', '选择本机文件', '核对成功且画面可播放后，才能跟随房主。'],
+      }[key]
+      return `<section class="share">
+        <small>小苏 分享给 小林　·　20:36</small>
+        <div class="file"><span class="mark">${symbol}</span><div><b>山间晨雾.mp4</b><br><small>1,000 MB</small></div></div>
+        <h2>${heading}</h2>
+        ${key === 'recovering' ? '<progress value="62" max="100" aria-label="已确认 62%"></progress>' : ''}
+        <p>${body}</p>
+        ${
+          failed
+            ? `<footer><details><summary>传输详情</summary><div class="diag">
+        <b>示例 · 第 2 次重试</b><br>
+        发送端 · 探测 4 组，收到应答 0 组<br>收到对端探测 0 组，连通 0 组<br>
+        接收端 · 探测 3 组，收到应答 0 组<br>收到对端探测 0 组，连通 0 组<br>
+        双方本轮均有映射，未报告 STUN 错误<br>
+        分享日志编号 00000000abcd<br>
+        <span class="note">数据虚构，正式版保留完整诊断。</span>
+        </div></details><button data-copy="true">复制详情</button></footer>
+        <p class="note" role="status" hidden>仅预览复制内容，未写入剪贴板。</p>
+        <button class="primary" data-to="${retry ? 'invited' : 'pick'}">${retry ? '重新分享当前视频' : '打开同一文件'}</button>`
+            : ['connecting', 'recovering'].includes(key)
+              ? '<footer><button data-to="stopped">取消传输</button></footer>'
+              : ''
+        }
+        </section>`
+    }
+    const states = {
+      ...transfers,
+      play: ['正常观看', '房主', '双方正常时，影片旁不常驻“已同步”。'],
+      resumed: ['已恢复跟随', '成员', '画面继续播放，恢复操作已撤下。'],
+      wait: [
+        '同伴缓冲',
+        '房主',
+        '同伴的缓冲状态留在成员区。房主不用替对方重试。',
+      ],
+      block: [
+        '切回房间',
+        '成员',
+        '只有受限的手机需要点一次。恢复后提示就会消失。',
+      ],
+      end: [
+        '即将换集',
+        '房主',
+        '片尾倒数定格在 5 秒。试试立即播放或停止连播。',
+      ],
+      fail: [
+        '加载失败',
+        '成员',
+        '只刷新本机播放地址。另一端继续观看。此处演示重试成功。',
+      ],
+      pause: ['临时暂停', '成员', '自己暂停时不受催促。点播放后继续跟随。'],
+      next: ['已换集', '房主', '换集成功后，回到安静的观看状态。'],
+      stop: [
+        '已停止连播',
+        '房主',
+        '看完这一集就停，不影响已经加入待播的影片。',
+      ],
+    }
+    let mode = 'transfer',
+      scene = 'unreachable',
+      light = false
+    function draw(card, key) {
+      const [title, role, hint] = states[key]
+      const guest = role === '成员',
+        ended = key === 'end',
+        waiting = key === 'wait',
+        failed = key === 'fail'
+      const status = {
+        wait: '缓冲中',
+        block: '等待手动播放',
+        pause: '临时暂停',
+        fail: '加载异常',
+      }[key]
+      const transfer = key in transfers
+      const count = failed || transfer ? '1/2 可播放' : '2/2 可播放'
+      const action = {
+        end: '<div><span>5 秒后播第 4 集</span><br><b>海岸余晖</b></div><button data-to="stop">停止连播</button><button class="primary" data-to="next">立即播放</button>',
+        block:
+          '<div>浏览器已阻止自动播放</div><button class="primary" data-to="resumed">播放并追赶</button>',
+        fail: '<div>影片加载失败</div><button class="primary" data-to="resumed">重试加载</button>',
+        pause:
+          '<div>你已临时暂停</div><button class="primary" data-to="resumed">播放并追赶</button>',
+      }[key]
+      const nearEnd = ended || key === 'stop',
+        next = key === 'next'
+      card.innerHTML = `
+  <div class="caption"><small>${role}视角</small><b>${title}</b></div>
+  <section class="room ${transfer ? 'transfer' : ''} ${light ? 'light' : ''}">
+    <div class="bar"><span><i class="logo"></i>周末放映室</span><small>●　2 人在线</small></div>
+    <div class="layout"><div>
+      ${
+        transfer && guest
+          ? '<div class="film empty"><b>等待打开本地影片</b><small>可在聊天中查看分享进度</small></div>'
+          : `<div class="film ${next ? 'next' : ''}">
+        <div class="track" style="--progress:${transfer ? 0 : nearEnd ? 99 : next ? 1 : 39}%"></div>
+        <div class="row"><span>${transfer || (guest && status) ? '▶' : 'Ⅱ'}　${transfer ? '00:00' : nearEnd ? '24:55' : next ? '00:02' : '09:48'} / 25:00</span><span>1.0×　⛶</span></div>
+      </div>`
+      }
+      ${transfer ? '<div class="tools"><b>山间晨雾.mp4</b><span>本地视频</span></div>' : `<div class="tools"><b>${next ? '第 4 集 · 海岸余晖' : '第 3 集 · 山间晨雾'}</b><span>${guest ? '哔哩哔哩' : '选集　 换片'}</span></div>`}
+      ${action ? '<div class="action">' + action + '</div>' : ''}
+    </div>
+    <aside>
+      <div class="tabs"><button data-tab="chat" aria-pressed="true">聊天</button><button data-tab="members" aria-pressed="false">成员 · 2</button>
+      ${waiting ? '<button data-tab="members" class="warn">小林缓冲中 ›</button>' : '<span class="green">' + count + '</span>'}</div>
+      <div class="people"><div class="row"><b>成员</b><small>${count}</small></div>
+      <p><i class="avatar">苏</i><span>小苏 <small>房主${guest ? '' : ' · 我'}</small></span><small class="green">${transfer ? '已选片' : '播放中'}</small></p>
+      <p><i class="avatar">林</i><span>小林${guest ? ' · 我' : ''}</span><small class="${status || transfer ? 'warn' : 'green'}">${transfer ? '需要同一文件' : status || '跟随房主'}</small></p></div>
+      <div class="chat"><b>聊天</b>
+        ${
+          transfer
+            ? shareCard(key)
+            : `<div class="msg"><i class="avatar">林</i><div><small>小林　20:36</small>这段日出太美了。</div></div>
+        <div class="msg"><i class="avatar">苏</i><div><small>小苏　20:37</small>下一集带你去看海。</div></div>`
+        }
+        <div class="composer">聊天或粘贴链接 <b>↑</b></div>
+      </div>
+    </aside></div>
+  </section><p class="hint">${waiting && mode !== 'desktop' ? '点「小林缓冲中」看成员详情。房主不用替对方重试。' : hint}</p>`
+      card.dataset.scene = key
+    }
+    function render() {
+      views.dataset.view = mode
+      scenes.hidden = ['compare', 'transfer'].includes(mode)
+      views.replaceChildren()
+      for (const key of mode === 'transfer'
+        ? ['connecting', 'unreachable', 'recovering']
+        : mode === 'compare'
+          ? ['wait', 'block', 'end']
+          : [scene]) {
+        const card = document.createElement('article')
+        draw(card, key)
+        views.append(card)
+      }
+      document
+        .querySelectorAll('nav [data-view]')
+        .forEach(b => b.setAttribute('aria-pressed', b.dataset.view === mode))
+      scenes
+        .querySelectorAll('button')
+        .forEach(b => b.setAttribute('aria-pressed', b.dataset.scene === scene))
+    }
+    for (const key of [
+      'connecting',
+      'unreachable',
+      'receiveError',
+      'recovering',
+      'play',
+      'wait',
+      'block',
+      'pause',
+      'end',
+      'fail',
+    ]) {
+      const button = document.createElement('button')
+      button.dataset.scene = key
+      button.textContent =
+        key === 'receiveError'
+          ? '接收端失败'
+          : key === 'unreachable'
+            ? '发送端失败'
+            : states[key][0]
+      scenes.append(button)
+    }
+    document.addEventListener('click', event => {
+      const b = event.target.closest('button')
+      if (!b) return
+      const d = b.dataset
+      if (d.copy) {
+        const share = b.closest('.share')
+        share.querySelector('details').open = true
+        share.querySelector('[role=status]').hidden = false
+        return
+      }
+      if (d.tab) {
+        const panel = b.closest('aside')
+        panel.dataset.tab = d.tab
+        panel
+          .querySelectorAll('[aria-pressed]')
+          .forEach(t => t.setAttribute('aria-pressed', t.dataset.tab === d.tab))
+        return
+      }
+      if (d.to) {
+        const card = b.closest('article')
+        if (!scenes.hidden) scene = d.to
+        const tab = card.querySelector('aside').dataset.tab
+        draw(card, d.to)
+        if (tab === 'members')
+          card.querySelector('[data-tab="members"][aria-pressed]').click()
+        card.tabIndex = -1
+        card.focus({ preventScroll: true })
+        scenes
+          .querySelectorAll('button')
+          .forEach(t =>
+            t.setAttribute('aria-pressed', t.dataset.scene === scene),
+          )
+        return
+      }
+      if (d.view) mode = d.view
+      if (mode === 'compare') scene = 'wait'
+      if (mode === 'transfer') scene = 'unreachable'
+      if (d.scene) scene = d.scene
+      if (b.id === 'theme') light = !light
+      if (b.id === 'reset') scene = scene in transfers ? 'unreachable' : 'wait'
+      render()
+    })
+    render()
+  </script>
+</html>
