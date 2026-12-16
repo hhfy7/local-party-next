@@ -152,3 +152,84 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
   await expect(restore).toBeHidden()
   await expect(draft).toBeInViewport({ ratio: 1 })
 })
+
+test('手机房主发布字幕时不遮挡输入框，进入全屏后不遮挡进度条', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const host = new RoomHelper(page)
+  await host.createRoom('房主')
+  await host.injectVideoFile('e2e/test-assets/portrait.mp4')
+  const draft = page.getByLabel('聊天消息')
+  await draft.fill('这条消息还没写完')
+  await page
+    .getByLabel('选择字幕文件')
+    .setInputFiles('e2e/test-assets/test.srt')
+  const notice = page.getByText('字幕已发布', { exact: true })
+  await expect(notice).toBeVisible()
+  await expect(draft).toBeFocused()
+  await expect(draft).toHaveValue('这条消息还没写完')
+  const bottom = () =>
+    notice.evaluate(el => el.parentElement!.getBoundingClientRect().bottom)
+  expect(await bottom()).toBeLessThanOrEqual((await draft.boundingBox())!.y)
+  await page.getByRole('button', { name: '全屏', exact: true }).tap()
+  await expect(page.getByRole('button', { name: '退出全屏' })).toBeVisible()
+  await expect(notice).toBeVisible()
+  expect(await bottom()).toBeLessThanOrEqual(
+    (await page.getByLabel('播放进度').boundingBox())!.y,
+  )
+  await page.getByRole('button', { name: '退出全屏' }).tap()
+  await page.setViewportSize({ width: 320, height: 270 })
+  const fullscreen = page.getByRole('button', { name: '全屏', exact: true })
+  await expect(fullscreen).toBeInViewport({ ratio: 1 })
+  await fullscreen.tap({ trial: true })
+  const frame = (await page.locator('video').boundingBox())!
+  const controls = (await page
+    .getByRole('group', { name: '播放控制' })
+    .boundingBox())!
+  expect(frame.height).toBeGreaterThanOrEqual(44)
+  expect(frame.x + frame.width).toBeLessThanOrEqual(controls.x)
+  await expect(draft).toHaveValue('这条消息还没写完')
+})
+
+test('手机成员待授权时，极短屏仍能点到播放、静音、全屏和追赶', async ({
+  browser,
+  page,
+}) => {
+  const host = await RoomHelper.open(browser)
+  await host.page.setViewportSize({ width: 1366, height: 768 })
+  const member = new RoomHelper(page)
+  const { url } = await host.createRoom('房主')
+  await member.joinRoom(url, '成员', true)
+  for (const peer of [host, member])
+    await peer.injectVideoFile('e2e/test-assets/portrait.mp4')
+  await expect(host.page.getByText('2/2 可播放')).toBeVisible()
+  await page.getByLabel('聊天消息').fill('保留草稿')
+  await page.locator('video').evaluate((el: HTMLVideoElement) => {
+    el.play = () =>
+      Promise.reject(new DOMException('Policy', 'NotAllowedError'))
+  })
+  await host.page.locator('video').evaluate((el: HTMLVideoElement) => el.play())
+  const allow = page.getByRole('button', { name: '点击播放并追赶' })
+  await expect(allow).toBeVisible()
+  for (const size of [
+    { width: 320, height: 480 },
+    { width: 320, height: 270 },
+  ]) {
+    await page.setViewportSize(size)
+    for (const name of ['播放', '静音', '全屏', '点击播放并追赶']) {
+      const button = page.getByRole('button', { name, exact: true })
+      await expect(button).toBeInViewport({ ratio: 1 })
+      const box = (await button.boundingBox())!
+      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44)
+      await button.tap({ trial: true })
+    }
+  }
+  await page
+    .locator('video')
+    .evaluate((el: HTMLVideoElement) => Reflect.deleteProperty(el, 'play'))
+  await allow.tap()
+  await expect(page.locator('video')).toHaveJSProperty('paused', false)
+  await expect(page.getByLabel('聊天消息')).toHaveValue('保留草稿')
+  await host.page.close()
+})

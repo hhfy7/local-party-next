@@ -1636,6 +1636,17 @@ button:not(:disabled) {
   .cinema-main:has(.media-tools) .stage-frame:not(:has(.source-picker)) {
     flex: 1;
   }
+  .cinema-main:has(.cinema-player):not(:has(.source-picker)) .media-tools {
+    /* Leave room for three 44px targets and the player padding. */
+    max-width: calc(100% - 144px);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+  .media-tools > .cinema-button {
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   .media-tools .stage-filename {
     display: none;
   }

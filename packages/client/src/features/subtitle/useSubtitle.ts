@@ -114,6 +114,15 @@ export function useSubtitle(identity: PlaybackIdentity | null) {
             : type === 'ass'
               ? 'ASS 对白已发布'
               : '字幕已发布',
+          navigator.maxTouchPoints > 0
+            ? {
+                position: 'top-center',
+                style: {
+                  marginTop: 'env(safe-area-inset-top)',
+                  pointerEvents: 'none',
+                },
+              }
+            : undefined,
         )
       } catch (error) {
         if (current())
