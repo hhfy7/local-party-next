@@ -118,7 +118,10 @@ export const ShareCard = memo(function ShareCard({
     accepted: '已接受分享',
     preparing: '正在准备接收',
     queued: '等待发送槽位',
-    connecting: '正在建立直连',
+    connecting:
+      view?.recovery === 'ice' || view?.delay
+        ? '正在尝试其他连接方式'
+        : '正在连接对方',
     transferring: view?.direction === 'send' ? '正在发送' : '正在接收',
     confirming: view?.direction === 'send' ? '等待接收结果' : '正在校验与保存',
     settling: '正在确认结果',
@@ -221,11 +224,11 @@ export const ShareCard = memo(function ShareCard({
             <span>{formatFileSize(message.size)}</span>
             <span aria-hidden="true">·</span>
             <span role="status">
-              {view?.recovery && canCancel
-                ? view.recovery === 'room'
-                  ? '等待重新连接房间'
-                  : '正在恢复直连'
-                : label}
+              {canCancel && view.recovery === 'room'
+                ? '等待重新连接房间'
+                : canCancel && view.recovery === 'ice' && phase !== 'connecting'
+                  ? '网络暂时中断，正在恢复'
+                  : label}
             </span>
           </div>
         </div>
@@ -284,9 +287,11 @@ export const ShareCard = memo(function ShareCard({
           </button>
         </div>
       )}
-      {canCancel && view.delay && (
+      {canCancel && view.delay && view.recovery !== 'room' && (
         <p className="text-muted mt-1 text-xs" aria-live="polite">
-          {view.delay}。已等待至少 15 秒，仍在尝试。
+          {phase === 'connecting'
+            ? '已等待至少 15 秒，视频还没开始传。无需再次接受。'
+            : view.delay + '。已等待至少 15 秒，仍在尝试。'}
         </p>
       )}
       {(phase === 'saved' || phase === 'discarded') && <p>{view?.reason}</p>}

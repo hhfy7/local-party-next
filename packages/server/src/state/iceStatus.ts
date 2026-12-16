@@ -43,6 +43,7 @@ export function readIceStatus(
       !count(checks.tested) ||
       !count(checks.responded) ||
       checks.responded > checks.tested ||
+      (checks.incoming !== undefined && !count(checks.incoming)) ||
       !count(checks.succeeded)
     )
       return
@@ -50,6 +51,7 @@ export function readIceStatus(
       tested: checks.tested,
       responded: checks.responded,
       succeeded: checks.succeeded,
+      ...(checks.incoming !== undefined && { incoming: checks.incoming }),
     }
   }
   return status
@@ -65,10 +67,14 @@ export function formatIceStatus(side: string, status?: IceStatus) {
     const name = STUN_SERVERS[server]?.split(':')[1] ?? '未识别服务'
     return `${name} ${code}`
   })
-  const attempt = round === 0 ? '首轮' : `第 ${round} 次重启`
+  const attempt = round === 0 ? '首轮' : `第 ${round} 次重试`
   return [
     `${side} · ${attempt} · ICE ${ice}`,
     probes,
+    checks &&
+      (checks.incoming === undefined
+        ? '缺少对端探测统计'
+        : `收到对端探测 ${checks.incoming} 组`),
     rejected && `累计拒绝 ${rejected} 个候选地址`,
     errors.length ? '累计 STUN 报错 ' + stun.join('、') : '未报告 STUN 错误',
   ]

@@ -9,8 +9,8 @@ const DISCONNECT_GRACE = 3_000
 const RECHECK_AFTER = 12_000
 const INITIAL_GATHER_LIMIT = 25_000
 
-// Keep one offerer and one ordered channel. An ICE restart changes only the
-// network path, never the byte offset, receive sink or hash state.
+// One ICE state machine per peer connection. Only DirectConnection can
+// start a second transport, and only before the file channel is selected.
 export class IceNegotiation {
   private round = 0
   private rejected = 0
@@ -22,15 +22,23 @@ export class IceNegotiation {
   private closed = false
   private suspended = false
   private recovering = false
+  private exhausted = false
+  private bothMappedOnLastCheck?: boolean
 
   constructor(
-    private pc: RTCPeerConnection,
+    readonly pc: RTCPeerConnection,
     private socket: TransferSocket,
     private id: string,
     private offerer: boolean,
     private onRecovery: (recovering: boolean) => void,
     private onFailure: (reason: string) => void,
+    private tryOverlap: () => boolean,
+    private parallel: boolean,
   ) {
+    if (parallel) {
+      this.round = MAX_ICE_RESTARTS
+      this.recovering = true
+    }
     pc.oniceconnectionstatechange = pc.onconnectionstatechange = () =>
       this.checkPath()
     pc.onicecandidate = ({ candidate }) => {
@@ -38,9 +46,9 @@ export class IceNegotiation {
         return
       const {
         candidate: address,
-        sdpMid,
-        sdpMLineIndex,
-        usernameFragment,
+        sdpMid = null,
+        sdpMLineIndex = null,
+        usernameFragment = null,
       } = candidate
       // An event from the old local transport can arrive after setLocalDescription.
       if (
@@ -120,28 +128,56 @@ export class IceNegotiation {
   }
 
   // A silent initial check may never produce 'failed' before our deadline.
-  retryInitialCheck(elapsed: number) {
-    // A restart replaces the credentials and discards candidates in flight.
-    // Allow slow STUN to finish, leaving 12 + 8 s for the two retries.
+  retryInitialCheck(
+    elapsed: number,
+    {
+      localMapped,
+      remoteMapped,
+    }: { localMapped: boolean; remoteMapped: boolean },
+  ) {
     if (
-      this.pc.iceGatheringState === 'gathering' &&
-      elapsed < INITIAL_GATHER_LIMIT
+      !this.offerer ||
+      this.connected ||
+      this.round !== 0 ||
+      this.remoteRound !== 0
     )
       return
-    if (
-      this.offerer &&
-      !this.connected &&
-      this.round === 0 &&
-      this.remoteRound === 0
-    )
-      this.restart(0)
+
+    // Restarting invalidates candidates still in flight. Local gathering can
+    // finish well before the peer sends its mapping, especially across networks.
+    if (elapsed < INITIAL_GATHER_LIMIT) {
+      const previous = this.bothMappedOnLastCheck
+      const bothMapped = localMapped && remoteMapped
+      this.bothMappedOnLastCheck = bothMapped
+      if (localMapped && !remoteMapped) return
+      if (bothMapped && previous === false) return
+      // Once both mappings persist across checks, a slow STUN server should
+      // not consume the time available for the final attempt.
+      if (
+        this.pc.iceGatheringState === 'gathering' &&
+        !(previous && bothMapped)
+      )
+        return
+    }
+    this.restart(0)
+  }
+
+  // A winning earlier connection has spent the final retry on its sibling.
+  exhaustRetries() {
+    this.exhausted = true
+    this.clearTimer()
+  }
+
+  channelReady() {
+    this.clearTimer()
+    this.recovering = false
   }
 
   restart(expectedRound: number) {
     if (!this.available || this.recovering || expectedRound !== this.round)
       return
     this.clearTimer()
-    if (this.round >= MAX_ICE_RESTARTS) {
+    if (this.exhausted || this.round >= MAX_ICE_RESTARTS) {
       this.onFailure('直连重试后仍未恢复，请换网络重试或打开同一文件')
       return
     }
@@ -159,6 +195,9 @@ export class IceNegotiation {
     // Never refresh the session's overall connect or no-progress deadline.
     if (this.round < MAX_ICE_RESTARTS)
       this.timer = setTimeout(() => {
+        if (!this.available) return
+        if (this.descriptionsReady && !this.connected && this.tryOverlap())
+          return
         this.recovering = false
         this.restart(this.round)
       }, RECHECK_AFTER)
@@ -169,7 +208,7 @@ export class IceNegotiation {
     const description =
       type === 'answer'
         ? await this.pc.createAnswer()
-        : round === 0
+        : round === 0 || this.parallel
           ? await this.pc.createOffer()
           : await this.pc.createOffer({ iceRestart: true })
     if (!this.available || round !== this.round) return
@@ -181,6 +220,7 @@ export class IceNegotiation {
       round,
       type,
       sdp: this.pc.localDescription.sdp,
+      ...(this.parallel && type === 'offer' && { overlap: true as const }),
     })
   }
 
@@ -243,9 +283,10 @@ export class IceNegotiation {
     this.clearTimer()
   }
 
-  resume() {
+  resume(continueChecking = false) {
     if (this.closed) return
     this.suspended = false
+    if (continueChecking && this.descriptionsReady) return
     this.recovering = false
     if (
       !this.connected ||

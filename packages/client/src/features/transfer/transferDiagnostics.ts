@@ -41,6 +41,8 @@ export function inspectTransfer(
 ) {
   const local = candidates(pc.localDescription)
   const remote = candidates(pc.remoteDescription)
+  const localMapped = local.includes('srflx')
+  const remoteMapped = remote.includes('srflx')
   const queued = sender?.bytesQueued ?? receiver?.bytesQueued ?? 0
   const ice = pc.iceConnectionState
   function waitingFor(): TransferCheckpoint {
@@ -81,9 +83,9 @@ export function inspectTransfer(
   const missingMapping =
     checkpoint !== 'ice'
       ? undefined
-      : hostOnly(remote) && local.includes('srflx')
+      : hostOnly(remote) && localMapped
         ? peer
-        : hostOnly(local) && remote.includes('srflx')
+        : hostOnly(local) && remoteMapped
           ? side
           : undefined
   const details = [
@@ -103,18 +105,26 @@ export function inspectTransfer(
     )
   return {
     checkpoint,
+    localMapped,
+    remoteMapped,
     missingMapping,
-    observation: missingMapping
-      ? `本轮只看到${missingMapping}的主机地址，另一端已取得网络映射地址，仍未连通`
-      : checkpoint === 'local_candidates' || checkpoint === 'remote_candidates'
-        ? side + observations[checkpoint]
-        : observations[checkpoint],
+    observation:
+      checkpoint === 'channel' && channel?.readyState === 'open'
+        ? '文件通道已打开，正在等待双方确认'
+        : missingMapping
+          ? `本轮只看到${missingMapping}的主机地址，另一端已取得网络映射地址，仍未连通`
+          : checkpoint === 'local_candidates' ||
+              checkpoint === 'remote_candidates'
+            ? side + observations[checkpoint]
+            : observations[checkpoint],
     details: details.join('\n'),
   }
 }
 
 // Count paths, not packets. A missing counter does not mean zero responses.
 export function summarizeChecks(stats: RTCStatsReport): IceStatus['checks'] {
+  let incoming = 0
+  let hasIncoming = true
   let tested = 0
   let responded = 0
   let succeeded = 0
@@ -123,10 +133,18 @@ export function summarizeChecks(stats: RTCStatsReport): IceStatus['checks'] {
     if (stat.state === 'succeeded') succeeded++
     if (stat.requestsSent == null || stat.responsesReceived == null)
       return undefined
+    // An incoming check is independent of the reply to our own request.
+    if (stat.requestsReceived == null) hasIncoming = false
+    else if (stat.requestsReceived > 0) incoming++
     if (stat.requestsSent > 0) {
       tested++
       if (stat.responsesReceived > 0) responded++
     }
   }
-  return { tested, responded, succeeded }
+  return {
+    tested,
+    responded,
+    succeeded,
+    ...(hasIncoming && (tested || incoming) && { incoming }),
+  }
 }

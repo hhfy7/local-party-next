@@ -232,7 +232,8 @@ it.each(['原片', '已换片'])(
     class Channel {
       readyState = 'open'
       close = vi.fn()
-      onmessage?: (event: { data: ArrayBuffer }) => void
+      send = vi.fn()
+      onmessage?: (event: { data: ArrayBuffer | string }) => void
     }
     class Peer {
       close = vi.fn()
@@ -257,6 +258,7 @@ it.each(['原片', '已换片'])(
     event('transfer_accepted', 't1')
     const channel = new Channel()
     peer.ondatachannel?.({ channel })
+    channel.onmessage?.({ data: 'select' })
     channel.onmessage?.({ data: Uint8Array.of(49, 50, 51, 52, 53).buffer })
     await vi.waitFor(() =>
       expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {

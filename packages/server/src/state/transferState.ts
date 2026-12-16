@@ -34,6 +34,7 @@ interface Transfer {
     senderId?: Rejoining
     receiverId?: Rejoining
   }
+  overlapUntil?: number
   senderIce?: IceStatus
   receiverIce?: IceStatus
   signals?: {
@@ -199,7 +200,7 @@ export function interruptTransfers(roomId: string) {
 
 function lastMapping(round?: number) {
   if (round === undefined) return '未见'
-  return round === 0 ? '首轮' : `第 ${round} 次重启`
+  return round === 0 ? '首轮' : `第 ${round} 次重试`
 }
 
 export function finishTransfer(
@@ -232,24 +233,29 @@ export function finishTransfer(
           !status.checks.responded &&
           !status.checks.succeeded,
       )
+    const bothMapped =
+      signals &&
+      signals.senderMappedRound === signals.iceRestarts &&
+      signals.receiverMappedRound === signals.iceRestarts
+    const reason =
+      bothMapped && noResponse && result.failure === 'timeout'
+        ? '两台设备暂时无法直连，视频还没开始传。可先连同一个非访客 Wi-Fi 再试，或各自打开同一文件。'
+        : result.reason
     result = {
       ...result,
-      ...(noResponse && {
-        reason:
-          '最近一次检查时，双方都发出了直连探测，但都没收到回应。' +
-          result.reason,
-      }),
+      reason,
       details: [
+        noResponse && '最近一次检查时，双方都发出了直连探测，但都没收到回应。',
         reported && formatIceStatus('发送端', senderIce) + '\n',
         reported && formatIceStatus('接收端', receiverIce) + '\n',
         reported &&
           [senderIce, receiverIce].some(status =>
             status?.errors.some(error => error.code === 701),
           ) &&
-          '701 表示浏览器未能联系对应的 STUN 服务，其他服务仍可能成功。',
+          '701 表示浏览器曾无法联系对应的 STUN 服务，其他轮次或网络接口仍可能成功。',
         result.details,
         signals &&
-          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answeredRound !== undefined ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重启 ${signals.iceRestarts} 次`,
+          `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answeredRound !== undefined ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重试 ${signals.iceRestarts} 次${transfer.overlapUntil ? '（末轮重叠连接）' : ''}`,
         signals &&
           (signals.senderCandidates || signals.receiverCandidates) &&
           `独立候选中最后见到映射地址 · 发送端 ${lastMapping(signals.senderMappedRound)} / 接收端 ${lastMapping(signals.receiverMappedRound)}`,

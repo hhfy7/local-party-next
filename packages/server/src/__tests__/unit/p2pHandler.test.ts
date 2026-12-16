@@ -144,6 +144,72 @@ function negotiated() {
   return r
 }
 
+it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 3 秒且不会覆盖新轮次', () => {
+  vi.useFakeTimers()
+  const { host, guest, sent, peer } = negotiated()
+  const id = 't-guest'
+  const offer = {
+    type: 'offer',
+    round: 2,
+    overlap: true,
+    sdp: 'parallel',
+  } as const
+  host('send_transfer_description', id, { ...offer, round: 1 })
+  host('send_transfer_description', id, offer)
+  expect(sent).not.toHaveBeenCalled()
+  host('send_transfer_description', id, {
+    type: 'offer',
+    round: 1,
+    sdp: 'restart',
+  })
+  sent.mockClear()
+  host('send_transfer_description', id, offer)
+  guest('send_transfer_description', id, { ...offer, type: 'answer', round: 1 })
+  expect(sent).not.toHaveBeenCalled()
+  guest('send_transfer_description', id, {
+    type: 'answer',
+    round: 1,
+    sdp: 'answer',
+  })
+  sent.mockClear()
+  peer('other')('send_transfer_description', id, offer)
+  guest('send_transfer_description', id, offer)
+  host('send_transfer_description', id, offer)
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    'guest',
+    'transfer_description',
+    id,
+    offer,
+  )
+  const current = {
+    round: 2,
+    candidate: 'address typ srflx',
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    usernameFragment: null,
+  }
+  const previous = { ...current, round: 1 }
+  host('send_ice_candidate', id, current)
+  sent.mockClear()
+  vi.advanceTimersByTime(2999)
+  host('send_ice_candidate', id, previous)
+  guest('send_ice_candidate', id, previous)
+  expect(sent).toHaveBeenCalledTimes(2)
+  expect(activeTransfers.get(id)?.signals?.senderMappedRound).toBe(2)
+  sent.mockClear()
+  host('send_transfer_description', id, offer)
+  vi.advanceTimersByTime(1)
+  host('send_ice_candidate', id, previous)
+  guest('send_ice_candidate', id, previous)
+  guest('send_ice_candidate', id, current)
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    'host',
+    'ice_candidate',
+    id,
+    current,
+  )
+})
+
 it('只转发接收方当前轮的重启请求，忽略过期、超额与非整数轮次', () => {
   const { host, guest, peer, sent } = negotiated()
   peer('other')('request_ice_restart', 't-guest', 0)
@@ -195,7 +261,16 @@ it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错�
     checks: { tested: 2, responded: 0, succeeded: 0, ip: 'private' },
   }
   host('report_ice_status', 't-guest', status)
-  guest('report_ice_status', 't-guest', { ...status, errors: [], rejected: 0 })
+  guest('report_ice_status', 't-guest', {
+    ...status,
+    errors: [],
+    rejected: 0,
+    checks: { ...status.checks, incoming: 1 },
+  })
+  guest('report_ice_status', 't-guest', {
+    ...status,
+    checks: { ...status.checks, incoming: -1 },
+  })
   peer('other')('report_ice_status', 't-guest', status)
   guest('report_ice_status', 't-guest', { ...status, round: 1 })
   guest('report_ice_status', 't-guest', {
@@ -219,8 +294,67 @@ it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错�
   expect(card).toContain('双方都发出了直连探测')
   expect(card).toMatch(/发送端 · 首轮 .*拒绝 1 个候选地址.*stun.qq.com 701/)
   expect(card).toMatch(/接收端 · 首轮 .*未报告 STUN 错误/)
+  expect(card).toContain('收到对端探测 1 组')
+  expect(card).toContain('缺少对端探测统计')
   expect(card).not.toContain('private')
 })
+it.each([
+  [true, 0, true],
+  [false, 0, false],
+  [true, 1, false],
+] as const)(
+  '当前轮接收端映射 %s、应答 %i 时是否建议同网对照 %s',
+  (mapped, responded, suggest) => {
+    const { host, guest, room } = negotiated()
+    const candidate = {
+      candidate: 'private typ srflx',
+      sdpMid: '0',
+      sdpMLineIndex: 0,
+      usernameFragment: null,
+    }
+    guest('send_ice_candidate', 't-guest', { ...candidate, round: 0 })
+    host('send_transfer_description', 't-guest', {
+      type: 'offer',
+      round: 1,
+      sdp: 'new',
+    })
+    guest('send_transfer_description', 't-guest', {
+      type: 'answer',
+      round: 1,
+      sdp: 'new',
+    })
+    host('send_ice_candidate', 't-guest', { ...candidate, round: 1 })
+    if (mapped)
+      guest('send_ice_candidate', 't-guest', { ...candidate, round: 1 })
+    const status = {
+      round: 1,
+      ice: 'checking' as const,
+      rejected: 0,
+      errors: [{ server: 0, code: 701 }],
+    }
+    host('report_ice_status', 't-guest', {
+      ...status,
+      checks: { tested: 4, responded: 0, succeeded: 0, incoming: 0 },
+    })
+    guest('report_ice_status', 't-guest', {
+      ...status,
+      ice: 'disconnected',
+      checks: { tested: 6, responded, succeeded: 0 },
+    })
+    guest('end_transfer', 't-guest', {
+      status: 'failed',
+      reason: '原始建议',
+      failure: 'timeout',
+      step: 'connecting',
+      checkpoint: 'ice',
+    })
+    const card = JSON.stringify(room.messages)
+    expect(card).toContain('收到对端探测 0 组')
+    expect(card.includes('同一个非访客 Wi-Fi')).toBe(suggest)
+    expect(card.includes('原始建议')).toBe(!suggest)
+    expect(card).not.toContain('private')
+  },
+)
 it('没有另一端的报告时不推断另一端的网络或应答情况', () => {
   const { host, room } = negotiated()
   host('report_ice_status', 't-guest', {
@@ -265,7 +399,7 @@ it('保留各端最后一次独立映射候选的轮次，不泄露原文或把�
   guest('end_transfer', 't-guest', { status: 'failed', reason: '超时' })
   expect(room.messages[0]).toMatchObject({
     state: {
-      details: expect.stringContaining('发送端 首轮 / 接收端 第 1 次重启'),
+      details: expect.stringContaining('发送端 首轮 / 接收端 第 1 次重试'),
     },
   })
   expect(JSON.stringify(room.messages)).not.toContain('private')
@@ -390,7 +524,7 @@ describe('两人房间的文件分享', () => {
       details: [
         details,
         '发送端版本 0123456789ab · 接收端版本 未知',
-        '服务端转发 offer 否 / answer 否 · ICE 发送端 0 / 接收端 0 · 重启 0 次',
+        '服务端转发 offer 否 / answer 否 · ICE 发送端 0 / 接收端 0 · 重试 0 次',
         '分享日志编号 ' + ref,
       ].join('\n'),
     }

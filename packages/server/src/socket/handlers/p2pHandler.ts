@@ -7,6 +7,7 @@ import {
   isMatched,
   MAX_SHARE_RECIPIENTS,
   MAX_ICE_RESTARTS,
+  ICE_OVERLAP_MS,
   type User,
 } from '@local-party/shared'
 import type { Server, Socket } from 'socket.io'
@@ -236,6 +237,17 @@ export const registerP2PHandlers = (
       round > MAX_ICE_RESTARTS
     )
       return
+    if (description.overlap !== undefined) {
+      if (
+        description.overlap !== true ||
+        expected !== 'offer' ||
+        round !== MAX_ICE_RESTARTS ||
+        signals.iceRestarts !== round - 1 ||
+        signals.answeredRound !== round - 1
+      )
+        return
+      session.transfer.overlapUntil = Date.now() + ICE_OVERLAP_MS
+    }
     if (expected === 'offer') {
       if (signals.offerForwarded ? round === signals.iceRestarts : round !== 0)
         return
@@ -254,6 +266,7 @@ export const registerP2PHandlers = (
       round,
       type: expected,
       sdp: description.sdp,
+      ...(description.overlap && { overlap: true as const }),
     })
   })
 
@@ -263,7 +276,19 @@ export const registerP2PHandlers = (
       session?.transfer.phase !== 'active' ||
       session.transfer.waiting ||
       !session.transfer.signals ||
-      candidate?.round !== session.transfer.signals.iceRestarts
+      !candidate
+    )
+      return
+    const { signals, senderId, overlapUntil } = session.transfer
+    // Keep the previous transport's trickle candidates alive only while
+    // racing a separate final offer. Never rewind the active generation.
+    if (
+      candidate.round !== signals.iceRestarts &&
+      !(
+        candidate.round === signals.iceRestarts - 1 &&
+        overlapUntil &&
+        Date.now() < overlapUntil
+      )
     )
       return
     const {
@@ -285,13 +310,14 @@ export const registerP2PHandlers = (
         (!address.trim() || (sdpMid === null && sdpMLineIndex === null)))
     )
       return
-    const { signals, senderId } = session.transfer
     if (address) {
       const sender = socket.id === senderId
       signals[sender ? 'senderCandidates' : 'receiverCandidates']++
       // Retain only the round number. Never keep the candidate or its address.
-      if (/\styp srflx(?:\s|$)/.test(address))
-        signals[sender ? 'senderMappedRound' : 'receiverMappedRound'] = round
+      if (/\styp srflx(?:\s|$)/.test(address)) {
+        const key = sender ? 'senderMappedRound' : 'receiverMappedRound'
+        signals[key] = Math.max(signals[key] ?? 0, round)
+      }
     }
     io.to(session.peerId).emit('ice_candidate', id, {
       round,

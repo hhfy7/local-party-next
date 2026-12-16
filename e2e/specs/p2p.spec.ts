@@ -134,6 +134,109 @@ test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成', async 
   }
 })
 
+for (const winningRound of [1, 2]) {
+  test(`P2P 最后两次尝试重叠，仅第 ${winningRound} 次重试能连通，双方仍共用一张卡和一个文件通道`, async ({
+    browser,
+  }) => {
+    test.setTimeout(75_000)
+    const host = new RoomHelper(await browser.newPage())
+    const guest = new RoomHelper(await browser.newPage())
+    const offers: number[] = []
+    try {
+      for (const { page } of [host, guest]) {
+        await page.addInitScript(() => {
+          const Peer = window.RTCPeerConnection
+          const peers: RTCPeerConnection[] = []
+          const stats = { select: 0, ready: 0, bytes: 0 }
+          window.RTCPeerConnection = class extends Peer {
+            constructor() {
+              super({ iceServers: [] })
+              peers.push(this)
+            }
+          }
+          const send = RTCDataChannel.prototype.send
+          RTCDataChannel.prototype.send = function (
+            this: RTCDataChannel,
+            data: unknown,
+          ) {
+            if (data === 'select' || data === 'ready') stats[data]++
+            if (data instanceof ArrayBuffer) stats.bytes += data.byteLength
+            return Reflect.apply(send, this, [data])
+          }
+          Object.assign(window, {
+            transferCounts: () => ({
+              ...stats,
+              peers: peers.length,
+              closed: peers.filter(p => p.signalingState === 'closed').length,
+            }),
+          })
+        })
+        await page.routeWebSocket(/socket\.io/, client => {
+          const server = client.connectToServer()
+          const held: (() => void)[] = []
+          server.onMessage(data => {
+            const message = String(data)
+            const round = Number(message.match(/"round":(\d+)/)?.[1])
+            if (message.includes('"ice_candidate"')) {
+              if (round !== winningRound) return
+              if (round === 1) {
+                held.push(() => client.send(data))
+                return
+              }
+            }
+            client.send(data)
+            if (!message.includes('"transfer_description"')) return
+            if (message.includes('"type":"offer"')) {
+              offers.push(round)
+              if (round === 2) expect(message).toContain('"overlap":true')
+            }
+            if (round === 2)
+              for (const release of held.splice(0)) setTimeout(release, 200)
+          })
+        })
+      }
+      const { url } = await host.createRoom('房主用户')
+      await host.injectVideoFile(videoPath)
+      await guest.joinRoom(url, '成员', true)
+      await host.shareVideo()
+      await guest.acceptTransfer()
+      for (const { page } of [host, guest]) {
+        const card = page.getByRole('region', { name: '文件传输' })
+        await expect(card.getByRole('status')).toHaveText('正在连接对方')
+        await expect(
+          card.getByRole('button', { name: '取消传输' }),
+        ).toBeVisible()
+      }
+      await expect(host.page.getByText('正在尝试其他连接方式')).toBeVisible({
+        timeout: 28_000,
+      })
+      await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+        timeout: 38_000,
+      })
+      expect(offers).toEqual([0, 1, 2])
+      for (const { page } of [host, guest]) {
+        const card = page.getByRole('region', { name: '文件传输' })
+        await expect(card).toHaveCount(1)
+        await expect(card.getByRole('status')).toHaveText('视频传输完成')
+        const sending = page === host.page
+        await expect
+          .poll(() =>
+            page.evaluate(() => Reflect.get(window, 'transferCounts')()),
+          )
+          .toEqual({
+            select: sending ? 1 : 0,
+            ready: sending ? 0 : 1,
+            bytes: sending ? readFileSync(videoPath).length : 0,
+            peers: 2,
+            closed: 2,
+          })
+      }
+    } finally {
+      await Promise.all([host.page.close(), guest.page.close()])
+    }
+  })
+}
+
 for (const interruption of ['房主的房间网络', '成员的房间网络', '接收端 ICE']) {
   test(`P2P 传输中${interruption}中断后原页面重连，保留进度并通过文件校验`, async ({
     browser,
@@ -191,6 +294,7 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
           this: RTCDataChannel,
           data: unknown,
         ) {
+          if (data === 'ready') return Reflect.apply(send, this, [data])
           held.push(() => Reflect.apply(send, this, [data]))
         }
         Object.assign(window, {
@@ -254,13 +358,14 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
   await withRoom(browser, false, async (host, guest) => {
     const pages = [host.page, guest.page]
     for (const page of pages) {
-      // Use real ICE with no permitted paths for only the first connection.
+      // Both connections of the first share must lack any usable paths.
       await page.evaluate(() => {
         const Peer = window.RTCPeerConnection
+        let blocked = 0
         window.RTCPeerConnection = class extends Peer {
           constructor() {
             super({ iceServers: [], iceTransportPolicy: 'relay' })
-            window.RTCPeerConnection = Peer
+            if (++blocked === 2) window.RTCPeerConnection = Peer
           }
         }
       })
@@ -278,7 +383,7 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
     }
     for (const card of cards) {
       await expect(
-        card.getByText(/建立直连超时。(发送|接收)端还没找到/),
+        card.getByText(/两台设备暂时无法直连，视频还没开始传/),
       ).toBeVisible({
         timeout: 40_000,
       })
@@ -287,9 +392,10 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
       await expect(card).toContainText(
         '服务端转发 offer 是 / answer 是 · ICE 发送端 0 / 接收端 0',
       )
-      await expect(card).toContainText('重启 2 次')
-      await expect(card).toContainText(/发送端 · 第 2 次重启 · ICE/)
-      await expect(card).toContainText(/接收端 · 第 2 次重启 · ICE/)
+      await expect(card).toContainText(/建立直连超时。(发送|接收)端还没找到/)
+      await expect(card).toContainText('重试 2 次（末轮重叠连接）')
+      await expect(card).toContainText(/发送端 · 第 2 次重试 · ICE/)
+      await expect(card).toContainText(/接收端 · 第 2 次重试 · ICE/)
       await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
     }
     await expect(guest.page.locator('video')).toHaveCount(0)

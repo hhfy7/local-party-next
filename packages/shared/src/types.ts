@@ -475,7 +475,11 @@ export interface ClientToServerEvents {
   end_transfer: (id: string, result: TransferResult) => void
 }
 
+export const ICE_OVERLAP_MS = 3_000
+
 export interface TransferDescription {
+  // Only the final offer may start a separate peer connection.
+  overlap?: true
   round: number
   type: 'offer' | 'answer'
   sdp: string
@@ -510,7 +514,12 @@ export interface IceStatus {
   ice: (typeof iceStates)[number]
   rejected: number
   errors: { server: number; code: number }[]
-  checks?: { tested: number; responded: number; succeeded: number }
+  checks?: {
+    tested: number
+    responded: number
+    succeeded: number
+    incoming?: number
+  }
 }
 
 export const TRANSFER_OFFER_TIMEOUT = 120_000
