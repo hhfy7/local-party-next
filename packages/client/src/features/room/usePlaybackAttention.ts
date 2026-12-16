@@ -56,20 +56,16 @@ export function usePlaybackAttention() {
     useShallow(room =>
       room.users.map(user => {
         if (user.id === room.currentUser?.id) return null
-        switch (memberPlayback(user, room)) {
-          case 'blocked':
-            return '待点击'
-          case 'failed':
-            return '加载异常'
-          case 'unsupportedRate':
-            return '倍速受限'
-          case 'buffering':
-            return confirmed.includes(bufferKey(room.media.revision, user.id))
-              ? '缓冲中'
-              : null
-          default:
-            return null
-        }
+        const status = memberPlayback(user, room)
+        if (status === 'blocked') return '待点击'
+        if (status === 'failed') return '加载异常'
+        if (status === 'unsupportedRate') return '倍速受限'
+        if (
+          status === 'buffering' &&
+          confirmed.includes(bufferKey(room.media.revision, user.id))
+        )
+          return '缓冲中'
+        return null
       }),
     ),
   )
