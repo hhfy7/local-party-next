@@ -200,10 +200,25 @@ it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放�
     enter()
   })
   const peer = { ...member, matchedRevision: 2 }
-  const change = (state: Partial<User>) =>
+  const change = (
+    state: Partial<User>,
+    hostState: 'playing' | 'waiting' = 'playing',
+  ) =>
     act(() =>
       useAppStore.setState({
-        media,
+        media: {
+          ...media,
+          playback: {
+            revision: media.revision,
+            state: hostState,
+            kind: hostState === 'playing' ? 'play' : 'waiting',
+            sequence: hostState === 'playing' ? 1 : 2,
+            timestamp: 0,
+            rate: 1,
+            sampledAt: Date.now(),
+            lastSeek: null,
+          },
+        },
         users: [
           { ...host, matchedRevision: 2, playbackStatus: 'ready' },
           { ...peer, ...state },
@@ -230,6 +245,14 @@ it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放�
   }
   change({ matchedRevision: 1, playbackStatus: 'ready' })
   expect(list.getByText('需要同一文件')).toBeVisible()
+  change({ playbackStatus: 'ready', followState: 'waiting' }, 'waiting')
+  expect(list.getByRole('article', { name: '甲' })).toHaveTextContent(
+    '缓冲等待',
+  )
+  expect(list.getByRole('article', { name: '乙' })).toHaveTextContent(
+    '等待房主',
+  )
+  expect(list.getByText('2/2 可播放')).toBeVisible()
 })
 
 it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单，确认离开才结束邀请', async () => {

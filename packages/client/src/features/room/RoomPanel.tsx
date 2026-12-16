@@ -1,9 +1,10 @@
-import { activeShareFor, canPlay } from '@local-party/shared'
+import { activeShareFor } from '@local-party/shared'
 import { useRef, useState } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { SessionInfo } from './DiagnosticNotice'
+import { playableCount } from './memberPlayback'
 import { UserList } from './UserList'
 import { NameEditor } from './NameEditor'
 import { ClearChatButton } from './ClearChatDialog'
@@ -25,9 +26,7 @@ export function RoomPanel({
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const user = useAppStore(s => s.currentUser)
   const count = useAppStore(s => s.users.length)
-  const ready = useAppStore(
-    s => s.media.source && s.users.filter(u => canPlay(u, s.media)).length,
-  )
+  const ready = useAppStore(playableCount)
   const latest = useAppStore(s =>
     s.messages.reduce<string | undefined>(
       (last, m) =>

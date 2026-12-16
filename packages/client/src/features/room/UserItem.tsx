@@ -1,60 +1,32 @@
-import { useShallow } from 'zustand/react/shallow'
 import { useState } from 'react'
 import { KickConfirmModal } from '@/features/room/KickConfirmModal'
-import {
-  type RoomMedia,
-  type User,
-  isMatched,
-  canPlay,
-} from '@local-party/shared'
+import type { User } from '@local-party/shared'
+import { memberPlayback } from './memberPlayback'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
 import { EditNameButton } from './NameEditor'
 import { KickIcon } from '@/components/icons'
 
-function status(user: User, isHost: boolean, media: RoomMedia) {
-  if (!media.source)
-    return { color: 'bg-disabled', text: isHost ? '正在选片' : '等待房主选片' }
-  if (media.source.kind === 'file' && !isMatched(user, media))
-    return { color: 'bg-disabled', text: '需要同一文件' }
-  if (user.playbackStatus === 'failed')
-    return { color: 'bg-attention', text: '加载异常' }
-  if (!isHost && user.followState === 'blocked')
-    return { color: 'bg-attention', text: '等待手动播放' }
-  if (!isHost && user.followState === 'unsupportedRate')
-    return { color: 'bg-attention', text: '不支持当前倍速' }
-  if (!canPlay(user, media))
-    return {
-      color: 'bg-attention',
-      text:
-        media.source.kind === 'online' && media.source.player === 'youtube'
-          ? '等待首播'
-          : '加载中',
-    }
-  if (isHost) {
-    switch (media.playback?.state) {
-      case 'playing':
-        return { color: 'bg-ready', text: '播放中' }
-      case 'waiting':
-        return { color: 'bg-attention', text: '缓冲等待' }
-      case 'ended':
-        return { color: 'bg-ready', text: '已结束' }
-      case undefined:
-      case 'paused':
-        return {
-          color: 'bg-ready',
-          text: media.playback?.sequence ? '房间已暂停' : '已选片',
-        }
-    }
-  }
-  if (user.followState === 'paused')
-    return { color: 'bg-attention', text: '临时暂停' }
-  if (user.followState === 'waiting')
-    return { color: 'bg-attention', text: '缓冲等待' }
-  return {
-    color: 'bg-ready',
-    text: user.followState === 'following' ? '跟随房主' : '可播放',
-  }
+const display = {
+  choosing: { color: 'bg-disabled', text: '正在选片' },
+  waitingForSelection: { color: 'bg-disabled', text: '等待房主选片' },
+  unmatched: { color: 'bg-disabled', text: '需要同一文件' },
+  unknown: { color: 'bg-disabled', text: '状态待确认' },
+  offline: { color: 'bg-attention', text: '连接中断' },
+  failed: { color: 'bg-attention', text: '加载异常' },
+  blocked: { color: 'bg-attention', text: '等待手动播放' },
+  unsupportedRate: { color: 'bg-attention', text: '不支持当前倍速' },
+  firstPlay: { color: 'bg-attention', text: '等待首播' },
+  loading: { color: 'bg-attention', text: '加载中' },
+  playing: { color: 'bg-ready', text: '播放中' },
+  buffering: { color: 'bg-attention', text: '缓冲等待' },
+  ended: { color: 'bg-ready', text: '已结束' },
+  selected: { color: 'bg-ready', text: '已选片' },
+  roomPaused: { color: 'bg-ready', text: '房间已暂停' },
+  paused: { color: 'bg-attention', text: '临时暂停' },
+  waitingForHost: { color: 'bg-ready', text: '等待房主' },
+  following: { color: 'bg-ready', text: '跟随房主' },
+  ready: { color: 'bg-ready', text: '可播放' },
 }
 
 interface Props {
@@ -69,9 +41,8 @@ export function UserItem({ user, isHost, isMe, amIHost, editName }: Props) {
   const socket = useAppStore(s => s.socket)
   const [confirm, setConfirm] = useState(false)
   const [pending, setPending] = useState(false)
-  const { text: info, color } = useAppStore(
-    useShallow(s => status(user, isHost, s.media)),
-  )
+  const status = useAppStore(s => memberPlayback(user, s))
+  const { text: info, color } = display[status]
   const kick = async () => {
     if (!socket?.connected || pending) return
     setPending(true)
