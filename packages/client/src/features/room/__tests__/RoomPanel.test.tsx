@@ -9,9 +9,15 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
-import { emptyMedia, type ChatMessage, type User } from '@local-party/shared'
+import {
+  emptyMedia,
+  type ChatMessage,
+  type User,
+  type RoomMedia,
+} from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { RoomPanel } from '../RoomPanel'
+import { memberPlayback, playableCount } from '../memberPlayback'
 
 const me: User = {
   id: 'self',
@@ -45,6 +51,7 @@ const resize = new WeakMap<Element, () => void>()
 
 beforeEach(() => {
   vi.clearAllMocks()
+  socket.id = me.id
   socket.connected = true
   vi.stubGlobal(
     'ResizeObserver',
@@ -332,4 +339,134 @@ it('改名校验、连接中断、服务端拒绝与重试都不提前改写身�
     '新昵称',
   )
   expect(useAppStore.getState().currentUser?.username).toBe('放映员')
+})
+
+const host: User = { ...me, matchedRevision: 1, playbackStatus: 'ready' }
+const peer: User = {
+  ...guest,
+  matchedRevision: 1,
+  playbackStatus: 'ready',
+  followState: 'waiting',
+}
+const playback = {
+  revision: 1,
+  state: 'waiting' as const,
+  kind: 'waiting' as const,
+  sampledAt: 0,
+  timestamp: 5,
+  sequence: 3,
+  lastSeek: null,
+  rate: 1,
+}
+const fileMedia: RoomMedia = {
+  ...emptyMedia(1),
+  source: {
+    kind: 'file',
+    file: { fileName: 'video', fileHash: 'hash', fileSize: 123 },
+  },
+  playback,
+}
+
+it('房主缓冲时只标一处缓冲，成员暂停和等待手动播放仍独立', () => {
+  useAppStore.setState({ media: fileMedia, users: [host, peer] })
+  panel()
+  const list = within(screen.getByRole('group', { name: '房间成员' }))
+  expect(list.getByText('2/2 可播放')).toBeVisible()
+  expect(list.getAllByText('缓冲等待')).toHaveLength(1)
+  expect(list.getByText('等待房主')).toBeVisible()
+  act(() =>
+    useAppStore.setState({ users: [host, { ...peer, followState: 'paused' }] }),
+  )
+  expect(list.getByText('临时暂停')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      users: [host, { ...peer, followState: 'blocked' }],
+    }),
+  )
+  expect(list.getByText('等待手动播放')).toBeVisible()
+  expect(list.getByText('2/2 可播放')).toBeVisible()
+})
+
+it('断线和重连未入房时不沿用上次的播放结果', () => {
+  useAppStore.setState({
+    media: fileMedia,
+    users: [host, { ...peer, followState: 'following' }],
+  })
+  panel()
+  const list = within(screen.getByRole('group', { name: '房间成员' }))
+  expect(list.getByText('跟随房主')).toBeVisible()
+  act(() => useAppStore.setState({ connected: false }))
+  expect(list.getByText('连接中断')).toBeVisible()
+  expect(list.getByText('状态待确认')).toBeVisible()
+  expect(screen.queryByText(/2\s*\/\s*2 可播放/)).toBeNull()
+  socket.id = 'new'
+  act(() => useAppStore.setState({ connected: true }))
+  expect(list.queryByText('跟随房主')).toBeNull()
+  expect(playableCount(useAppStore.getState())).toBeNull()
+  const rejoined = { ...host, id: socket.id }
+  act(() =>
+    useAppStore.setState({
+      currentUser: rejoined,
+      hostId: rejoined.id,
+      users: [rejoined, { ...peer, followState: 'following' }],
+    }),
+  )
+  expect(list.getByText('跟随房主')).toBeVisible()
+  expect(list.getByText('2/2 可播放')).toBeVisible()
+})
+
+it.each([
+  ['paused', 0, 'selected', 'waitingForHost'],
+  ['paused', 4, 'roomPaused', 'waitingForHost'],
+  ['playing', 5, 'playing', 'buffering'],
+  ['waiting', 6, 'buffering', 'waitingForHost'],
+  ['ended', 7, 'ended', 'ended'],
+] as const)(
+  '房间 %s 序号 %i，房主与等待中的成员分别显示 %s 和 %s',
+  (state, sequence, hostStatus, peerStatus) => {
+    const room = {
+      ...useAppStore.getState(),
+      media: { ...fileMedia, playback: { ...playback, state, sequence } },
+    }
+    expect(memberPlayback(host, room)).toBe(hostStatus)
+    expect(memberPlayback(peer, room)).toBe(peerStatus)
+  },
+)
+
+it('YouTube 授权、倍速不支持与可播放资格独立，换片后等待新状态', () => {
+  const media: RoomMedia = {
+    ...fileMedia,
+    source: {
+      kind: 'online',
+      player: 'youtube',
+      provider: { id: 'youtube', name: 'YouTube' },
+      videoId: 'demo',
+      title: '影片',
+      part: { id: '1', label: '1', durationSeconds: 30 },
+    },
+  }
+  const room = { ...useAppStore.getState(), media }
+  const viewer: User = {
+    ...guest,
+    matchedRevision: 1,
+    playbackStatus: 'loading',
+  }
+  expect(memberPlayback(viewer, room)).toBe('firstPlay')
+  const blocked: User = { ...viewer, followState: 'blocked' }
+  expect(memberPlayback(blocked, room)).toBe('blocked')
+  expect(playableCount({ ...room, users: [host, blocked] })).toBe(1)
+  const unsupported: User = { ...peer, followState: 'unsupportedRate' }
+  expect(memberPlayback(unsupported, room)).toBe('unsupportedRate')
+  expect(playableCount({ ...room, users: [host, unsupported] })).toBe(2)
+  expect(memberPlayback({ ...blocked, playbackStatus: 'failed' }, room)).toBe(
+    'failed',
+  )
+  const changed = { ...room, media: { ...media, revision: 2, playback: null } }
+  for (const old of [
+    blocked,
+    unsupported,
+    { ...peer, playbackStatus: 'failed' as const },
+  ])
+    expect(memberPlayback(old, changed)).toBe('unknown')
+  expect(playableCount({ ...changed, users: [host, unsupported] })).toBe(0)
 })
