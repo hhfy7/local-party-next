@@ -13,6 +13,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 import { MEMORY_TRANSFER_LIMIT } from './FileReceiver'
 import { ShareContext } from './shareContext'
+import { observations } from './transferDiagnostics'
 
 function StorageHint({ size }: { size: number }) {
   const [available, setAvailable] = useState<number>()
@@ -38,6 +39,56 @@ function StorageHint({ size }: { size: number }) {
   )
 }
 
+function TransferDetails({
+  report,
+  details,
+}: {
+  report: string
+  details: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'manual'>()
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(report)
+      setCopyStatus('copied')
+    } catch {
+      setOpen(true)
+      setCopyStatus('manual')
+    }
+  }
+
+  return (
+    <div className="share-details">
+      <div className="flex items-center justify-between">
+        <button
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open)
+            setCopyStatus(undefined)
+          }}
+        >
+          传输详情
+        </button>
+        <button onClick={copy}>复制详情</button>
+      </div>
+      {copyStatus && (
+        <p role="status">
+          {copyStatus === 'copied'
+            ? '已复制'
+            : '复制失败，请手动选择下方文字复制。'}
+        </p>
+      )}
+      {open && (
+        <p className="share-report text-body wrap-anywhere whitespace-pre-wrap select-text">
+          {copyStatus === 'manual' ? report : details}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export const ShareCard = memo(function ShareCard({
   message,
   time,
@@ -45,7 +96,6 @@ export const ShareCard = memo(function ShareCard({
   message: ShareMessage
   time: string
 }) {
-  const [copyStatus, setCopyStatus] = useState('')
   const context = useContext(ShareContext)!
   const { viewStore, actions } = context.p2p
   const view = useStore(viewStore, state =>
@@ -58,7 +108,8 @@ export const ShareCard = memo(function ShareCard({
       s.media.revision !== message.revision ||
       !s.connected ||
       !s.currentUser ||
-      s.currentUser.id !== s.hostId
+      s.currentUser.id !== s.hostId ||
+      activeShareFor(s.messages, message.recipientClientId)
     )
       return
     return s.users.find(
@@ -142,9 +193,27 @@ export const ShareCard = memo(function ShareCard({
   const percent = measured
     ? Math.min(99, Math.floor((100 * view.bytes) / message.size))
     : undefined
-  const failure = message.state.status === 'failed' ? message.state : view
-  const reason = failure?.reason
-  const details = failure?.details
+  const failure = message.state.status === 'failed' ? message.state : undefined
+  const { reason, details } = failure ?? view ?? {}
+  const checkpoint = failure?.checkpoint
+  const interrupted = failure?.step === 'transferring'
+  // The room report includes general troubleshooting advice. Only a pending
+  // write is evidence to suggest checking storage on the receiving device.
+  let summary = reason
+  if (
+    failure?.failure === 'timeout' &&
+    checkpoint &&
+    (interrupted || failure.step === 'confirming')
+  ) {
+    if (checkpoint === 'ack') summary = '发送端未收到写入确认。'
+    else if (checkpoint === 'write')
+      summary =
+        view?.direction === 'receive'
+          ? '本机写入超时，请检查可用空间。'
+          : '接收端未能及时完成写入。'
+    else summary = observations[checkpoint] + '。'
+  }
+  const report = details && [reason, details].filter(Boolean).join('\n')
   const canCancel =
     view &&
     isActiveShare(message) &&
@@ -217,19 +286,19 @@ export const ShareCard = memo(function ShareCard({
           )}
         </div>
         <div className="min-w-0">
-          <p className="share-name" title={message.content}>
-            {message.content}
+          <p className="share-status" role="status">
+            {canCancel && view.recovery === 'room'
+              ? '等待重新连接房间'
+              : canCancel && view.recovery === 'ice' && phase !== 'connecting'
+                ? '网络暂时中断，正在恢复'
+                : label}
           </p>
           <div className="share-meta">
-            <span>{formatFileSize(message.size)}</span>
-            <span aria-hidden="true">·</span>
-            <span role="status">
-              {canCancel && view.recovery === 'room'
-                ? '等待重新连接房间'
-                : canCancel && view.recovery === 'ice' && phase !== 'connecting'
-                  ? '网络暂时中断，正在恢复'
-                  : label}
+            <span className="share-name" title={message.content}>
+              {message.content}
             </span>
+            <span aria-hidden="true">·</span>
+            <span>{formatFileSize(message.size)}</span>
           </div>
         </div>
       </div>
@@ -266,6 +335,16 @@ export const ShareCard = memo(function ShareCard({
           已确认 {formatFileSize(view.bytes)} / {formatFileSize(message.size)}
         </p>
       )}
+      {canCancel && view.delay && view.recovery !== 'room' && (
+        <p className="text-muted mt-1 text-xs" aria-live="polite">
+          {phase === 'connecting'
+            ? '已等待至少 15 秒，视频还没开始传。无需再次接受。'
+            : view.delay + '。已等待至少 15 秒，仍在尝试。'}
+          {view.direction === 'receive' &&
+            view.delay === observations.write &&
+            '请检查本机可用空间。'}
+        </p>
+      )}
       {canCancel && (
         <div className="share-actions">
           {measured && view.bytesPerSecond && !view.delay && !view.recovery ? (
@@ -287,44 +366,16 @@ export const ShareCard = memo(function ShareCard({
           </button>
         </div>
       )}
-      {canCancel && view.delay && view.recovery !== 'room' && (
-        <p className="text-muted mt-1 text-xs" aria-live="polite">
-          {phase === 'connecting'
-            ? '已等待至少 15 秒，视频还没开始传。无需再次接受。'
-            : view.delay + '。已等待至少 15 秒，仍在尝试。'}
-        </p>
-      )}
       {(phase === 'saved' || phase === 'discarded') && <p>{view?.reason}</p>}
       {phase === 'failed' && (
         <div className="share-failure">
-          {reason && <p>{reason}</p>}
-          {details && (
-            <>
-              <details>
-                <summary className="cursor-pointer py-1">传输详情</summary>
-                <p className="text-body wrap-anywhere whitespace-pre-wrap select-text">
-                  {details}
-                </p>
-              </details>
-              <button
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(
-                      [reason, details].filter(Boolean).join('\n'),
-                    )
-                    setCopyStatus('已复制')
-                  } catch {
-                    setCopyStatus('可长按选择并复制详情')
-                  }
-                }}
-              >
-                复制详情
-              </button>
-              {copyStatus && <span role="status">{copyStatus}</span>}
-            </>
-          )}
+          {summary && <p>{summary}</p>}
+          {interrupted && <p>重新分享会从头传输。</p>}
           {peer && (
-            <button onClick={() => context.retry(peer)}>
+            <button
+              className="share-recover"
+              onClick={() => context.retry(peer)}
+            >
               重新分享当前视频
             </button>
           )}
@@ -334,6 +385,12 @@ export const ShareCard = memo(function ShareCard({
         <button className="share-recover" onClick={context.openSameFile}>
           打开同一文件
         </button>
+      )}
+      {phase === 'failed' && details && report && (
+        <TransferDetails
+          report={report}
+          details={summary === reason ? details : report}
+        />
       )}
     </section>
   )

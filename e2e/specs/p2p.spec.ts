@@ -381,6 +381,7 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
       })
       await expect(card.getByRole('button', { name: '取消传输' })).toBeVisible()
     }
+    const logIds = new Set<string>()
     for (const card of cards) {
       await expect(
         card.getByText(/两台设备暂时无法直连，视频还没开始传/),
@@ -388,7 +389,10 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
         timeout: 40_000,
       })
       await expect(card.getByRole('button', { name: '复制详情' })).toBeVisible()
-      await card.getByText('传输详情').click()
+      const toggle = card.getByRole('button', { name: '传输详情' })
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await toggle.click()
+      await expect(toggle).toBeFocused()
       await expect(card).toContainText(
         '服务端转发 offer 是 / answer 是 · ICE 发送端 0 / 接收端 0',
       )
@@ -396,8 +400,11 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
       await expect(card).toContainText('重试 2 次（末轮重叠连接）')
       await expect(card).toContainText(/发送端 · 第 2 次重试 · ICE/)
       await expect(card).toContainText(/接收端 · 第 2 次重试 · ICE/)
-      await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
+      const id = (await card.innerText()).match(/分享日志编号 [0-9a-f]{12}/)
+      expect(id).not.toBeNull()
+      logIds.add(id![0])
     }
+    expect(logIds.size).toBe(1)
     await expect(guest.page.locator('video')).toHaveCount(0)
     await cards[0]!.getByRole('button', { name: '重新分享当前视频' }).click()
     await guest.acceptTransfer()
