@@ -204,13 +204,42 @@ test('手机成员待授权时，极短屏仍能点到播放、静音、全屏�
   for (const peer of [host, member])
     await peer.injectVideoFile('e2e/test-assets/portrait.mp4')
   await expect(host.page.getByText('2/2 可播放')).toBeVisible()
-  await page.getByLabel('聊天消息').fill('保留草稿')
+  const draft = page.getByLabel('聊天消息')
+  const log = page.getByRole('log')
+  for (let i = 1; i <= 10; i++) {
+    await draft.fill('讨论 ' + i)
+    await draft.press('Enter')
+  }
+  await expect(log.getByText('讨论 10', { exact: true })).toBeInViewport()
+  await draft.fill('保留草稿')
+  await log.evaluate(el => {
+    el.scrollTop = 0
+  })
+  const first = log.getByText('讨论 1', { exact: true })
+  await expect(first).toBeInViewport()
+  const box = await draft.boundingBox()
+  const frame = await page.locator('video').boundingBox()
   await page.locator('video').evaluate((el: HTMLVideoElement) => {
     el.play = () =>
       Promise.reject(new DOMException('Policy', 'NotAllowedError'))
   })
   await host.page.locator('video').evaluate((el: HTMLVideoElement) => el.play())
   const allow = page.getByRole('button', { name: '点击播放并追赶' })
+  await expect(allow).toBeVisible()
+  const checkLayout = async () => {
+    await expect(draft).toBeFocused()
+    await expect(draft).toHaveValue('保留草稿')
+    await expect(first).toBeInViewport()
+    expect(await draft.boundingBox()).toEqual(box)
+    expect(await page.locator('video').boundingBox()).toEqual(frame)
+  }
+  await checkLayout()
+  await host.page
+    .locator('video')
+    .evaluate((el: HTMLVideoElement) => el.pause())
+  await expect(allow).toBeHidden()
+  await checkLayout()
+  await host.page.locator('video').evaluate((el: HTMLVideoElement) => el.play())
   await expect(allow).toBeVisible()
   for (const size of [
     { width: 320, height: 480 },
@@ -233,3 +262,64 @@ test('手机成员待授权时，极短屏仍能点到播放、静音、全屏�
   await expect(page.getByLabel('聊天消息')).toHaveValue('保留草稿')
   await host.page.close()
 })
+
+for (const paused of [true, false]) {
+  test(`手机成员刷新并重选同一文件，保留静音和${paused ? '临时暂停' : '跟随'}`, async ({
+    browser,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const host = await RoomHelper.open(browser)
+    await host.page.setViewportSize({ width: 1366, height: 768 })
+    const member = new RoomHelper(page)
+    const { url } = await host.createRoom('小禾')
+    await member.joinRoom(url, '阿林', true)
+    const file = 'e2e/test-assets/portrait.mp4'
+    for (const peer of [host, member]) await peer.injectVideoFile(file)
+    const video = page.locator('video')
+    const draft = page.getByLabel('聊天消息')
+    const hostVideo = host.page.locator('video')
+    const hold = page.getByText(/临时暂停 · 点击播放/)
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible()
+    await hostVideo.evaluate((el: HTMLVideoElement) => el.play())
+    await expect(video).toHaveJSProperty('paused', false)
+    await page.getByRole('button', { name: '静音', exact: true }).tap()
+    if (paused) {
+      await page.getByRole('button', { name: '暂停', exact: true }).tap()
+      await expect(hold).toBeVisible()
+    }
+    await draft.fill('说到这里，我想')
+    await expect(video).toHaveJSProperty('muted', true)
+
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        this.dataset.firstPlay ??= this.muted ? 'muted' : 'audible'
+        return play.call(this)
+      }
+    })
+    await page.reload()
+    await expect(
+      page.getByRole('button', { name: '打开同一文件' }),
+    ).toBeVisible()
+    await expect(draft).toHaveValue('')
+    await expect(video).toHaveCount(0)
+    await member.injectVideoFile(file)
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible()
+    await expect(video).toHaveJSProperty('muted', true)
+    await expect(video).toHaveJSProperty('paused', paused)
+    if (paused) await expect(video).not.toHaveAttribute('data-first-play')
+    await expect(hostVideo).toHaveJSProperty('paused', false)
+    if (paused) {
+      await expect(hold).toBeVisible()
+      await page.getByRole('button', { name: '播放', exact: true }).tap()
+      await expect(hold).toBeHidden()
+    }
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveJSProperty('muted', true)
+    await expect(video).toHaveAttribute('data-first-play', 'muted')
+    await page.getByRole('button', { name: '开启声音' }).tap()
+    await expect(video).toHaveJSProperty('muted', false)
+    await host.page.close()
+  })
+}

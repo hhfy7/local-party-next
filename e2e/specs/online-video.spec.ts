@@ -2276,3 +2276,46 @@ test('推荐与私下选片切换横竖屏，保留草稿和候选，触控入�
   await expect(page.getByRole('button', { name: '待播 1' })).toBeVisible()
   expect(requests).toHaveLength(1)
 })
+
+test('哔哩哔哩成员刷新后本机仍静音暂停，恢复跟随前不尝试播放', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser, {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    for (const p of [page, guest]) await serveVideo(p)
+    await new RoomHelper(guest).joinRoom(url, '阿林', true)
+    await identify(page)
+    await page.getByRole('button', { name: '放入房间' }).click()
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await guest.getByRole('button', { name: '静音', exact: true }).tap()
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    await guest.getByRole('button', { name: '暂停', exact: true }).tap()
+    const hold = guest.getByText(/临时暂停 ·/)
+    await expect(hold).toBeVisible()
+    await guest.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        this.dataset.started = 'yes'
+        return play.call(this)
+      }
+    })
+    await guest.reload()
+    const video = guest.locator('video')
+    await expect(video).toBeVisible()
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await expect(hold).toBeVisible()
+    await expect(video).not.toHaveAttribute('data-started', 'yes')
+    await expect(video).toHaveJSProperty('muted', true)
+    await guest.getByRole('button', { name: '播放', exact: true }).tap()
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveJSProperty('muted', true)
+  } finally {
+    await guest.close()
+  }
+})

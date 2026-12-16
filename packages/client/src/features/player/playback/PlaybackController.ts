@@ -14,6 +14,7 @@ import {
 import { StreamRecovery, type StreamStatus } from './StreamRecovery'
 import { PlaybackDiagnostics } from './PlaybackDiagnostics'
 import { HEARTBEAT_MS, type PlaybackPosition } from './syncPolicy'
+import { reconcileTabPlayback, saveTabPlayback } from './tabPlayback'
 import { PlaybackClock } from './PlaybackClock'
 import { FollowerPlayback } from './FollowerPlayback'
 import { HostPlayback, type SessionChange } from './HostPlayback'
@@ -85,12 +86,12 @@ export class PlaybackController {
   }
 
   start(hold = false) {
-    if (hold)
-      this.follower.holdForEpisode(useAppStore.getState().media.revision)
+    if (hold) this.follower.hold(useAppStore.getState().media.playback)
     const video = this.video
     for (const name of mediaEvents)
       video.addEventListener(name, this.onMediaLoaded)
     if (this.stream) video.addEventListener('timeupdate', this.onTimeUpdate)
+    video.addEventListener('volumechange', this.rememberPlayback)
     video.addEventListener('error', this.onError)
     for (const name of Object.keys(this.playbackEvents))
       video.addEventListener(name, this.handlePlayback)
@@ -131,6 +132,7 @@ export class PlaybackController {
     for (const name of mediaEvents)
       video.removeEventListener(name, this.onMediaLoaded)
     video.removeEventListener('timeupdate', this.onTimeUpdate)
+    video.removeEventListener('volumechange', this.rememberPlayback)
     video.removeEventListener('error', this.onError)
     for (const name of Object.keys(this.playbackEvents))
       video.removeEventListener(name, this.handlePlayback)
@@ -205,6 +207,15 @@ export class PlaybackController {
       media.playback.state === 'paused'
     if (!ready && ((host && !startSeries) || !matches)) return
     const change = this.updateSession(host)
+    if (change === 'initial' && matches && media.playback) {
+      // prepare() may call play() before metadata arrives. Never start the
+      // new element audibly and then try to mute or pause it afterwards.
+      const saved = reconcileTabPlayback(useAppStore.getState())
+      if (saved?.muted) this.video.muted = true
+      if (saved?.paused && !host) this.follower.hold(media.playback)
+      if (!saved && (this.temporarilyPaused || this.video.muted))
+        this.rememberPlayback()
+    }
     if (startSeries && media.playback) {
       this.stream?.ready()
       this.playIntent = true
@@ -310,8 +321,20 @@ export class PlaybackController {
         media.playback,
         this.hasMetadata() ? this.target(media.playback) : null,
       )
+      this.rememberPlayback()
       this.publishFollowState()
     }
+  }
+
+  private rememberPlayback = () => {
+    const state = useAppStore.getState()
+    if (!this.sessionKey || !matchesRoomVideo(this.identity, state.media))
+      return
+    saveTabPlayback(
+      state,
+      this.video.muted || this.video.volume === 0,
+      this.temporarilyPaused,
+    )
   }
 
   private publishFollowState = () => {
@@ -426,6 +449,7 @@ export class PlaybackController {
     this.playIntent = false
     if (!this.isHost) {
       this.follower.onPause()
+      if (this.temporarilyPaused) this.rememberPlayback()
       return this.publishFollowState()
     }
     this.publishFollowState()

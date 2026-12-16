@@ -18,8 +18,11 @@ export class FollowerPlayback {
     private onCorrection: () => void,
   ) {}
 
-  holdForEpisode(revision: number) {
-    this.policy.pause(0, revision)
+  hold(snapshot: PlaybackSnapshot | null) {
+    if (!snapshot) return
+    // A new element has no private pause point. Hold the room's current
+    // frame, ignoring earlier seeks but accepting the next one.
+    this.policy.pause(snapshot.timestamp, snapshot)
   }
 
   get state() {

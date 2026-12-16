@@ -1,4 +1,5 @@
 import { assert, beforeEach, describe, expect, it, vi } from 'vitest'
+import { saveTabPlayback } from '@/features/player/playback/tabPlayback'
 import { useAppStore } from '../useAppStore'
 import {
   emptyMedia,
@@ -160,6 +161,24 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().currentUser).toEqual(renamed)
     expect(useAppStore.getState().users).toEqual([renamed])
     expect(getNickname()).toBe(renamed.username)
+  })
+  it('房主连接变化仍是成员，自己接任或换片才清除旧标签页标记', () => {
+    joinRoom({
+      ...emptyMedia(1),
+      source: {
+        kind: 'file',
+        file: { fileName: 'movie', fileSize: 7, fileHash: 'a' },
+      },
+    })
+    useAppStore.setState({ alias: 'B', hostId: 'host' })
+    saveTabPlayback(useAppStore.getState(), true, true)
+    listeners.get('host_updated')?.('reconnected')
+    expect(sessionStorage.getItem('lp_tab_playback')).not.toBeNull()
+    listeners.get('host_updated')?.(socket.id)
+    expect(sessionStorage.getItem('lp_tab_playback')).toBeNull()
+    saveTabPlayback(useAppStore.getState(), true, false)
+    listeners.get('media_updated')?.(emptyMedia(2))
+    expect(sessionStorage.getItem('lp_tab_playback')).toBeNull()
   })
   it('仅接受当前媒体版本且序号更新的播放快照', () => {
     joinRoom()

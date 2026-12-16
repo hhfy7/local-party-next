@@ -45,7 +45,7 @@ export function VideoEmptyState({
             <p>
               {requiredVideo
                 ? requiredVideo +
-                  (invite ? '' : ' · 打开同一文件，或等房主分享。')
+                  (invite ? '' : ' · 本地文件需手动打开，或等房主分享。')
                 : '房主确认在线影片后，这里会自动加载。'}
             </p>
             <div className="source-choices">

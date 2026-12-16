@@ -36,6 +36,7 @@ class Media extends EventTarget {
   currentTime = 0
   paused = true
   muted = false
+  volume = 1
   seeking = false
   ended = false
   playbackRate = 1
@@ -91,7 +92,7 @@ function setup(
     currentUser: self,
     hostId: host ? self.id : 'host',
     media: {
-      revision: 1,
+      revision: initial.revision,
       source: source ?? { kind: 'file', file },
       playback: initial,
       subtitle: null,
@@ -1344,3 +1345,101 @@ it.each(['换片', '解码失败', '已出帧'])(
     ).toHaveLength(1)
   },
 )
+
+describe('标签页重建原生播放器', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    useAppStore.setState({
+      instanceId: 'session',
+      alias: 'B',
+      resumeToken: 'secret',
+    })
+  })
+  afterEach(() => sessionStorage.clear())
+
+  it('原页短断和可见性变化保留暂停，重载后只用已确认的房间画面', () => {
+    const first = setup(false, online, snapshot(1, 'play', 7, false))
+    first.video.muted = true
+    first.video.pause()
+    useAppStore.setState({ connected: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+    first.socket.id = 'new'
+    useAppStore.setState({
+      connected: true,
+      currentUser: { ...self, id: 'new' },
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(first.video).toMatchObject({
+      paused: true,
+      muted: true,
+      currentTime: 7,
+    })
+    first.controller.dispose()
+    expect(sessionStorage.length).toBe(1)
+    expect(JSON.parse(sessionStorage.getItem('lp_tab_playback')!)).toEqual({
+      scope: 'session:B:member:1',
+      muted: true,
+      paused: true,
+    })
+    const second = setup(false, online, {
+      ...snapshot(4, 'heartbeat', 20, false),
+      lastSeek: { sequence: 2, timestamp: 15 },
+    })
+    expect(second.video.play).not.toHaveBeenCalled()
+    expect(second.video).toMatchObject({ muted: true, currentTime: 20 })
+    second.update(snapshot(5, 'seek', 27, false))
+    expect(second.video).toMatchObject({ paused: true, currentTime: 27 })
+    second.controller.resync()
+    expect(second.video).toMatchObject({ paused: false, muted: true })
+    second.video.muted = false
+    second.video.dispatchEvent(new Event('volumechange'))
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it.each([false, true])('音量为零按静音恢复，房主身份 %s', host => {
+    const first = setup(host)
+    first.video.volume = 0
+    first.video.dispatchEvent(new Event('volumechange'))
+    first.controller.dispose()
+    const second = setup(host, undefined, snapshot(1, 'play', 0, false))
+    expect(second.video).toMatchObject({ paused: false, muted: true })
+  })
+
+  it.each(['场次', '成员', '角色', '版本', '离房'])(
+    '%s变化后不继承旧标记',
+    change => {
+      const first = setup(false, undefined, snapshot(1, 'play', 0, false))
+      first.video.muted = true
+      first.video.pause()
+      first.controller.dispose()
+      expect(sessionStorage.length).toBe(1)
+      if (change === '场次') useAppStore.setState({ instanceId: 'other' })
+      if (change === '成员') useAppStore.setState({ alias: 'C' })
+      if (change === '离房') useAppStore.getState().leaveRoom()
+      const second = setup(
+        change === '角色',
+        undefined,
+        snapshot(2, 'play', 0, false, change === '版本' ? 2 : 1),
+      )
+      expect(second.video).toMatchObject({ muted: false, paused: false })
+      expect(sessionStorage.length).toBe(0)
+    },
+  )
+
+  it('存储不可用时原页暂停和恢复跟随仍可操作', () => {
+    vi.stubGlobal('sessionStorage', undefined)
+    try {
+      const { video, controller } = setup(
+        false,
+        undefined,
+        snapshot(1, 'play', 0, false),
+      )
+      video.pause()
+      expect(controller.temporarilyPaused).toBe(true)
+      controller.resync()
+      expect(video.paused).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
