@@ -183,6 +183,12 @@ test('手机房主发布字幕时不遮挡输入框，进入全屏后不遮挡�
   const fullscreen = page.getByRole('button', { name: '全屏', exact: true })
   await expect(fullscreen).toBeInViewport({ ratio: 1 })
   await fullscreen.tap({ trial: true })
+  const frame = (await page.locator('video').boundingBox())!
+  const controls = (await page
+    .getByRole('group', { name: '播放控制' })
+    .boundingBox())!
+  expect(frame.height).toBeGreaterThanOrEqual(44)
+  expect(frame.x + frame.width).toBeLessThanOrEqual(controls.x)
   await expect(draft).toHaveValue('这条消息还没写完')
 })
 
