@@ -88,4 +88,4 @@
 - 另用新服务端短链逻辑对三条公开 `b23.tv` 样本执行 HEAD。[样本一](https://github.com/twobirdsfly/astrbot_plugin_media_parser/issues/119)落到 `BV1MykSzyEbn`，[样本二](https://github.com/sxsbsxs/vdl/issues/4)落到 `BV1M4x16kEmk`，[样本三](https://github.com/Wow-CaiCai/Coda/issues/23)落到 `BV1B414zBEc4`，均为 P1。此项只验证展开。
 - 测试环境没有 YouTube API 密钥。短链提取、平台校验、播放器与双端同步用[受控样本](../TESTING.md#youtube-点播)验证。真实 YouTube 首帧与跟随、移动真机软键盘、读屏和字号仍待实机验收。
 
-现行说明见[使用说明](../../README.md#使用)、[设计](../../DESIGN.md)、[协议](../COMMUNICATION_PROTOCOL.md)、[架构](../CURRENT_ARCHITECTURE.md)、[测试说明](../TESTING.md)和[讨论历史](../history/README.md)。
+现行说明见[使用说明](../USAGE.md#聊天与待播)、[设计](../../DESIGN.md)、[协议](../COMMUNICATION_PROTOCOL.md)、[架构](../CURRENT_ARCHITECTURE.md)、[测试说明](../TESTING.md)和[讨论历史](../history/README.md)。

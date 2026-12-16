@@ -16,7 +16,7 @@
 
 ## 竞品与机会
 
-以下按用户想完成的任务比较。竞品依据当日读取的公开页面和官方说明，未实测对方的延迟、画质或成功率。项目能力依据[使用说明](../README.md#使用)、[传输实现](../packages/client/src/features/transfer/FileReceiver.ts)和[媒体协议](../docs/COMMUNICATION_PROTOCOL.md#影片权威状态)。
+以下按用户想完成的任务比较。竞品依据当日读取的公开页面和官方说明，未实测对方的延迟、画质或成功率。项目能力依据[使用说明](../docs/USAGE.md)、[传输实现](../packages/client/src/features/transfer/FileReceiver.ts)和[媒体协议](../docs/COMMUNICATION_PROTOCOL.md#影片权威状态)。
 
 | 对照产品 | 用户为什么会选它 | 本项目适合学习什么 |
 | --- | --- | --- |
