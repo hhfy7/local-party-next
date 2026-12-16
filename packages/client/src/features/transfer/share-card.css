@@ -41,10 +41,17 @@
   align-items: center;
   margin-top: 10px;
 }
-.share-name {
+.share-status {
   font-size: 14px;
   line-height: 1.35;
   font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.share-card[data-phase='failed'] .share-status,
+.share-card[data-phase='failed'] .share-ring {
+  color: var(--danger);
+}
+.share-name {
   overflow-wrap: anywhere;
 }
 .share-meta {
@@ -106,12 +113,11 @@
   font-size: 12px;
   font-weight: 600;
   padding: 5px 10px;
-  min-height: 32px;
+  min-height: 44px;
 }
 .share-decision button {
   flex: 1;
   background: var(--raised);
-  min-height: 40px;
 }
 .share-decision .share-accept {
   background: var(--accent);
@@ -129,19 +135,59 @@
   margin-left: auto;
 }
 .share-failure {
-  color: var(--danger);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
   margin-top: 8px;
-}
-.share-failure button {
-  color: var(--body);
-  background: var(--raised);
-  margin: 4px 4px 0 0;
 }
 .share-card .share-recover {
+  width: 100%;
   margin-top: 8px;
-  min-height: 44px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  font-size: 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.share-details {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 6px 0 -6px;
+}
+.share-details button[aria-expanded]::before {
+  display: inline-block;
+  content: '';
+  border-style: solid;
+  border-width: 4px 0 4px 6px;
+  border-color: transparent transparent transparent currentColor;
+  margin-right: 8px;
+}
+.share-details button[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.share-details p {
+  padding-bottom: 6px;
+}
+.share-details .share-report {
+  background: var(--raised);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 6px;
+}
+
+@media (max-height: 700px) {
+  .share-card[data-phase='failed'] {
+    padding: 6px 10px;
+  }
+  .share-card[data-phase='failed'] .share-file,
+  .share-failure,
+  .share-failure .share-recover {
+    margin-top: 4px;
+  }
+  .share-failure {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .share-details {
+    margin: 0 0 -4px;
+  }
 }

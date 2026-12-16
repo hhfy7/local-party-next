@@ -304,3 +304,111 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
   expect(onShare).toHaveBeenCalledExactlyOnceWith(['甲', '丙'])
   unmount()
 })
+
+it('失败卡先给房主操作，目标有新邀请、离开或换片后不再提供重发', () => {
+  useAppStore.setState({
+    hostId: host.id,
+    currentUser: host,
+    connected: true,
+    users: [host, guest],
+    media,
+  })
+  const { update, retry } = setup([])
+  update({ status: 'failed', reason: '未能直连', details: '发送端和接收端' })
+  expect(
+    screen.getAllByRole('button').map(button => button.textContent),
+  ).toEqual(['重新分享当前视频', '传输详情', '复制详情'])
+  const hasRetry = () => screen.queryByText('重新分享当前视频')
+  act(() =>
+    useAppStore.setState({
+      messages: [{ ...message, recipientClientId: 'other' }],
+    }),
+  )
+  expect(hasRetry()).toBeVisible()
+  act(() => useAppStore.setState({ messages: [message] }))
+  expect(hasRetry()).toBeNull()
+  act(() => useAppStore.setState({ messages: [], users: [host] }))
+  expect(hasRetry()).toBeNull()
+  act(() =>
+    useAppStore.setState({
+      users: [host, guest],
+      media: { ...media, revision: 2 },
+    }),
+  )
+  expect(hasRetry()).toBeNull()
+  expect(retry).not.toHaveBeenCalled()
+})
+
+it('迟到的确认不推断磁盘问题，复制失败时原始记录和双端编号可手动选择', async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const { update } = setup([])
+  const reason = '传输超时。请检查两端网络和接收设备的可用空间后重新分享。'
+  const details =
+    '发送端 · 第 2 次重试\n接收端 · 第 2 次重试\n分享日志编号 00000000abcd'
+  update({
+    status: 'failed',
+    reason,
+    details,
+    step: 'transferring',
+    checkpoint: 'ack',
+    failure: 'timeout',
+  })
+  expect(screen.getByText(/未收到写入确认/)).toBeVisible()
+  expect(screen.getByText(/从头传输/)).toBeVisible()
+  expect(screen.queryByText(/可用空间/)).toBeNull()
+  const toggle = screen.getByRole('button', { name: '传输详情' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(screen.getByText('复制详情'))
+  expect(await screen.findByText(/手动选择/)).toBeVisible()
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText(/分享日志编号/).textContent).toBe(
+    reason + '\n' + details,
+  )
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(reason + '\n' + details)
+  fireEvent.click(toggle)
+  expect(screen.queryByText(/分享日志编号/)).toBeNull()
+})
+
+it('写入等待只在接收端提示检查可用空间', () => {
+  setup([{ ...view, delay: '接收端已收到分片，仍在等本机写入' }])
+  expect(screen.getByText(/检查.*可用空间/)).toBeVisible()
+})
+it('房间断开时优先显示重连提示，保留已确认进度', () => {
+  setup([
+    {
+      ...view,
+      recovery: 'room',
+      delay: '接收端已收到分片，仍在等本机写入',
+      bytesPerSecond: 12,
+    },
+  ])
+  expect(screen.getByRole('status')).toHaveTextContent('等待重新连接房间')
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45')
+  expect(screen.queryByText(/可用空间|余 /)).toBeNull()
+})
+
+it('明确的配额错误优先于等待步骤，旁观者只能查看详情', () => {
+  useAppStore.setState({
+    hostId: host.id,
+    currentUser: { ...guest, clientId: 'observer' },
+    connected: true,
+    users: [host, guest],
+    media,
+  })
+  const { update } = setup([], message.size, false)
+  update({
+    status: 'failed',
+    reason: '临时存储空间不足',
+    details: '接收端版本',
+    failure: 'quota',
+    step: 'transferring',
+    checkpoint: 'write',
+  })
+  expect(screen.getByText('临时存储空间不足')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /重新分享|打开同一文件/ }),
+  ).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '传输详情' }))
+  expect(screen.getByText('接收端版本')).toBeVisible()
+})

@@ -3,7 +3,7 @@ import type { TransferView } from './TransferSession'
 import type { FileSender } from './FileSender'
 import type { FileReceiver } from './FileReceiver'
 
-const observations: Record<TransferCheckpoint, string> = {
+export const observations: Record<TransferCheckpoint, string> = {
   description: '双方还没完成连接协商，视频尚未开始传输',
   local_candidates: '还没找到可尝试的网络地址',
   remote_candidates: '还没收到可用的对端网络地址',
