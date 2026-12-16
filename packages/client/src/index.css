@@ -1945,3 +1945,38 @@ button:not(:disabled) {
   visibility: visible;
   border-radius: 0;
 }
+
+.member-card[data-attention='true'] p {
+  color: var(--attention);
+  font-weight: 600;
+}
+.member-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.member-list .playback-attention,
+.panel-tabs .playback-attention {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--attention);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.panel-tabs .playback-attention {
+  margin-left: auto;
+}
+.playback-attention::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (max-width: 599px) {
+  .member-list .playback-attention {
+    display: none;
+  }
+}
