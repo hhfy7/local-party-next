@@ -73,8 +73,11 @@ export class FollowPolicy {
     return typeof this.intent === 'object' ? this.intent.pausedAt : null
   }
 
-  pause(pausedAt: number, revision = this.revision) {
-    this.revision = revision
+  pause(pausedAt: number, initial?: PlaybackSnapshot) {
+    if (initial) {
+      this.revision = initial.revision
+      this.lastSeekSequence = initial.lastSeek?.sequence ?? 0
+    }
     this.intent = { pausedAt }
   }
   block() {

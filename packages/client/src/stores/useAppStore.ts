@@ -14,6 +14,10 @@ import type {
   RoomMedia,
   User,
 } from '@local-party/shared'
+import {
+  clearTabPlayback,
+  reconcileTabPlayback,
+} from '@/features/player/playback/tabPlayback'
 import { saveNickname } from '@/utils/storage'
 import {
   bindTransferInbox,
@@ -90,7 +94,10 @@ export const useAppStore = create<AppState>((set, get) => {
   const { bind, ...requests } = createRoomRequests(
     get,
     set,
-    () => set(emptyRoom),
+    () => {
+      clearTabPlayback()
+      set(emptyRoom)
+    },
     (data, currentUser) => {
       set({
         requestId: data.requestId,
@@ -113,6 +120,8 @@ export const useAppStore = create<AppState>((set, get) => {
         autoError: null,
         kicked: null,
       })
+      // Discard another seat's record even if no player is mounted yet.
+      reconcileTabPlayback(get())
     },
   )
   return {
@@ -151,7 +160,9 @@ export const useAppStore = create<AppState>((set, get) => {
           set({ connected: false, connectionError: true })
       })
       socket.on('host_updated', hostId => {
-        if (joined()) set({ hostId })
+        if (!joined()) return
+        set({ hostId })
+        reconcileTabPlayback(get())
       })
       socket.on('user_joined', user => {
         if (joined()) set(s => ({ users: [...s.users, user] }))
@@ -178,6 +189,7 @@ export const useAppStore = create<AppState>((set, get) => {
               (previous.playback?.sequence ?? -1))
         )
           return
+        if (media.revision !== previous.revision) clearTabPlayback()
         set({
           media: preserveStream(media, get()),
           playbackReceivedAt: performance.now(),
