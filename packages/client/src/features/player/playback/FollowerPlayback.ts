@@ -1,9 +1,18 @@
 import type { PlaybackSnapshot, RoomMedia } from '@local-party/shared'
+import { DriftRecovery } from './recovery'
 import { correction, FollowPolicy } from './syncPolicy'
 
 // Only the follower needs to distinguish native events caused by the room
 // from local controls. Several remote commands can precede their DOM events.
 export class FollowerPlayback {
+  private drift = new DriftRecovery()
+  private pendingPlay = false
+  private authorizing = false
+
+  get interrupted() {
+    return this.drift.interrupted
+  }
+
   private revision = -1
   private policy = new FollowPolicy('native')
   private pendingSeek: { time: number; at: number } | null = null
@@ -30,7 +39,7 @@ export class FollowerPlayback {
   }
 
   status(waiting: boolean) {
-    return this.policy.status(waiting)
+    return this.authorizing ? 'blocked' : this.policy.status(waiting)
   }
 
   // A source replacement discards queued media events. Reconnecting to the
@@ -42,6 +51,9 @@ export class FollowerPlayback {
   }
 
   invalidate() {
+    this.drift.reset()
+    this.pendingPlay = false
+    this.authorizing = false
     this.playRequest++
     this.policy.resetCursor()
   }
@@ -50,6 +62,7 @@ export class FollowerPlayback {
     const changed = this.revision !== media.revision
     this.revision = media.revision
     if (!matches) {
+      this.drift.reset()
       this.setRate(1)
       if (media.source || (changed && media.revision > 0)) this.pause()
       this.policy.catchUp()
@@ -59,6 +72,15 @@ export class FollowerPlayback {
     if (!snapshot) return
     const decision = this.policy.next(snapshot)
     if (!decision) return
+    if (
+      decision !== 'correct' ||
+      this.video.paused ||
+      this.video.readyState < 3 ||
+      document.hidden ||
+      this.video.ended ||
+      this.video.seeking
+    )
+      this.drift.reset()
     if (decision === 'hold') {
       this.setRate(snapshot.rate)
       if (target === null) this.policy.resetCursor()
@@ -78,6 +100,12 @@ export class FollowerPlayback {
   }
 
   catchUp(snapshot: PlaybackSnapshot, target: number | null) {
+    if (this.authorizing || (this.drift.interrupted && this.video.seeking))
+      return
+    this.authorizing =
+      this.state === 'blocked' &&
+      this.video.paused &&
+      snapshot.state === 'playing'
     this.policy.catchUp()
     if (target === null) return this.prepare(snapshot)
     this.apply(snapshot, target)
@@ -102,6 +130,13 @@ export class FollowerPlayback {
     phase: 'startup' | 'adjusting' | 'steady',
   ) {
     const change = correction(this.video.currentTime, target, rate, phase)
+    if (
+      phase !== 'startup' &&
+      this.video.readyState >= 3 &&
+      !document.hidden &&
+      !this.video.ended
+    )
+      this.drift.observe(change.type === 'seek')
     if (change.type === 'rate') return this.setRate(change.rate)
     this.setRate(rate)
     if (phase !== 'startup') this.onCorrection()
@@ -124,31 +159,50 @@ export class FollowerPlayback {
   }
 
   private play(mutedRetry = false) {
-    if (!this.video.paused) return
+    if (!this.video.paused || this.pendingPlay) return
+    this.pendingPlay = true
     const request = ++this.playRequest
     this.pendingPlays++
-    void this.video.play().catch((error: unknown) => {
-      if (
-        request !== this.playRequest ||
-        this.state !== 'following' ||
-        this.video.error
-      )
-        return
-      if (mutedRetry) this.video.muted = false
-      if (!(error instanceof DOMException && error.name === 'NotAllowedError'))
-        return
-      if (!mutedRetry && !this.video.muted) {
-        this.video.muted = true
-        return this.play(true)
-      }
-      this.policy.block()
-      this.notify()
-    })
+    void this.video.play().then(
+      () => {
+        if (request !== this.playRequest) return
+        this.pendingPlay = false
+        if (this.authorizing) {
+          this.authorizing = false
+          this.notify()
+        }
+      },
+      (error: unknown) => {
+        if (request === this.playRequest) {
+          this.pendingPlay = false
+          this.authorizing = false
+        }
+        if (
+          request !== this.playRequest ||
+          this.state !== 'following' ||
+          this.video.error
+        )
+          return
+        if (mutedRetry) this.video.muted = false
+        if (!(
+          error instanceof DOMException && error.name === 'NotAllowedError'
+        ))
+          return
+        if (!mutedRetry && !this.video.muted) {
+          this.video.muted = true
+          return this.play(true)
+        }
+        this.policy.block()
+        this.notify()
+      },
+    )
     // A policy rejection never queues a native play event.
     if (this.video.paused) this.pendingPlays--
   }
 
   private pause() {
+    this.pendingPlay = false
+    this.authorizing = false
     this.playRequest++
     if (!this.video.paused) {
       this.pendingPauses++
@@ -173,6 +227,9 @@ export class FollowerPlayback {
   }
 
   onPause() {
+    this.pendingPlay = false
+    this.authorizing = false
+    this.drift.reset()
     if (this.pendingPauses > 0) this.pendingPauses--
     else if (
       !this.video.ended &&

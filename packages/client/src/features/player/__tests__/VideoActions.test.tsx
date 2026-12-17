@@ -1,3 +1,4 @@
+import { PlaybackRecovery } from '../PlaybackRecovery'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { emptyMedia } from '@local-party/shared'
@@ -18,6 +19,9 @@ function setup() {
     hostId: host.id,
     users: [host, guest],
     connected: true,
+    socket: { id: host.id } as NonNullable<
+      ReturnType<typeof useAppStore.getState>['socket']
+    >,
     media: {
       ...emptyMedia(1),
       source: {
@@ -76,7 +80,14 @@ it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分�
 })
 it('接收者只可保存和操作本机文件，切到在线片不能改片或上传字幕', () => {
   const { props, rerender } = setup()
-  act(() => useAppStore.setState({ currentUser: guest }))
+  act(() =>
+    useAppStore.setState({
+      currentUser: guest,
+      socket: { id: guest.id } as NonNullable<
+        ReturnType<typeof useAppStore.getState>['socket']
+      >,
+    }),
+  )
   rerender(<VideoActions {...props} received />)
   fireEvent.click(screen.getByRole('button', { name: '保存视频' }))
   expect(props.onSave).toHaveBeenCalledExactlyOnceWith(file)
@@ -139,7 +150,13 @@ it('浏览器阻止播放时可在画面外授权，恢复就绪后收起长时�
       <VideoActions
         {...props}
         file={null}
-        playback={{ videoRef, triggerResync, followState: 'blocked' }}
+        recovery={
+          <PlaybackRecovery
+            reason="blocked"
+            retryStream={vi.fn()}
+            triggerResync={triggerResync}
+          />
+        }
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: '点击播放并追赶' }))
@@ -148,7 +165,7 @@ it('浏览器阻止播放时可在画面外授权，恢复就绪后收起长时�
       <VideoActions
         {...props}
         file={null}
-        playback={{ videoRef, triggerResync, followState: 'following' }}
+        playback={{ videoRef, followState: 'following' }}
       />,
     )
     expect(screen.queryByRole('status')).toBeNull()

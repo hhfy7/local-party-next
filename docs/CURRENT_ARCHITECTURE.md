@@ -48,6 +48,12 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 - 原生播放器与 YouTube 竖片共用 [usePlayerFullscreen](../packages/client/src/features/player/usePlayerFullscreen.ts)。触屏设备竖持播放竖片时直接用网页布局展开，因为有些浏览器接受 `requestFullscreen()` 后仍会强制横屏。其他情况下优先请求容器全屏，竖片在不支持或请求失败时也用网页布局。支持 `CloseWatcher` 的浏览器在网页全屏期间监听返回手势，退出或卸载时释放监听。切换只改变原容器的布局，不移动或重建 iframe，也不改变房间播放状态。
 - [YouTubePlayback](../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。成员通过共用的 [targetTime](../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员临时暂停时保留暂停画面，点击播放恢复跟随。成员通过官方控件跳转或调速时按跟随状态纠正。设备不支持房主倍速时暂停并提示。
 
+### 播放恢复入口
+
+[恢复判断](../packages/client/src/features/player/playback/recovery.ts)先核对连接和入房回执，再检查当前影片的本机错误，最后提示授权或跟随。原页恢复时，只有连接明确超时或重新入房回执超时才提供手动重连。回执超时沿用原请求的撤销流程，保留本页和原身份，手动重试只提交一次新的入房请求。被移除、身份失效或场次结束仍按原流程离开。
+
+原生播放器和 YouTube 各自按已有节奏纠偏。成员前台可播放时，连续两次自动定位后仍需第三次大幅纠偏，才在本机提供「重新跟随」。一次漂移、缓冲或主动暂停不会触发。新快照确认已跟上时撤下。此判断不读取服务端诊断，也不增加控制事件或上报类型。见[恢复单测](../packages/client/src/features/player/__tests__/PlaybackRecovery.test.tsx)及[双端回归](../e2e/specs/playback-recovery.spec.ts)。
+
 ## 在线选片和地址恢复
 
 - 新增可直连的点播平台时，在[共享链接规则](../packages/shared/src/videoLinks.ts)中声明平台 ID、名称和精确域名，按视频 ID 与分集 ID 实现解析和标准地址生成。在服务端实现 [VideoResolver](../packages/server/src/sources/types.ts)，返回视频信息、分集及每集的取址函数，并加入[解析器表](../packages/server/src/sources/registry.ts)。TypeScript 检查每个平台都有解析器。前后端各自按共享规则校验链接。服务端解析器验证平台接口响应和 CDN 地址，分集取址函数同时用于首播与刷新。

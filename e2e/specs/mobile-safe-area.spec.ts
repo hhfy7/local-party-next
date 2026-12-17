@@ -238,6 +238,8 @@ test('手机成员待授权时，极短屏仍能点到播放、静音、全屏�
     .locator('video')
     .evaluate((el: HTMLVideoElement) => el.pause())
   await expect(allow).toBeHidden()
+  const follow = page.getByRole('button', { name: '开启跟随' })
+  await expect(follow).toBeVisible()
   await checkLayout()
   await host.page.locator('video').evaluate((el: HTMLVideoElement) => el.play())
   await expect(allow).toBeVisible()

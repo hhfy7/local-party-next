@@ -1,14 +1,6 @@
 import { report } from '@/features/room/diagnostics'
-import type { StreamStatus } from './playback/StreamRecovery'
-import {
-  lazy,
-  Suspense,
-  useRef,
-  useState,
-  useCallback,
-  memo,
-  type Ref,
-} from 'react'
+import type { YouTubeIssue } from './youtube/YouTubePlayer'
+import { type ReactNode, lazy, Suspense, useRef, memo, type Ref } from 'react'
 import type { Subtitle, FollowState, OnlineVideo } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
 import { VideoEmptyState } from '@/features/player/VideoEmptyState'
@@ -20,8 +12,11 @@ interface VideoStageProps {
   videoUrl: string | null
   onlineKey: string | null
   seriesStart?: number | undefined
-  streamStatus: StreamStatus
-  retryStream: () => void
+  recovery: ReactNode
+  selecting: boolean
+  onFullscreen: (value: boolean) => void
+  onFailedFile: (value: string | null) => void
+  onYoutubeIssue: (value: YouTubeIssue | null) => void
   requiredVideo?: string | undefined
   isReading: boolean
   verificationFraction: number
@@ -43,8 +38,11 @@ export const VideoStage = memo(function VideoStage({
   youtube,
   onlineKey,
   seriesStart,
-  streamStatus,
-  retryStream,
+  recovery,
+  selecting,
+  onFullscreen,
+  onFailedFile,
+  onYoutubeIssue,
   requiredVideo,
   isReading,
   verificationText,
@@ -63,36 +61,6 @@ export const VideoStage = memo(function VideoStage({
   const consent = useRef(false)
   const showVideo = videoUrl && !requiredVideo
 
-  const [mediaError, setMediaError] = useState<{
-    url: string | null
-    message: string
-  } | null>(null)
-
-  const handleVideoError = useCallback(
-    (event: React.SyntheticEvent<HTMLVideoElement>) => {
-      if (isReading)
-        report({ kind: 'player', playing: false, issue: 'previewError' })
-      const error = event.currentTarget.error
-
-      let msg = '视频播放出错'
-      if (error) {
-        switch (error.code) {
-          case 3: // MEDIA_ERR_DECODE
-            msg = '解码失败：浏览器不支持此视频编码 (如 H.265/ProRes)'
-            break
-          case 4: // MEDIA_ERR_SRC_NOT_SUPPORTED
-            msg = '格式不支持：浏览器无法播放此容器格式 (如 AVI/WMV)'
-            break
-          default:
-            msg = `播放错误 (Code: ${error.code})`
-        }
-      }
-      console.error('[VideoStage]', msg, error)
-      setMediaError({ url: videoUrl, message: msg })
-    },
-    [videoUrl, isReading],
-  )
-
   if (youtube && onlineKey)
     return (
       <Suspense
@@ -108,6 +76,7 @@ export const VideoStage = memo(function VideoStage({
           videoId={youtube.videoId}
           aspectRatio={youtube.part.aspectRatio}
           consent={consent}
+          onIssue={onYoutubeIssue}
         />
       </Suspense>
     )
@@ -117,13 +86,11 @@ export const VideoStage = memo(function VideoStage({
       className={`video-stage relative ${showVideo ? 'video-stage-active bg-black' : ''}`}
     >
       <div className="relative flex h-full w-full items-center justify-center">
-        {showVideo &&
-          !streamStatus &&
-          (followState === 'waiting' || followState === 'offline') && (
-            <span role="status" className="playback-notice">
-              {followState === 'offline' ? '连接中断' : '缓冲等待'}
-            </span>
-          )}
+        {showVideo && !recovery && followState === 'waiting' && (
+          <span role="status" className="playback-notice">
+            缓冲等待
+          </span>
+        )}
         {!showVideo && (
           <VideoEmptyState
             cachedFileHandle={cachedFileHandle}
@@ -135,18 +102,14 @@ export const VideoStage = memo(function VideoStage({
         )}
         {videoUrl && (
           <div className="h-full w-full" hidden={Boolean(requiredVideo)}>
-            {(isReading ||
-              verificationFailed ||
-              mediaError?.url === videoUrl) && (
+            {!recovery && (isReading || verificationFailed) && (
               <div
                 role="status"
                 className="absolute top-2 left-2 z-20 max-w-[80%] rounded-lg bg-gray-900/95 px-3 py-2 text-xs text-white"
               >
-                {mediaError?.url === videoUrl
-                  ? mediaError.message
-                  : verificationFailed
-                    ? '视频验证失败，请重新选择'
-                    : '正在验证视频 · ' + verificationText}
+                {verificationFailed
+                  ? '视频验证失败，请重新选择'
+                  : '正在验证视频 · ' + verificationText}
                 {isReading && (
                   <>
                     <div
@@ -169,7 +132,7 @@ export const VideoStage = memo(function VideoStage({
                     </button>
                   </>
                 )}
-                {(verificationFailed || mediaError?.url === videoUrl) && (
+                {verificationFailed && (
                   <button onClick={onPick} className="ml-2 underline">
                     重新选择
                   </button>
@@ -182,12 +145,26 @@ export const VideoStage = memo(function VideoStage({
                   ? 'series-' + seriesStart
                   : (onlineKey ?? videoUrl)
               }
-              streamStatus={streamStatus}
-              retryStream={retryStream}
+              recovery={recovery}
+              selecting={selecting}
+              onFullscreen={onFullscreen}
+              onFailedFile={onFailedFile}
               ref={ref}
               src={videoUrl}
               subtitle={subtitle}
-              onError={onlineKey === null ? handleVideoError : undefined}
+              onError={
+                onlineKey === null
+                  ? () => {
+                      if (isReading)
+                        report({
+                          kind: 'player',
+                          playing: false,
+                          issue: 'previewError',
+                        })
+                      onFailedFile(videoUrl)
+                    }
+                  : undefined
+              }
               followState={followState}
               triggerResync={triggerResync}
             />

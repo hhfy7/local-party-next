@@ -1,7 +1,9 @@
 import { useAppStore } from '@/stores/useAppStore'
 
 export const GlobalConnectionAlert = () => {
-  const connectionError = useAppStore(state => state.connectionError)
+  const connectionError = useAppStore(
+    state => state.connectionError && !state.currentUser,
+  )
   if (!connectionError) return null
 
   return (

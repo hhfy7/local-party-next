@@ -1,6 +1,14 @@
-import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
-import { memo, useCallback, useEffect, useRef, useState, type Ref } from 'react'
+import {
+  useLayoutEffect,
+  type ReactNode,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Ref,
+} from 'react'
 import {
   formatDuration,
   type Subtitle,
@@ -18,8 +26,10 @@ interface Props {
   ref: Ref<HTMLVideoElement>
   src: string
   subtitle: Subtitle | null
-  streamStatus: StreamStatus
-  retryStream: () => void
+  recovery: ReactNode
+  selecting: boolean
+  onFullscreen: (value: boolean) => void
+  onFailedFile: (value: string | null) => void
   onError?: React.ReactEventHandler<HTMLVideoElement> | undefined
   followState: FollowState
   triggerResync: () => void
@@ -79,8 +89,10 @@ export const VideoPlayer = memo(function VideoPlayer({
   src,
   subtitle,
   onError,
-  streamStatus,
-  retryStream,
+  recovery,
+  selecting,
+  onFullscreen,
+  onFailedFile,
   followState,
   triggerResync,
 }: Props) {
@@ -88,13 +100,14 @@ export const VideoPlayer = memo(function VideoPlayer({
   const container = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
   const [frameReady, setFrameReady] = useState(false)
-  const [missingPicture, setMissingPicture] = useState(false)
   const checkFrame = (event: React.SyntheticEvent<HTMLVideoElement>) => {
     const video = event.currentTarget
     if (frameReady || (video.readyState < 2 && event.type !== 'loadeddata'))
       return
     const picture = !src.startsWith('blob:') || hasVideoPicture(video)
-    setMissingPicture(!picture && video.readyState >= 3 && !video.error)
+    if (video.error) return
+    if (src.startsWith('blob:') && (picture || video.readyState >= 3))
+      onFailedFile(picture ? null : src)
     if (picture) setFrameReady(true)
   }
   const [portrait, setPortrait] = useState(false)
@@ -107,6 +120,10 @@ export const VideoPlayer = memo(function VideoPlayer({
     portrait,
     mediaRef,
   )
+  useLayoutEffect(() => {
+    onFullscreen(fullscreen)
+    return () => onFullscreen(false)
+  }, [fullscreen, onFullscreen])
   const [localRate, setLocalRate] = useState(1)
   const series = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source.series : undefined,
@@ -212,6 +229,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     if (!video) return
     const request = ++pendingPlay.current
     if (video.paused) {
+      if (recovery) return triggerResync()
       if (!isHost) {
         if (!waitingForHost) triggerResync()
         return
@@ -318,7 +336,6 @@ export const VideoPlayer = memo(function VideoPlayer({
         }}
         onEmptied={() => {
           setFrameReady(false)
-          setMissingPicture(false)
           setPortrait(false)
         }}
         onLoadedData={checkFrame}
@@ -327,19 +344,13 @@ export const VideoPlayer = memo(function VideoPlayer({
         onCanPlay={checkFrame}
         onTimeUpdate={frameReady ? undefined : checkFrame}
         onError={event => {
-          setMissingPicture(false)
+          setFrameReady(false)
           onError?.(event)
         }}
       >
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
       <div className="player-curtain" aria-hidden="true" />
-      {missingPicture && (
-        <span role="status" className="playback-notice pointer-events-none">
-          浏览器没有读到视频画面。请换用支持该编码的浏览器，或将视频转为 H.264
-          格式后重新打开。
-        </span>
-      )}
       <div
         className="player-picture"
         aria-hidden="true"
@@ -368,7 +379,7 @@ export const VideoPlayer = memo(function VideoPlayer({
           </span>
         )}
       </div>
-      {!isHost && followState === 'paused' && !streamStatus && (
+      {!isHost && followState === 'paused' && !recovery && (
         <span role="status" className="playback-notice pointer-events-none">
           临时暂停 · 点击播放跟上房主
         </span>
@@ -376,11 +387,11 @@ export const VideoPlayer = memo(function VideoPlayer({
       {!isHost &&
         followState === 'following' &&
         !frameReady &&
-        !streamStatus &&
+        !recovery &&
         pausedAt !== null && (
           <PausedFramePrompt videoRef={mediaRef} position={pausedAt} />
         )}
-      {series && !streamStatus && (
+      {series && !recovery && !selecting && (
         <SeriesBanner
           key={revision}
           mediaRef={mediaRef}
@@ -394,28 +405,7 @@ export const VideoPlayer = memo(function VideoPlayer({
           resume={triggerResync}
         />
       )}
-      {streamStatus && (
-        <div
-          role="status"
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 p-3 text-center text-sm text-white"
-        >
-          {streamStatus === 'offline' ? (
-            '等待网络连接，恢复后将自动重试…'
-          ) : streamStatus === 'refreshing' ? (
-            '正在重新获取播放地址…'
-          ) : (
-            <>
-              在线视频加载失败，请检查网络或更换影片
-              <button
-                className="rounded-full bg-white px-5 py-2 text-black"
-                onClick={retryStream}
-              >
-                重试
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      {fullscreen && recovery}
       <PlayerControls
         playerRef={container}
         mediaRef={mediaRef}

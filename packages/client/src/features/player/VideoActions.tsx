@@ -5,6 +5,7 @@ import {
   isMatched,
   type FollowState,
 } from '@local-party/shared'
+import { joinedRoom } from './playback/recovery'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
@@ -13,11 +14,13 @@ import { formatFileSize } from '@/utils/fileHelpers'
 
 interface Props {
   upNext?: ReactNode
+  recovery?: ReactNode
+  recovering?: boolean
+  replaceRequired?: boolean
   playback?:
     | {
         videoRef: RefObject<HTMLVideoElement | null>
         followState: FollowState
-        triggerResync: () => void
       }
     | undefined
   file: File | null
@@ -36,7 +39,6 @@ interface Props {
 function PlaybackAction({
   videoRef,
   followState,
-  triggerResync,
 }: NonNullable<Props['playback']>) {
   const [muted, setMuted] = useState(false)
   useEffect(() => {
@@ -47,13 +49,6 @@ function PlaybackAction({
     video.addEventListener('volumechange', sound)
     return () => video.removeEventListener('volumechange', sound)
   }, [videoRef])
-  const host = useAppStore(s => s.currentUser?.id === s.hostId)
-  if (followState === 'blocked')
-    return (
-      <Button variant="primary" onClick={triggerResync}>
-        {host ? '点一下继续播放' : '点击播放并追赶'}
-      </Button>
-    )
   if (!muted || followState !== 'following') return null
   return (
     <button
@@ -85,6 +80,9 @@ function LoadingHelp() {
 
 export function VideoActions({
   upNext,
+  recovery,
+  recovering,
+  replaceRequired,
   playback,
   file,
   canShare,
@@ -118,37 +116,38 @@ export function VideoActions({
           !activeShareFor(s.messages, peer.clientId),
       ),
   )
-  const allowSubtitles = host && online?.player !== 'youtube'
+  const joined = useAppStore(joinedRoom)
+  const allowSubtitles = !recovering && host && online?.player !== 'youtube'
   const title = online?.title ?? file?.name
   return (
     <section aria-label="视频操作" className="media-tools">
-      <div className="stage-filename">
-        <h2 className="truncate" title={title}>
-          {title}
-        </h2>
-        <p className="text-muted truncate text-xs">
-          {online
-            ? online.provider.name +
-              ' · ' +
-              (online.series
-                ? '第 ' +
-                  (online.series.index + 1) +
-                  ' / ' +
-                  online.series.total +
-                  ' 集 · '
-                : '') +
-              online.part.label
-            : file && '本地视频 · ' + formatFileSize(file.size)}
-        </p>
-        {!host &&
-          playback &&
-          online &&
-          awaitingFrame &&
-          playback.followState !== 'blocked' && <LoadingHelp />}
-      </div>
-      {playback && (!host || playback.followState === 'blocked') && (
-        <PlaybackAction {...playback} />
+      {recovery || (
+        <div className="stage-filename">
+          <h2 className="truncate" title={title}>
+            {title}
+          </h2>
+          <p className="text-muted truncate text-xs">
+            {online
+              ? online.provider.name +
+                ' · ' +
+                (online.series
+                  ? '第 ' +
+                    (online.series.index + 1) +
+                    ' / ' +
+                    online.series.total +
+                    ' 集 · '
+                  : '') +
+                online.part.label
+              : file && '本地视频 · ' + formatFileSize(file.size)}
+          </p>
+          {!host &&
+            playback &&
+            online &&
+            awaitingFrame &&
+            playback.followState !== 'blocked' && <LoadingHelp />}
+        </div>
       )}
+      {playback && !host && <PlaybackAction {...playback} />}
       {allowSubtitles && (
         <SubtitlePicker
           name={subtitleName}
@@ -172,7 +171,7 @@ export function VideoActions({
           保存视频
         </button>
       )}
-      {host && canShare && target && (
+      {!recovering && host && canShare && target && (
         <Button
           className="share-tool"
           variant="primary"
@@ -183,11 +182,18 @@ export function VideoActions({
         </Button>
       )}
       {host && upNext}
-      {(host || !online) && (
-        <button className="media-tool replace-tool" onClick={onChange}>
-          <ControlIcon name="replace" />
+      {joined && host && replaceRequired ? (
+        <Button variant="primary" onClick={onChange}>
           换片
-        </button>
+        </Button>
+      ) : (
+        joined &&
+        (host || (!online && !recovering)) && (
+          <button className="media-tool replace-tool" onClick={onChange}>
+            <ControlIcon name="replace" />
+            换片
+          </button>
+        )
       )}
     </section>
   )

@@ -93,8 +93,8 @@ export function SourcePicker({
   const [checking, setChecking] = useState(false)
   const [action, setAction] = useState<WatchMode | null>(null)
   const confirming = action !== null
-  const [query, setQuery] = useState(() =>
-    initialLink ? { text: initialLink } : null,
+  const [query, setQuery] = useState<{ text: string; fresh?: boolean } | null>(
+    () => (initialLink ? { text: initialLink } : null),
   )
   const field = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLElement>(null)
@@ -230,7 +230,7 @@ export function SourcePicker({
           setError(link.error)
           return
         }
-        const saved = 'videoId' in link && findSaved(link)
+        const saved = !query.fresh && 'videoId' in link && findSaved(link)
         if (saved) {
           showPreview(saved, link.partId, inChat)
           return
@@ -289,10 +289,27 @@ export function SourcePicker({
     setExpanded(undefined)
     setQuery(auto && value.trim() ? { text: value } : null)
   }
+  function recheck() {
+    if (!input || !connected || checking) return
+    // Re-identify the source, preserving the selected part only if it is
+    // still in the fresh list. Never replay the failed confirmation.
+    setError('')
+    setQuery({ text: input, fresh: true })
+  }
   async function confirm(mode: WatchMode) {
     if (!socket?.connected || !candidate || !part || confirming) return
-    const current = () =>
-      panel.current && useAppStore.getState().media.revision === revision
+    const connection = socket.id
+    const current = () => {
+      const state = useAppStore.getState()
+      return (
+        panel.current &&
+        socket.connected &&
+        socket.id === connection &&
+        state.currentUser?.id === connection &&
+        state.hostId === connection &&
+        state.media.revision === revision
+      )
+    }
     setExpanded(undefined)
     setAction(mode)
     setError('')
@@ -311,7 +328,10 @@ export function SourcePicker({
           partId,
         })
         if (!current() || !canPublish(intent, useAppStore.getState())) return
-        if (!fresh.success) return setError(fresh.error)
+        if (!fresh.success) {
+          setPreview(undefined)
+          return setError(fresh.error)
+        }
         const target = collection?.episodes[start]
         const latest = fresh.candidate.collection?.episodes[start]
         if (
@@ -341,11 +361,14 @@ export function SourcePicker({
       if (!current()) return
       if (result.success) onClose()
       else {
-        if (result.code === 'invalid_media') setPreview(undefined)
+        if (replacing || result.code === 'invalid_media') setPreview(undefined)
         setError(result.error)
       }
     } catch {
-      if (current()) setError('无法确认选片，请检查房间连接')
+      if (current()) {
+        if (replacing) setPreview(undefined)
+        setError('无法确认选片，请检查房间连接')
+      }
     } finally {
       if (current()) setAction(null)
     }
@@ -510,14 +533,13 @@ export function SourcePicker({
       ) : chatSummary ? (
         <>
           {chatSummary()}
-          {error && (
+          {error && connected && (
             <button
               type="button"
               className="text-action text-ready min-h-11"
-              disabled={!connected}
-              onClick={() => edit(initialLink)}
+              onClick={recheck}
             >
-              重新识别
+              {replacing ? '重新解析' : '重新识别'}
             </button>
           )}
         </>
@@ -526,7 +548,8 @@ export function SourcePicker({
           noValidate
           onSubmit={e => {
             e.preventDefault()
-            if (!checking) edit(input)
+            if (error) recheck()
+            else if (!checking) edit(input)
           }}
         >
           <input
@@ -556,20 +579,17 @@ export function SourcePicker({
               : checking
                 ? '正在获取影片信息…'
                 : '可粘贴' + videoSiteNames + '公开视频链接'}
-            {error && (
-              <button
-                type="submit"
-                className="text-action text-ready min-h-11"
-                disabled={!connected}
-              >
-                重新识别
+            {error && connected && (
+              <button type="submit" className="text-action text-ready min-h-11">
+                {replacing ? '重新解析' : '重新识别'}
               </button>
             )}
           </div>
         </form>
       )}
-      {error && (
+      {error && connected && (
         <div role="alert" className="text-danger mt-2 text-sm">
+          {replacing && '新片暂时无法打开，原片已保留。'}
           {error}
         </div>
       )}

@@ -40,6 +40,8 @@ export interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
   connected: boolean
   connectionError: boolean
+  recoveryTimeout: boolean
+  retryRecovery: () => void
   clientUpdate: 'available' | 'deferred' | null
   deferUpdate: () => void
   currentUser: User | null
@@ -78,6 +80,7 @@ const emptyRoom = {
   instanceId: null,
   resumeToken: null,
   autoJoining: false,
+  recoveryTimeout: false,
   autoError: null,
   kicked: null,
   currentUser: null,
@@ -117,6 +120,7 @@ export const useAppStore = create<AppState>((set, get) => {
         playbackReceivedAt: performance.now(),
         transferOffer: null,
         autoJoining: false,
+        recoveryTimeout: false,
         autoError: null,
         kicked: null,
       })
@@ -155,9 +159,13 @@ export const useAppStore = create<AppState>((set, get) => {
         get().socket === socket &&
         socket.connected &&
         get().currentUser?.id === socket.id
-      socket.on('connect_error', () => {
+      socket.on('connect_error', error => {
         if (get().socket === socket)
-          set({ connected: false, connectionError: true })
+          set({
+            connected: false,
+            connectionError: true,
+            recoveryTimeout: error?.message === 'timeout',
+          })
       })
       socket.on('host_updated', hostId => {
         if (!joined()) return

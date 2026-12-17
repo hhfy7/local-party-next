@@ -779,7 +779,7 @@ test('只有出错端刷新一次，失败可手动重试并恢复最新房间�
         : serveRange(route)
     })
     await new RoomHelper(guest).joinRoom(url, '成员乙')
-    const retry = guest.getByRole('button', { name: '重试', exact: true })
+    const retry = guest.getByRole('button', { name: '重试加载', exact: true })
     await expect(retry).toBeVisible()
     expect(addresses.size).toBe(2)
     await expect(page.getByText('1/2 可播放')).toBeVisible()
@@ -1289,7 +1289,9 @@ test('YouTube 慢加载保留原播放器，短屏仍能重试或单独观看', 
     await expect(stage.getByRole('button', { name: '重试' })).toBeInViewport({
       ratio: 1,
     })
-    await expect(stage.getByRole('link', { name: '单独观看' })).toBeInViewport({
+    await expect(
+      stage.getByRole('button', { name: '单独观看' }),
+    ).toBeInViewport({
       ratio: 1,
     })
     await expect(main).toBeAttached()
@@ -1300,7 +1302,7 @@ test('YouTube 慢加载保留原播放器，短屏仍能重试或单独观看', 
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入播放器', async ({
+test('YouTube 移动端禁止嵌入时可换片，切换哔哩哔哩后清除嵌入播放器', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 750 })
@@ -1331,8 +1333,12 @@ test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入
     setTimeout(() => v.dispatchEvent(new Event('fixture-error')), 50)
   })
   await expect(page.getByRole('alert')).toContainText('不允许在站外播放')
-  await page.getByRole('button', { name: '重试', exact: true }).click()
-  await expect(page.getByText(/房主控制 ·/)).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: '重试', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: '单独观看' }).click()
+  await expect(page.getByRole('dialog')).toContainText('不会与房间同步')
+  await page.getByRole('button', { name: '留在房间' }).click()
   await page.getByRole('button', { name: '换片' }).click()
   await identify(page)
   await page.getByRole('button', { name: '确认换片' }).click()
@@ -1451,7 +1457,7 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
     await identify(page, link + '/?p=2')
     await page.getByRole('button', { name: '放入房间' }).click()
     await expect(
-      member.getByRole('button', { name: '重试', exact: true }),
+      member.getByRole('button', { name: '重试加载', exact: true }),
     ).toBeVisible()
     await expect(page.getByText('1/2 可播放')).toBeVisible()
     await page.locator('video').evaluate((v: HTMLVideoElement) => {
@@ -1485,7 +1491,7 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
     )
     await member.unroute(cdn)
     await serveVideo(member)
-    await member.getByRole('button', { name: '重试', exact: true }).click()
+    await member.getByRole('button', { name: '重试加载', exact: true }).click()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
     await page.getByRole('button', { name: '换片' }).click()
     await identify(page, link + '/?p=3')
@@ -1841,7 +1847,7 @@ test('连播首帧连续两次 403 时合并双端换址，下一集自动恢复
     await expect(guest.locator('video')).toHaveJSProperty('paused', false)
     await finishEpisode(page)
     const retry = (p: Page) =>
-      p.getByRole('button', { name: '重试', exact: true })
+      p.getByRole('button', { name: '重试加载', exact: true })
     for (const p of [page, guest]) {
       await expect(p.locator('video')).toHaveAttribute('src', /\.com\/202\//)
       await expect(p.locator('video')).toHaveJSProperty('paused', false, {

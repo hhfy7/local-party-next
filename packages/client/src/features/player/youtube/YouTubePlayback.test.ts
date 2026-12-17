@@ -502,3 +502,21 @@ it('P1-09 房主恢复前台重报进度，不将中断采样误记作主动播�
   expect(commands().map(command => command.kind)).toEqual(['play', 'restore'])
   expect(commands()[1].timestamp).toBe(12)
 })
+
+it('YouTube 连续自动纠偏后仍然落后才提示本人重新跟随，恢复后撤下', () => {
+  const { player, sync, update, status, commands } = setup(false, {
+    state: 'playing',
+  })
+  sync.catchUp()
+  sync.sample()
+  for (const timestamp of [6, 12, 18]) {
+    vi.advanceTimersByTime(4001)
+    update({ kind: 'heartbeat', timestamp })
+    if (timestamp < 18) expect(status).not.toHaveBeenCalledWith('drift')
+    sync.sample()
+  }
+  expect(status).toHaveBeenLastCalledWith('drift')
+  update({ kind: 'heartbeat', timestamp: player.time })
+  expect(status).toHaveBeenLastCalledWith('following')
+  expect(commands()).toEqual([])
+})

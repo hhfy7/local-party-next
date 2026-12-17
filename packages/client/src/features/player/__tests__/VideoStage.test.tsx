@@ -1,3 +1,4 @@
+import { PlaybackRecovery } from '../PlaybackRecovery'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createRef, type ComponentProps } from 'react'
@@ -13,8 +14,11 @@ function mount(overrides: Partial<ComponentProps<typeof VideoStage>> = {}) {
     videoUrl: 'blob:local',
     onlineKey: null,
     subtitle: null,
-    streamStatus: null,
-    retryStream: vi.fn(),
+    recovery: null,
+    selecting: false,
+    onFullscreen: vi.fn(),
+    onFailedFile: vi.fn(),
+    onYoutubeIssue: vi.fn(),
     triggerResync: vi.fn(),
     followState: 'following' as const,
     cachedFileHandle: null,
@@ -88,14 +92,14 @@ afterEach(() => {
 })
 
 it('本地文件可播放音轨但未解码出画面时提示兼容性，尺寸迟到后自动撤下', () => {
-  const { video } = mount()
+  const { video, props } = mount()
   browserFeature(video, 'videoWidth', 0)
   browserFeature(video, 'readyState', 4)
   fireEvent.canPlay(video)
-  expect(screen.getByText(/没有读到视频画面/)).toBeVisible()
+  expect(props.onFailedFile).toHaveBeenLastCalledWith('blob:local')
   browserFeature(video, 'videoWidth', 216)
   fireEvent.resize(video)
-  expect(screen.queryByText(/没有读到视频画面/)).toBeNull()
+  expect(props.onFailedFile).toHaveBeenLastCalledWith(null)
   expect(video.closest('.cinema-player')).toHaveAttribute(
     'data-frame-ready',
     'true',
@@ -121,16 +125,26 @@ it('验证中的预览、已解码首帧和换址失败给出各自的入口，�
   renderState({ isReading: false, verificationFailed: true })
   fireEvent.click(button('重新选择'))
   expect(props.onPick).toHaveBeenCalledOnce()
+  const retry = vi.fn()
+  const recovery = (reason: 'refreshing' | 'failed') => (
+    <PlaybackRecovery
+      reason={reason}
+      retryStream={retry}
+      triggerResync={props.triggerResync}
+    />
+  )
+  browserFeature(document, 'fullscreenElement', region)
+  fireEvent(document, new Event('fullscreenchange'))
   renderState({
     isReading: false,
-    streamStatus: 'refreshing',
+    recovery: recovery('refreshing'),
     followState: 'paused',
   })
   expect(screen.getByRole('status')).toHaveTextContent('正在重新获取播放地址')
   expect(screen.queryByRole('button', { name: /追赶/ })).toBeNull()
-  renderState({ isReading: false, streamStatus: 'failed' })
-  fireEvent.click(button('重试'))
-  expect(props.retryStream).toHaveBeenCalledOnce()
+  renderState({ isReading: false, recovery: recovery('failed') })
+  fireEvent.click(button('重试加载'))
+  expect(retry).toHaveBeenCalledOnce()
   expect(props.ref.current).toBe(video)
 })
 
@@ -211,14 +225,13 @@ it('缺少 loadeddata 时按实际解码状态显示首帧，清空媒体后重�
   expect(player).toHaveAttribute('data-frame-ready', 'true')
 })
 
-it('本地解码失败可重新选片，旧错误不带入新片，在线故障走换址流程', () => {
+it('本地解码失败上报当前文件，旧错误不带入新片，在线故障走换址流程', () => {
   const { video, props, renderState } = mount()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   Object.defineProperty(video, 'error', { value: { code: 3 } })
   fireEvent.error(video)
-  expect(screen.getByRole('status')).toHaveTextContent('解码失败')
-  fireEvent.click(button('重新选择'))
-  expect(props.onPick).toHaveBeenCalledOnce()
+  expect(props.onFailedFile).toHaveBeenCalledExactlyOnceWith('blob:local')
+  expect(props.onPick).not.toHaveBeenCalled()
   renderState({ videoUrl: 'blob:next' })
   expect(screen.queryByRole('status')).toBeNull()
   renderState({
@@ -226,6 +239,7 @@ it('本地解码失败可重新选片，旧错误不带入新片，在线故障�
     videoUrl: 'https://test.bilivideo.com/movie.mp4',
   })
   fireEvent.error(props.ref.current!)
+  expect(props.onFailedFile).toHaveBeenCalledOnce()
   expect(screen.queryByRole('button', { name: '重新选择' })).toBeNull()
 })
 

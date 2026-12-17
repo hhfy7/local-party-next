@@ -12,7 +12,11 @@ export function useVideoSync(
   identity: PlaybackIdentity | null,
 ) {
   const socket = useAppStore(s => s.socket)
-  const [followState, setFollowState] = useState<FollowState>('unmatched')
+  const [follow, setFollow] = useState<{
+    identity: PlaybackIdentity
+    state: FollowState
+    interrupted: boolean
+  }>()
   const [stream, setStream] = useState<{
     key: string
     status: StreamStatus
@@ -36,7 +40,16 @@ export function useVideoSync(
       video,
       identity,
       socket,
-      setFollowState,
+      state => {
+        const interrupted = controller.interrupted
+        setFollow(old =>
+          old?.identity === identity &&
+          old.state === state &&
+          old.interrupted === interrupted
+            ? old
+            : { identity, state, interrupted },
+        )
+      },
       status => {
         if (identity.kind === 'online') setStream({ key: identity.key, status })
       },
@@ -54,7 +67,9 @@ export function useVideoSync(
   const triggerResync = useCallback(() => current.current?.resync(), [])
   const retryStream = useCallback(() => current.current?.retryStream(), [])
   return {
-    followState: identity ? followState : ('unmatched' as const),
+    followState:
+      follow?.identity === identity ? follow.state : ('unmatched' as const),
+    interrupted: follow?.identity === identity && follow.interrupted,
     triggerResync,
     streamStatus:
       identity?.kind === 'online' && stream?.key === identity.key

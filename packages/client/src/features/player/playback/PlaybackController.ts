@@ -48,6 +48,7 @@ export class PlaybackController {
   private stream?: StreamRecovery
   private requestedPausedFrame = false
   private resume: PlaybackPosition | null = null
+  private manualPlay?: Promise<void>
   private playIntent: boolean | null = null
 
   constructor(
@@ -67,6 +68,10 @@ export class PlaybackController {
     )
     if (identity.kind === 'online')
       this.stream = new StreamRecovery(video, identity, socket, onStreamStatus)
+  }
+
+  get interrupted() {
+    return !this.isHost && this.follower.interrupted
   }
 
   retryStream = () => this.stream?.retry()
@@ -284,6 +289,7 @@ export class PlaybackController {
       : !this.isHost && host
         ? 'promotion'
         : 'reconnect'
+    delete this.manualPlay
     this.sessionKey = key
     this.isHost = host
     this.publishedFollow = null
@@ -312,11 +318,17 @@ export class PlaybackController {
     const { media, hostId } = useAppStore.getState()
     if (!matchesRoomVideo(this.identity, media) || !media.playback) return
     this.diagnostics.resetCorrections()
-    if (hostId === this.socket.id)
-      void this.video
-        .play()
-        .then(this.publishFollowState, this.publishFollowState)
-    else {
+    if (hostId === this.socket.id) {
+      if (this.manualPlay) return
+      const play = this.video.play()
+      this.manualPlay = play
+      const finish = () => {
+        if (this.manualPlay !== play) return
+        delete this.manualPlay
+        this.publishFollowState()
+      }
+      void play.then(finish, finish)
+    } else {
       this.follower.catchUp(
         media.playback,
         this.hasMetadata() ? this.target(media.playback) : null,

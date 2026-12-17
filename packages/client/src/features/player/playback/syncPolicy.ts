@@ -114,6 +114,10 @@ export class FollowPolicy {
       return 'hold'
     }
     if (this.state === 'blocked') {
+      // A host pause does not grant browser permission. Keep the manual
+      // follow action available without trying to play a paused room.
+      if (this.player === 'native' && !jumped && snapshot.state === 'paused')
+        return 'hold'
       // Only the viewer can grant initial YouTube playback permission.
       if (
         this.player === 'youtube' ||

@@ -32,19 +32,16 @@ export function RoomHeader({
             <span className="text-accent font-mono font-semibold">
               {roomId}
             </span>
-            <span className="mobile-count">
-              {' '}
-              · {connected ? count + ' 人' : '正在重连'}
-            </span>
+            {connected && <span className="mobile-count"> · {count} 人</span>}
           </p>
         </div>
       </div>
       <div className="room-header-actions">
-        <span className="room-online">
-          <StatusBadge tone={connected ? 'ready' : 'attention'}>
-            {connected ? `${count} 人在线` : '正在恢复连接'}
-          </StatusBadge>
-        </span>
+        {connected && (
+          <span className="room-online">
+            <StatusBadge tone="ready">{count} 人在线</StatusBadge>
+          </span>
+        )}
         <RoomInviteButton roomId={roomId ?? ''} />
         <RoomAppearance />
         <button

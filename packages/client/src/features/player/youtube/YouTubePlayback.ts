@@ -7,6 +7,7 @@ import {
 import { useAppStore } from '@/stores/useAppStore'
 import { FollowPolicy, HEARTBEAT_MS } from '../playback/syncPolicy'
 import { PlayerFeedback } from '../playback/PlaybackDiagnostics'
+import { DriftRecovery } from '../playback/recovery'
 import { PlaybackClock } from '../playback/PlaybackClock'
 import type { Player } from './api'
 
@@ -16,7 +17,7 @@ const ENDED = 0,
   BUFFERING = 3
 const POLL_MS = 250
 type Sample = { state: number; time: number; rate: number; at: number }
-export type PlayerStatus = FollowState | 'permission'
+export type PlayerStatus = FollowState | 'permission' | 'drift'
 
 function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
   if (previous.state === PAUSED && next.state === PAUSED)
@@ -33,6 +34,7 @@ function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
 // A session belongs to one mounted embed and one revision. The store rejects
 // obsolete sequence numbers; an iframe may still deliver late local callbacks.
 export class YouTubePlayback {
+  private drift = new DriftRecovery()
   private timer?: ReturnType<typeof setInterval>
   private unsubscribe?: () => void
   private previous: Sample | undefined
@@ -123,7 +125,12 @@ export class YouTubePlayback {
     if (room && !room.host)
       room.socket.emit('update_follow_state', {
         revision: room.snapshot.revision,
-        status: mode === 'permission' ? 'blocked' : mode,
+        status:
+          mode === 'permission'
+            ? 'blocked'
+            : mode === 'drift'
+              ? 'following'
+              : mode,
       })
   }
 
@@ -131,6 +138,7 @@ export class YouTubePlayback {
     const room = this.room()
     if (!room) {
       this.clock.stop()
+      this.drift.reset()
       this.socketId = undefined
       if (!this.disposed) this.display('offline')
       return
@@ -189,7 +197,12 @@ export class YouTubePlayback {
 
   catchUp = () => {
     const room = this.room()
-    if (!room || room.host) return
+    if (
+      !room ||
+      room.host ||
+      (this.drift.interrupted && performance.now() < this.pendingUntil)
+    )
+      return
     this.consent.current = true
     this.notice = undefined
     this.policy.catchUp()
@@ -245,7 +258,24 @@ export class YouTubePlayback {
     ) {
       return this.unsupportedRate()
     }
-    this.display(this.policy.status(snapshot.state === 'waiting'))
+    const drift = Math.abs((p.getCurrentTime() || 0) - target)
+    const seek = correct
+      ? drift > 1.5 && now - this.lastSeek > 4000
+      : drift > 0.15 || snapshot.kind === 'seek'
+    if (
+      !playing ||
+      !this.ready ||
+      state !== PLAYING ||
+      !this.visible() ||
+      snapshot.kind === 'seek'
+    )
+      this.drift.reset()
+    else if (correct && (seek || drift <= 1.5)) this.drift.observe(seek)
+    this.display(
+      this.drift.interrupted
+        ? 'drift'
+        : this.policy.status(snapshot.state === 'waiting'),
+    )
     // seekTo on an unstarted/cued YouTube player implicitly plays it.
     // Preserve the room's paused state, even before the first user gesture.
     if (
@@ -265,10 +295,6 @@ export class YouTubePlayback {
       this.pendingUntil = 0
       return
     }
-    const drift = Math.abs((p.getCurrentTime() || 0) - target)
-    const seek = correct
-      ? drift > 1.5 && now - this.lastSeek > 4000
-      : drift > 0.15 || snapshot.kind === 'seek'
     const rateChange = p.getPlaybackRate() !== snapshot.rate
     if (
       !seek &&
@@ -345,6 +371,7 @@ export class YouTubePlayback {
     const prev = this.previous
     const { snapshot } = room
     if (state === BUFFERING) {
+      this.drift.reset()
       this.bufferingSince ??= at
       if (at - this.bufferingSince >= HEARTBEAT_MS && !this.waiting && prev) {
         this.waiting = true
@@ -452,6 +479,7 @@ export class YouTubePlayback {
       return
     }
     if (state === PAUSED && snapshot.state === 'playing') {
+      this.drift.reset()
       this.policy.pause(time)
       this.display('paused')
       return

@@ -1,3 +1,4 @@
+import type { YouTubeIssue } from '@/features/player/youtube/YouTubePlayer'
 import { subtitleFormat } from '@/features/subtitle/subtitle'
 import { useCallback, useRef, useState, useMemo, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
@@ -32,6 +33,8 @@ import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { Recommendations } from '@/features/chat/Recommendation'
 import { UpNext } from '@/features/player/UpNext'
 import { useUpNext } from '@/features/player/useUpNext'
+import { PlaybackRecovery } from '@/features/player/PlaybackRecovery'
+import { joinedRoom, recoveryReason } from '@/features/player/playback/recovery'
 import { VideoActions } from '@/features/player/VideoActions'
 import { RoomPanel } from '@/features/room/RoomPanel'
 import { roomPath, invitationToken } from '@/features/room/roomLink'
@@ -160,7 +163,7 @@ const ActiveRoom = memo(function ActiveRoom({
       ? online.stream.url
       : null
     : localUrl
-  const { followState, triggerResync, streamStatus, retryStream } =
+  const { followState, triggerResync, streamStatus, retryStream, interrupted } =
     useVideoSync(videoRef, publication, identity)
   const {
     subtitle,
@@ -175,12 +178,43 @@ const ActiveRoom = memo(function ActiveRoom({
   const privatePicker = picker?.messageId ? null : picker
   const previewDisabled = !!picker || !!pending
   const queue = useUpNext(isHost, canShare ? fileObject : null)
+  const requiredVideo =
+    !isHost &&
+    !isReading &&
+    !verificationFailed &&
+    hostFile &&
+    !sameFile(fileIdentity, hostFile)
+      ? hostFile.fileName
+      : undefined
+  const joined = useAppStore(joinedRoom)
+  const [failedFile, setFailedFile] = useState<string | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [youtubeIssue, setYoutubeIssue] = useState<YouTubeIssue | null>(null)
+  const reason = recoveryReason(
+    joined,
+    streamStatus,
+    !online && !requiredVideo && !!videoUrl && videoUrl === failedFile,
+    followState,
+    !isHost && interrupted,
+  )
+  const recovering =
+    !!reason || (!!onlineKey && youtubeIssue?.key === onlineKey)
+  const recovery = reason && (
+    <div className="playback-recovery">
+      <PlaybackRecovery
+        key={reason}
+        reason={reason}
+        triggerResync={triggerResync}
+        retryStream={retryStream}
+      />
+    </div>
+  )
   const upNext =
     isHost && queue.items.length > 0 ? (
       <UpNext
         queue={queue}
         openFile={openQueuedFile}
-        disabled={previewDisabled || isReading}
+        disabled={previewDisabled || isReading || recovering}
       />
     ) : null
   const shareContext = useMemo(
@@ -236,14 +270,6 @@ const ActiveRoom = memo(function ActiveRoom({
     [handleUploadSubtitle, setVideoFile, online, isHost, closePicker],
   )
 
-  const requiredVideo =
-    !isHost &&
-    !isReading &&
-    !verificationFailed &&
-    hostFile &&
-    !sameFile(fileIdentity, hostFile)
-      ? hostFile.fileName
-      : undefined
   return (
     <ShareContext.Provider value={shareContext}>
       <main
@@ -264,8 +290,11 @@ const ActiveRoom = memo(function ActiveRoom({
                 onlineKey={onlineKey}
                 seriesStart={online?.series?.startRevision}
                 youtube={online?.player === 'youtube' ? online : undefined}
-                streamStatus={streamStatus}
-                retryStream={retryStream}
+                recovery={recovery}
+                selecting={previewDisabled}
+                onFullscreen={setFullscreen}
+                onFailedFile={setFailedFile}
+                onYoutubeIssue={setYoutubeIssue}
                 requiredVideo={requiredVideo}
                 isReading={isReading}
                 verificationFraction={
@@ -312,14 +341,20 @@ const ActiveRoom = memo(function ActiveRoom({
                 />
               )}
             </StageFrame>
+            {(!hasVideo || requiredVideo) && !joined && recovery}
             {!hasVideo && upNext}
             {hasVideo && !requiredVideo && (
               <VideoActions
                 upNext={upNext}
+                recovery={videoUrl && !fullscreen && recovery}
+                recovering={recovering}
+                replaceRequired={
+                  youtubeIssue?.key === onlineKey && youtubeIssue.replace
+                }
                 key={onlineKey ?? videoUrl}
                 playback={
-                  videoUrl && !streamStatus
-                    ? { videoRef, followState, triggerResync }
+                  videoUrl && !recovering
+                    ? { videoRef, followState }
                     : undefined
                 }
                 file={fileObject}

@@ -439,3 +439,51 @@ it('待播预览后合集调序，阻止按旧目录连播，显示新目录供�
     continuous: true,
   })
 })
+
+it('换片失败只让房主重新解析，拿到新候选后另行确认才换片', async () => {
+  const media = {
+    ...emptyMedia(1),
+    source: {
+      kind: 'file',
+      file: { fileName: '原片.mp4', fileHash: 'a'.repeat(64), fileSize: 5 },
+    },
+  } as const
+  useAppStore.setState({ media })
+  emitWithAck
+    .mockResolvedValueOnce(candidate)
+    .mockResolvedValueOnce({
+      success: false,
+      code: 'invalid_media',
+      error: '候选已失效',
+    })
+    .mockResolvedValueOnce({
+      ...candidate,
+      candidate: { ...candidate.candidate, candidateId: 'new' },
+    })
+    .mockResolvedValueOnce({ success: true })
+  const close = vi.fn()
+  render(
+    <SourcePicker
+      revision={1}
+      initialLink={link}
+      onPick={vi.fn()}
+      onClose={close}
+    />,
+  )
+  await settle()
+  fireEvent.click(screen.getByText('第二集'))
+  await act(async () => fireEvent.click(screen.getByText('确认换片')))
+  expect(screen.getByRole('alert')).toHaveTextContent('原片已保留')
+  expect(screen.queryByText('确认换片')).toBeNull()
+  fireEvent.click(screen.getByText('重新解析'))
+  await settle()
+  expect(useAppStore.getState().media).toBe(media)
+  expect(close).not.toHaveBeenCalled()
+  expect(emitWithAck).toHaveBeenCalledTimes(3)
+  await act(async () => fireEvent.click(screen.getByText('确认换片')))
+  expect(emitWithAck).toHaveBeenLastCalledWith(
+    'select_video',
+    expect.objectContaining({ candidateId: 'new', partId: 'p2' }),
+  )
+  expect(close).toHaveBeenCalledOnce()
+})

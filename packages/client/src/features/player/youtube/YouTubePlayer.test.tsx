@@ -120,6 +120,7 @@ it('播放器脚本超过一分钟才加载完时，原播放器仍可就绪和�
   })
   const player = frame(0)
   expect(screen.getByRole('alert')).toHaveTextContent('仍在等待')
+  fireEvent.click(screen.getByRole('button', { name: '单独观看' }))
   expect(screen.getByRole('link')).toHaveAttribute(
     'href',
     'https://www.youtube.com/watch?v=' + id,
@@ -225,8 +226,9 @@ it('成员端失败只撤销本端就绪，重试后旧播放器事件不起作�
   const player = frame(0)
   act(() => player.ready())
   fireEvent.click(screen.getByRole('button', { name: '开启跟随' }))
-  act(() => player.options.events.onError({ data: 101 }))
-  expect(screen.getByRole('alert')).toHaveTextContent('不允许在站外播放')
+  act(() => player.options.events.onError({ data: 153 }))
+  expect(screen.getByRole('alert')).toHaveTextContent('无法确认本站来源')
+  fireEvent.click(screen.getByRole('button', { name: '单独观看' }))
   expect(screen.getByRole('link')).toHaveAttribute(
     'href',
     'https://www.youtube.com/watch?v=' + id,
@@ -250,4 +252,18 @@ it('成员端失败只撤销本端就绪，重试后旧播放器事件不起作�
   unmount()
   expect(disconnect).toHaveBeenCalled()
   expect(frame(1).destroy).toHaveBeenCalledOnce()
+})
+
+it('禁止嵌入时成员只能等待房主，外链需本人确认', async () => {
+  mount()
+  await act(async () => {
+    await Promise.resolve()
+  })
+  act(() => frame(0).options.events.onError({ data: 101 }))
+  expect(screen.getByRole('alert')).toHaveTextContent('等待房主换片')
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  expect(screen.queryByRole('link')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '单独观看' }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('不会与房间同步')
+  expect(screen.getByRole('link')).toHaveAttribute('rel', 'noopener noreferrer')
 })

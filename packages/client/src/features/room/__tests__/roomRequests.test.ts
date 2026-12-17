@@ -217,3 +217,30 @@ describe('P1-04 房间请求生命周期', () => {
     expect(socket.emit).toHaveBeenCalledTimes(1)
   })
 })
+
+it('原页重入超时保留房间，手动重连只发一次，迟到回执不覆盖新身份', async () => {
+  const { create, socket, success, pending } = connect()
+  const first = create()
+  success(0)
+  await first
+  socket.id = 'second'
+  const stop = useAppStore
+    .getState()
+    .visitRoom('ROOM1', undefined, 'instance-0')
+  await Promise.resolve()
+  pending(1).reply(new Error('timeout'))
+  await vi.waitFor(() =>
+    expect(useAppStore.getState().recoveryTimeout).toBe(true),
+  )
+  expect(useAppStore.getState().currentUser?.id).toBe('first')
+  expect(useAppStore.getState().recoveryTimeout).toBe(true)
+  useAppStore.getState().retryRecovery()
+  useAppStore.getState().retryRecovery()
+  expect(() => pending(3)).toThrow()
+  success(1, { instanceId: 'instance-0' })
+  expect(useAppStore.getState().currentUser?.id).toBe('first')
+  success(2, { instanceId: 'instance-0' })
+  expect(useAppStore.getState().currentUser?.id).toBe('second')
+  expect(useAppStore.getState().recoveryTimeout).toBe(false)
+  stop()
+})

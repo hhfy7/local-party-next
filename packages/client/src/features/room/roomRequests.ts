@@ -231,8 +231,27 @@ export function createRoomRequests(
       reply.code === 'cancelled'
     )
       return
+    if (reply.code === 'timeout' && currentUser) {
+      set({ autoJoining: false, recoveryTimeout: true })
+      return
+    }
     reset()
     set({ autoError: reply })
+  }
+
+  function retryRecovery() {
+    const { socket, recoveryTimeout, currentUser } = get()
+    if (!visit || !socket || !currentUser || pending || !recoveryTimeout) return
+    set({ recoveryTimeout: false })
+    if (!socket.connected) {
+      socket.connect()
+      return
+    }
+    // A transport reconnect completed, but join_room timed out. Retry just
+    // that admission. Never replace a newer confirmed seat.
+    if (socket.id === currentUser.id) return
+    delete visit.attempted
+    void recover()
   }
 
   function visitRoom(roomId: string, token?: string, instanceId?: string) {
@@ -261,13 +280,18 @@ export function createRoomRequests(
     )
     socket.on('connect', () => {
       if (get().socket !== socket) return
-      set({ connected: true, connectionError: false })
+      set({ connected: true, connectionError: false, recoveryTimeout: false })
       void recover()
     })
     socket.on('disconnect', () => {
       if (get().socket !== socket) return
       cancelRoomRequest()
-      set({ connected: false, connectionError: true, transferOffer: null })
+      set({
+        connected: false,
+        connectionError: true,
+        recoveryTimeout: false,
+        transferOffer: null,
+      })
     })
     socket.on('room_closed', (id, stopped) => {
       const { roomId, instanceId, resumeToken } = get()
@@ -305,5 +329,12 @@ export function createRoomRequests(
       set({ kicked: reason })
     })
   }
-  return { requestRoom, cancelRoomRequest, visitRoom, leaveRoom, bind }
+  return {
+    requestRoom,
+    cancelRoomRequest,
+    visitRoom,
+    leaveRoom,
+    retryRecovery,
+    bind,
+  }
 }

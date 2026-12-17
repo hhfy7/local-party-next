@@ -2,12 +2,18 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { onlineSessionKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { ConnectionNotice } from '../PlaybackRecovery'
+import { joinedRoom } from '../playback/recovery'
+import { Dialog } from '@/components/ui/Dialog'
 import { usePlayerFullscreen } from '../usePlayerFullscreen'
 import { Button } from '@/components/ui/CinemaUI'
 import { loadPlayer, playerError, type Player } from './api'
 import { YouTubePlayback, type PlayerStatus } from './YouTubePlayback'
 
+export type YouTubeIssue = { key: string; replace: boolean }
+
 interface Props {
+  onIssue?: (value: YouTubeIssue | null) => void
   videoId: string
   aspectRatio?: number | undefined
   sessionKey: string
@@ -35,6 +41,7 @@ function reportFailure(key: string) {
 }
 
 function Embed({
+  onIssue,
   videoId,
   aspectRatio,
   sessionKey,
@@ -50,11 +57,28 @@ function Embed({
   const root = useRef<HTMLDivElement>(null)
   const controller = useRef<YouTubePlayback | null>(null)
   const [status, setStatus] = useState<PlayerStatus>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{
+    message: string
+    permanent: boolean
+    unavailable: boolean
+  }>()
+  const joined = useAppStore(joinedRoom)
   const [delay, setDelay] = useState<'slow' | 'timeout'>()
   const host = useAppStore(s => s.hostId === s.currentUser?.id)
   const playing = useAppStore(s => s.media.playback?.state === 'playing')
 
+  const issue = !!(
+    error ||
+    delay ||
+    status === 'permission' ||
+    status === 'blocked' ||
+    status === 'unsupportedRate' ||
+    status === 'drift'
+  )
+  useEffect(() => {
+    onIssue?.(issue ? { key: sessionKey, replace: !!error?.permanent } : null)
+    return () => onIssue?.(null)
+  }, [issue, error, sessionKey, onIssue])
   useEffect(() => {
     const container = root.current!
     let active = true
@@ -78,11 +102,15 @@ function Embed({
       player = undefined
       container.replaceChildren()
     }
-    const fail = (message: string) => {
+    const fail = (message: string, code?: number) => {
       if (!active) return
       close()
       reportFailure(sessionKey)
-      setError(message)
+      setError({
+        message,
+        permanent: code === 2 || code === 100 || code === 101 || code === 150,
+        unavailable: code === 2 || code === 100,
+      })
     }
     const sample = () =>
       queueMicrotask(() => {
@@ -136,7 +164,7 @@ function Embed({
             onAutoplayBlocked: () => {
               if (active) controller.current?.blocked()
             },
-            onError: ({ data }) => fail(playerError(data)),
+            onError: ({ data }) => fail(playerError(data), data),
           },
         })
       })
@@ -144,34 +172,35 @@ function Embed({
     return close
   }, [videoId, sessionKey, consent, portrait])
 
-  const externalLink = (
-    <a
-      className="inline-flex min-h-11 shrink-0 items-center underline"
-      href={'https://www.youtube.com/watch?v=' + videoId}
-      title="在 YouTube 打开，不与房间同步"
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      单独观看
-    </a>
-  )
   if (error)
     return (
       <div key="error" className="youtube-stage">
         <div className="m-auto flex flex-wrap items-center justify-center gap-3 p-4 text-center">
-          <p className="w-full" role="alert">
-            {error}
-          </p>
-          <Button variant="primary" onClick={retry}>
-            重试
-          </Button>
-          {externalLink}
+          {!joined ? (
+            <ConnectionNotice />
+          ) : (
+            <>
+              <p className="w-full" role="alert">
+                {error.message}
+                {error.permanent && (host ? '，请换片' : '，等待房主换片')}
+              </p>
+              {!error.permanent && (
+                <Button variant="primary" onClick={retry}>
+                  重试
+                </Button>
+              )}
+              {!error.unavailable && <ExternalWatch videoId={videoId} />}
+            </>
+          )}
         </div>
       </div>
     )
   const { message, followAction } = playbackNotice(status, host, playing)
   const showNotice =
-    !portrait || delay || (status !== 'following' && status !== 'unmatched')
+    !joined ||
+    !portrait ||
+    delay ||
+    (status !== 'following' && status !== 'unmatched')
   return (
     <div
       ref={stage}
@@ -186,7 +215,9 @@ function Embed({
       />
       {showNotice && (
         <div className="youtube-actions bg-raised text-muted flex min-h-12 shrink-0 items-center justify-center gap-2 px-2 py-1 text-xs">
-          {delay ? (
+          {!joined ? (
+            <ConnectionNotice />
+          ) : delay ? (
             <>
               {delay === 'timeout' ? (
                 <span role="alert">播放器连接超时，仍在等待</span>
@@ -200,12 +231,12 @@ function Embed({
               >
                 重试
               </button>
-              {externalLink}
+              <ExternalWatch videoId={videoId} />
             </>
           ) : (
             <span role="status">{message}</span>
           )}
-          {!host && followAction && (
+          {joined && !delay && !host && followAction && (
             <Button
               variant="primary"
               onClick={() => controller.current?.catchUp()}
@@ -251,10 +282,46 @@ function playbackNotice(
       }
     case 'paused':
       return { message: '临时暂停 · 点击播放跟上房主' }
+    case 'drift':
+      return { message: '暂时没跟上房主', followAction: '重新跟随' }
     case 'unsupportedRate':
       return { message: '此设备不支持房主的倍速', followAction: '重试' }
     case 'following':
     case 'unmatched':
       return { message: '正在跟随房主' }
   }
+}
+
+function ExternalWatch({ videoId }: { videoId: string }) {
+  const [external, setExternal] = useState(false)
+  return (
+    <>
+      <button
+        className="text-action min-h-11 shrink-0"
+        onClick={() => setExternal(true)}
+      >
+        单独观看
+      </button>
+      {external && (
+        <Dialog
+          title="要单独观看吗？"
+          description="将在新标签页打开 YouTube，播放进度不会与房间同步。"
+          onCancel={() => setExternal(false)}
+        >
+          <div className="mt-4 flex gap-4">
+            <Button onClick={() => setExternal(false)}>留在房间</Button>
+            <a
+              className="inline-flex min-h-11 shrink-0 items-center underline"
+              href={'https://www.youtube.com/watch?v=' + videoId}
+              onClick={() => setExternal(false)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              单独观看
+            </a>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
 }
