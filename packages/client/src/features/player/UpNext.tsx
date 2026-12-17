@@ -42,8 +42,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
             state.media.source?.kind === 'online' &&
             state.media.source.series?.nextTitle
           ) &&
-          !disabled &&
-          !document.querySelector('dialog[open],:popover-open')
+          (disabled || !document.querySelector('dialog[open],:popover-open'))
         ) {
           setError('')
           setMode('ended')
@@ -98,7 +97,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
       >
         待播 {queue.items.length}
       </button>
-      {mode && (
+      {mode && !disabled && (
         <Dialog
           anchored
           title={mode === 'ended' ? '这部看完了，接着看？' : '待播列表'}

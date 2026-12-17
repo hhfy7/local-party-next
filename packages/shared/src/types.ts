@@ -153,6 +153,15 @@ export interface VideoCollection {
   episodes: CollectionEpisode[]
 }
 
+export function seriesCountdown(
+  duration: number,
+  position: number,
+  rate: number,
+) {
+  const remaining = (duration - position) / rate
+  return remaining > 0 && remaining <= 5 ? Math.ceil(remaining) : 0
+}
+
 export interface SeriesPosition {
   startRevision: number
   index: number

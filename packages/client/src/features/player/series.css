@@ -1,0 +1,21 @@
+.cinema-player .series-banner {
+  margin-left: auto;
+  width: fit-content;
+  max-width: min(
+    440px,
+    100% - max(8px, env(safe-area-inset-left)) -
+      max(8px, env(safe-area-inset-right))
+  );
+  font-variant-numeric: tabular-nums;
+}
+.series-banner .series-count {
+  line-height: 1.35;
+  padding-block: 5px;
+}
+.series-count small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #e0ded6;
+  font-size: 12px;
+}

@@ -2319,3 +2319,49 @@ test('哔哩哔哩成员刷新后本机仍静音暂停，恢复跟随前不尝�
     await guest.close()
   }
 })
+
+test('连播片尾倒数按实际倍速，暂停时冻结，回拖后撤下，后台播完须手动继续', async ({
+  page,
+}) => {
+  await serveVideo(page)
+  await new RoomHelper(page).createRoom('小苏')
+  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByLabel('视频链接').fill(seriesLink)
+  await page.getByRole('button', { name: '从第 2 集连播' }).click()
+  const video = page.locator('video')
+  const banner = page.locator('.series-banner')
+  await expect(video).toHaveJSProperty('paused', false)
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.pause()
+    v.currentTime = v.duration - 4.9
+  })
+  await expect(banner).toContainText('暂停 · 剩 5 秒')
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.playbackRate = 2
+  })
+  await expect(banner).toContainText('暂停 · 剩 3 秒')
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = v.duration - 10.1
+  })
+  await expect(banner).not.toContainText('剩')
+  await video.evaluate(async (v: HTMLVideoElement) => {
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      value: true,
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+    v.currentTime = v.duration - 0.5
+    await v.play()
+  })
+  await expect(video).toHaveJSProperty('ended', true)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      value: false,
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.getByRole('button', { name: '继续连播' }).click()
+  await expect(video).toHaveAttribute('src', /\.com\/203\//)
+  await expect(banner).not.toContainText('秒')
+})

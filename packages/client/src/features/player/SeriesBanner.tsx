@@ -8,6 +8,9 @@ import {
 import type { SeriesPosition, FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 
+import { occupied, useSeriesWindow } from './useSeriesWindow'
+import './series.css'
+
 interface Props {
   mediaRef: RefObject<HTMLVideoElement | null>
   series: SeriesPosition
@@ -38,24 +41,29 @@ export function SeriesBanner({
   const [error, setError] = useState('')
   const [failedIndex, setFailedIndex] = useState<number>()
   const [busy, setBusy] = useState(false)
-  const [deferred, setDeferred] = useState(false)
+  const [deferred, setDeferred] = useState(ended)
   const pending = useRef(false)
   const { index, total, nextTitle } = series
-  const [nearEnd, setNearEnd] = useState(false)
-
-  // Give touch users a chance to stop the run without pausing the film.
-  useEffect(() => {
-    const video = mediaRef.current
-    if (!video || !nextTitle) return
-    const update = () =>
-      setNearEnd(video.duration - video.currentTime <= 5 * video.playbackRate)
-    video.addEventListener('timeupdate', update)
-    return () => video.removeEventListener('timeupdate', update)
-  }, [mediaRef, nextTitle])
+  const { seconds, paused, waiting, unavailable } = useSeriesWindow(
+    mediaRef,
+    host,
+    !!nextTitle,
+  )
+  const roomWaiting = useAppStore(s => s.media.playback?.state === 'waiting')
+  const buffering = waiting || followState === 'waiting' || roomWaiting
+  const allowed =
+    host &&
+    connected &&
+    ready &&
+    !unavailable &&
+    !buffering &&
+    followState === 'following'
 
   async function command(action: 'advance' | 'stop' | 'skip') {
     const { socket, media, currentUser, hostId } = useAppStore.getState()
     if (
+      !allowed ||
+      occupied() ||
       !socket?.connected ||
       socket.id !== currentUser?.id ||
       socket.id !== hostId ||
@@ -92,26 +100,18 @@ export function SeriesBanner({
     }
   }
 
-  const advance = useEffectEvent(() => command('advance'))
+  // Only a new end in this mounted player can advance without another click.
+  // On remount (e.g. after recovery), show the explicit continue action.
+  const previousEnded = useRef(ended)
+  const advance = useEffectEvent(() => {
+    if (!host || !nextTitle) return
+    if (!allowed || occupied()) setDeferred(true)
+    else void command('advance')
+  })
   useEffect(() => {
-    if (!ended || !host || !nextTitle || !connected) return
-    // Preserve other selections and authorization dialogs. Playback controls
-    // belong to the current run and should not interrupt an episode change.
-    const timer = setTimeout(() => {
-      if (
-        document.hidden ||
-        document.querySelector(
-          '[data-source-picker],dialog[open],:popover-open:not(.rate-popup)',
-        )
-      ) {
-        setError('')
-        setDeferred(true)
-        return
-      }
-      void advance()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [ended, host, nextTitle, connected, revision])
+    if (ended && !previousEnded.current) advance()
+    previousEnded.current = ended
+  }, [ended])
 
   if (followState === 'paused' || followState === 'offline') return null
   if (followState === 'blocked') {
@@ -127,8 +127,9 @@ export function SeriesBanner({
     )
   }
   if (!nextTitle && index < total - 1) return null
-  const buffering = followState === 'waiting'
-  if (!visible && !nearEnd && !ended && ready && !buffering) return null
+  if (!connected || unavailable) return null
+  const countdown = !!seconds && ready && !ended
+  if (!visible && !countdown && !ended && ready && !buffering) return null
   const number = '第 ' + (index + 1) + ' / ' + total + ' 集'
   const failed = ended && !!error
   function status() {
@@ -148,10 +149,24 @@ export function SeriesBanner({
   const message = status()
   return (
     <div className="series-banner" data-error={failed}>
-      <span role="status" title={message}>
-        {message}
-      </span>
-      {host && nextTitle && (
+      {countdown ? (
+        <span className="series-count" title={nextTitle}>
+          {buffering
+            ? '缓冲 · 剩 ' + seconds + ' 秒'
+            : paused
+              ? '暂停 · 剩 ' + seconds + ' 秒'
+              : seconds + ' 秒后播第 ' + (index + 2) + ' 集'}
+          <small>
+            {paused || buffering ? '第 ' + (index + 2) + ' 集 · ' : ''}
+            {nextTitle}
+          </small>
+        </span>
+      ) : (
+        <span role="status" title={message}>
+          {message}
+        </span>
+      )}
+      {allowed && nextTitle && (
         <>
           {ended && (error || deferred) && !busy && (
             <button onClick={() => command('advance')}>
