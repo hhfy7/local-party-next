@@ -25,6 +25,9 @@
 .series-decision small {
   white-space: nowrap;
 }
+.series-decision button:disabled {
+  opacity: 0.6;
+}
 .series-decision button:first-of-type {
   color: var(--player-ink);
 }

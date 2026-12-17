@@ -46,6 +46,7 @@ function waitForPause(video: HTMLVideoElement, signal: AbortSignal) {
 export type Decision = 'early' | 'back'
 interface Props {
   action: Decision
+  buffering: boolean
   series: SeriesPosition
   revision: number
   mediaRef: RefObject<HTMLVideoElement | null>
@@ -54,6 +55,7 @@ interface Props {
 
 export function SeriesDecision({
   action,
+  buffering,
   series,
   revision,
   mediaRef,
@@ -96,6 +98,7 @@ export function SeriesDecision({
         seriesCountdown(video.duration, video.currentTime, video.playbackRate) >
           0)
     if (
+      buffering ||
       !socket ||
       !intent ||
       !video ||
@@ -171,7 +174,8 @@ export function SeriesDecision({
           <small>
             {error
               ? '保留原片 · 可重试或取消'
-              : '第 ' +
+              : (buffering ? '缓冲中 · ' : '') +
+                '第 ' +
                 (target + 1) +
                 ' 集' +
                 (early ? ' · ' + series.nextTitle : '')}
@@ -182,7 +186,9 @@ export function SeriesDecision({
         {loading ? '取消加载' : '取消'}
       </button>
       {!loading && (
-        <button onClick={confirm}>{early ? '确认换集' : '确认回看'}</button>
+        <button disabled={buffering} onClick={confirm}>
+          {early ? '确认换集' : '确认回看'}
+        </button>
       )}
     </div>
   )

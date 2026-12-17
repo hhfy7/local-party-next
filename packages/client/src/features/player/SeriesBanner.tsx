@@ -53,17 +53,19 @@ export function SeriesBanner({
   )
   const roomWaiting = useAppStore(s => s.media.playback?.state === 'waiting')
   const buffering = waiting || followState === 'waiting' || roomWaiting
-  const allowed =
+  const available =
     host &&
     connected &&
     ready &&
     !unavailable &&
-    !buffering &&
-    followState === 'following'
+    (followState === 'following' || followState === 'waiting')
+  const allowed = available && !buffering
 
   const [decision, setDecision] = useState<Decision | null>(null)
-  const early = allowed && !!seconds && !ended && !busy
-  const back = allowed && !!series.canReturn && !ended && !busy
+  // A brief decoder stall can arrive just after opening the confirmation.
+  // Keep the cancel target mounted, but never accept a click to switch while stalled.
+  const early = available && !!seconds && !ended && !busy
+  const back = available && !!series.canReturn && !ended && !busy
   const valid = decision === 'early' ? early : back
   const earlyButton = useRef<HTMLButtonElement>(null)
   const backButton = useRef<HTMLButtonElement>(null)
@@ -148,6 +150,7 @@ export function SeriesBanner({
     return (
       <SeriesDecision
         action={decision}
+        buffering={buffering}
         series={series}
         revision={revision}
         mediaRef={mediaRef}
@@ -192,12 +195,12 @@ export function SeriesBanner({
           {message}
         </span>
       )}
-      {early && (
+      {early && !buffering && (
         <button ref={earlyButton} onClick={() => setDecision('early')}>
           进入下一集
         </button>
       )}
-      {back && (
+      {back && !buffering && (
         <button ref={backButton} onClick={() => setDecision('back')}>
           回看上集
         </button>

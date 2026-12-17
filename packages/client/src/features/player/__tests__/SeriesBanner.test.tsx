@@ -155,3 +155,49 @@ it('确认后等暂停回包，不用心跳启动取址，取消加载作废同�
   expect(screen.queryByText('失效')).toBeNull()
   expect(video.paused).toBe(true)
 })
+
+it('回看后再次提前换集，短暂缓冲保留原确认，播放和房间都恢复才允许点击', () => {
+  const { video, emitWithAck, update } = setup()
+  fireEvent.click(screen.getByText('进入下一集'))
+  const confirm = screen.getByText('确认换集')
+  const cancel = screen.getByText('取消')
+  fireEvent.waiting(video)
+  expect(cancel).toHaveFocus()
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  expect(video.paused).toBe(false)
+  update({ state: 'waiting', kind: 'waiting', sequence: 6 })
+  fireEvent.playing(video)
+  expect(confirm).toBeDisabled()
+  update({ sequence: 7 })
+  expect(screen.getByText('确认换集')).toBe(confirm)
+  expect(confirm).toBeEnabled()
+  expect(emitWithAck).not.toHaveBeenCalled()
+  fireEvent.waiting(video)
+  fireEvent.click(cancel)
+  fireEvent.playing(video)
+  expect(screen.queryByText('确认换集')).toBeNull()
+  expect(screen.getByText('进入下一集')).toBeEnabled()
+})
+
+it.each(['回拖', '断线'])(
+  '等待期间%s仍然撤销确认，重回片尾不恢复旧决定',
+  reason => {
+    const { video, emitWithAck } = setup()
+    fireEvent.click(screen.getByText('进入下一集'))
+    fireEvent.waiting(video)
+    if (reason === '回拖') {
+      video.currentTime = 3
+      fireEvent.seeking(video)
+      video.currentTime = 26
+      fireEvent.seeked(video)
+    } else {
+      act(() => useAppStore.setState({ connected: false }))
+      act(() => useAppStore.setState({ connected: true }))
+    }
+    fireEvent.playing(video)
+    expect(screen.queryByText('确认换集')).toBeNull()
+    expect(screen.getByText('进入下一集')).toBeEnabled()
+    expect(emitWithAck).not.toHaveBeenCalled()
+  },
+)
