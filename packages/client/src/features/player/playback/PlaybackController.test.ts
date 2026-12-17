@@ -1443,3 +1443,21 @@ describe('标签页重建原生播放器', () => {
     }
   })
 })
+
+it('房主回看在离开点暂停，浏览器挂起时补加载首帧而不自动播放', () => {
+  const { video } = setup(
+    true,
+    {
+      ...online,
+      series: { index: 0, total: 2, startRevision: 1, nextTitle: '下集' },
+    },
+    { ...snapshot(1, 'restore', 35, true, 3), rate: 2 },
+  )
+  expect(video.currentTime).toBe(35)
+  expect(video.playbackRate).toBe(2)
+  video.readyState = 0
+  video.networkState = HTMLMediaElement.NETWORK_IDLE
+  video.dispatchEvent(new Event('suspend'))
+  expect(video.load).toHaveBeenCalledOnce()
+  expect(video.play).not.toHaveBeenCalled()
+})

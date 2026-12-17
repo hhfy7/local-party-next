@@ -1,5 +1,5 @@
 import { screening } from '../sessions/screening'
-import { discardCandidate, type RoomState } from './RoomState'
+import { discardReturn, discardCandidate, type RoomState } from './RoomState'
 import { ROOM_CAPACITY, type User } from '@local-party/shared'
 import { log, logRef } from '../logger'
 
@@ -71,6 +71,7 @@ export const roomStore = {
     roomStore.cancelCleanup(roomId)
     roomStore.cancelHostProtection(roomId)
     const room = rooms.get(roomId)
+    if (room) discardReturn(room)
     if (room && !screening(room).closing) void screening(room).end('empty')
     if (room)
       for (const user of room.users) {

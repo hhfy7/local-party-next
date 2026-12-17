@@ -1640,3 +1640,190 @@ describe('房主私下粘贴短链', () => {
     expect(room.media.source).toMatchObject({ kind: 'file' })
   })
 })
+
+describe('片尾手动换集', () => {
+  async function paused() {
+    const ctx = setup()
+    const { owner, identify, room } = ctx
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const revision = room.media.revision
+    owner.send('online_ready', { revision, duration: 45 })
+    const pause = {
+      revision,
+      kind: 'pause',
+      state: 'paused',
+      rate: 2,
+      timestamp: 35,
+    }
+    owner.send('playback_command', pause)
+    const early = {
+      revision,
+      sequence: 1,
+      action: 'early',
+      target: 1,
+      resume: false,
+      requestId: 1,
+    }
+    const back = {
+      revision: revision + 1,
+      sequence: 1,
+      action: 'back',
+      target: 0,
+      requestId: 2,
+    }
+    return { ...ctx, pause, early, back }
+  }
+
+  it('按两倍速校验最后五秒、权限、目标和版本，暂停中提前换到末集，回看恢复离开点', async () => {
+    const { owner, member, room, early, back, pause, fetch } = await paused()
+    expect(await member.request('series_control', early)).toMatchObject({
+      code: 'forbidden',
+    })
+    for (const bad of [
+      { target: 0 },
+      { target: 2 },
+      { sequence: 0 },
+      { revision: 0 },
+      { resume: 'yes' },
+      { requestId: null },
+    ])
+      expect(
+        await owner.request('series_control', { ...early, ...bad }),
+      ).toMatchObject({ success: false })
+    owner.send('playback_command', { ...pause, timestamp: 34.99 })
+    expect(
+      await owner.request('series_control', { ...early, sequence: 2 }),
+    ).toMatchObject({ success: false })
+    owner.send('playback_command', pause)
+    const count = fetch.mock.calls.length
+    room.media.subtitle = {
+      name: 'old.vtt',
+      version: 'one',
+      size: 6,
+      gzip: false,
+    }
+    room.subtitleBytes = Buffer.from('before')
+    const load = owner.request('series_control', { ...early, sequence: 3 })
+    expect(
+      await owner.request('series_control', { ...early, sequence: 3 }),
+    ).toMatchObject({ success: false })
+    expect(
+      await owner.request('series_control', {
+        ...early,
+        action: 'advance',
+        sequence: 3,
+      }),
+    ).toMatchObject({ success: false })
+    expect(await load).toEqual({ success: true })
+    expect(fetch.mock.calls.length - count).toBe(2)
+    expect(room.media.playback).toMatchObject({
+      sequence: 1,
+      state: 'paused',
+      timestamp: 0,
+      rate: 2,
+    })
+    expect(room.media.source).toMatchObject({
+      series: { index: 1, canReturn: true },
+    })
+    expect(room.media.subtitle).toBeNull()
+    expect(room.subtitleBytes).toBeUndefined()
+    room.media.subtitle = {
+      name: 'new.vtt',
+      version: 'two',
+      size: 5,
+      gzip: false,
+    }
+    expect(
+      await owner.request('series_control', { ...early, action: 'cancel' }),
+    ).toMatchObject({ success: false })
+    expect(await member.request('series_control', back)).toMatchObject({
+      code: 'forbidden',
+    })
+    expect(await owner.request('series_control', back)).toEqual({
+      success: true,
+    })
+    expect(room.media.playback).toMatchObject({
+      sequence: 1,
+      state: 'paused',
+      timestamp: 35,
+      rate: 2,
+    })
+    expect(room.media.subtitle).toBeNull()
+    expect(room.media.source).toMatchObject({
+      series: {
+        startRevision: early.revision,
+        index: 0,
+        nextTitle: 'P2 · 结束',
+      },
+    })
+    expect(await owner.request('series_control', back)).toMatchObject({
+      success: false,
+    })
+  })
+
+  it.each(['cancel', 'stop', 'leave', 'seek', 'ended'])(
+    '取址中 %s 作废旧请求，不发布迟到结果',
+    async action => {
+      const { owner, room, early, pause, fetch } = await paused()
+      const gate = Promise.withResolvers<Response>()
+      fetch.mockReturnValueOnce(gate.promise)
+      const pending = owner.request('series_control', early)
+      if (action === 'leave') room.hostId = 'guest'
+      else if (action === 'seek' || action === 'ended')
+        owner.send('playback_command', {
+          ...pause,
+          kind: action,
+          state: action === 'seek' ? 'paused' : 'ended',
+          timestamp: action === 'seek' ? 3 : 45,
+        })
+      else
+        expect(
+          await owner.request('series_control', { ...early, action }),
+        ).toEqual({ success: true })
+      gate.resolve(json(view))
+      expect(await pending).toMatchObject({ success: false })
+      expect(room.media.revision).toBe(early.revision)
+      if (action === 'cancel') {
+        expect(await owner.request('series_control', early)).toMatchObject({
+          success: false,
+        })
+        expect(
+          await owner.request('series_control', {
+            ...early,
+            requestId: 2,
+            resume: true,
+          }),
+        ).toEqual({ success: true })
+        expect(room.media.playback).toMatchObject({ sequence: 0, rate: 2 })
+      }
+    },
+  )
+
+  it('失败保留暂停原片，重试成功后末集回看资格一分钟到期', async () => {
+    vi.useFakeTimers()
+    const { owner, room, early, back, fetch } = await paused()
+    fetch.mockResolvedValueOnce(
+      json({ ...view, pages: view.pages.slice(0, 1) }),
+    )
+    expect(await owner.request('series_control', early)).toMatchObject({
+      code: 'part_missing',
+    })
+    expect(room.media.playback).toMatchObject({
+      timestamp: 35,
+      state: 'paused',
+    })
+    expect(room.stream?.failedIndex).toBeUndefined()
+    expect(
+      await owner.request('series_control', { ...early, requestId: 2 }),
+    ).toEqual({ success: true })
+    vi.advanceTimersByTime(60000)
+    expect(room.stream?.playlist).toBeUndefined()
+    expect(
+      await owner.request('series_control', { ...back, requestId: 3 }),
+    ).toMatchObject({ success: false })
+  })
+})

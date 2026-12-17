@@ -1,5 +1,5 @@
 import { screening } from '../sessions/screening'
-import type { RoomState } from './RoomState'
+import { discardReturn, type RoomState } from './RoomState'
 import { publicUser } from './publicUser'
 import { canPlay, isMatched } from '@local-party/shared'
 import type { DisconnectReason, Server, Socket } from 'socket.io'
@@ -68,6 +68,7 @@ export function leaveRoom(
     previousMedia.source?.kind === 'online' &&
     previousMedia.source.series
   ) {
+    discardReturn(room)
     delete room.stream.playlist
     delete room.stream.failedIndex
     delete previousMedia.source.series.nextTitle

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffectEvent,
   useEffect,
   useState,
@@ -9,6 +10,7 @@ import type { SeriesPosition, FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 
 import { occupied, useSeriesWindow } from './useSeriesWindow'
+import { SeriesDecision, type Decision } from './SeriesDecision'
 import './series.css'
 
 interface Props {
@@ -58,6 +60,20 @@ export function SeriesBanner({
     !unavailable &&
     !buffering &&
     followState === 'following'
+
+  const [decision, setDecision] = useState<Decision | null>(null)
+  const early = allowed && !!seconds && !ended && !busy
+  const back = allowed && !!series.canReturn && !ended && !busy
+  const valid = decision === 'early' ? early : back
+  const earlyButton = useRef<HTMLButtonElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
+  const dismiss = useCallback(() => {
+    setDecision(null)
+    const entry = decision === 'early' ? earlyButton : backButton
+    requestAnimationFrame(() => entry.current?.focus({ preventScroll: true }))
+  }, [decision])
+  // Once the window closes, a later seek must not reopen the old confirmation.
+  if (decision && !valid) setDecision(null)
 
   async function command(action: 'advance' | 'stop' | 'skip') {
     const { socket, media, currentUser, hostId } = useAppStore.getState()
@@ -128,6 +144,16 @@ export function SeriesBanner({
   }
   if (!nextTitle && index < total - 1) return null
   if (!connected || unavailable) return null
+  if (decision && valid)
+    return (
+      <SeriesDecision
+        action={decision}
+        series={series}
+        revision={revision}
+        mediaRef={mediaRef}
+        dismiss={dismiss}
+      />
+    )
   const countdown = !!seconds && ready && !ended
   if (!visible && !countdown && !ended && ready && !buffering) return null
   const number = '第 ' + (index + 1) + ' / ' + total + ' 集'
@@ -165,6 +191,16 @@ export function SeriesBanner({
         <span role="status" title={message}>
           {message}
         </span>
+      )}
+      {early && (
+        <button ref={earlyButton} onClick={() => setDecision('early')}>
+          进入下一集
+        </button>
+      )}
+      {back && (
+        <button ref={backButton} onClick={() => setDecision('back')}>
+          回看上集
+        </button>
       )}
       {allowed && nextTitle && (
         <>

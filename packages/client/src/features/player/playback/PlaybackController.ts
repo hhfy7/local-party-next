@@ -267,7 +267,13 @@ export class PlaybackController {
       return
     const { hostId, media } = useAppStore.getState()
     if (
-      hostId === this.socket.id ||
+      (hostId === this.socket.id &&
+        !(
+          media.source?.kind === 'online' &&
+          media.source.series &&
+          media.playback?.sequence === 1 &&
+          media.playback.kind === 'restore'
+        )) ||
       media.playback?.state !== 'paused' ||
       !matchesRoomVideo(this.identity, media)
     )

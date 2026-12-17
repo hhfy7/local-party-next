@@ -46,6 +46,12 @@ export interface RoomState {
   stream?: {
     failedIndex?: number
     playlist?: CollectionEpisode[]
+    previous?: {
+      socketId: string
+      timestamp: number
+      expires: number
+      timer: NodeJS.Timeout
+    }
     resolve: () => Promise<string>
     pending?: Promise<Reply<{ stream: StreamAddress }>>
     attempts: number[]
@@ -66,4 +72,15 @@ export function discardCandidate(user: RoomMember) {
   if (!user.candidate) return
   clearTimeout(user.candidate.timer)
   delete user.candidate
+}
+
+export function discardReturn(room: RoomState) {
+  const { stream, media } = room
+  if (!stream?.previous) return
+  clearTimeout(stream.previous.timer)
+  delete stream.previous
+  if (media.source?.kind === 'online' && media.source.series) {
+    delete media.source.series.canReturn
+    if (!media.source.series.nextTitle) delete stream.playlist
+  }
 }

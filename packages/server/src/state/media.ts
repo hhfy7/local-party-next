@@ -5,7 +5,12 @@ import {
   type PlaybackCommand,
   type RoomMedia,
 } from '@local-party/shared'
-import { discardCandidate, type RoomState, type RoomMember } from './RoomState'
+import {
+  discardReturn,
+  discardCandidate,
+  type RoomState,
+  type RoomMember,
+} from './RoomState'
 import { log, logRef } from '../logger'
 
 export function resetMedia(room: RoomState, source: MediaSource | null) {
@@ -22,6 +27,7 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
       user.playbackStatus = 'loading'
     }
   }
+  discardReturn(room)
   room.media = emptyMedia(revision)
   room.media.source = source
   delete room.stream

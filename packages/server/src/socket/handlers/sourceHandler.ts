@@ -1,6 +1,7 @@
 import { publicUser } from '../../state/publicUser'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
+import { seriesCountdown } from '@local-party/shared'
 import type {
   ClientToServerEvents,
   Failure,
@@ -20,10 +21,16 @@ import { loadEpisode } from '../../sources/bilibili'
 import { selectEntry, position, type Selection } from '../../sources/series'
 import {
   discardCandidate,
+  discardReturn,
   type RoomMember,
   type RoomState,
 } from '../../state/RoomState'
-import { resetMedia, snapshotMedia, updateDevice } from '../../state/media'
+import {
+  resetMedia,
+  recordPlayback,
+  snapshotMedia,
+  updateDevice,
+} from '../../state/media'
 import { invalidateTransfers } from '../../state/transferState'
 
 const stale: Failure = {
@@ -51,6 +58,13 @@ function allow(attempts: number[]) {
   return true
 }
 
+const RETURN_TTL = 60_000
+type ManualSwitch = {
+  requestId: number
+  pausedAt?: number
+  returnAt?: number
+}
+
 const CANDIDATE_TTL = 5 * 60_000
 
 export function registerSourceHandlers(
@@ -59,7 +73,8 @@ export function registerSourceHandlers(
 ) {
   const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
   let request = 0
-  let selecting = false
+  let selecting: { current: () => boolean; manual?: ManualSwitch } | undefined
+  let lastManualId = 0
   // A failing provider must not exhaust another provider's selection budget.
   const attempts = new Map<VideoSiteId, number[]>()
   function allowSite(id: VideoSiteId) {
@@ -72,7 +87,7 @@ export function registerSourceHandlers(
     if (typeof reply !== 'function') return
     const room = currentRoom()
     if (!room || room.hostId !== socket.id) return reply(forbidden)
-    if (selecting) return reply(busy)
+    if (selecting?.current()) return reply(busy)
     const host = room.users.find(user => user.id === socket.id)
     if (!host) return reply(forbidden)
     const generation = ++request
@@ -138,9 +153,14 @@ export function registerSourceHandlers(
     selection: Selection,
     identifyMs: number,
     current: () => boolean,
+    manual?: ManualSwitch,
   ): Promise<Reply> {
-    if (selecting || !allowSite(provider.id)) return busy
-    selecting = true
+    if (selecting?.current() || !allowSite(provider.id)) return busy
+    const operation = { current, ...(manual && { manual }) }
+    selecting = operation
+    // Cancelled lookups can finish after a retry. Only their owner may commit
+    // or release the slot.
+    const active = () => selecting === operation && current()
     const monitor = screening(room)
     let observation: ReturnType<typeof monitor.sources.start> | undefined
     try {
@@ -149,7 +169,7 @@ export function registerSourceHandlers(
         observation = monitor.sources.start(provider.id, 'identify')
         observation.sent()
         target = await loadEpisode(target.episode)
-        if (!current()) {
+        if (!active()) {
           observation.discard()
           return stale
         }
@@ -166,7 +186,7 @@ export function registerSourceHandlers(
               stream: { version: 1, url: await selected.resolve() },
             }
           : { player: selected.player }
-      if (!current()) {
+      if (!active()) {
         observation?.discard()
         return stale
       }
@@ -187,6 +207,12 @@ export function registerSourceHandlers(
         ...playback,
       })
       if (rate && room.media.playback) room.media.playback.rate = rate
+      // A nonzero restore sequence explicitly requests a paused first frame.
+      if (manual?.pausedAt !== undefined && room.media.playback)
+        recordPlayback(room, {
+          ...room.media.playback,
+          timestamp: manual.pausedAt,
+        })
       monitor.media(
         host,
         true,
@@ -199,18 +225,36 @@ export function registerSourceHandlers(
           ...(series &&
             series.entries[series.index + 1] && { playlist: series.entries }),
         }
+      if (series && room.stream && manual?.returnAt !== undefined) {
+        const source = room.media.source
+        if (source?.kind === 'online' && source.series)
+          source.series.canReturn = true
+        room.stream.playlist = series.entries
+        const session = room.stream
+        session.previous = {
+          socketId: socket.id,
+          timestamp: manual.returnAt,
+          expires: Date.now() + RETURN_TTL,
+          timer: setTimeout(() => {
+            if (room.stream !== session || roomStore.getRoom(room.id) !== room)
+              return
+            discardReturn(room)
+            io.to(room.id).emit('media_updated', snapshotMedia(room))
+          }, RETURN_TTL).unref(),
+        }
+      }
       io.to(room.id).emit('media_updated', room.media)
       for (const user of room.users)
         io.to(room.id).emit('user_updated', publicUser(user))
       return { success: true }
     } catch (error) {
-      if (!current()) {
+      if (!active()) {
         observation?.discard()
         return stale
       }
       return observation?.failed(error) ?? stale
     } finally {
-      selecting = false
+      if (selecting === operation) selecting = undefined
     }
   }
 
@@ -279,17 +323,75 @@ export function registerSourceHandlers(
       return reply(stale)
     const { index, startRevision } = source.series
     if (data.action === 'stop') {
+      discardReturn(room)
       delete room.stream.playlist
       delete room.stream.failedIndex
       delete source.series.nextTitle
       io.to(room.id).emit('media_updated', snapshotMedia(room))
       return reply({ success: true })
     }
-    if (data.action !== 'advance' && data.action !== 'skip') return reply(stale)
-    if (playback.state !== 'ended') return reply(stale)
-    const failed = room.stream.failedIndex
-    if (data.action === 'skip' && failed === undefined) return reply(stale)
-    const next = (failed ?? index + 1) + (data.action === 'skip' ? 1 : 0)
+    if (data.action === 'cancel') {
+      if (
+        !selecting?.manual ||
+        selecting.manual.requestId !== data.requestId ||
+        !selecting.current()
+      )
+        return reply(stale)
+      selecting = undefined
+      return reply({ success: true })
+    }
+    let next: number
+    let manual: ManualSwitch | undefined
+    const previous = room.stream.previous
+    const validManual = () => {
+      if (data.action === 'back')
+        return (
+          !!previous &&
+          previous === room.stream?.previous &&
+          previous.socketId === socket.id &&
+          previous.expires > Date.now()
+        )
+      if (data.action === 'early')
+        return (
+          host.videoDuration !== undefined &&
+          seriesCountdown(
+            host.videoDuration,
+            playback.timestamp,
+            playback.rate,
+          ) > 0
+        )
+      return true
+    }
+    if (data.action === 'early' || data.action === 'back') {
+      next = index + (data.action === 'early' ? 1 : -1)
+      if (
+        playback.state !== 'paused' ||
+        !validManual() ||
+        data.target !== next ||
+        !Number.isSafeInteger(data.requestId) ||
+        data.requestId <= lastManualId
+      )
+        return reply(stale)
+      if (data.action === 'early') {
+        if (typeof data.resume !== 'boolean') return reply(stale)
+        manual = {
+          requestId: data.requestId,
+          returnAt: playback.timestamp,
+          ...(!data.resume && { pausedAt: 0 }),
+        }
+      } else {
+        if (!previous) return reply(stale)
+        manual = { requestId: data.requestId, pausedAt: previous.timestamp }
+      }
+      lastManualId = data.requestId
+    } else {
+      if (data.action !== 'advance' && data.action !== 'skip')
+        return reply(stale)
+      if (playback.state !== 'ended') return reply(stale)
+      const failed = room.stream.failedIndex
+      if (data.action === 'skip' && failed === undefined) return reply(stale)
+      next = (failed ?? index + 1) + (data.action === 'skip' ? 1 : 0)
+    }
     const episode = entries[next]
     if (!episode)
       return reply({
@@ -303,7 +405,9 @@ export function registerSourceHandlers(
       room.hostId === socket.id &&
       room.media.revision === revision &&
       room.media.playback?.sequence === data.sequence &&
-      room.stream?.playlist === entries
+      room.stream?.playlist === entries &&
+      room.users.includes(host) &&
+      validManual()
     const result = await publish(
       room,
       host,
@@ -314,8 +418,15 @@ export function registerSourceHandlers(
       },
       0,
       current,
+      manual,
     )
-    if (!result.success && result.code !== 'busy' && current() && room.stream) {
+    if (
+      !manual &&
+      !result.success &&
+      result.code !== 'busy' &&
+      current() &&
+      room.stream
+    ) {
       room.stream.failedIndex = next
       return reply({ ...result, failedIndex: next })
     }

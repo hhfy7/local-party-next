@@ -5,7 +5,7 @@ export function occupied() {
   return (
     document.hidden ||
     !!document.querySelector(
-      '[data-source-picker],.recommend-warning,dialog[open],:popover-open:not(.rate-popup)',
+      '[data-source-picker],.recommend-warning,dialog[open],[popover="auto"]:popover-open:not(.rate-popup)',
     )
   )
 }

@@ -19,3 +19,47 @@
   color: #e0ded6;
   font-size: 12px;
 }
+.series-banner.series-decision .series-count {
+  white-space: normal;
+}
+.series-decision small {
+  white-space: nowrap;
+}
+.series-decision button:first-of-type {
+  color: var(--player-ink);
+}
+.series-banner button {
+  flex-shrink: 0;
+}
+@container (max-width: 340px) {
+  .cinema-player .series-banner {
+    gap: 0;
+    padding-inline: 8px 3px;
+  }
+  .cinema-player .series-banner button {
+    padding-inline: 5px;
+  }
+}
+/* A shallow landscape stage normally has room for only one row of controls. */
+@container room (max-height: 490px) and (max-width: 599px) {
+  .room-body .stage-frame:has(.series-banner) {
+    min-height: 112px;
+  }
+}
+@container (max-width: 268px) {
+  .cinema-player .series-banner {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    inset-inline: 2px;
+    top: 2px;
+    max-width: calc(100% - 4px);
+    padding-inline: 2px;
+  }
+  .cinema-player .series-banner span {
+    flex: 1 0 100%;
+    padding: 2px;
+  }
+  .cinema-player .series-banner button {
+    padding-inline: 3px;
+  }
+}

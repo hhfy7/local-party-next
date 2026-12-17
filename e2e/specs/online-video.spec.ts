@@ -2365,3 +2365,108 @@ test('连播片尾倒数按实际倍速，暂停时冻结，回拖后撤下，�
   await expect(video).toHaveAttribute('src', /\.com\/203\//)
   await expect(banner).not.toContainText('秒')
 })
+
+for (const mobileHost of [true, false])
+  test(
+    (mobileHost ? '手机' : '桌面') +
+      '房主在连播片尾取消、提前换集和回看，成员保持静音与主动暂停',
+    async ({ browser }) => {
+      const phone = await peerPage(browser, {
+        viewport: { width: 320, height: 568 },
+        isMobile: true,
+        hasTouch: true,
+      })
+      const desktop = await peerPage(browser, {
+        viewport: { width: 1366, height: 768 },
+      })
+      const [host, guest] = mobileHost ? [phone, desktop] : [desktop, phone]
+      try {
+        const { url } = await new RoomHelper(host).createRoom('小苏')
+        await Promise.all([serveVideo(host), serveVideo(guest)])
+        await new RoomHelper(guest).joinRoom(url, '小林', true)
+        await host.getByRole('button', { name: '粘贴选片' }).click()
+        await host.getByLabel('视频链接').fill(seriesLink)
+        await host.getByRole('button', { name: '从第 2 集连播' }).click()
+        const hv = host.locator('video'),
+          gv = guest.locator('video')
+        await expect(gv).toHaveJSProperty('paused', false)
+        await guest.getByRole('button', { name: '暂停', exact: true }).click()
+        await gv.evaluate((v: HTMLVideoElement) => {
+          v.muted = true
+        })
+        await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
+        await hv.evaluate((v: HTMLVideoElement) => {
+          v.pause()
+          v.playbackRate = 2
+          v.currentTime = v.duration - 9.9
+        })
+        const banner = host.locator('.series-banner')
+        const button = (name: string) =>
+          banner.getByRole('button', { name, exact: true })
+        const early = button('进入下一集')
+        await expect(early).toBeInViewport({ ratio: 1 })
+        await early.click()
+        await expect(button('取消')).toBeFocused()
+        await expect(banner).toContainText('全房会错过')
+        await expect(guest.getByText(/全房会错过|进入下一集/)).toHaveCount(0)
+        await host.keyboard.press('Escape')
+        await expect(early).toBeFocused()
+        if (mobileHost) {
+          await phone.setViewportSize({ width: 568, height: 320 })
+          await expect
+            .poll(() =>
+              banner.evaluate(el => {
+                const tools = document.querySelector('.player-tools')!
+                return (
+                  el.getBoundingClientRect().bottom <=
+                  tools.getBoundingClientRect().top
+                )
+              }),
+            )
+            .toBe(true)
+          await early.tap()
+          await button('取消').tap()
+          await phone.setViewportSize({ width: 320, height: 568 })
+        }
+        await early.click()
+        await hv.evaluate((v: HTMLVideoElement) => {
+          v.currentTime = 3
+        })
+        await expect(button('确认换集')).toHaveCount(0)
+        await expect(early).toHaveCount(0)
+        await hv.evaluate((v: HTMLVideoElement) => {
+          v.currentTime = v.duration - 9.9
+        })
+        await early.click()
+        const position = await hv.evaluate(
+          (v: HTMLVideoElement) => v.currentTime,
+        )
+        await button('确认换集').click()
+        await expect(hv).toHaveAttribute('src', /\.com\/203\//)
+        await expect(button('回看上集')).toBeVisible()
+        await expect(hv).toHaveJSProperty('paused', true)
+        await expect(hv).toHaveJSProperty('playbackRate', 2)
+        await expect(gv).toHaveAttribute('src', /\.com\/203\//)
+        await expect(gv).toHaveJSProperty('muted', true)
+        await expect(gv).toHaveJSProperty('paused', true)
+        await button('回看上集').click()
+        await button('确认回看').click()
+        await expect(hv).toHaveAttribute('src', /\.com\/202\//)
+        await expect
+          .poll(() => hv.evaluate((v: HTMLVideoElement) => v.currentTime))
+          .toBeCloseTo(position, 1)
+        await expect(hv).toHaveJSProperty('paused', true)
+        await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
+        await hv.evaluate((v: HTMLVideoElement) => v.play())
+        await early.click()
+        await button('确认换集').click()
+        await expect(hv).toHaveAttribute('src', /\.com\/203\//)
+        await expect(hv).toHaveJSProperty('paused', false)
+        await expect(gv).toHaveJSProperty('muted', true)
+        await expect(gv).toHaveJSProperty('paused', true)
+      } finally {
+        await desktop.close()
+        await phone.close()
+      }
+    },
+  )

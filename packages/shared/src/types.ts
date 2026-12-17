@@ -162,11 +162,22 @@ export function seriesCountdown(
   return remaining > 0 && remaining <= 5 ? Math.ceil(remaining) : 0
 }
 
+export type SeriesCommand = {
+  revision: number
+  sequence: number
+} & (
+  | { action: 'advance' | 'stop' | 'skip' }
+  | { action: 'early'; target: number; resume: boolean; requestId: number }
+  | { action: 'back'; target: number; requestId: number }
+  | { action: 'cancel'; requestId: number }
+)
+
 export interface SeriesPosition {
   startRevision: number
   index: number
   total: number
   nextTitle?: string
+  canReturn?: true
 }
 
 export interface VideoCandidate {
@@ -438,11 +449,7 @@ export interface ClientToServerEvents {
     reply: (result: Reply) => void,
   ) => void
   series_control: (
-    data: {
-      revision: number
-      sequence: number
-      action: 'advance' | 'stop' | 'skip'
-    },
+    data: SeriesCommand,
     reply: (result: Reply & { failedIndex?: number }) => void,
   ) => void
   online_ready: (data: { revision: number; duration: number | null }) => void
