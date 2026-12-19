@@ -52,6 +52,8 @@ pnpm dev
 
 ### 观影体验原型
 
+[从建房到一起开播](docs/research/reviews/2026-12-19-screening/preview.html)可以连续体验朋友加入、原位选片和[待播列表](docs/research/reviews/2026-12-19-screening/preview.html#queue)。这是使用模拟数据的交互与样式原型，尚未应用到正式客户端。见[研究与多端对照](docs/research/reviews/2026-12-19-screening/README.md)和[提案 0011](docs/proposals/0011-screening-interaction.md)。
+
 用浏览器打开[四版交互原型](docs/assets/party-roadmap.html)，可查看继续观看、首页粘贴、双人分享与中断恢复。开发范围见[版本安排](docs/proposals/README.md#版本安排)。
 
 早期观影方案见[交互草图](docs/assets/watching-together.html)，无需启动服务。可以切换直传分享、同步观看、手机和桌面场景。草图使用模拟数据。开发进展见 [0006 任务与验收](docs/proposals/0006-watching-together.md#领任务)。

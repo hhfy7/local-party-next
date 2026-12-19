@@ -33,9 +33,11 @@
 
 [生产源码复核](reviews/2026-12-19-code-complexity.md)按前端、服务端、共享代码与样式统计行数，对照分支复杂度与测试，定位分享卡、播放同步、选片和诊断中需要一起验证的规则。
 
-### 2026-12-19 · 从邀请到一起开播
+### 2026-12-19 至 20 · 从建房到一起开播
 
-[联合调研](reviews/2026-12-19-screening/README.md)汇总背景配色、互动案例、三端复测和讨论取舍。[交互原型](reviews/2026-12-19-screening/preview.html)可切换场景，体验打开邀请、推荐和共同开播。
+[提案 0011](../proposals/0011-screening-interaction.md)只涉及现有功能的操作和样式。[研究目标](reviews/2026-12-19-screening/README.md#研究目标) · [待播列表](reviews/2026-12-19-screening/README.md#待播列表) · [邀请试验与部署](reviews/2026-12-19-screening/README.md#邀请试验与部署)
+
+[调研与复测](reviews/2026-12-19-screening/README.md)对照新版入口、日夜场、聊天、待播与传输，附 [19 种窗口实测](reviews/2026-12-19-screening/README.md#多尺寸实测)和[逐项动效建议](reviews/2026-12-19-screening/README.md#逐项交互走查)。[房间原型](reviews/2026-12-19-screening/preview.html)可切换房主和朋友视角，[聊天对照](reviews/2026-12-19-screening/share.html)演示邀请消息的纯链接与卡片。
 
 ### 2026-12-13 · 主分支全流程复核
 

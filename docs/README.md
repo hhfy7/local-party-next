@@ -19,6 +19,8 @@
 
 ## 研究或规划
 
+[建房到开播的交互研究](research/reviews/2026-12-19-screening/README.md) · [连续体验](research/reviews/2026-12-19-screening/preview.html) · [提案 0011 与验收](proposals/0011-screening-interaction.md#验收)
+
 [产品设计原则](DESIGN.md#产品设计原则) · [四版路线与验收](proposals/README.md#版本安排) · [交互原型](assets/party-roadmap.html) · [P2P 实验与刷新复测](research/reviews/2026-12-19-p2p-playback.md)
 
 [产品讨论与竞品](research/README.md#产品和工程复核) · [早期品质升级与原型](history/quality-upgrade.md) · [调查经过和旧方案](history/README.md) · [当前需求和待验项](proposals/README.md)
