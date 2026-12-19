@@ -7,6 +7,42 @@ const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
+test('文件管家返回 PNG 时不进入换片确认和待播，仍能重新选择视频', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'showOpenFilePicker')
+  })
+  const host = new RoomHelper(page)
+  await host.createRoom('房主用户')
+  await host.injectVideoFile(videoPath)
+  const video = page.locator('video')
+  const src = await video.getAttribute('src')
+  const pick = async () => {
+    await page.getByRole('button', { name: '换片', exact: true }).click()
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '打开本地视频' }).click(),
+    ])
+    return chooser
+  }
+  const chooser = await pick()
+  expect(await chooser.element().getAttribute('accept')).toBe('video/*')
+  await chooser.setFiles({
+    name: 'photo.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot({
+      clip: { x: 0, y: 0, width: 4, height: 4 },
+    }),
+  })
+  await expect(page.getByText('请选择视频文件')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '加入待播' })).toHaveCount(0)
+  await expect(video).toHaveAttribute('src', src!)
+  await (await pick()).setFiles(videoPath)
+  await expect(page.getByRole('dialog')).toContainText('small-video.mp4')
+})
+
 test('拖入本地视频先核对文件名，确认后打开，取消更换会保留原片', async ({
   page,
 }) => {

@@ -9,10 +9,7 @@ import { onlineSessionKey, roomFile, sameFile } from '@local-party/shared'
 import { useShallow } from 'zustand/react/shallow'
 import { playbackIdentity } from '@/features/player/videoIdentity'
 import { useRoomLogic } from '@/features/room/useRoomLogic'
-import {
-  useFileHandler,
-  VIDEO_EXTENSIONS,
-} from '@/features/player/useFileHandler'
+import { useFileHandler, isVideoFile } from '@/features/player/useFileHandler'
 import { useVideoSync } from '@/features/player/useVideoSync'
 import { useRoomLayout } from '@/features/room/useRoomLayout'
 import { useP2PManager } from '@/features/transfer/useP2PManager'
@@ -223,15 +220,12 @@ const ActiveRoom = memo(function ActiveRoom({
         if (online?.player === 'youtube')
           return void toast.error('请在 YouTube 播放器中选择字幕')
         void handleUploadSubtitle(file)
-      } else if (
-        file.type.startsWith('video/') ||
-        VIDEO_EXTENSIONS.some(ext => name.endsWith(ext))
-      ) {
+      } else if (isVideoFile(file)) {
         if (online && !isHost)
           return void toast.error('只有房主可以更换在线影片')
         closePicker()
         void setVideoFile(file)
-      } else toast.error('不支持的文件格式')
+      } else toast.error('请选择视频文件')
     },
     [handleUploadSubtitle, setVideoFile, online, isHost, closePicker],
   )

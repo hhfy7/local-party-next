@@ -80,11 +80,12 @@ describe('选片与恢复上次视频', () => {
     const picker = vi.fn()
     for (const handle of handles) picker.mockResolvedValueOnce([handle])
     vi.stubGlobal('showOpenFilePicker', picker)
+    return picker
   }
 
   beforeEach(() => {
     vi.stubGlobal('URL', {
-      createObjectURL: (file: File) => 'blob:' + file.name,
+      createObjectURL: vi.fn((file: File) => 'blob:' + file.name),
       revokeObjectURL: vi.fn(),
     })
   })
@@ -103,6 +104,75 @@ describe('选片与恢复上次视频', () => {
     expect(clear).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('选择器返回图片时保留原片和缓存，不创建预览或读取文件', async () => {
+    const { result, handle, save, clear } = await withCache()
+    await act(() => result.current.restoreCachedVideo())
+    const original = result.current.fileObject
+    const picker = pickInOrder(
+      fileHandle(new File(['png'], 'photo.png', { type: 'image/png' })),
+    )
+    await act(() => result.current.pickFile())
+    expect(toast.error).toHaveBeenCalledWith('请选择视频文件')
+    expect(result.current.fileObject).toBe(original)
+    expect(result.current.cachedFileHandle).toBe(handle)
+    expect(readVideoIdentity).toHaveBeenCalledOnce()
+    expect(URL.createObjectURL).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+    expect(clear).not.toHaveBeenCalled()
+    expect(picker).toHaveBeenCalledWith({
+      types: [
+        {
+          description: '视频文件',
+          accept: { 'video/*': expect.arrayContaining(['.mp4', '.mkv']) },
+        },
+      ],
+      excludeAcceptAllOption: true,
+      multiple: false,
+    })
+  })
+
+  it('安卓用具体视频类型筛选，保留文件句柄供下次恢复', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Linux; Android 15)',
+    )
+    const { result, save } = await withCache()
+    const handle = fileHandle(new File(['video'], 'film.MKV'))
+    const picker = pickInOrder(handle)
+    await act(() => result.current.pickFile())
+    const options: FilePickerOptions = picker.mock.calls[0]![0]
+    const accept = options.types![0]!.accept
+    expect(accept).toMatchObject({
+      'video/mp4': [],
+      'video/x-matroska': [],
+      'video/webm': [],
+    })
+    expect(Object.keys(accept)).not.toContain('video/*')
+    expect(options.excludeAcceptAllOption).toBe(true)
+    expect(save).toHaveBeenCalledWith('session', handle)
+  })
+
+  it('恢复的文件已改为文档时，不替换当前影片', async () => {
+    const { result, handle } = await withCache()
+    await act(() => result.current.restoreCachedVideo())
+    const original = result.current.fileObject
+    handle.getFile.mockResolvedValueOnce(new File(['pdf'], 'notes.pdf'))
+    await act(() => result.current.restoreCachedVideo())
+    expect(toast.error).toHaveBeenCalledWith('请选择视频文件')
+    expect(result.current.fileObject).toBe(original)
+    expect(readVideoIdentity).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['film.MOV', 'application/octet-stream'],
+    ['movie', 'video/mp4'],
+    ['clip.webm', ''],
+  ])('视频类型或扩展名可识别时允许打开 %s', async (name, type) => {
+    const { result } = renderHook(() => useFileHandler())
+    const file = new File(['data'], name, { type })
+    await act(() => result.current.setVideoFile(file))
+    expect(result.current.fileObject).toBe(file)
   })
 
   it('旧文件读取迟到时保留刚收到的影片，直至卸载才释放一次', async () => {

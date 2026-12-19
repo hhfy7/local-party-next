@@ -522,6 +522,21 @@ it('选片期间交出房主权限后，收起选片和分享入口，成员拖�
   )
 })
 
+it('成员选同片时误选图片或拖入音频，不加载文件或改变匹配状态', async () => {
+  useAppStore.setState({ media })
+  await act(async () => {
+    enter(member)
+  })
+  emit.mockClear()
+  await openMatchingPicker()('photo.png')
+  await drop('audio.mp3')
+  expect(toast.error).toHaveBeenCalledTimes(2)
+  expect(toast.error).toHaveBeenCalledWith('请选择视频文件')
+  expect(URL.createObjectURL).not.toHaveBeenCalled()
+  expect(sent('report_file_match')).toHaveLength(0)
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
 it('成员打开错片后可从匹配入口重选，改名的同片只汇报就绪，不发布文件', async () => {
   useAppStore.setState({ media })
   enter(member)
