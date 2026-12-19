@@ -303,8 +303,7 @@ it('移除只针对当前目标，必须确认，拒绝时仍保留成员', asyn
   })
   panel()
   const kick = () => {
-    fireEvent.click(screen.getByRole('button', { name: '来宾的成员操作' }))
-    fireEvent.click(screen.getByRole('button', { name: '移除成员' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除成员 来宾' }))
   }
   kick()
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -320,8 +319,11 @@ it('移除只针对当前目标，必须确认，拒绝时仍保留成员', asyn
 
 it('改名校验、连接中断、服务端拒绝与重试都不提前改写身份', async () => {
   panel()
-  fireEvent.click(screen.getByRole('button', { name: '修改昵称' }))
-  const input = screen.getByLabelText('昵称')
+  const row = screen.getByRole('article', { name: me.username })
+  fireEvent.click(within(row).getByText(me.username))
+  const input = within(row).getByLabelText('昵称')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(input).toHaveFocus()
   const save = screen.getByRole('button', { name: '保存昵称' })
   fireEvent.change(input, { target: { value: '  ' } })
   fireEvent.click(save)
@@ -337,7 +339,7 @@ it('改名校验、连接中断、服务端拒绝与重试都不提前改写身�
   fireEvent.click(save)
   expect(await screen.findByRole('alert')).toHaveTextContent('拒绝修改')
   fireEvent.click(save)
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(input).not.toBeInTheDocument())
   expect(socket.emitWithAck).toHaveBeenLastCalledWith(
     'update_nickname',
     '新昵称',
@@ -609,9 +611,16 @@ it('长昵称退回人数，七人混合异常保留成员区可播放人数', (
 it('打开移交确认后换片，旧确认不可用于新片，重连的目标需重新选择', () => {
   useAppStore.setState({ instanceId: 'one' })
   panel()
-  fireEvent.click(screen.getByRole('button', { name: '来宾的成员操作' }))
-  fireEvent.click(screen.getByRole('button', { name: '移交房主' }))
-  const submit = screen.getByRole('button', { name: '确认移交' })
+  const row = within(screen.getByRole('article', { name: guest.username }))
+  const trigger = row.getByRole('button', { name: '移交房主给来宾' })
+  fireEvent.click(trigger)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.keyDown(row.getByRole('button', { name: '取消' }), {
+    key: 'Escape',
+  })
+  expect(trigger).toHaveFocus()
+  fireEvent.click(trigger)
+  const submit = row.getByRole('button', { name: '确认移交' })
   expect(submit).toBeEnabled()
   act(() => useAppStore.setState({ media: emptyMedia(5) }))
   expect(submit).toBeDisabled()
@@ -621,4 +630,36 @@ it('打开移交确认后换片，旧确认不可用于新片，重连的目标�
   )
   expect(screen.queryByRole('button', { name: '确认移交' })).toBeNull()
   expect(socket.emitWithAck).not.toHaveBeenCalled()
+})
+
+it('只能在一个成员行确认，移交提交后不能改选另一人或移除', async () => {
+  const friend = {
+    ...guest,
+    id: 'second',
+    clientId: 'other2',
+    username: '小安',
+  }
+  useAppStore.setState({ users: [me, guest, friend] })
+  panel()
+  const transfer = (name: string) =>
+    screen.getByRole('button', { name: '移交房主给' + name })
+  fireEvent.click(transfer(guest.username))
+  fireEvent.click(transfer(friend.username))
+  expect(screen.getAllByRole('button', { name: '确认移交' })).toHaveLength(1)
+  let reply!: () => void
+  socket.emitWithAck.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        reply = () => resolve({ success: true })
+      }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '确认移交' }))
+  expect(transfer(guest.username)).toBeDisabled()
+  expect(screen.getByRole('button', { name: '移除成员 来宾' })).toBeDisabled()
+  expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(
+    'transfer_host',
+    expect.objectContaining({ targetUserId: friend.id }),
+  )
+  await act(async () => reply())
+  expect(transfer(guest.username)).toBeEnabled()
 })

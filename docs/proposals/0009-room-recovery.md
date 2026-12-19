@@ -52,7 +52,7 @@
 
 ## D　手动移交与归还
 
-现房主从成员菜单选择「移交房主」，确认对象和影响。归还用相同操作。已选片时只允许交给已确认且能播放当前片的在线成员。未匹配、离线、故障或目标已变化时禁止提交。无片时可移交给已确认在线成员。
+现房主点对方成员行的「移交」，直接在该行核对对象和影响，点「确认移交」提交。归还用相同操作。已选片时只允许交给已确认且能播放当前片的在线成员。未匹配、离线、故障或目标已变化时禁止提交。无片时可移交给已确认在线成员。
 
 服务端提交时复核发起者权限、场次、目标和媒体版本。成功只移交一次，双方停在共同进度，保留影片、字幕和倍速，等新房主继续。旧指令、重复点击和同时断线不得再次移交。沿用房主私有待播和连播的现有边界。若会结束活动分享、待播或连播，在确认前列明影响，取消不改变原状态。
 
@@ -70,3 +70,5 @@
 | 刷新回房 | [前](../assets/versions/v1-reopen-before.png) | [后](../assets/versions/v1-reopen-after.png) |
 | 房主误后退后的成员视角 | [前](../assets/versions/v1-wait-before.png) | [后](../assets/versions/v1-wait-after.png) |
 | 从成员行移交 | [前](../assets/versions/v1-handover-before.png) | [后](../assets/versions/v1-handover-after.png) |
+
+2026-12-20 复测。从上一版的悬浮确认改为成员行原位操作。见[移交](../assets/versions/index.html#centered)、[改名](../assets/versions/index.html#edit)、[清聊](../assets/versions/index.html#clear)和[移除](../assets/versions/index.html#kick)对照。手机使用 Chromium 模拟视口，仍需真机检查软键盘和安全区。

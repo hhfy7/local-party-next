@@ -401,7 +401,7 @@ const ActiveRoom = memo(function ActiveRoom({
           </section>
           {leaving && (
             <Dialog
-              nearby
+              sheet
               title="离开放映室？"
               onCancel={() => setLeaving(false)}
             >

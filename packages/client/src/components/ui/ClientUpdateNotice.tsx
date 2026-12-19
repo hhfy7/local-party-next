@@ -38,7 +38,7 @@ export function ClientUpdateNotice({
         立即刷新
       </Button>
       {confirm && (
-        <Dialog nearby title="现在刷新？" onCancel={cancel}>
+        <Dialog sheet title="现在刷新？" onCancel={cancel}>
           <p className="text-sm leading-relaxed">
             {hasActive?.() && '刷新将中断当前分享，未传完的影片需要从头接收。'}
             {save &&

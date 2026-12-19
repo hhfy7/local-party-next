@@ -410,10 +410,9 @@ test('误后退、刷新与主动离开分别处理，原片校验后可暂停�
     const { url } = await host.createRoom('小林')
     await host.injectVideoFile(file)
     await guest.joinRoom(url, '小安', true)
-    const actions = page.getByRole('button', { name: '小安的成员操作' })
-    await actions.click()
-    await expect(page.getByRole('button', { name: '移交房主' })).toBeDisabled()
-    await page.keyboard.press('Escape')
+    await expect(
+      page.getByRole('button', { name: '移交房主给小安' }),
+    ).toBeDisabled()
     await guest.injectVideoFile(file)
     await expect(page.getByText('2/2 可播放')).toBeVisible()
     await page
@@ -483,9 +482,13 @@ test('误后退、刷新与主动离开分别处理，原片校验后可暂停�
       [page, '小安'],
       [peer, '小林'],
     ] as const) {
-      await sender.getByRole('button', { name: name + '的成员操作' }).click()
-      await sender.getByRole('button', { name: '移交房主' }).click()
-      await sender.getByRole('button', { name: '确认移交' }).click()
+      const row = sender.getByRole('article', { name })
+      await row.getByRole('button', { name: '移交房主给' + name }).click()
+      await expect(sender.getByRole('dialog')).toHaveCount(0)
+      await expect(
+        row.getByRole('button', { name: '确认移交' }),
+      ).toBeInViewport({ ratio: 1 })
+      await row.getByRole('button', { name: '确认移交' }).click()
       await expect(sender.getByRole('article', { name })).toContainText('房主')
       await expect(sender.getByText('2/2 可播放')).toBeVisible()
       await atEight()

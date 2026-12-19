@@ -6,21 +6,23 @@ export function KickConfirmModal({
   onConfirm,
   onCancel,
   pending,
+  disabled,
 }: {
   user: User
   onConfirm: () => void
   onCancel: () => void
   pending: boolean
+  disabled: boolean
 }) {
   return (
     <Dialog
-      nearby
+      sheet
       title="移除成员"
       onCancel={() => {
         if (!pending) onCancel()
       }}
     >
-      <p className="text-body text-sm">
+      <p className="text-body text-sm wrap-anywhere">
         确定要将 <strong>{user.username}</strong> 移出房间吗？
       </p>
       <p className="text-muted mt-2 text-sm">
@@ -39,7 +41,7 @@ export function KickConfirmModal({
         </button>
         <button
           type="button"
-          disabled={pending}
+          disabled={pending || disabled}
           onClick={onConfirm}
           className="min-h-11 rounded-xl bg-red-700 font-semibold text-white hover:bg-red-800 disabled:opacity-50"
         >

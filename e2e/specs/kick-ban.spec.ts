@@ -12,8 +12,7 @@ test('移除后同一网络的新成员暂时受限，其他已有成员仍可�
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(returning).joinRoom(url, '保留成员')
     await new RoomHelper(removed).joinRoom(url, '被移除成员')
-    await page.getByRole('button', { name: '被移除成员的成员操作' }).click()
-    await page.getByRole('button', { name: '移除成员', exact: true }).click()
+    await page.getByRole('button', { name: '移除成员 被移除成员' }).click()
     await page.getByRole('button', { name: '确认移除' }).click()
     await expect(removed.getByText(/已被房主移出/)).toBeVisible()
     await newcomer.goto(url)
@@ -52,23 +51,27 @@ for (const scenario of [
       await new RoomHelper(guest).joinRoom(url, 'GuestUser', true)
       if (scenario.viewport.width < 768)
         await host.getByRole('button', { name: /^成员 · \d+$/ }).click()
-      const kick = host.getByRole('button', { name: 'GuestUser的成员操作' })
+      const kick = host.getByRole('button', { name: '移除成员 GuestUser' })
       await expect(kick).toBeInViewport()
       await (scenario.touch ? kick.tap() : kick.click())
-      await host.getByRole('button', { name: '移除成员', exact: true }).click()
       const dialog = host.getByRole('dialog', { name: '移除成员' })
       await expect(dialog).toBeInViewport({ ratio: 1 })
-      const bounds = await dialog.boundingBox()
-      const trigger = await kick.boundingBox()
-      if (!bounds || !trigger) throw new Error('成员操作位置不可用')
-      expect(
-        Math.abs(bounds.x + bounds.width - trigger.x - trigger.width),
-      ).toBeLessThan(48)
+      await expect
+        .poll(async () =>
+          dialog.evaluate(el => {
+            const { top, bottom } = el.getBoundingClientRect()
+            return Math.round(
+              window.innerWidth < 768
+                ? bottom - window.innerHeight
+                : top + bottom - window.innerHeight,
+            )
+          }),
+        )
+        .toBe(0)
       await dialog.press('Escape')
       await expect(dialog).toBeHidden()
       await expect(kick).toBeFocused()
       await (scenario.touch ? kick.tap() : kick.click())
-      await host.getByRole('button', { name: '移除成员', exact: true }).click()
       await dialog.getByRole('button', { name: '确认移除' }).click()
       await expect(guest.getByText(/已被房主移出/)).toBeVisible()
       await expect(guest).toHaveURL(/\/$/)

@@ -1,26 +1,7 @@
 import { MAX_USERNAME_LEN, normalizeNickname } from '@local-party/shared'
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { Dialog } from '@/components/ui/Dialog'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
-
-export function EditNameButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className="tool-icon"
-      title="修改昵称"
-      aria-label="修改昵称"
-      aria-haspopup="dialog"
-      onClick={event => {
-        event.currentTarget.focus({ preventScroll: true })
-        onClick()
-      }}
-    >
-      <ControlIcon name="pencil" />
-    </button>
-  )
-}
 
 export function NameEditor({
   nickname,
@@ -69,19 +50,24 @@ export function NameEditor({
   }
 
   return (
-    <Dialog
-      nearby
-      title="修改昵称"
-      onCancel={() => {
-        if (!pending) close()
+    <form
+      aria-label="修改昵称"
+      onSubmit={save}
+      className="min-w-0 flex-1"
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || composing.current) {
+          if (event.key === 'Enter') event.preventDefault()
+        } else if (event.key === 'Escape' && !pending) {
+          event.preventDefault()
+          event.stopPropagation()
+          close()
+        }
       }}
     >
-      <form onSubmit={save}>
-        <label htmlFor={inputId} className="text-body text-sm font-semibold">
-          昵称
-        </label>
+      <div className="flex items-center gap-1.5">
         <input
-          id={inputId}
+          aria-label="昵称"
+          onFocus={event => event.currentTarget.select()}
           autoFocus
           maxLength={MAX_USERNAME_LEN}
           readOnly={pending}
@@ -98,43 +84,37 @@ export function NameEditor({
           onCompositionEnd={() => {
             composing.current = false
           }}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing || composing.current) {
-              if (event.key === 'Enter') event.preventDefault()
-            } else if (event.key === 'Escape' && !pending) {
-              event.preventDefault()
-              close()
-            }
-          }}
-          className="border-line bg-panel text-body focus-visible:outline-accent mt-1 min-h-11 w-full rounded-lg border px-3 text-base focus-visible:outline-2"
+          className="border-line bg-panel text-body focus:outline-accent min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-base focus:outline-2 focus:-outline-offset-2"
         />
-        {error && (
-          <p
-            id={`${inputId}-error`}
-            role="alert"
-            className="text-danger mt-2 text-sm"
-          >
-            {error}
-          </p>
-        )}
-        <div className="mt-2 flex justify-end gap-2">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={close}
-            className="text-body hover:bg-line min-h-11 rounded-lg px-3 text-sm font-semibold disabled:opacity-50"
-          >
-            取消
-          </button>
-          <button
-            type="submit"
-            disabled={pending}
-            className="bg-accent text-on-accent hover:bg-accent-hover min-h-11 rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
-          >
-            {pending ? '保存中…' : '保存昵称'}
-          </button>
-        </div>
-      </form>
-    </Dialog>
+        <button
+          type="submit"
+          disabled={pending}
+          aria-label="保存昵称"
+          title="保存昵称"
+          className="bg-accent text-on-accent hover:bg-accent-hover grid size-11 shrink-0 place-items-center rounded-lg disabled:opacity-50"
+        >
+          <ControlIcon name="check" />
+        </button>
+        <button
+          type="button"
+          aria-label="取消"
+          title="取消"
+          disabled={pending}
+          onClick={close}
+          className="text-muted hover:bg-line grid size-11 shrink-0 place-items-center rounded-lg disabled:opacity-50"
+        >
+          <ControlIcon name="close" />
+        </button>
+      </div>
+      {error && (
+        <p
+          id={`${inputId}-error`}
+          role="alert"
+          className="text-danger mt-2 text-sm"
+        >
+          {error}
+        </p>
+      )}
+    </form>
   )
 }

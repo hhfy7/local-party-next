@@ -384,7 +384,8 @@
     background 140ms,
     border-color 140ms;
 }
-.member-card:hover {
+.member-card:hover,
+.member-card:has(.transfer-confirm, form) {
   background: var(--raised);
   border-color: var(--line);
 }
@@ -1974,6 +1975,12 @@ button:not(:disabled) {
   inset: 0;
   visibility: visible;
   border-radius: 0;
+}
+
+@container room (min-width: 768px) {
+  .panel-users:has(.transfer-confirm) {
+    max-height: min(55cqh, 350px);
+  }
 }
 
 .member-card[data-attention='true'] p {

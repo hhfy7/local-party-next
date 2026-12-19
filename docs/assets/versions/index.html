@@ -181,11 +181,11 @@
   </head>
   <body>
     <header>
-      <small>LOCAL PARTY　 /　 2026.12.19</small>
+      <small>LOCAL PARTY　 /　 2026.12.20</small>
       <h1>从开房到回房，界面有哪些变化？</h1>
       <p>
         同一套 Chromium
-        样片，按版本对照。点图可查看原尺寸，手机画面来自模拟视口。
+        样片。移交、改名、清聊和移除对照上一版（45bf626），其余对照各版本开发前。点图查看原尺寸，手机画面来自模拟视口。
       </p>
     </header>
     <nav aria-label="查看截图">
@@ -204,7 +204,7 @@
         <small>V1　 /　 0009</small>
         <h2>回到同一场放映</h2>
         <article id="handover">
-          <h3>移交给谁，就在谁旁边确认</h3>
+          <h3>房主可以主动交接</h3>
           <p>
             原来只能移除成员。现在可以从成员行移交房主，保留画面、进度和字幕。
           </p>
@@ -216,7 +216,7 @@
                   width="1280"
                   height="720"
                   src="v1-handover-before.png"
-                  alt="移交给谁，就在谁旁边确认 · 改动前"
+                  alt="房主可以主动交接 · 改动前"
               /></a>
             </figure>
             <figure>
@@ -226,50 +226,54 @@
                   width="1280"
                   height="720"
                   src="v1-handover-after.png"
-                  alt="移交给谁，就在谁旁边确认 · 改动后"
+                  alt="房主可以主动交接 · 改动后"
               /></a>
             </figure>
           </div>
         </article>
         <article id="centered">
-          <h3>移交确认的位置</h3>
+          <h3>一步展开移交确认</h3>
           <p>
-            这一组选用开发中的居中试稿作对照。定稿把确认放回成员列表，画面中间留给影片。
+            点「移交」，就在对方的成员行核对对象、进度和影响。取消或 Esc
+            返回。另见<a href="v1-handover-phone.png">手机效果</a>和<a
+              href="v1-handover-centered.png"
+              >早期居中试稿</a
+            >。
           </p>
           <div class="pair">
             <figure>
-              <figcaption>居中试稿</figcaption>
-              <a href="v1-handover-centered.png"
+              <figcaption>上一版 · 悬浮窗</figcaption>
+              <a href="v1-handover-previous.png"
                 ><img
                   width="1280"
                   height="720"
-                  src="v1-handover-centered.png"
-                  alt="移交确认的位置 · 居中试稿"
+                  src="v1-handover-previous.png"
+                  alt="一步展开移交确认 · 悬浮窗"
               /></a>
             </figure>
             <figure>
-              <figcaption>成员行定稿</figcaption>
+              <figcaption>成员行内确认</figcaption>
               <a href="v1-handover-after.png"
                 ><img
                   width="1280"
                   height="720"
                   src="v1-handover-after.png"
-                  alt="移交确认的位置 · 成员行定稿"
+                  alt="一步展开移交确认 · 成员行内确认"
               /></a>
             </figure>
           </div>
         </article>
         <article id="clear">
           <h3>手机清空聊天</h3>
-          <p>确认面板紧靠垃圾桶，仍可看到聊天输入区。</p>
+          <p>底部抽屉说明清空范围。点取消，已发消息和草稿都保留。</p>
           <div class="pair phone">
             <figure>
               <figcaption>改动前</figcaption>
-              <a href="v1-clear-before.png"
+              <a href="v1-clear-previous.png"
                 ><img
                   width="390"
                   height="844"
-                  src="v1-clear-before.png"
+                  src="v1-clear-previous.png"
                   alt="手机清空聊天 · 改动前"
               /></a>
             </figure>
@@ -287,15 +291,15 @@
         </article>
         <article id="edit">
           <h3>在自己的成员行改名</h3>
-          <p>输入框靠近铅笔按钮，自己的当前昵称仍然可见。</p>
+          <p>点名字直接改，勾选保存，点叉取消。输入框保留在自己的头像旁边。</p>
           <div class="pair phone">
             <figure>
               <figcaption>改动前</figcaption>
-              <a href="v1-edit-before.png"
+              <a href="v1-edit-previous.png"
                 ><img
                   width="390"
                   height="844"
-                  src="v1-edit-before.png"
+                  src="v1-edit-previous.png"
                   alt="在自己的成员行改名 · 改动前"
               /></a>
             </figure>
@@ -313,15 +317,15 @@
         </article>
         <article id="kick">
           <h3>从对方的成员行移除</h3>
-          <p>移除和移交共用成员菜单。确认时能看到对方的头像和昵称。</p>
+          <p>点减员图标后，手机在底部确认对象和影响，桌面居中确认。</p>
           <div class="pair phone">
             <figure>
               <figcaption>改动前</figcaption>
-              <a href="v1-kick-before.png"
+              <a href="v1-kick-previous.png"
                 ><img
                   width="390"
                   height="844"
-                  src="v1-kick-before.png"
+                  src="v1-kick-previous.png"
                   alt="从对方的成员行移除 · 改动前"
               /></a>
             </figure>

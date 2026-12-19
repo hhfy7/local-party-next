@@ -14,7 +14,7 @@ function ClearChatDialog({
   const active = useAppStore(s => s.messages.some(isActiveShare))
   return (
     <Dialog
-      nearby
+      sheet
       title="清空聊天记录？"
       description={
         <>

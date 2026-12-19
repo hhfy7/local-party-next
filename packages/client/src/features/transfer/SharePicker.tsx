@@ -32,7 +32,7 @@ export function SharePicker({
     .filter(u => selected.includes(u.id) && !matched(u) && !busy(u))
     .map(u => u.id)
   return (
-    <Dialog nearby title="分享影片" onCancel={onCancel}>
+    <Dialog sheet title="分享影片" onCancel={onCancel}>
       <p className="font-semibold break-all">{file.fileName}</p>
       <p className="text-muted mt-1 text-xs">
         {formatFileSize(file.fileSize)} · 文件校验完成
