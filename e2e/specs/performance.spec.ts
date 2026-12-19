@@ -39,9 +39,14 @@ test('百条聊天记录下输入不重新计算历史消息，移动桌面共�
   await chat.pressSequentially('abcdefghij')
   expect(await count()).toBe(before)
   const log = page.getByRole('log')
-  await log.evaluate(el => {
-    el.scrollTop = 150
-  })
+  // Chat decides whether to follow new messages in the original layout's scroll handler.
+  await log.evaluate(
+    el =>
+      new Promise<void>(resolve => {
+        el.addEventListener('scroll', () => resolve(), { once: true })
+        el.scrollTop = 150
+      }),
+  )
   await expect.poll(() => log.evaluate(el => el.scrollTop)).toBe(150)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: '成员 · 1' }).click()
