@@ -191,7 +191,7 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 
 ## 服务端日志
 
-首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。用[按房号和昵称检索的 jq 示例](proposals/0007-admin-diagnostics.md#服务器日志怎么读)找到分享编号，再用下方命令追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
+首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。可[按房号和昵称检索](#按房号和昵称检索)，再用分享编号追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
 
 - `room.renamed` 保留新旧昵称。`media.issue` 与 `media.recovered` 标记播放异常变化。
 - `transfer.queued`、`transfer.started`、`transfer.retry`、`transfer.first_write` 依次标记排队、分配槽位、重试与首次写入。`transfer.stalled` 和 `transfer.resumed` 对应写入停滞和恢复，`transfer.feedback_missing` 和 `transfer.feedback_received` 只说明是否收到反馈。
@@ -224,10 +224,27 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"tran
 - 请求的 `phase`、`result` 和 `durationMs` 对应历史中的阶段、结果和耗时。`upstream=false` 表示尚未发出平台请求。设备恢复首帧记录 `media.frame_recovered`，恢复同步播放记录 `media.resumed`，首次共同开播记录 `media.together`。
 - 分享失败用 `side`、`step` 和 `failure` 对照历史任务。比如 `receiver`、`preparing`、`quota` 表示接收端准备存储时空间不足。`phase` 表示服务端分配状态，`step` 表示具体传输步骤。两者可以不同。
 - `transfer.rejoined` 表示原页面在保护期内重新入房，服务端已恢复双方信令。它无法证明文件通道已恢复。查看 `transfer.ended` 或 `transfer.failed` 的 `iceRestarts`，0 表示没有转发重启请求对应的 offer，1 或 2 表示已尝试的重启轮次。候选计数跨轮累计。`transfer.failed` 的 `senderMappedRound` 和 `receiverMappedRound` 分别表示最后一次转发该端独立 srflx 候选时的轮次，0 为首轮。缺少字段表示未在独立候选消息中看到映射地址。只记录轮次，不保存地址。
-- 可从失败卡的「复制详情」取得 `transfer` 对应的分享日志编号。已分配槽位的 `transfer.failed` 另有 `offerForwarded`、`answerForwarded` 和 `senderCandidates`、`receiverCandidates`。后两项只数独立转发的非空候选消息，不统计描述里自带的候选。转发不保证对端收到或成功应用。浏览器提供的 `checkpoint` 只描述报告端当时在等什么，按[排查表](TESTING.md#单机检查与跨网排查)与卡片对照。常规日志级别即可检索，不记录地址、候选原文、文件字节数或卡片文本。
+- 可从失败卡的「复制详情」取得 `transfer` 对应的分享日志编号。已分配槽位的 `transfer.failed` 另有 `offerForwarded`、`answerForwarded` 和 `senderCandidates`、`receiverCandidates`。后两项只数独立转发的非空候选消息，不统计描述里自带的候选。转发不保证对端收到或成功应用。浏览器提供的 `checkpoint` 只描述报告端当时在等什么，按[排查表](testing/transfer.md)与卡片对照。常规日志级别即可检索，不记录地址、候选原文、文件字节数或卡片文本。
 - `admin.room_closed` 对每次关房只记录一次，含固定原因、影响人数、任务数和结果是否已落库的 `recorded`。若为假，稍后在管理页复核操作结果。写入意图后影响对象改变会记录 `admin.close_changed`。
 
 管理配置错误会记录 `admin.disabled`，错误码区分哈希和受信代理，日志不含配置值。管理员关房中止分享时，`transfer.ended` 的 `trigger` 为 `admin_close`。
+
+### 按房号和昵称检索
+
+在仓库根目录运行，需安装 jq。示例使用虚构数据。先按房号和昵称找当时的一笔，再用分享编号跨改名查全过程。只按房号和时间可能遇到复用。
+
+```sh
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
+  jq -Rr --arg room '53821' --arg name '小林' '
+    fromjson? | select(.roomCode == $room and
+      ([.memberName,.senderName,.receiverName,.previousName] | index($name))) |
+    [.time,.roomName,.room,.transfer,.event,.message] | @tsv'
+
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
+  jq -Rr --arg id '302cd176a8fe' '
+    fromjson? | select(.transfer == $id) |
+    [.time,.senderName,.receiverName,.event,.step,.checkpoint,.message] | @tsv'
+```
 
 ### 判断场次存储是否可用
 
@@ -280,4 +297,4 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 1. 在 [Google Cloud 控制台](https://console.cloud.google.com/apis/library/youtube.googleapis.com)启用 YouTube Data API v3，创建仅允许调用该 API 的服务端密钥。固定出口可再限制来源 IP。发送推荐也会查询视频信息并消耗配额。同一场次短期复用推荐摘要，房主确认选片会独立校验。
 2. 本地开发在 `.env` 设置 `YOUTUBE_API_KEY` 后启动 `pnpm dev`。当前 ECS 从部署用户的环境读取同名变量，Compose 在创建后端容器时注入。密钥只在后端运行时使用，不要设置为 `VITE_*`、提交到 Git 或写入镜像。未配置时不发起 YouTube 请求。未配置、密钥无效或配额耗尽时，房主粘贴 YouTube 链接会看到「暂不支持 YouTube 播放」，哔哩哔哩和本地影片仍可用。
 3. 服务端需能访问 `https://youtube.googleapis.com`。每台观影设备都要能加载 YouTube 脚本、嵌入页面和媒体。自定义 CSP 时检查 `script-src`、`frame-src` 对 `https://www.youtube.com` 的许可及脚本依赖，封面预览需要 `img-src` 允许 `https://i.ytimg.com`。浏览器需能向嵌入页面提供站点来源，建议保留 `strict-origin-when-cross-origin`。禁止发送 Referer 可能导致播放器错误 153。
-4. 上线前核对 [YouTube 开发者政策](https://developers.google.com/youtube/terms/developer-policies)、站点隐私披露及当地同意要求。用[真实平台验收步骤](TESTING.md#youtube-点播)在目标域名和两端实际网络验证。
+4. 上线前核对 [YouTube 开发者政策](https://developers.google.com/youtube/terms/developer-policies)、站点隐私披露及当地同意要求。用[真实平台验收步骤](testing/online.md#youtube-点播)在目标域名和两端实际网络验证。

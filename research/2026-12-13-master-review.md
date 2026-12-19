@@ -53,7 +53,7 @@
 
 - **小屏与传片。** 字幕、分享、待播同时可见时，320 × 568 视口只留约 40 px 显示片名。播放器后续调整时可补查看完整文件名的入口。超过 [8 GiB 直传上限](../packages/shared/src/types.ts)的提示目前在[提交邀请](../packages/client/src/features/transfer/useP2PManager.ts)时出现，可在选片时提前告知。
 - **身份与部署。** [成员快照](../packages/server/src/state/publicUser.ts)包含浏览器复用的标识。[反代地址](../packages/server/src/socket/handlers/authHandler.ts)可能影响移除成员后同网限制的范围。前者属于隐私设计，后者需要生产网络条件才能判断影响。均未发现线上事故证据。
-- **暂停与移交。** 换房主会清除原临时暂停点，符合[跟随规则](../docs/CURRENT_ARCHITECTURE.md#房间身份与媒体)。如需避免接任后突然出声，再单独讨论。
+- **暂停与移交。** 换房主会清除原临时暂停点，符合[跟随规则](../docs/architecture/playback.md#同步和临时暂停)。如需避免接任后突然出声，再单独讨论。
 
 ## 验证范围
 

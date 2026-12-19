@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkEvents, hasAnchor } from './contracts.mjs'
+import {
+  checkEvents,
+  hasAnchor,
+  checkProposals,
+  unreachableDocs,
+} from './contracts.mjs'
 
 const shared = `
   interface ServerToClientEvents { kicked: (reason:string)=>void }
@@ -105,4 +110,34 @@ test('已有完整声明和静态调用时，额外的动态事件也不能绕�
       call,
     )
   }
+})
+
+test('提案编号唯一，看板开发和验收分开，链接指向对应提案', () => {
+  const file = '0005-transfer-resume.md'
+  const row =
+    '| 0005 | [断点续传](0005-transfer-resume.md) | 开发中 | 原网络待复测 |'
+  const check = (text, files = [file]) => checkProposals(files, text)
+  assert.deepEqual(check(row), [])
+  for (const invalid of [
+    '',
+    row + '\n' + row,
+    row.replace('0005 |', '0006 |'),
+    row.replace('开发中', ''),
+    row.replace('原网络待复测', ''),
+    row.replace('transfer-resume', 'other'),
+  ]) {
+    assert.ok(check(invalid).length, invalid)
+  }
+  assert.ok(check(row, [file, '0005-other.md']).some(e => e.includes('重复')))
+})
+
+test('从任务入口能经索引找到正文，孤立页面互链仍算缺少入口', () => {
+  const links = new Map([
+    ['docs/README.md', ['research/README.md']],
+    ['research/README.md', ['research/player.md']],
+    ['research/player.md', ['docs/README.md', 'fixture.json']],
+    ['docs/a.md', ['docs/b.md']],
+    ['docs/b.md', ['docs/a.md']],
+  ])
+  assert.deepEqual(unreachableDocs(links), ['docs/a.md', 'docs/b.md'])
 })

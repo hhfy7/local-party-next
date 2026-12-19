@@ -86,6 +86,6 @@
 - 用新服务端代码另测三条公开 `bili2233.cn` 分享。一次 HEAD 后均可取得第 1 P 摘要，分别为 [BV1Z71CzUEeh](https://github.com/UnrealXu/PinchDrop_PSP/issues/1) 765 秒、[BV1ZjkszdEmB](https://github.com/ShoshinFauteux/GBAdhoc/issues/43) 271 秒、[BV16XChzJEDN](https://github.com/Soulter/astrbot_plugin_bilibili/issues/120) 356 秒。
 - 旧版默认关闭封面时，用第一个公开样本从生产构建的聊天入口再测一次。390 × 844 成员发送评论和短链，768 × 1024 夜场房主收到同一条 12:45 推荐。允许封面前，两个浏览器没有外部 HTTPS 请求。房主开启后，只有房主请求一张封面，不带 Referer。加入待播并在私有卡粘贴同一短链，命中「已在待播」，聊天草稿保留，成员侧仍只有原来一条推荐。
 - 另用新服务端短链逻辑对三条公开 `b23.tv` 样本执行 HEAD。[样本一](https://github.com/twobirdsfly/astrbot_plugin_media_parser/issues/119)落到 `BV1MykSzyEbn`，[样本二](https://github.com/sxsbsxs/vdl/issues/4)落到 `BV1M4x16kEmk`，[样本三](https://github.com/Wow-CaiCai/Coda/issues/23)落到 `BV1B414zBEc4`，均为 P1。此项只验证展开。
-- 测试环境没有 YouTube API 密钥。短链提取、平台校验、播放器与双端同步用[受控样本](../TESTING.md#youtube-点播)验证。真实 YouTube 首帧与跟随、移动真机软键盘、读屏和字号仍待实机验收。
+- 测试环境没有 YouTube API 密钥。短链提取、平台校验、播放器与双端同步用[受控样本](../testing/online.md#youtube-点播)验证。真实 YouTube 首帧与跟随、移动真机软键盘、读屏和字号仍待实机验收。
 
 现行说明见[使用说明](../USAGE.md#聊天与待播)、[设计](../../DESIGN.md)、[协议](../COMMUNICATION_PROTOCOL.md)、[架构](../CURRENT_ARCHITECTURE.md)、[测试说明](../TESTING.md)和[讨论历史](../history/README.md)。

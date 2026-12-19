@@ -108,3 +108,44 @@ export function hasAnchor(markdown, anchor) {
   }
   return false
 }
+
+export function checkProposals(files, board) {
+  const errors = []
+  const pending = new Map()
+  for (const file of files) {
+    const number = /^(\d{4})-[a-z0-9-]+\.md$/.exec(file)?.[1]
+    if (!number)
+      errors.push(
+        `提案 ${file} 请用四位编号和英文短名，如 0005-transfer-resume.md`,
+      )
+    else if (pending.has(number))
+      errors.push(`提案编号重复：${pending.get(number)}、${file}`)
+    else pending.set(number, file)
+  }
+
+  for (const line of board.split('\n')) {
+    if (!/^\|\s*\d/.test(line)) continue
+    const [, number, title, progress, evidence] = line
+      .split('|')
+      .map(cell => cell.trim())
+    const file = pending.get(number)
+    if (!file || !title?.includes(`](${file})`)) {
+      errors.push(`提案看板 ${number} 重复或链接与文件编号不符`)
+      continue
+    }
+    pending.delete(number)
+    if (!progress || !evidence)
+      errors.push(`提案看板 ${number} 请分列填写开发进度和验收情况`)
+  }
+  for (const file of pending.values())
+    errors.push(`请在 docs/proposals/README.md 登记 ${file}`)
+  return errors
+}
+
+export function unreachableDocs(links) {
+  const reached = new Set(['docs/README.md'])
+  for (const page of reached) {
+    for (const target of links.get(page) ?? []) reached.add(target)
+  }
+  return [...links.keys()].filter(page => !reached.has(page))
+}

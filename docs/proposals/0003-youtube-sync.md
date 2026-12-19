@@ -22,7 +22,7 @@
 - **YouTube 只支持单条公开点播。** 接受 `watch`、`youtu.be`、`shorts`、`embed` 链接。查验时长、公开性、可嵌入性、直播状态、年龄限制和儿童向标记。仅获取标题或封面不足以完成这些检查。密钥只留在服务端，项目不收集用户的 YouTube Cookie。
 - **识别失败时保留原片。** 未配置密钥时不向 Google 发请求。缺少密钥、密钥无效或配额耗尽时，房主的选片卡会显示「暂不支持 YouTube 播放，请换用哔哩哔哩或本地视频」。确认前不加载官方播放器，不清除字幕或中止正在进行的分享。
 
-现行细节见[播放器与会话身份](../CURRENT_ARCHITECTURE.md#播放器和会话身份)、[在线点播协议](../COMMUNICATION_PROTOCOL.md#在线点播)和[放映室设计](../../DESIGN.md)。
+现行细节见[播放器与会话身份](../architecture/playback.md)、[在线点播协议](../COMMUNICATION_PROTOCOL.md#在线点播)和[放映室设计](../../DESIGN.md)。
 
 ## 验收与未决事项
 
@@ -31,7 +31,7 @@
 | 未配密钥，先粘贴 YouTube，再选哔哩哔哩  | [生产冒烟](../../e2e/smoke/production.mjs)和[服务端回归](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)通过。无密钥时未请求 YouTube。另用真实哔哩哔哩样本验证了双端 1080p、暂停、未缓冲位置跳转和恢复。 |
 | 哔哩哔哩播放中尝试不可用的 YouTube 链接 | [双端回归](../../e2e/specs/online-video.spec.ts)通过。房主收到提示，成员继续播放，仍可换分 P。无效密钥另测了 Google 实际返回的 HTTP 400，配额耗尽使用受控响应。                                                          |
 | YouTube 前后跳转、追赶、换片和移交      | [控制器单测](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)和双端浏览器测试通过。使用模拟平台接口和真实 MP4 解码。尚无真实平台同步精度结论。                                                 |
-| 目标环境的真实 YouTube 播放             | 待验收。测试环境缺少有效密钥，代理拒绝加载官方脚本。按[双端验收步骤](../TESTING.md#youtube-点播)复测移动端授权、暂停跳转、广告、缓冲和地区限制。                                                                         |
+| 目标环境的真实 YouTube 播放             | 待验收。测试环境缺少有效密钥，代理拒绝加载官方脚本。按[双端验收步骤](../testing/online.md#youtube-点播)复测移动端授权、暂停跳转、广告、缓冲和地区限制。                                                                         |
 
 合并提交的 [GitHub 验证与发布记录](https://github.com/hhfy7/local-party-next/actions/runs/48929408982)显示，代码与容器验证通过。该次发布中服务器拉取代码和镜像超时，未完成上线。
 
