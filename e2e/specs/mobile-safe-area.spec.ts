@@ -35,6 +35,8 @@ test('连续发送消息后最新消息和输入框仍可见', async ({ page }, 
   for (let i = 1; i <= 15; i++) {
     await input.fill(`消息 ${i}`)
     await input.press('Enter')
+    // 消息可能先显示，输入框收到发送确认后才会清空。
+    await expect(input).toHaveValue('')
     await expect(
       page.getByText(`消息 ${i}`, { exact: true }).filter({ visible: true }),
     ).toBeInViewport()
@@ -72,6 +74,7 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
   for (let i = 1; i <= 12; i++) {
     await draft.fill('看电影 ' + i)
     await draft.press('Enter')
+    await expect(draft).toHaveValue('')
     await expect(log.getByText('看电影 ' + i, { exact: true })).toBeInViewport({
       ratio: 1,
     })
@@ -209,6 +212,7 @@ test('手机成员待授权时，极短屏仍能点到播放、静音、全屏�
   for (let i = 1; i <= 10; i++) {
     await draft.fill('讨论 ' + i)
     await draft.press('Enter')
+    await expect(draft).toHaveValue('')
   }
   await expect(log.getByText('讨论 10', { exact: true })).toBeInViewport()
   await draft.fill('保留草稿')
