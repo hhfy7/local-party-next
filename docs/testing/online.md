@@ -82,6 +82,8 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 `pnpm test --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。[控制器单测](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../../e2e/smoke/production.mjs)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
 
+2026-12-20 云环境复测，代理拒绝连接官方 `iframe_api`（HTTP 403），Chromium 报 `ERR_TUNNEL_CONNECTION_FAILED`。长缓冲后的跳转判定已用[模拟时钟](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)复测。真实平台需对照进入缓冲和恢复时的播放位置，确认拖动时能读到跳转目标，普通缓冲时临时暂停的成员画面保持不变。
+
 真实平台验收需[配置服务端密钥](../DEPLOYMENT_GUIDE.md#youtube-点播)，用 `pnpm dev` 或目标 HTTPS 部署打开两个独立浏览器会话。此项会调用平台并消耗配额，未纳入 `pnpm verify`。
 
 1. 房主先选本地影片，尝试识别已删除、禁止嵌入或直播链接，确认失败保留原片。再粘贴一条有权共同观看、至少两分钟的公开 YouTube 点播链接，核对封面、标题与时长，确认换片。
