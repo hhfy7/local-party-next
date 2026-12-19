@@ -14,7 +14,7 @@
 
 **已确认**　实时看板、房间记录和服务器应用日志都显示房间号、房间名与成员昵称。日志可按房号、昵称直接检索。新场次不再让管理员靠 A、B 猜人。昵称是用户填写的显示名，无法证明现实身份。
 
-**建议的边界**　个人播放位置只在管理实时页显示近似值，历史和日志保留状态变化及耗时。视频继续浏览器直传。沿用站点管理员登录、房主权限和现有重试策略。以下保留设计与验收依据，现行约定见[场次记录与故障处理](../CURRENT_ARCHITECTURE.md#场次记录与故障处理)。
+**建议的边界**　个人播放位置只在管理实时页显示近似值，历史和日志保留状态变化及耗时。视频继续浏览器直传。沿用站点管理员登录、房主权限和现有重试策略。以下保留设计与验收依据，现行约定见[场次记录与故障处理](../architecture/admin.md)。
 
 ## 两个入口，一个后台
 
@@ -70,7 +70,7 @@
 | 日志 | 有房间上下文就填房号、房名和房间日志编号。成员事件填当时昵称和场内序号，传输事件填两端昵称、序号与分享日志编号。改名、移除、离房和断线前先保留必要上下文 |
 | 内部关联 | 保留 `sessionId`、场内成员顺序、`taskId` 和两种日志编号。昵称可重复可改，房号可复用。不同场次不建立跨房用户档案 |
 
-[SQLite 当前结构为 3](../../packages/server/src/storage/migrations.ts)。建议在现有启动事务内做增量迁移，给 sessions、events、tasks 增加可空的名字、房号和任务摘要字段。保留表示场内顺序的旧列作关联，避免改名影响人数统计。建房记录早于入房确认，使用已校验的创建信息，确认结果单列。新成员入房和[改名成功](../../packages/server/src/socket/handlers/authHandler.ts)都要留事件，否则只进房不播放的人会搜不到。旧场次留空并显示「当时未记录昵称」，必要时保留旧代号。旧日志不能回填。
+提案基准的 SQLite 结构为 3，已交付的[迁移](../../packages/server/src/storage/migrations.ts)升级到 4。原方案建议在现有启动事务内做增量迁移，给 sessions、events、tasks 增加可空的名字、房号和任务摘要字段。保留表示场内顺序的旧列作关联，避免改名影响人数统计。建房记录早于入房确认，使用已校验的创建信息，确认结果单列。新成员入房和[改名成功](../../packages/server/src/socket/handlers/authHandler.ts)都要留事件，否则只进房不播放的人会搜不到。旧场次留空并显示「当时未记录昵称」，必要时保留旧代号。旧日志不能回填。
 
 [历史查询](../../packages/server/src/storage/history.ts)建议房号精确匹配，房间名、昵称按字面子串匹配。用绑定参数和 EXISTS，避免多条事件重复计数，分页前筛选。检索内容不进入邀请或分享链接。同步核对后台查询参数是否被反向代理访问日志额外保留。升级前备份、验证旧数据不丢，保持补写顺序、关房事务和过期清理。场次明细沿用 7 天，独立保留 30 天的关房操作不复制姓名。
 
@@ -91,20 +91,7 @@
 | error | 服务自身故障，例如启动失败、存储线程退出、停服未保存。保留已有错误码和积压数量 |
 | debug | 需要时核对阶段切换、候选统计摘要。任何级别都不逐片打印，不逐条打印心跳、ICE 采样或原始消息 |
 
-**检索示例**　在仓库根目录使用，依赖 jq。先按房号和昵称找当时的一笔，再用分享编号跨改名查全过程。只按房号和时间可能遇到复用。
-
-```sh
-docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
-  jq -Rr --arg room '53821' --arg name '小林' '
-    fromjson? | select(.roomCode == $room and
-      ([.memberName,.senderName,.receiverName,.previousName] | index($name))) |
-    [.time,.roomName,.room,.transfer,.event,.message] | @tsv'
-
-docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
-  jq -Rr --arg id '302cd176a8fe' '
-    fromjson? | select(.transfer == $id) |
-    [.time,.senderName,.receiverName,.event,.step,.checkpoint,.message] | @tsv'
-```
+[按房号和昵称检索](../DEPLOYMENT_GUIDE.md#按房号和昵称检索)给出上述日志对应的 jq 命令。
 
 **随功能一起改的告知。** 入房前和房内的[数据与隐私说明](../../packages/client/src/features/room/DiagnosticNotice.tsx)必须同步说明昵称、房间名和房号会进入记录及日志，谁可以查看、保存多久。管理后台与主机日志分别限制访问。[Compose](../../docker-compose.yml)默认单文件 10m、最多 3 份，按容量轮转，不能承诺日志 7 天清除。另查备份、日志采集器和代理的访问范围。复制给他人排障默认去掉昵称和房号。
 
@@ -120,7 +107,7 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
 | 4 | 补通道、首片、写入等里程碑和停滞日志 | 两人并发接收时一人成功、一人卡住，排队、断线恢复、收齐未确认和迟到终态互不干扰。检查消息量和日志量不随分片数增长 |
 | 5 | 跟随者近似进度、偏差与恢复 | 本地文件、哔哩哔哩、YouTube 分别验证，跳转、等待房主、临时暂停和过期不显示旧偏差。个人位置只在实时管理可见 |
 
-先补[服务器管理](../../packages/server/src/__tests__/unit/admin.test.ts)、[日志](../../packages/server/src/__tests__/unit/logger.test.ts)、[历史](../../packages/server/src/__tests__/unit/history.test.ts)、[P2P](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)和[后台端到端](../../e2e/specs/admin.spec.ts)回归。每步改业务代码后运行 `pnpm verify`，同步[通信协议](../COMMUNICATION_PROTOCOL.md)、[架构](../CURRENT_ARCHITECTURE.md)、[部署与日志](../DEPLOYMENT_GUIDE.md)、[界面规范](../../DESIGN.md)和[讨论历史](../history/README.md)。原 Wi-Fi 与手机热点组合仍按[提案 0006](0006-watching-together.md)实测。这里不调整传输超时、重试次数或直连方式。
+先补[服务器管理](../../packages/server/src/__tests__/unit/admin.test.ts)、[日志](../../packages/server/src/__tests__/unit/logger.test.ts)、[历史](../../packages/server/src/__tests__/unit/history.test.ts)、[P2P](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)和[后台端到端](../../e2e/specs/admin.spec.ts)回归。验证与维护见[项目指南](../../AGENTS.md)。[管理接口](../COMMUNICATION_PROTOCOL.md#管理-http) · [后台架构](../architecture/admin.md) · [部署与日志](../DEPLOYMENT_GUIDE.md#服务端日志) · [界面规范](../../DESIGN.md) · [讨论历史](../history/admin.md)。原 Wi-Fi 与手机热点组合仍按[提案 0006](0006-watching-together.md)实测。这里不调整传输超时、重试次数或直连方式。
 
 ## 用哪些术语表达需求
 

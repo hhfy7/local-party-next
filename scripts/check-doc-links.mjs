@@ -1,10 +1,21 @@
 import { access, glob, readFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
-import { checkEvents, hasAnchor } from './contracts.mjs'
+import { dirname, relative, resolve } from 'node:path'
+import {
+  checkEvents,
+  hasAnchor,
+  checkProposals,
+  unreachableDocs,
+} from './contracts.mjs'
 
 const problems = []
+const links = new Map()
+const proposals = []
 for await (const file of glob(['*.md', 'docs/**/*.md', 'research/**/*.md'])) {
   const markdown = await readFile(file, 'utf8')
+  const outgoing = []
+  links.set(file, outgoing)
+  if (file.startsWith('docs/proposals/') && file !== 'docs/proposals/README.md')
+    proposals.push(file.slice('docs/proposals/'.length))
   for (const [, link] of markdown.matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^[a-z]+:/i.test(link)) continue
     try {
@@ -13,6 +24,7 @@ for await (const file of glob(['*.md', 'docs/**/*.md', 'research/**/*.md'])) {
         ? resolve(dirname(file), decodeURIComponent(path))
         : file
       await access(target)
+      if (target.endsWith('.md')) outgoing.push(relative(process.cwd(), target))
       if (
         fragment &&
         target.endsWith('.md') &&
@@ -24,6 +36,17 @@ for await (const file of glob(['*.md', 'docs/**/*.md', 'research/**/*.md'])) {
     }
   }
 }
+
+problems.push(
+  ...checkProposals(
+    proposals,
+    await readFile('docs/proposals/README.md', 'utf8'),
+  ),
+)
+for (const file of unreachableDocs(links))
+  problems.push(
+    `${file} 从 docs/README.md 无法到达，请在相关主题或目录补上链接`,
+  )
 
 async function sources(project) {
   const files = []

@@ -52,7 +52,7 @@ pnpm dev
 
 ### 观影体验原型
 
-想先看设计，在本地用浏览器打开 [交互草图](docs/assets/watching-together.html)，无需启动服务。可以切换直传分享、同步观看、手机和桌面场景。草图使用模拟数据。开发任务见 [0006 并行安排](docs/proposals/0006-watching-together.md#领任务)和[分任务启动提示词](docs/proposals/0006-watching-together.md#启动提示词)。
+想先看设计，在本地用浏览器打开 [交互草图](docs/assets/watching-together.html)，无需启动服务。可以切换直传分享、同步观看、手机和桌面场景。草图使用模拟数据。开发进展见 [0006 任务与验收](docs/proposals/0006-watching-together.md#领任务)。
 
 ### 测试
 
@@ -60,6 +60,7 @@ pnpm dev
 
 ## 项目文档
 
+开发时可以[按任务找规则、实现和测试](docs/README.md)。
 - **部署与维护** [管理后台](docs/DEPLOYMENT_GUIDE.md#管理入口与口令) · [场次记录与备份](docs/DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复) · [服务端日志](docs/DEPLOYMENT_GUIDE.md#服务端日志)
 - **工程与设计** [架构](docs/CURRENT_ARCHITECTURE.md) · [通信协议](docs/COMMUNICATION_PROTOCOL.md) · [界面设计](DESIGN.md) · [性能规范](docs/PERFORMANCE.md)
-- **项目演进** [需求提案](docs/proposals/README.md) · [调研](research/README.md) · [设计原型](docs/QUALITY_UPGRADE_PLAN.md) · [决策与历史](docs/history/README.md)
+- **项目演进** [需求看板](docs/proposals/README.md) · [项目决定](docs/decisions/README.md) · [调研](research/README.md) · [设计原型](docs/QUALITY_UPGRADE_PLAN.md) · [讨论历史](docs/history/README.md)
