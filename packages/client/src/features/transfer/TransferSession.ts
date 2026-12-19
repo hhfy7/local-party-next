@@ -20,9 +20,11 @@ import type {
 import { createRandomId } from '@/utils/randomId'
 import { FileSender } from '@/features/transfer/FileSender'
 import { SAMPLE_PERIOD, TransferSamples } from './transferSamples'
+import { transferOutcome } from './transferOutcome'
 import { DirectConnection } from './DirectConnection'
 import { inspectTransfer, summarizeChecks } from './transferDiagnostics'
 import {
+  canChooseDestination,
   FileReceiver,
   ReceiveError,
   type ReceivedVideo,
@@ -57,6 +59,7 @@ export interface TransferView {
   bytes: number
   bytesPerSecond?: number | undefined
   localDetails?: string | undefined
+  fileError?: string
   wakeLock?: string
   reason?: string | undefined
   details?: string | undefined
@@ -285,6 +288,22 @@ export class TransferSession {
       this.receiver = receiver
       this.socket.emit('accept_transfer', this.view.id)
     } catch (error) {
+      if (this.stopped) return
+      if (
+        error instanceof ReceiveError &&
+        (chooseDestination || canChooseDestination(this.view.file.size))
+      ) {
+        // No acceptance was sent. The original invitation and its deadline still apply.
+        this.update({
+          phase: 'invited',
+          reason: chooseDestination
+            ? error.message + '也可以点“接受”使用浏览器存储。'
+            : error.category === 'quota'
+              ? '浏览器临时存储空间不足，请释放空间后重试，或点“选择保存位置并接收”。'
+              : '无法使用浏览器临时存储，可点“选择保存位置并接收”。',
+        })
+        return
+      }
       this.fail(
         error instanceof Error ? error.message : '无法准备接收文件',
         error instanceof ReceiveError ? error.category : 'storage',
@@ -694,7 +713,7 @@ export class TransferSession {
       // A verified temporary file has no other owner until the player takes it.
       const deadline = performance.now() + STAGING_TIMEOUT
       this.timer = setTimeout(() => {
-        if (!verified || this.receiver?.savedToDevice) return timeout()
+        if (!verified || this.receivedFile?.savedToDevice) return timeout()
         this.update({ phase: 'awaiting' })
         this.timer = setTimeout(
           timeout,
@@ -743,29 +762,15 @@ export class TransferSession {
     const received = this.receivedFile
     this.receivedFile = undefined
     const delivered =
-      received && result.status === 'completed' && this.onReceived(received)
-    if (this.receiver?.savedToDevice && !delivered) {
-      this.update({
-        phase: 'saved',
-        reason:
-          result.status === 'completed'
-            ? '本机已保存，未替换当前影片。可自行打开已保存的文件。'
-            : '本机已保存，房间未确认接收。可自行打开已保存的文件。',
-      })
-    } else if (received && !delivered) {
-      this.update({
-        phase: 'discarded',
-        reason: '未交付播放器，暂存已释放。可请房主重新分享。',
-      })
-    } else {
-      this.update({
-        phase: result.status,
-        bytes:
-          result.status === 'completed' ? this.view.file.size : this.view.bytes,
-        reason: result.status === 'failed' ? result.reason : undefined,
-        details: result.status === 'failed' ? result.details : undefined,
-      })
-    }
+      !!received && result.status === 'completed' && this.onReceived(received)
+    this.update(
+      transferOutcome(
+        this.view,
+        result,
+        this.receiver?.deviceResult,
+        delivered ? 'delivered' : received ? 'declined' : 'none',
+      ),
+    )
     this.onEnd()
     if (!delivered) {
       const cleanup = received ? received.release() : this.receiver?.dispose()

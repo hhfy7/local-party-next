@@ -1,5 +1,5 @@
 import { report } from '@/features/room/diagnostics'
-import { FileReceiver } from '../FileReceiver'
+import { FileReceiver, MEMORY_TRANSFER_LIMIT } from '../FileReceiver'
 vi.mock('@/features/room/diagnostics', () => ({ report: vi.fn() }))
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -1277,16 +1277,24 @@ describe('P1-07 目标文件提交与房间确认', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
-  it.each(['AbortError', 'NotAllowedError'])(
-    '保存位置选择器返回 %s 后保留邀请，可改用普通接收且不重复接受',
+  it.each(['AbortError', 'NotAllowedError', '无法创建文件'])(
+    '选择保存位置遇到 %s 后保留邀请，可改用普通接收且不重复接受',
     async name => {
       const { session, socket } = setup('receive')
-      vi.stubGlobal('showSaveFilePicker', () =>
-        Promise.reject(new DOMException('picker failed', name)),
-      )
+      vi.stubGlobal('showSaveFilePicker', async () => {
+        if (name === '无法创建文件')
+          return {
+            createWritable: async () => {
+              throw new DOMException('Denied', 'NotAllowedError')
+            },
+          }
+        throw new DOMException('picker failed', name)
+      })
       await session.accept(true)
       expect(session.view.phase).toBe('invited')
       if (name === 'AbortError') expect(session.view.reason).toBeUndefined()
+      else if (name === '无法创建文件')
+        expect(session.view.reason).toMatch(/保存位置.*权限/)
       else expect(session.view.reason).toContain(name)
       expect(socket.emit).not.toHaveBeenCalled()
       await Promise.all([session.accept(), session.accept()])
@@ -1298,6 +1306,35 @@ describe('P1-07 目标文件提交与房间确认', () => {
       session.settle({ status: 'cancelled' })
     },
   )
+  it('浏览器暂存试写时配额不足，支持指定文件的接收者可直接改选位置', async () => {
+    const { session, socket } = setup('receive')
+    session.view.file.size = MEMORY_TRANSFER_LIMIT + 1
+    vi.stubGlobal('navigator', {
+      locks: {},
+      storage: {
+        getDirectory: async () => {
+          throw new DOMException('Full', 'QuotaExceededError')
+        },
+      },
+    })
+    const abort = vi.fn(async () => {})
+    vi.stubGlobal('showSaveFilePicker', async () => ({
+      createWritable: async () => ({
+        write: vi.fn(),
+        truncate: vi.fn(),
+        abort,
+      }),
+    }))
+    await session.accept()
+    expect(session.view.phase).toBe('invited')
+    expect(session.view.reason).toContain('选择保存位置并接收')
+    expect(socket.emit).not.toHaveBeenCalled()
+    await session.accept(true)
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith('accept_transfer', 't1')
+    expect(session.view.reason).toBeUndefined()
+    session.settle({ status: 'cancelled' })
+    await vi.waitFor(() => expect(abort).toHaveBeenCalledOnce())
+  })
   it.each(['选择文件', '打开写入器'])(
     '%s期间换片，迟到的结果不能接受邀请或提交文件',
     async stage => {

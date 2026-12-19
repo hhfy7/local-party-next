@@ -786,7 +786,8 @@ for (const mib of sizes) {
             },
           })
         })
-      if (mib === 256)
+      // Without a file picker, a failed storage probe must end the offer on both sides.
+      if (mib === 129 || mib === 256)
         await guest.addInitScript(() => {
           Object.defineProperty(window, 'showSaveFilePicker', {
             value: undefined,
@@ -1193,7 +1194,7 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
   const host = new RoomHelper(await browser.newPage())
   const guest = new RoomHelper(await browser.newPage())
   let connectionCount = 0
-  let interrupted = false
+  let interruptedAt = 0
   try {
     await guest.page.addInitScript(() => {
       Object.defineProperty(window, 'showOpenFilePicker', {
@@ -1219,7 +1220,7 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
           data.includes('"end_transfer"') &&
           data.includes('"completed"')
         ) {
-          interrupted = true
+          interruptedAt = performance.now()
           void Promise.all([server.close(), client.close()])
         } else server.send(data)
       })
@@ -1228,12 +1229,22 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
     await guest.joinRoom(url, '成员')
     await host.injectVideoFile(path)
     await host.shareVideo()
-    await guest.page.getByRole('button', { name: '选择保存位置并接收' }).click()
+    const save = guest.page.getByRole('button', { name: '选择保存位置并接收' })
+    await expect(save).toBeEnabled()
+    const startedAt = performance.now()
+    await save.click()
+    await expect
+      .poll(() => interruptedAt, {
+        timeout: 120_000,
+        message:
+          '接收端尚未发出完成确认，未触发断线。请检查直连、收发和文件写入。',
+      })
+      .toBeGreaterThan(startedAt)
+    console.log(
+      `选择保存到拦截完成确认 ${Math.round(interruptedAt - startedAt)} ms`,
+    )
     const card = guest.page.getByRole('region', { name: '文件传输' })
-    await expect(card.getByRole('status')).toHaveText('本机已保存', {
-      timeout: 120_000,
-    })
-    expect(interrupted).toBe(true)
+    await expect(card.getByRole('status')).toHaveText('本机已保存')
     await expect
       .poll(() => connectionCount, { timeout: 10_000 })
       .toBeGreaterThan(1)
@@ -1262,6 +1273,9 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
     await expect(
       guest.page.getByText('2/2 可播放', { exact: true }),
     ).toBeVisible({ timeout: 30000 })
+    console.log(
+      `拦截确认到重新匹配 ${Math.round(performance.now() - interruptedAt)} ms`,
+    )
     await expect(reopen).toHaveCount(0)
   } finally {
     await Promise.all([host.page.close(), guest.page.close()])

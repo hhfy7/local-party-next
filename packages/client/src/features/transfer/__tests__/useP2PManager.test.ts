@@ -502,59 +502,78 @@ it('P1-03 迟到的其他接收者或旧版通知不能替换尚未挂载的有�
   hook.unmount()
 })
 
-it('写入器关闭期间断线，重入先结束服务端任务，迟到的本机保存仍单独结算', async () => {
-  let finishClose!: () => void
-  const closing = vi.fn(
-    () =>
-      new Promise<void>(resolve => {
-        finishClose = resolve
-      }),
-  )
-  vi.stubGlobal('showSaveFilePicker', async () => ({
-    createWritable: async () => ({
-      write: vi.fn(),
-      truncate: vi.fn(),
-      abort: vi.fn(),
-      close: closing,
-    }),
-    getFile: async () => new File(['12345'], 'saved.mp4'),
-  }))
-  const { peer, channel } = fakePeer()
-  const received = vi.fn()
-  const hook = mount(received)
-  const { actions, viewStore } = hook.result.current
-  event('receive_message', message)
-  event('receive_transfer_offer', 't1', file, 3)
-  await actions.acceptTransfer('t1', true)
-  event('transfer_queued', 't1')
-  event('transfer_accepted', 't1')
-  peer.ondatachannel?.({ channel })
-  channel.onmessage?.({ data: 'select' })
-  channel.onmessage?.({ data: Uint8Array.of(49, 50, 51, 52, 53).buffer })
-  await vi.waitFor(() => expect(closing).toHaveBeenCalledOnce())
-  act(() => {
-    for (const fn of listeners.get('disconnect') ?? []) fn()
-  })
-  socket.emit.mockClear()
-  event('transfer_rejoined', 't1', 'new-host')
-  try {
-    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
-      'end_transfer',
-      't1',
-      expect.objectContaining({
-        status: 'failed',
-        failure: 'disconnected',
-        step: 'confirming',
-      }),
+it.each(['完整', '回读失败', '回读短缺'])(
+  '写入器关闭期间断线，重入先结束服务端任务，迟到的本机结果单独结算（%s）',
+  async outcome => {
+    let finishClose!: () => void
+    const closing = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finishClose = resolve
+        }),
     )
-    event('transfer_ended', 't1', { status: 'failed', reason: '接收端已断开' })
-  } finally {
-    finishClose()
-  }
-  await vi.waitFor(() =>
-    expect(viewStore.getState().views[0]?.phase).toBe('saved'),
-  )
-  expect(received).not.toHaveBeenCalled()
-  expect(actions.hasActive()).toBe(false)
-  hook.unmount()
-})
+    vi.stubGlobal('showSaveFilePicker', async () => ({
+      createWritable: async () => ({
+        write: vi.fn(),
+        truncate: vi.fn(),
+        abort: vi.fn(),
+        close: closing,
+      }),
+      getFile: async () => {
+        if (outcome === '回读失败')
+          throw new DOMException('Denied', 'NotAllowedError')
+        return new File([outcome === '完整' ? '12345' : '1234'], 'saved.mp4')
+      },
+    }))
+    const { peer, channel } = fakePeer()
+    const received = vi.fn()
+    const hook = mount(received)
+    const { actions, viewStore } = hook.result.current
+    event('receive_message', message)
+    event('receive_transfer_offer', 't1', file, 3)
+    await actions.acceptTransfer('t1', true)
+    event('transfer_queued', 't1')
+    event('transfer_accepted', 't1')
+    peer.ondatachannel?.({ channel })
+    channel.onmessage?.({ data: 'select' })
+    channel.onmessage?.({ data: Uint8Array.of(49, 50, 51, 52, 53).buffer })
+    await vi.waitFor(() => expect(closing).toHaveBeenCalledOnce())
+    act(() => {
+      for (const fn of listeners.get('disconnect') ?? []) fn()
+    })
+    socket.emit.mockClear()
+    event('transfer_rejoined', 't1', 'new-host')
+    try {
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          failure: 'disconnected',
+          step: 'confirming',
+        }),
+      )
+      event('transfer_ended', 't1', {
+        status: 'failed',
+        reason: '接收端已断开',
+      })
+    } finally {
+      finishClose()
+    }
+    await vi.waitFor(() => expect(actions.hasActive()).toBe(false))
+    event('receive_message', {
+      ...message,
+      state: { status: 'failed', reason: '接收端已断开' },
+    })
+    const result = viewStore.getState().views[0]
+    if (outcome === '完整') expect(result?.phase).toBe('saved')
+    else {
+      expect(result?.phase).toBe('failed')
+      expect(result?.fileError).toContain(
+        outcome === '回读失败' ? '无法确认' : '写入不完整',
+      )
+    }
+    expect(received).not.toHaveBeenCalled()
+    hook.unmount()
+  },
+)

@@ -132,6 +132,26 @@ it('P1-07 重连收到房间失败卡，仍提示本机已保存且可自行打�
   expect(screen.getByRole('region')).not.toHaveTextContent('重新分享')
   expect(screen.queryByRole('button')).toBeNull()
 })
+it.each(['failed', 'cancelled'] as const)(
+  '房间结果 %s 仍能看到设备文件写入不完整',
+  status => {
+    const { update } = setup([
+      { ...view, phase: status, fileError: '设备文件写入不完整，请重新分享' },
+    ])
+    update(
+      status === 'failed' ? { status, reason: '房间连接已断开' } : { status },
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      status === 'failed' ? '传输失败' : '分享已取消',
+    )
+    if (status === 'failed')
+      expect(screen.getByText('房间连接已断开')).toBeVisible()
+    expect(screen.getByText(/写入不完整/)).toBeVisible()
+    expect(screen.queryByText('本机已保存')).toBeNull()
+    expect(screen.queryByRole('button', { name: '取消传输' })).toBeNull()
+  },
+)
+
 it('P2-04 分享卡可访问名包含接收者与时间', () => {
   setup([view])
   expect(

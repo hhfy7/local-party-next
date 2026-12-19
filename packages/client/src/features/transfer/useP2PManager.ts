@@ -6,7 +6,6 @@ import {
   roomFile,
   sameFile,
   MAX_SHARE_RECIPIENTS,
-  isActiveShare,
   activeShareFor,
   isMatched,
 } from '@local-party/shared'
@@ -20,6 +19,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { createRandomId } from '@/utils/randomId'
 import { pendingOffer, type TransferOffer } from './transferInbox'
 import { TransferSession, type TransferView } from './TransferSession'
+import { keepTransferView } from './transferOutcome'
 import { needsScreen, TransferWakeLock } from './transferWakeLock'
 
 export const useP2PManager = (
@@ -46,8 +46,9 @@ export const useP2PManager = (
   const setView = useCallback(
     (view: TransferView) => {
       const wakeLock = screen.update(view, viewStore.getState().views)
-      // Room history cannot tell whether this browser retained its verified file.
       const terminal = [
+        'saved',
+        'discarded',
         'completed',
         'cancelled',
         'rejected',
@@ -56,7 +57,7 @@ export const useP2PManager = (
       if (view.phase === 'discarded')
         toast.error('本机未保留影片，可请房主重新分享')
       if (view.phase === 'saved') toast(view.reason ?? '本机已保存')
-      if (terminal || view.phase === 'discarded' || view.phase === 'saved') {
+      if (terminal) {
         const card = useAppStore
           .getState()
           .messages.find(
@@ -64,7 +65,7 @@ export const useP2PManager = (
           )
         if (!card && view.direction === 'send' && view.reason)
           toast.error(view.reason)
-        if (!card || (terminal && !view.localDetails && !isActiveShare(card))) {
+        if (!keepTransferView(view, card)) {
           viewStore.setState(({ views }) => ({
             views: views.filter(item => item.id !== view.id),
           }))
@@ -250,14 +251,11 @@ export const useP2PManager = (
       const keep = views.filter(
         view =>
           sessions.has(view.id) ||
-          state.messages.some(
-            item =>
-              item.type === 'share' &&
-              item.transferId === view.id &&
-              (view.localDetails ||
-                view.phase === 'saved' ||
-                view.phase === 'discarded' ||
-                isActiveShare(item)),
+          keepTransferView(
+            view,
+            state.messages.find(
+              item => item.type === 'share' && item.transferId === view.id,
+            ),
           ),
       )
       if (keep.length !== views.length) viewStore.setState({ views: keep })

@@ -8,6 +8,10 @@ export const RECEIVE_WINDOW = 4 * 1024 ** 2
 const ACK_BYTES = 1 * 1024 ** 2
 const ACK_INTERVAL = 150
 
+export function canChooseDestination(size: number) {
+  return size > MEMORY_TRANSFER_LIMIT && !!window.showSaveFilePicker
+}
+
 export interface ReceivedVideo {
   savedToDevice?: boolean
   file: File
@@ -17,7 +21,7 @@ export interface ReceivedVideo {
 
 export interface Sink {
   append: (bytes: ArrayBuffer) => Promise<number>
-  finish: (onCommit: () => void) => Promise<File>
+  finish: () => Promise<File>
   dispose: () => Promise<void>
 }
 
@@ -124,12 +128,21 @@ async function writableSink(
       await writer.write(bytes)
       return bytes.byteLength
     },
-    async finish(onCommit) {
+    async finish() {
       // Native writable streams stage changes until close. The caller checks the digest first.
       await writer.close()
       closed = true
-      if (!cleanup) onCommit()
-      return new File([await handle.getFile()], info.name, { type: info.type })
+      try {
+        return new File([await handle.getFile()], info.name, {
+          type: info.type,
+        })
+      } catch (error) {
+        if (cleanup) throw error
+        throw new ReceiveError(
+          '接收设备上的文件可能已保存，但无法确认是否完整。请先检查所选位置的文件。',
+          'storage',
+        )
+      }
     },
     async dispose() {
       if (disposed) return
@@ -154,6 +167,15 @@ export class ReceiveError extends Error {
     super(message)
   }
 }
+
+function deviceError(error: unknown) {
+  const name = storageErrorName(error)
+  return new ReceiveError(
+    `无法写入所选保存位置（${name}），请检查权限和可用空间，或更换保存位置。`,
+    'storage',
+  )
+}
+
 function storageError(error: unknown) {
   const name = storageErrorName(error)
   if (name === 'SecurityError' || name === 'NotSupportedError')
@@ -198,12 +220,13 @@ export class FileReceiver {
   private acknowledged = 0
   firstChunk?: number
   committing = false
-  savedToDevice = false
+  deviceResult?: { status: 'saved' } | { status: 'failed'; reason: string }
 
   private constructor(
     private info: TransferFileInfo,
     private sink: Sink,
     private hash: IHasher,
+    private toDevice: boolean,
     private signal?: AbortSignal,
   ) {}
 
@@ -217,12 +240,12 @@ export class FileReceiver {
     signal?.throwIfAborted()
     const sink = destination
       ? await writableSink(info, destination).catch(error => {
-          throw storageError(error)
+          throw deviceError(error)
         })
       : info.size <= MEMORY_TRANSFER_LIMIT
         ? memorySink(info)
         : await temporarySink(info, id)
-    return new FileReceiver(info, sink, hash, signal)
+    return new FileReceiver(info, sink, hash, !!destination, signal)
   }
 
   get bytesReceived() {
@@ -306,6 +329,19 @@ export class FileReceiver {
     }
   }
 
+  private writeError(error: unknown) {
+    const failure =
+      error instanceof ReceiveError
+        ? error
+        : this.toDevice
+          ? deviceError(error)
+          : storageError(error)
+    // An in-flight close can settle after the room has already disconnected.
+    if (this.toDevice)
+      this.deviceResult = { status: 'failed', reason: failure.message }
+    return failure
+  }
+
   async append(
     chunk: ArrayBuffer,
     onVerifying?: () => void,
@@ -321,7 +357,7 @@ export class FileReceiver {
     try {
       this.received += await this.sink.append(chunk)
     } catch (error) {
-      throw storageError(error)
+      throw this.writeError(error)
     } finally {
       this.activity.set()
     }
@@ -337,25 +373,22 @@ export class FileReceiver {
     this.committing = true
     let file: File
     try {
-      file = await this.sink.finish(() => {
-        this.savedToDevice = true
-      })
+      file = await this.sink.finish()
+      if (file.size !== this.info.size)
+        throw new ReceiveError(
+          '文件写入不完整，请检查接收设备空间后重新分享',
+          'storage',
+        )
+      if (this.toDevice) this.deviceResult = { status: 'saved' }
     } catch (error) {
-      throw storageError(error)
+      throw this.writeError(error)
     } finally {
       this.committing = false
-    }
-    if (file.size !== this.info.size) {
-      this.savedToDevice = false
-      throw new ReceiveError(
-        '文件写入不完整，请检查接收设备空间后重新分享',
-        'storage',
-      )
     }
     this.handedOff = true
     return {
       file,
-      savedToDevice: this.savedToDevice,
+      savedToDevice: this.toDevice,
       identity: { fileName: file.name, fileSize: file.size, fileHash: sha256 },
       release: this.release,
     }

@@ -137,8 +137,8 @@ it('OPFS 试写通过后耗尽空间，不能确认未写入的分片，清理�
   expect(release).toHaveBeenCalledOnce()
 })
 
-it.each(['关闭失败', '回读短缺'])(
-  '校验通过但目标文件%s，不能交付给播放器',
+it.each(['写入失败', '关闭失败', '回读失败', '回读短缺'] as const)(
+  '目标文件%s，不能交付给播放器',
   async problem => {
     const close = vi.fn(async () => {})
     const abort = vi.fn(async () => {})
@@ -147,10 +147,15 @@ it.each(['关闭失败', '回读短缺'])(
         new DOMException('failed', 'NotReadableError'),
       )
     const getFile = vi.fn(async () => new File(['1'], 'target.mp4'))
+    if (problem === '回读失败')
+      getFile.mockRejectedValueOnce(
+        new DOMException('Denied', 'NotAllowedError'),
+      )
+    const write = vi.fn()
     const handle = {
       getFile,
       createWritable: async () => ({
-        write: vi.fn(),
+        write,
         truncate: vi.fn(),
         close,
         abort,
@@ -161,14 +166,21 @@ it.each(['关闭失败', '回读短缺'])(
       id,
       handle,
     )
+    if (problem === '写入失败')
+      write.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
     await expect(receiver.append(Uint8Array.of(49, 50).buffer)).rejects.toThrow(
-      problem === '关闭失败' ? 'NotReadableError' : '写入不完整',
+      {
+        写入失败: /保存位置.*权限/,
+        关闭失败: /保存.*NotReadableError.*更换/,
+        回读失败: /可能已保存.*无法确认.*检查/,
+        回读短缺: /写入不完整/,
+      }[problem],
     )
     expect(receiver.committing).toBe(false)
     await receiver.dispose()
-    expect(close).toHaveBeenCalledOnce()
-    expect(getFile).toHaveBeenCalledTimes(problem === '关闭失败' ? 0 : 1)
-    expect(abort).toHaveBeenCalledTimes(problem === '关闭失败' ? 1 : 0)
+    expect(close).toHaveBeenCalledTimes(problem === '写入失败' ? 0 : 1)
+    expect(getFile).toHaveBeenCalledTimes(problem.startsWith('回读') ? 1 : 0)
+    expect(abort).toHaveBeenCalledTimes(problem.startsWith('回读') ? 0 : 1)
   },
 )
 
