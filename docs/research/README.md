@@ -46,4 +46,5 @@
 | --- | --- |
 | 手机控房、本地文件匹配、跨设备传片 | [2026-12-11 讨论与调查](../history/2026-12-11-room-transfer.md)记录分享卡、站点配额、完整哈希和直接写入文件的取舍。后续[跨网受控对照](../testing/transfer.md#受控对照记录)单独保留。早期手机布局已由[现行设计](../DESIGN.md)更新。 |
 | 房间交互、深浅主题与性能 | [品质升级计划](../history/quality-upgrade.md)和[设计原型](../assets/product-design/)保留目标。[性能实测](../PERFORMANCE.md)记录首帧、组合负载和多 GiB 接收，测试条件与结果一并保留。 |
+| 直传回归为什么拖慢发布 | [GitHub Actions 计时与收集结束标记对照](../PERFORMANCE.md#流水线分组与耗时) · [分组与复测](../TESTING.md) |
 | 本地管理后台、SQLite 和播放诊断 | [播放诊断原型](../assets/admin-playback.html) · [提案 0001 和 0002](../proposals/README.md) · [现行部署与备份](../DEPLOYMENT_GUIDE.md#管理入口与口令) |

@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        group: [network, ice, files]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -80,12 +80,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:install --no-shell
-      - run: pnpm test --grep P2P --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: pnpm run test:p2p:${{ matrix.group }}
       - run: test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-results-p2p-${{ matrix.shard }}
+          name: playwright-results-p2p-${{ matrix.group }}
           path: test-results/
           if-no-files-found: ignore
 

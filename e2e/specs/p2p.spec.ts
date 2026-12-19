@@ -38,7 +38,7 @@ async function withRoom(
   }
 }
 
-test('P2P 浏览器拒绝错误候选后，后续有效地址仍能完成直传', async ({
+test('P2P 浏览器拒绝错误候选后，后续有效地址仍能完成直传 @ice', async ({
   browser,
 }) => {
   const host = new RoomHelper(await browser.newPage())
@@ -95,7 +95,9 @@ test('P2P 浏览器拒绝错误候选后，后续有效地址仍能完成直传'
   }
 })
 
-test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成', async ({ browser }) => {
+test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成 @ice', async ({
+  browser,
+}) => {
   test.setTimeout(80_000)
   const host = new RoomHelper(await browser.newPage())
   const guest = new RoomHelper(await browser.newPage())
@@ -135,7 +137,7 @@ test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成', async 
 })
 
 for (const winningRound of [1, 2]) {
-  test(`P2P 最后两次尝试重叠，仅第 ${winningRound} 次重试能连通，双方仍共用一张卡和一个文件通道`, async ({
+  test(`P2P 最后两次尝试重叠，仅第 ${winningRound} 次重试能连通，双方仍共用一张卡和一个文件通道 @ice`, async ({
     browser,
   }) => {
     test.setTimeout(75_000)
@@ -178,6 +180,11 @@ for (const winningRound of [1, 2]) {
             const message = String(data)
             const round = Number(message.match(/"round":(\d+)/)?.[1])
             if (message.includes('"ice_candidate"')) {
+              // Drop first-round addresses, but let both peers finish gathering.
+              if (round === 0 && message.includes('"candidate":""')) {
+                client.send(data)
+                return
+              }
               if (round !== winningRound) return
               if (round === 1) {
                 held.push(() => client.send(data))
@@ -238,7 +245,7 @@ for (const winningRound of [1, 2]) {
 }
 
 for (const interruption of ['房主的房间网络', '成员的房间网络', '接收端 ICE']) {
-  test(`P2P 传输中${interruption}中断后原页面重连，保留进度并通过文件校验`, async ({
+  test(`P2P 传输中${interruption}中断后原页面重连，保留进度并通过文件校验 @ice`, async ({
     browser,
   }) => {
     test.setTimeout(70_000)
@@ -351,7 +358,7 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
   })
 }
 
-test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详情并重新直传', async ({
+test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详情并重新直传 @ice', async ({
   browser,
 }) => {
   test.setTimeout(120_000)
@@ -414,7 +421,7 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
   })
 })
 
-test('P2P 房间先收到成功卡，接收确认迟到时仍只交付一次', async ({
+test('P2P 房间先收到成功卡，接收确认迟到时仍只交付一次 @files', async ({
   browser,
 }) => {
   test.setTimeout(75_000)
@@ -453,7 +460,7 @@ test('P2P 房间先收到成功卡，接收确认迟到时仍只交付一次', a
   }
 })
 
-test.describe('P2P 房主向成员分享视频', () => {
+test.describe('P2P 房主向成员分享视频 @files', () => {
   // 实际 ICE 协商最多等待 45 秒，还要给文件传输和播放断言留出时间。
   test.describe.configure({ timeout: 90_000 })
   for (const mobile of [false, true]) {
@@ -665,7 +672,7 @@ const sizes = process.env.P2P_LARGE
   ? [1024, 4096]
   : [128, 129, 130, 132, 256, 516]
 for (const mib of sizes) {
-  test(`P2P ${mib}MiB 文件完整校验及存储边界，换片后释放`, async ({
+  test(`P2P ${mib}MiB 文件完整校验及存储边界，换片后释放 @files`, async ({
     browser,
   }) => {
     const budget = mib > 516 ? 15 * 60_000 : 240_000
@@ -981,7 +988,7 @@ for (const mib of sizes) {
   })
 }
 
-test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换', async ({
+test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 @files', async ({
   browser,
 }) => {
   test.setTimeout(180_000)
@@ -1070,7 +1077,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换'
   }
 })
 
-test('P2P 接收过程中主动换片使旧传输结果失效', async ({ browser }) => {
+test('P2P 接收过程中主动换片使旧传输结果失效 @files', async ({ browser }) => {
   test.setTimeout(120_000)
   const { path, cleanup } = await sizedVideo(132)
   const host = new RoomHelper(await browser.newPage())
@@ -1105,7 +1112,7 @@ test('P2P 接收过程中主动换片使旧传输结果失效', async ({ browser
   }
 })
 
-test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存且未交付播放器', async ({
+test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存且未交付播放器 @files', async ({
   browser,
 }) => {
   test.setTimeout(180_000)

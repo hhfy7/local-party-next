@@ -4,7 +4,8 @@
 
 | 日期 | 当时状态 | 经过与证据 |
 | --- | --- | --- |
-| 2026-12-13 | 已确定 | [最近的推送](https://github.com/hhfy7/local-party-next/actions/runs/49046945098)中，常规浏览器测试用时 5 分 43 秒，决定将它拆成五片，真实 P2P 分两片，单测与构建冒烟独立执行。每台运行机保留单 worker，避免干扰播放采样。三组全部通过才部署。见[工作流](../../.github/workflows/deploy.yml)和[分片复测](../TESTING.md)。本地命令保持不变。 |
+| 2026-12-19 | 已实施 | 直传增加 8 项本地 UDP 回归后，两个分片耗时相差 172 秒。改用[按场景分组](../TESTING.md)，末轮重叠用例放行收集结束信号。见[前后计时](../PERFORMANCE.md#流水线分组与耗时)。 |
+| 2026-12-13 | 分片方式已于 2026-12-19 调整 | [当次推送](https://github.com/hhfy7/local-party-next/actions/runs/49046945098)中，常规浏览器测试用时 5 分 43 秒，决定将它拆成五片，真实 P2P 分两片，单测与构建冒烟独立执行。每台运行机保留单 worker，避免干扰播放采样。三组全部通过才部署。见[工作流](../../.github/workflows/deploy.yml)和[分片复测](../TESTING.md)。本地命令保持不变。 |
 | 2026-12-12 | 已实施 | 通过 engine.io-client 升级修复 [ws 安全公告](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)，集中管理跨包版本并检查依赖声明。见[依赖维护](../TESTING.md#依赖维护)。 |
 | 2026-12-12 | 已实施 | 升级 TypeScript 7，业务代码与测试统一启用索引访问和精确可选属性等严格检查。Oxlint 负责静态检查，Oxc Parser 核对协议，保留 Prettier 与 Tailwind 排序。见[静态检查与格式化](../TESTING.md#静态检查与格式化)和[协议检查回归](../../scripts/check-contracts.test.mjs)。 |
 | 2026-12-12 | 已确定 | 项目所有者确认复用 Socket 连接和重连提示前端更新，不轮询、不强制刷新，以免打断用户操作。按[实际构建时间](../CURRENT_ARCHITECTURE.md#构建与诊断)区分同一提交的不同构建，旧分包不可用时引导[手动刷新](../../e2e/smoke/client-update.mjs)。 |

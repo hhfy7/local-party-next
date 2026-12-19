@@ -27,11 +27,11 @@
 
 ## 领任务
 
-**主分支进展（核对至 `b01127c`）**　合入记录只证明对应改动进入主分支。下面的验收项按实际观察分别确认。
+**主分支进展（直传核对至 `35d9bea`，其余至 `b01127c`）**　合入记录只证明对应改动进入主分支。下面的验收项按实际观察分别确认。
 
 | 任务 | 已有成果 | 尚需核实 |
 | --- | --- | --- |
-| P1a、P1b、P2、P3 | P1a 有受控样例。P2 分享卡操作和诊断展示已合入 `04db041`，[分享卡回归](../../packages/client/src/features/transfer/__tests__/ShareCard.test.tsx) | P1b 缺原设备和跨网对照。P3 按复现证据决定范围 |
+| P1a、P1b、P2、P3 | P1a 已覆盖双向与单向丢包，P3 修正过早重启，P1b 电脑到手机小视频已传成功。P2 分享卡操作和诊断展示已合入 `04db041`，[分享卡回归](../../packages/client/src/features/transfer/__tests__/ShareCard.test.tsx) | P1b 缺新版同网和反向对照，现场原失败原因仍无法确定 |
 | A1、A2 | 成员状态判断 `8bc8a45` 和异常提示定位 `f88e72f` 已合入。[状态定义](../../packages/client/src/features/room/memberPlayback.ts) · [面板回归](../../packages/client/src/features/room/__tests__/RoomPanel.test.tsx) | A2 的多人、焦点和读屏验收见下方清单 |
 | B1、B2 | B1 走查发现的触控与字幕修复 `79c5a50`、B2 同标签重入保留静音和临时暂停 `b01127c` 已合入。[安全区](../../e2e/specs/mobile-safe-area.spec.ts) · [重入回归](../../packages/client/src/features/player/playback/PlaybackController.test.ts) | 仍需按设备记录 iPhone Safari、Android Chrome 后台返回和锁屏表现 |
 
@@ -67,13 +67,13 @@ C3、C4 与后续互动候选各自评审，未采纳的候选不阻塞后续阶
 
 ### P1　用同一个小文件对照
 
-- [x] **P1a · 受控复现**　核对[现有失败样例](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)和[浏览器回归](../../e2e/specs/p2p.spec.ts)。区分「没有可用地址」与「双方已有映射、发出了探测却没收到应答」。保留缺报、两端轮次不一致和仅一端收到探测的样例。本轮在 `b0b5915` 通过服务端 29 项、[分享卡](../../packages/client/src/features/transfer/__tests__/ShareCard.test.tsx)和[会话](../../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)共 79 项单测。另跑「P2P 双方没有可用候选」，约 45 秒后两端都能看到失败详情和同一笔分享的编号，重新分享后两端可播。后续用[单机 UDP 网络回归](../testing/transfer.md#本地-udp-网络回归)重现映射无应答、单向探测和重试恢复，P1b 仍需原设备。
+- [x] **P1a · 受控复现**　核对[现有失败样例](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)和[浏览器回归](../../e2e/specs/p2p.spec.ts)。区分「没有可用地址」与「双方已有映射、发出了探测却没收到应答」。保留缺报、两端轮次不一致和仅一端收到探测的样例。本轮在 `b0b5915` 通过服务端 29 项、[分享卡](../../packages/client/src/features/transfer/__tests__/ShareCard.test.tsx)和[会话](../../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)共 79 项单测。另跑「P2P 双方没有可用候选」，约 45 秒后两端都能看到失败详情和同一笔分享的编号，重新分享后两端可播。后续用[单机 UDP 网络回归](../testing/transfer.md#本地-udp-网络回归)重现映射无应答、单向探测和重试恢复，现场反馈见下表。
 - [ ] **P1b · 原网络复测**　使用同一部署版本、两台设备和同一小段可解码视频，双方保持前台。每次新建房间，先复测原组合，再按下表只改变一项。失败用原卡「复制详情」留证；成功记录是否收到首片、完成校验并可播。记录成功次数和总次数，避免只挑成功的一次。
 
 | 对照 | 保持不变 | 唯一变化 | 实测结果 |
 | --- | --- | --- | --- |
-| 原现场 | 原发送端、接收端和方向 | 新版在原 Wi-Fi 与热点之间分享 | 待测 |
-| 同网 | 同一对设备与方向 | 热点一端改连对方的非访客 Wi-Fi | 待测 |
+| 原现场 | 原发送端、接收端和方向 | 新版在原 Wi-Fi 与热点之间分享 | [电脑到手机小视频成功](../testing/transfer.md#原失败网络双端复测)，未核实两端具体出口 |
+| 同网 | 同一对设备与方向 | 热点一端改连对方的非访客 Wi-Fi | 此前同网成功，新版配对对照待测 |
 | 反向 | 恢复原跨网组合，设备各自的网络不变 | 交换发送和接收角色 | 待测 |
 
 每笔记录版本、浏览器、角色、网络类别、失败阶段、已确认字节和日志编号。保留两端各自的轮次、映射出现轮次、探测组数、收到应答、收到对端探测、连通组数、服务错误码和拒绝数。详情已合并双方信息，同一编号只算一笔。缺报写「未知」，不补零。不附 IP、原始 SDP、完整网络日志、邀请链接、片名或聊天。记录脱敏结果，避免把用户原始剪贴板内容提交进仓库。

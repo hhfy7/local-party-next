@@ -25,10 +25,18 @@
 [GitHub Actions](../.github/workflows/deploy.yml) 对 `work`、`master` 和面向这两个分支的 PR 并行运行三组检查，最多使用八台运行机。每台只运行一个 Playwright worker，避免争用端口和干扰播放采样。本地 `pnpm verify` 仍按顺序执行。
 
 - `verify` 执行 lint、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单元测试、生产构建与冒烟、容器构建与冒烟。
-- `e2e` 把常规浏览器测试分成五片。例如 `pnpm test:no-p2p --workers=1 --shard=3/5` 只跑第三片。
-- `p2p` 把真实 WebRTC 测试分成两片。例如 `pnpm test --grep P2P --workers=1 --shard=1/2` 只跑第一片。
+- `e2e` 把常规浏览器测试分成四片。分母取自矩阵大小。例如 `pnpm test:no-p2p --workers=1 --shard=3/4` 只跑第三片。
+- `p2p` 按场景分工，三组并行。复现单组时在仓库根目录执行下表命令。
 
-分片总数取自各自的矩阵大小。失败时保留同组其他分片的运行结果，按任务及分片编号上传失败现场。只有三组全部通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
+| 命令 | 覆盖范围 |
+| --- | --- |
+| `pnpm run test:p2p:network` | 本地 UDP、关房、分片和暂存边界。只跑 UDP 对照仍用 `pnpm test:p2p-network` |
+| `pnpm run test:p2p:ice` | 候选丢失、最后两次尝试重叠、断线恢复和失败后重新分享 |
+| `pnpm run test:p2p:files` | 文件完整性、权限、存储、保存、多人排队与接收确认 |
+
+新增直传用例保留标题中的 `P2P`。在用例或所属组标题末尾用 `@ice` 或 `@files` 标明场景。没有标签的归入 network，误用双标签时只进 ice。调整分组时给各命令追加 `--list`，按文件和完整标题检查三份清单互不重复且合起来与 `pnpm test --grep P2P --list` 一致。[分组实测](PERFORMANCE.md#流水线分组与耗时)
+
+单个任务失败时其余任务继续，按任务名、分片编号或场景名上传失败现场。只有三组全部通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
 
 ## 依赖维护
 
