@@ -10,6 +10,7 @@ import { MEMORY_TRANSFER_LIMIT } from './FileReceiver'
 import {
   canResume,
   findResume,
+  hasResumeData,
   matchesResume,
   onResumeChange,
   supportsResume,
@@ -47,23 +48,29 @@ export function useResume(message: ShareMessage, phase: string) {
       return undefined
     }),
   )
-  const [record, setRecord] = useState<ResumeRecord | null>()
+  const [record, setRecord] = useState<
+    (ResumeRecord & { missing: boolean }) | null
+  >()
   useEffect(() => {
     if (!query) return
     let generation = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = async () => {
       const turn = ++generation
+      clearTimeout(timer)
       try {
         const current = supportsResume() && (await findResume(query))
         if (turn !== generation) return
-        clearTimeout(timer)
         if (
           current &&
+          (phase === 'invited' || current.transferId === message.transferId) &&
           matchesResume(current, query, query) &&
           canResume(current)
         ) {
-          setRecord(current)
+          // A transient read error is not evidence that the bytes are gone.
+          const present = await hasResumeData(current).catch(() => true)
+          if (turn !== generation) return
+          setRecord({ ...current, missing: !present })
           timer = setTimeout(refresh, current.expiresAt - Date.now())
         } else setRecord(null)
       } catch {
@@ -82,7 +89,7 @@ export function useResume(message: ShareMessage, phase: string) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [query])
+  }, [query, phase, message.transferId])
   if (!query) return null
   if (
     record &&

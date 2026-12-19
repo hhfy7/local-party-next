@@ -182,17 +182,39 @@ export function rewind(record: ResumeRecord) {
   })
 }
 
-export async function diskDirectory() {
+async function diskDirectory() {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(
     'local-party-transfers',
     { create: true },
   )
 }
 
-export function diskName(id: string) {
+function diskName(id: string) {
   // Separate namespace from the non-resumable writable stream cleaner.
   if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的暂存文件')
   return 'resume-' + id
+}
+
+export async function diskFile(record: ResumeRecord, create: boolean) {
+  return (await diskDirectory()).getFileHandle(diskName(record.id), { create })
+}
+
+// Avoid offering a missing file. This only checks the first segment's
+// availability. A fresh invitation and a full prefix check are still required.
+export async function hasResumeData(record: ResumeRecord) {
+  const first = await read<Segment | undefined>('segments', store =>
+    store.get([record.id, 0]),
+  )
+  if (!first || first.size <= 0 || first.size > record.bytes) return false
+  if (!record.disk) return (await block(record.id, 0))?.size === first.size
+  try {
+    const handle = await diskFile(record, false)
+    return (await handle.getFile()).size >= first.size
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotFoundError')
+      return false
+    throw error
+  }
 }
 
 // The caller holds the lease through verification, writing and playback.

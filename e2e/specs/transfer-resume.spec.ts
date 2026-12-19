@@ -172,16 +172,23 @@ for (const storage of ['OPFS', 'IndexedDB']) {
   })
 }
 
+type Progress = { id: string; bytes: number; disk: boolean }
 const storedProgress = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<{ bytes: number; disk: boolean }[]>((resolve, reject) => {
+      new Promise<Progress[]>((resolve, reject) => {
         const request = indexedDB.open('local-party-resume')
         request.onsuccess = () => {
           const db = request.result
           const files = db.transaction('files').objectStore('files').getAll()
           files.onsuccess = () =>
-            resolve(files.result.map(({ bytes, disk }) => ({ bytes, disk })))
+            resolve(
+              files.result.map(({ id, bytes, disk }) => ({
+                id,
+                bytes,
+                disk,
+              })),
+            )
           files.onerror = () => reject(files.error)
           db.close()
         }
@@ -196,6 +203,48 @@ async function onlyRecord(page: Page) {
 }
 
 const countRecords = async (page: Page) => (await storedProgress(page)).length
+
+test('P2P 0005 邀请前暂存已被浏览器清理，分享卡直接提供普通接收 @files', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000)
+  const { path, size, cleanup } = await sizedVideo(129)
+  const host = await RoomHelper.open(browser)
+  const guest = await RoomHelper.open(browser)
+  try {
+    const { url } = await host.createRoom('房主用户')
+    await guest.joinRoom(url, '成员')
+    await host.injectVideoFile(path)
+    await watchWire(host.page)
+    await holdProgress(guest.page)
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    await pausedAfter(guest.page)
+    await guest.page.reload()
+    const offer = card(guest.page)
+    await expect(offer).toContainText('本机已暂存', { timeout: 20_000 })
+    const { id } = await onlyRecord(guest.page)
+    await guest.page.evaluate(async id => {
+      const root = await navigator.storage.getDirectory()
+      const dir = await root.getDirectoryHandle('local-party-transfers')
+      await dir.removeEntry('resume-' + id)
+    }, id)
+    await host.page.getByRole('button', { name: '重新分享当前视频' }).click()
+    await expect(offer.getByRole('alert')).toContainText('暂存已丢失')
+    await expect(offer.getByRole('button', { name: '继续接收' })).toHaveCount(0)
+    await guest.acceptTransfer()
+    await expect(offer.getByRole('status')).toHaveText('视频传输完成', {
+      timeout: 60_000,
+    })
+    expect(
+      await host.page.evaluate(() => Reflect.get(window, 'transfers').at(-1)),
+    ).toEqual({ offset: 0, sent: size, consistent: true })
+  } finally {
+    await host.page.close()
+    await guest.page.close()
+    await cleanup()
+  }
+})
 
 test('P2P 0005 房主刷新后核对原件再邀请，拒绝保留进度，接收者可以主动删除 @files', async ({
   browser,
@@ -295,19 +344,26 @@ test('P2P 0005 取消、从头接收和主动离房不再保留旧进度 @files'
   }
 })
 
-if (process.env.P2P_LARGE)
-  test('P2P 0005 4 GiB + 1 B 影片在 3 GiB 后刷新，只传剩余内容并核对导出文件 @files', async ({
+const largeTransfers = process.env.P2P_LARGE
+  ? [
+      { gib: 4, extra: 1, after: 3 },
+      { gib: 8, extra: 0, after: 5 },
+    ]
+  : []
+for (const { gib, extra, after } of largeTransfers) {
+  const name = gib + ' GiB' + (extra ? ' + 1 B' : '')
+  test(`P2P 0005 ${name} 影片在 ${after} GiB 后刷新，只传剩余内容并核对导出文件 @files`, async ({
     browser,
   }) => {
-    test.setTimeout(20 * 60_000)
-    const { path, size, cleanup } = await sizedVideo(4096, 1)
+    test.setTimeout(32 * 60_000)
+    const { path, size, cleanup } = await sizedVideo(gib * 1024, extra)
     const profile = await chromium.launchPersistentContext('', {
       args: rtcBrowserArgs,
       channel: 'chromium',
     })
     const host = await RoomHelper.open(browser)
     const guest = new RoomHelper(await profile.newPage())
-    const threshold = 3072 * MiB
+    const threshold = after * 1024 * MiB
     const cdp = await profile.newCDPSession(guest.page)
     let peak = 0
     const measure = async () => {
@@ -322,7 +378,7 @@ if (process.env.P2P_LARGE)
     try {
       const { url } = await host.createRoom('房主用户')
       await guest.joinRoom(url, '成员', true)
-      await host.injectVideoFile(path, 120_000)
+      await host.injectVideoFile(path, 210_000)
       await watchWire(host.page)
       await holdProgress(guest.page, threshold)
       await host.shareVideo()
@@ -398,6 +454,7 @@ if (process.env.P2P_LARGE)
       await cleanup()
     }
   })
+}
 
 test('P2P 0005 两名成员并行接收，一人刷新再中断，另一人独立完成，换片清理旧断点 @files', async ({
   browser,

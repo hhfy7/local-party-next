@@ -36,8 +36,8 @@ export function ResumeActions({
   return (
     <div className="share-decision">
       <p className="text-muted text-xs">
-        本机已暂存 {formatFileSize(record.bytes)}，还需接收 {remaining}。{time}{' '}
-        到期。
+        本机已暂存 {formatFileSize(record.bytes)}，还需接收 {remaining}。
+        <span className="inline-block tabular-nums">{time} 到期</span>
       </p>
       {error && (
         <p role="alert">暂时无法删除，请关闭正在使用该文件的页面后重试。</p>

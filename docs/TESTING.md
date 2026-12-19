@@ -155,7 +155,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 - 设备：320px 短屏、手机、平板和桌面；标签切换、软键盘、安全区、横屏、触摸、键盘焦点、Escape、中文输入法和减少动态效果。
 - 浏览器与网络：利用浏览器自动化测试本地视频格式、后台恢复、文件系统权限、常用大小的文件和可控的连接中断与恢复；组合负载性能按[性能规范](PERFORMANCE.md)测量。同机 Chromium E2E 验证流程与字节完整性，移动视口、CPU 与网络模拟不代表所有设备或 NAT 环境的实际表现。不要求实体设备或跨公网测试。
 
-[中断后继续接收](testing/transfer.md#断点续传)用 `pnpm test --grep 'P2P 0005' --workers=1`，覆盖原卡与新邀请、实际续传字节、到期清理和分段损坏。超过 4 GiB 的续传为单独的大文件用例。
+[中断后继续接收](testing/transfer.md#断点续传)用 `pnpm test --grep 'P2P 0005' --workers=1`，覆盖原卡与新邀请、实际续传字节、到期清理、分段损坏和暂存丢失。4 GiB 加 1 字节和 8 GiB 的续传为单独的大文件用例。
 
 额外的大文件档位可用 `P2P_LARGE=1 pnpm test --grep "P2P (1024|4096)MiB" --workers=1` 复测 1 GiB 和 4 GiB 加 1 字节。预留至少 10 GiB 本地磁盘。
 

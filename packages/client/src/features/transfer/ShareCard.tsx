@@ -170,7 +170,8 @@ export const ShareCard = memo(function ShareCard({
     report,
     details,
   } = shareStatus(message, view, historical)
-  const resume = useResume(message, phase)
+  const checkpoint = useResume(message, phase)
+  const resume = checkpoint?.missing ? null : checkpoint
   const canOpen = useAppStore(
     s =>
       (phase === 'failed' || phase === 'saved' || phase === 'discarded') &&
@@ -254,6 +255,9 @@ export const ShareCard = memo(function ShareCard({
         </div>
       </div>
       {phase === 'invited' && view?.reason && <p role="alert">{view.reason}</p>}
+      {phase === 'invited' && checkpoint?.missing && !view?.reason && (
+        <p role="alert">本机暂存已丢失，请从头接收。</p>
+      )}
       {phase === 'invited' && resume === undefined && <p>正在检查本机暂存…</p>}
       {phase === 'invited' && resume === null && (
         <div className="share-decision">
@@ -345,7 +349,7 @@ export const ShareCard = memo(function ShareCard({
           {interrupted && message.size <= MEMORY_TRANSFER_LIMIT && (
             <p>重新分享会从头传输。</p>
           )}
-          {resume && <p>请房主重新分享，收到邀请后可继续接收。</p>}
+          {resume && <p>收到房主的新邀请后，点「继续接收」。</p>}
           {peer && (
             <button
               className="share-recover"

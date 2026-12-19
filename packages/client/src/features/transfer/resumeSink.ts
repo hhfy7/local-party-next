@@ -8,10 +8,10 @@ import {
   block,
   blocks,
   canResume,
-  diskDirectory,
-  diskName,
+  diskFile,
   eraseResume,
   findResume,
+  hasResumeData,
   lockResume,
   matchesResume,
   notifyResume,
@@ -88,10 +88,6 @@ async function verifyPrefix(
   return offset
 }
 
-async function diskFile(record: ResumeRecord, create: boolean) {
-  return (await diskDirectory()).getFileHandle(diskName(record.id), { create })
-}
-
 async function prepareResume(
   request: ResumeRequest,
   info: TransferFileInfo,
@@ -105,7 +101,7 @@ async function prepareResume(
     previous && matchesResume(previous, scope, info) && canResume(previous)
   if (decision && (!valid || !sameVersion(previous, decision)))
     throw new ResumeUnavailable('暂存已失效，请重新选择接收方式。')
-  if (valid && !decision)
+  if (valid && !decision && (await hasResumeData(previous)))
     throw new ResumeUnavailable('发现已接收的部分，请确认是否继续。')
   if (valid && decision?.action === 'continue') {
     let handle: FileSystemFileHandle | undefined
