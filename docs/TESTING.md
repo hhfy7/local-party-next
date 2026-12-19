@@ -58,6 +58,8 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 单独验证[协议检查器](../scripts/contracts.mjs)和文档锚点检查时，运行 `node --test scripts/check-contracts.test.mjs`。
 
+运行 `node --test scripts/lsp.test.mjs` 可用项目源码复测 [TypeScript 查询脚本](../scripts/lsp.mjs)，覆盖跨包引用、路径别名、同名符号、类型与调用层级。脚本按次启动本地 TypeScript 服务，查询已保存的文件。[命令示例](../AGENTS.md#搜索代码)
+
 ## 本地后台调试
 
 在有图形桌面的开发机上执行 `pnpm dev:admin`。[启动脚本](../scripts/dev-admin.mjs) 用随机口令和内存 SQLite 启动真实后端，前端从 5174 起选择空闲端口，两端只监听 `127.0.0.1`。脚本通过[浏览器测试共用的登录流程](../e2e/fixtures/auth-helper.ts)提交口令。临时口令不会写入文件或输出到终端。普通开发和生产服务的登录规则不变。

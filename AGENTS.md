@@ -5,6 +5,15 @@
 - 改动可能导致已保存的数据丢失时，先说明影响并取得确认。
 - 视频内容不得经过业务服务器。本地文件由浏览器点对点直传。
 
+## 搜索代码
+
+按任务选工具。用 `rg` 查文本、配置和 Socket 事件名。查跨文件引用和调用方、改接口或重命名时，优先用 TypeScript LSP。直接用 Node 运行查询脚本，更多用法见 `node scripts/lsp.mjs --help`。
+
+```sh
+rg -nw transfer_host packages -t ts
+node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
+```
+
 ## 项目资料
 
 按需从[任务索引](docs/README.md)查相关规则、决定和证据，结合实现、调用方与测试判断。接续需求时对照[看板](docs/proposals/README.md)和当前分支。
