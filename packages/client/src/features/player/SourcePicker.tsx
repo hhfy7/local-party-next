@@ -6,13 +6,18 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { formatDuration, type VideoCandidate } from '@local-party/shared'
+import {
+  formatDuration,
+  type CollectionEpisode,
+  type VideoCandidate,
+} from '@local-party/shared'
 import { pickerLink, videoSiteNames } from '@local-party/shared/videoLinks'
 import { fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { VideoCover } from './VideoCover'
 import { EpisodePicker } from './EpisodePicker'
+import { matchEpisode, queuedStart } from './episodeSelection'
 import { SourceChoices } from './SourceChoices'
 import { useVideoPaste } from './useSourcePicker'
 import { identifyVideo, selectVideo } from './onlineSelection'
@@ -70,9 +75,9 @@ export function SourcePicker({
   const items = queue?.items
   const candidate = preview?.candidate
   const [expanded, setExpanded] = useState<'collection' | 'parts'>()
-  const [episodeIndex, setEpisodeIndex] = useState<number>()
+  const [chosenEpisode, setChosenEpisode] = useState<CollectionEpisode>()
   const [partId, setPartId] = useState('')
-  const [error, setError] = useState('')
+  const [failure, setError] = useState('')
   const [checking, setChecking] = useState(false)
   const [action, setAction] = useState<WatchMode | null>(null)
   const confirming = action !== null
@@ -82,16 +87,14 @@ export function SourcePicker({
   const field = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLElement>(null)
   const collection = candidate?.collection
-  const index = collection
-    ? (episodeIndex ?? collection.index)
-    : (candidate?.parts.findIndex(p => p.id === partId) ?? 0)
-  const episode =
-    collection && index !== collection.index
-      ? collection.episodes[index]
-      : undefined
+  const { index, episode, part, missing } = matchEpisode(
+    candidate,
+    chosenEpisode,
+    partId,
+  )
+  const error = missing ? '合集已更新，请重新选片' : failure
   const title = episode?.title ?? candidate?.title
   const cover = episode ? episode.coverUrl : candidate?.coverUrl
-  const part = episode?.part ?? candidate?.parts.find(p => p.id === partId)
   const movie = candidate && part && selectedMovie(candidate, part, index)
   const queued = items && movie && queuedEntry(items, movieLink(movie))
   const inRoom =
@@ -106,6 +109,7 @@ export function SourcePicker({
     collection ? '第 ' + (n + 1) + ' 集' : 'P' + (n + 1)
   const shortParts = candidate && compactParts(candidate)
   const choosePart = (id: string) => {
+    setChosenEpisode(undefined)
     setPartId(id)
     setError('')
   }
@@ -250,7 +254,6 @@ export function SourcePicker({
       if (video.collection) setExpanded('collection')
       else if (!compactParts(video)) setExpanded('parts')
     }
-    setEpisodeIndex(undefined)
     setPartId(previous =>
       video.parts.some(item => item.id === previous) ? previous : selected,
     )
@@ -265,7 +268,10 @@ export function SourcePicker({
 
   function edit(value: string, auto = true) {
     setInput(value)
-    setPartId('')
+    if (value !== input) {
+      setChosenEpisode(undefined)
+      setPartId('')
+    }
     setError('')
     setChecking(false)
     setPreview(undefined)
@@ -273,21 +279,22 @@ export function SourcePicker({
     setQuery(auto && value.trim() ? { text: value } : null)
   }
   async function confirm(mode: WatchMode) {
-    if (!socket?.connected || !candidate || !part || confirming) return
+    if (!socket?.connected || !candidate || !part || confirming || missing)
+      return
+    const intent = publicationIntent(useAppStore.getState())
+    if (!intent || intent.revision !== revision) return
     const current = () =>
       panel.current && useAppStore.getState().media.revision === revision
     setExpanded(undefined)
     setAction(mode)
     setError('')
     try {
-      const start = mode === 'start' ? 0 : index
+      let start = mode === 'start' ? 0 : index
       const first = collection?.episodes[start]?.part ?? candidate.parts[start]
       let id = preview.candidateId
       if (!id) {
         // The queued preview has no server token. Recheck the active room
         // and the selected collection position before committing anything.
-        const intent = publicationIntent(useAppStore.getState())
-        if (!intent || intent.revision !== revision) return
         const fresh = await identifyVideo(socket, {
           provider: candidate.provider,
           videoId: candidate.videoId,
@@ -295,15 +302,13 @@ export function SourcePicker({
         })
         if (!current() || !canPublish(intent, useAppStore.getState())) return
         if (!fresh.success) return setError(fresh.error)
-        const target = collection?.episodes[start]
-        const latest = fresh.candidate.collection?.episodes[start]
-        if (
-          (target &&
-            (target.videoId !== latest?.videoId ||
-              target.cid !== latest.cid ||
-              fresh.candidate.collection?.index !== collection?.index)) ||
-          (!collection && mode !== 'single' && fresh.candidate.collection)
-        ) {
+        start = queuedStart(
+          candidate,
+          fresh.candidate,
+          start,
+          mode !== 'single',
+        )
+        if (start < 0) {
           showCandidate(fresh.candidate, inChat)
           return setError('合集已更新，请重新选片')
         }
@@ -426,13 +431,14 @@ export function SourcePicker({
                   label: item.title,
                 }))}
                 onChange={id => {
-                  setEpisodeIndex(Number(id))
+                  setChosenEpisode(collection.episodes[Number(id)])
                   setError('')
                 }}
               />
             </>
           )}
           {!episode &&
+            !missing &&
             candidate.parts.length > 1 &&
             (shortParts ? (
               <div
@@ -468,27 +474,39 @@ export function SourcePicker({
                 onChange={choosePart}
               />
             ))}
-          <WatchActions
-            key={index + '/' + part.id}
-            inChat={inChat}
-            replacing={replacing}
-            inRoom={!!inRoom}
-            provider={candidate.provider.id}
-            label={multiple ? number(index) : ''}
-            middle={index > 0 && index < count - 1}
-            end={collection ? '末集' : 'P' + count}
-            action={action}
-            connected={connected}
-            queued={!!queued}
-            onQueue={
-              queue &&
-              (() => {
-                queue.add(movie)
-                onClose()
-              })
-            }
-            onConfirm={confirm}
-          />
+          {missing ? (
+            !collection && (
+              <button
+                type="button"
+                className="text-action text-ready min-h-11"
+                onClick={() => choosePart(partId)}
+              >
+                改选链接中的影片
+              </button>
+            )
+          ) : (
+            <WatchActions
+              key={index + '/' + part.id}
+              inChat={inChat}
+              replacing={replacing}
+              inRoom={!!inRoom}
+              provider={candidate.provider.id}
+              label={multiple ? number(index) : ''}
+              middle={index > 0 && index < count - 1}
+              end={collection ? '末集' : 'P' + count}
+              action={action}
+              connected={connected}
+              queued={!!queued}
+              onQueue={
+                queue &&
+                (() => {
+                  queue.add(movie)
+                  onClose()
+                })
+              }
+              onConfirm={confirm}
+            />
+          )}
         </div>
       ) : chatSummary ? (
         <>

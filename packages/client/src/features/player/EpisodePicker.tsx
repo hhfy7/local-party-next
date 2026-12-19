@@ -34,9 +34,11 @@ export function EpisodePicker(props: Props) {
   const sheet = useSheet()
   const trigger = useRef<HTMLButtonElement>(null)
   const selected = options.find(o => o.value === value)
-  const summary = props.parts
-    ? selected?.number + ' · ' + selected?.label
-    : selected?.number + ' / 共 ' + options.length + ' 集'
+  const summary = !selected
+    ? '请重新选集'
+    : props.parts
+      ? selected.number + ' · ' + selected.label
+      : selected.number + ' / 共 ' + options.length + ' 集'
   const open = expanded && !disabled
   const returnFocus = useRef(false)
   useLayoutEffect(() => {

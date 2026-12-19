@@ -5,7 +5,8 @@
 ## 链接和选集
 
 - 新增可直连的点播平台时，在[共享链接规则](../../packages/shared/src/videoLinks.ts)中声明平台 ID、名称和精确域名，按视频 ID 与分集 ID 实现解析和标准地址生成。在服务端实现 [VideoResolver](../../packages/server/src/sources/types.ts)，返回视频信息、分集及每集的取址函数，并加入[解析器表](../../packages/server/src/sources/registry.ts)。TypeScript 检查每个平台都有解析器。前后端各自按共享规则校验链接。服务端解析器验证平台接口响应和 CDN 地址，分集取址函数同时用于首播与刷新。
-- 房主在候场和换片面板共用 [SourcePicker](../../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../../packages/client/src/features/player/useSourcePicker.ts) 处理非编辑区域的粘贴，房主变更或换片时清除草稿。房主在本机预览期间打开换片面板，同一次选片撤回前片、发布匹配的本地文件时保留草稿。服务端随媒体版本更新清除候选。面板保留仍有效的分集，普通链接重新识别，复用待播预览时在确认播放前重新识别。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../../packages/server/src/socket/handlers/sourceHandler.ts) 对每条连接按平台独立限制识别与确认次数，将候选绑定到本次入房成员，五分钟过期、离房或换片时释放，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
+- 房主在候场和换片面板共用 [SourcePicker](../../packages/client/src/features/player/SourcePicker.tsx)。[useSourcePicker](../../packages/client/src/features/player/useSourcePicker.ts) 处理非编辑区域的粘贴，房主变更或换片时清除草稿。房主在本机预览期间打开换片面板，同一次选片撤回前片、发布匹配的本地文件时保留草稿。服务端随媒体版本更新清除候选。普通链接重新识别，复用待播预览时在确认播放前重新识别。输入停顿 300 ms 后按共享规则识别，编辑或取消会丢弃过时回复。确认前成员看不到候选，原片继续播放。服务端 [sourceHandler](../../packages/server/src/socket/handlers/sourceHandler.ts) 对每条连接按平台独立限制识别与确认次数，将候选绑定到本次入房成员，五分钟过期、离房或换片时释放，核对房主和影片版本后才提交。换成在线片会结束旧分享，释放本地预览、验证 Worker 和接收资源。切回本地文件沿用文件选择与验证流程。
+- [选集匹配](../../packages/client/src/features/player/episodeSelection.ts)按 BV 和 CID 在最新合集定位房主点选的集。未点选时以链接为准，主动换链接才清除选择。单集调序后使用新位置提交，原集已移除或替换时提示重选。确认待播连播时还要核对从起点到末集的顺序和范围，目录有变化时先展示新目录，等房主重新确认。见[选片回归](../../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)。
 - [EpisodePicker](../../packages/client/src/features/player/EpisodePicker.tsx) 在选片卡和底部对话框之间切换，保留当前筛选词。筛选只缩小可见范围，确认时仍使用原目录中的集序和分 P 标识。倍速和管理页使用 [Choices](../../packages/client/src/components/ui/Choices.tsx) 的浮层，与选集共用列表、焦点移动和选中标记。
 
 ## 推荐和待播
