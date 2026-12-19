@@ -1,3 +1,5 @@
+import { ResumeUnavailable, type ResumeRequest } from './resumeSink'
+import { payload } from './resumeProtocol'
 import { report } from '@/features/room/diagnostics'
 import type { Socket } from 'socket.io-client'
 import {
@@ -57,6 +59,7 @@ export interface TransferView {
   revision: number
   phase: TransferPhase
   bytes: number
+  reused?: number
   bytesPerSecond?: number | undefined
   localDetails?: string | undefined
   fileError?: string
@@ -82,6 +85,7 @@ export class TransferSession {
   private timer?: ReturnType<typeof setTimeout>
   private roomTimer: ReturnType<typeof setTimeout> | undefined
   private disconnected = false
+  private discardPartial = false
   private readonly receiveLife = new AbortController()
   private receiver?: FileReceiver
   private receivedFile: ReceivedVideo | undefined
@@ -162,7 +166,11 @@ export class TransferSession {
     report(
       {
         kind: 'receive',
-        ...(this.receiver?.bytesQueued && { arrived: true }),
+        ...(this.view.reused && { reused: this.view.reused }),
+        ...(this.receiver &&
+          this.receiver.bytesQueued > (this.receiver.initialOffset ?? 0) && {
+            arrived: true,
+          }),
         ...(this.receivedFile && { committed: true }),
         ...(wait && {
           noWriteMs: Math.round(performance.now() - this.lastProgressAt),
@@ -170,7 +178,7 @@ export class TransferSession {
         }),
         transferId: id,
         step: phase as TransferStep,
-        bytes: this.receiver?.bytesReceived ?? 0,
+        bytes: phase === 'connecting' ? 0 : (this.receiver?.bytesReceived ?? 0),
         stalled: phase === 'transferring' && !!this.view.delay,
       },
       revision,
@@ -239,16 +247,26 @@ export class TransferSession {
     private onReceived: (video: ReceivedVideo) => boolean,
     private onEnd: () => void,
     private rebind?: () => boolean,
+    private scope?: ResumeRequest['scope'],
   ) {}
 
   waitForAcceptance() {
     this.startTimer(TRANSFER_OFFER_TIMEOUT, '分享邀请已超时')
   }
 
-  async accept(chooseDestination = false) {
+  async accept(
+    chooseDestination = false,
+    decision?: ResumeRequest['decision'],
+  ) {
     if (this.view.phase !== 'invited' || this.stopped) return
-    this.update({ phase: 'preparing', reason: undefined })
+    this.update({
+      phase: 'preparing',
+      reason:
+        decision?.action === 'continue' ? '正在校验已接收的部分…' : undefined,
+    })
     try {
+      if (decision && !this.scope)
+        throw new ResumeUnavailable('无法确认本次分享，请房主重新邀请。')
       let destination: FileSystemFileHandle | undefined
       if (chooseDestination) {
         if (!window.showSaveFilePicker)
@@ -280,15 +298,43 @@ export class TransferSession {
         createRandomId(),
         destination,
         this.receiveLife.signal,
+        this.scope && {
+          scope: this.scope,
+          transferId: this.view.id,
+          ...(decision && {
+            decision,
+            onVerified: (percent: number) => {
+              if (!this.stopped && this.view.phase === 'preparing')
+                this.update({
+                  reason: '正在校验已接收的部分 · ' + percent + '%',
+                })
+            },
+          }),
+        },
       )
       if (this.stopped) {
-        await receiver.dispose()
+        await receiver.dispose(!this.discardPartial)
         return
       }
       this.receiver = receiver
+      this.lastWritten = receiver.bytesReceived
       this.socket.emit('accept_transfer', this.view.id)
     } catch (error) {
       if (this.stopped) return
+      if (decision?.action === 'continue' && error instanceof ReceiveError) {
+        this.update({
+          phase: 'invited',
+          reason:
+            error.category === 'quota'
+              ? '暂存空间不足，请释放空间后重试。'
+              : '无法读取本机暂存，请重试或从头接收。',
+        })
+        return
+      }
+      if (error instanceof ResumeUnavailable) {
+        this.update({ phase: 'invited', reason: error.message })
+        return
+      }
       if (
         error instanceof ReceiveError &&
         (chooseDestination || canChooseDestination(this.view.file.size))
@@ -320,7 +366,7 @@ export class TransferSession {
     )
       return
     clearTimeout(this.timer)
-    this.update({ phase: 'queued' })
+    this.update({ phase: 'queued', reason: undefined })
   }
 
   startReceiving() {
@@ -370,7 +416,9 @@ export class TransferSession {
           this.reportIce()
         },
         onSelected: () => this.mark('selectedAt'),
-        onReady: channel => this.connected(channel),
+        fileSize: this.view.file.size,
+        offset: this.receiver?.initialOffset,
+        onReady: (channel, offset) => this.connected(channel, offset),
         onRecovery: recovering => {
           if (this.stopped || this.roomTimer) return
           this.sender?.setPaused(recovering)
@@ -382,10 +430,11 @@ export class TransferSession {
     return this.connection
   }
 
-  private connected(channel: RTCDataChannel) {
+  private connected(channel: RTCDataChannel, offset?: number) {
     if (this.stopped || this.view.phase !== 'connecting') return
     this.update({
       phase: 'transferring',
+      ...(offset && { bytes: offset, reused: offset }),
       recovery: this.roomTimer ? 'room' : undefined,
     })
     this.watchProgress()
@@ -407,7 +456,7 @@ export class TransferSession {
         this.fail('收到的文件进度无效，请重新分享')
         return
       }
-      if (this.view.bytes === 0) this.mark('acknowledgedAt')
+      if (this.view.bytes === (offset ?? 0)) this.mark('acknowledgedAt')
       this.samples?.progress()
       this.update({
         bytes,
@@ -422,6 +471,7 @@ export class TransferSession {
       this.pc?.sctp?.maxMessageSize,
       (reason, kind) => this.fail(reason, kind),
       () => this.mark('submittedAt'),
+      offset,
     )
     this.startSamples(this.sender)
     this.sender.setPaused(!!this.view.recovery)
@@ -437,9 +487,14 @@ export class TransferSession {
     this.startSamples(receiver)
     channel.onmessage = event => {
       if (this.stopped) return
-      const first = receiver.bytesQueued === 0
+      const first = receiver.bytesQueued === (receiver.initialOffset ?? 0)
+      const data =
+        receiver.initialOffset === undefined
+          ? event.data
+          : payload(event.data, receiver.bytesQueued)
+      if (!data) return this.fail('收到的分片位置无效，请重新分享', 'protocol')
       receiver.enqueue(
-        event.data,
+        data,
         () => {
           this.ice?.close()
           this.samples?.progress()
@@ -453,7 +508,8 @@ export class TransferSession {
         video => {
           // IndexedDB can buffer several chunks before committing a batch.
           if (!video && receiver.bytesReceived > this.lastWritten) {
-            if (!this.lastWritten) this.observeStep()
+            if (this.lastWritten === (receiver.initialOffset ?? 0))
+              this.observeStep()
             this.lastWritten = receiver.bytesReceived
             this.samples?.progress()
             this.watchProgress()
@@ -695,9 +751,19 @@ export class TransferSession {
     })
   }
 
+  private stopReceiving(result: TransferResult) {
+    if (result.status === 'completed') return
+    if (
+      result.status === 'cancelled' ||
+      (result.status === 'failed' && result.failure === 'integrity')
+    )
+      this.discardPartial = true
+    this.receiveLife.abort(this.discardPartial ? 'discard' : 'interrupted')
+  }
+
   requestEnd(result: TransferResult) {
     if (this.stopped) return
-    if (result.status !== 'completed') this.receiveLife.abort()
+    this.stopReceiving(result)
     this.stopRecovery()
     this.update({ phase: 'settling' })
     clearTimeout(this.timer)
@@ -741,7 +807,7 @@ export class TransferSession {
       return
     this.finalized = true
     this.stopRecovery()
-    if (result.status !== 'completed') this.receiveLife.abort()
+    this.stopReceiving(result)
     clearTimeout(this.timer)
     this.sender?.stop()
     this.closePeer()
@@ -773,7 +839,11 @@ export class TransferSession {
     )
     this.onEnd()
     if (!delivered) {
-      const cleanup = received ? received.release() : this.receiver?.dispose()
+      const cleanup = received
+        ? received.release()
+        : this.receiver?.dispose(
+            !this.discardPartial && result.status === 'failed',
+          )
       void cleanup?.catch(error => console.warn('清理接收暂存失败', error))
     }
   }

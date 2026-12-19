@@ -1,3 +1,5 @@
+import { resumeSink, ResumeUnavailable, type ResumeRequest } from './resumeSink'
+import { canOpenResumeStore } from './resumeStore'
 import { TransferActivity } from './transferSamples'
 import { cleanIndexedTransfers, indexedSink } from './indexedSink'
 import { createSHA256, type IHasher } from 'hash-wasm'
@@ -20,9 +22,12 @@ export interface ReceivedVideo {
 }
 
 export interface Sink {
+  // Resumable sinks feed the shared hasher at durable segment boundaries.
+  // Other sinks leave hashing each incoming chunk to FileReceiver.
+  offset?: number
   append: (bytes: ArrayBuffer) => Promise<number>
   finish: () => Promise<File>
-  dispose: () => Promise<void>
+  dispose: (keep?: boolean) => Promise<void>
 }
 
 function memorySink(info: TransferFileInfo): Sink {
@@ -230,22 +235,45 @@ export class FileReceiver {
     private signal?: AbortSignal,
   ) {}
 
+  get initialOffset() {
+    return this.sink.offset
+  }
+
   static async open(
     info: TransferFileInfo,
     id: string,
     destination?: FileSystemFileHandle,
     signal?: AbortSignal,
+    resume?: ResumeRequest,
   ) {
     const hash = await createSHA256()
     signal?.throwIfAborted()
-    const sink = destination
-      ? await writableSink(info, destination).catch(error => {
-          throw deviceError(error)
-        })
-      : info.size <= MEMORY_TRANSFER_LIMIT
-        ? memorySink(info)
-        : await temporarySink(info, id)
-    return new FileReceiver(info, sink, hash, !!destination, signal)
+    let sink: Sink
+    if (destination) {
+      sink = await writableSink(info, destination).catch(error => {
+        throw deviceError(error)
+      })
+    } else if (info.size <= MEMORY_TRANSFER_LIMIT) {
+      sink = memorySink(info)
+    } else if (resume && (await canOpenResumeStore())) {
+      signal?.throwIfAborted()
+      sink = await resumeSink(resume, info, id, hash, signal).catch(error => {
+        if (error instanceof ResumeUnavailable) throw error
+        throw storageError(error)
+      })
+    } else {
+      if (resume?.decision)
+        throw new ResumeUnavailable('无法读取本机暂存，请重新选择接收方式。')
+      sink = await temporarySink(info, id)
+    }
+    const receiver = new FileReceiver(info, sink, hash, !!destination, signal)
+    const offset = sink.offset ?? 0
+    receiver.processed =
+      receiver.queued =
+      receiver.received =
+      receiver.acknowledged =
+        offset
+    return receiver
   }
 
   get bytesReceived() {
@@ -362,7 +390,8 @@ export class FileReceiver {
       this.activity.set()
     }
     this.signal?.throwIfAborted()
-    this.hash.update(new Uint8Array(chunk))
+    if (this.initialOffset === undefined)
+      this.hash.update(new Uint8Array(chunk))
     this.processed += chunk.byteLength
     if (this.processed !== this.info.size) return
     clearTimeout(this.progressTimer)
@@ -394,11 +423,11 @@ export class FileReceiver {
     }
   }
 
-  private release = () => (this.cleanup ??= this.sink.dispose())
+  private release = (keep = false) => (this.cleanup ??= this.sink.dispose(keep))
 
-  async dispose() {
+  async dispose(keep = false) {
     clearTimeout(this.progressTimer)
     await this.writing
-    if (!this.handedOff) await this.release()
+    if (!this.handedOff) await this.release(keep)
   }
 }

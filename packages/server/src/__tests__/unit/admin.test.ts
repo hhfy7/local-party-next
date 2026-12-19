@@ -343,6 +343,39 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
   expect(session.live(false).tasks).toHaveLength(0)
 })
 
+it('续传总进度含复用部分，首次写入和速度只统计新数据', () => {
+  const {
+    session,
+    room,
+    users: [host, guest],
+  } = setup()
+  const report = {
+    seq: 1,
+    kind: 'receive' as const,
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId: 'resume',
+    step: 'transferring' as const,
+    bytes: 3072,
+    reused: 3072,
+    stalled: false,
+  }
+  session.transfers.invite({ id: report.transferId }, host, guest, 4096)
+  session.transfers.step(report.transferId, 'connecting')
+  session.report(guest, { ...report, reused: 4096 })
+  expect(session.live(false).tasks[0]?.percent).toBeUndefined()
+  session.report(guest, { ...report, seq: 2 })
+  const task = session.live(false).tasks[0]
+  expect(task?.percent).toBe(75)
+  expect(task?.diagnosis?.writtenAt).toBeUndefined()
+  vi.advanceTimersByTime(1000)
+  session.report(guest, { ...report, seq: 3, bytes: 3584, arrived: true })
+  expect(session.live(false).tasks[0]).toMatchObject({
+    speed: 512,
+    diagnosis: { writtenAt: Date.now(), arrivedAt: Date.now() },
+  })
+})
+
 it('接收反馈满 30 秒过期，不能把停滞记成恢复，收到新进度才清除缺报', () => {
   const {
     session,

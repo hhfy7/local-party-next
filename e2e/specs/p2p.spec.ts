@@ -897,9 +897,27 @@ for (const mib of sizes) {
       const stored = () =>
         guest.evaluate(async () => {
           if (!navigator.storage.getDirectory) {
-            return (await indexedDB.databases())
-              .filter(entry => entry.name?.startsWith('local-party-incoming-'))
-              .map(() => 'IndexedDB')
+            return new Promise<number[]>((resolve, reject) => {
+              const open = indexedDB.open('local-party-resume')
+              open.onerror = () => reject(open.error)
+              open.onsuccess = () => {
+                const db = open.result
+                const request = db
+                  .transaction('blocks')
+                  .objectStore('blocks')
+                  .getAll()
+                request.onerror = () => reject(request.error)
+                request.onsuccess = () => {
+                  const data = request.result as Blob[]
+                  resolve(
+                    data.length
+                      ? [data.reduce((sum, part) => sum + part.size, 0)]
+                      : [],
+                  )
+                }
+                db.close()
+              }
+            })
           }
           const root = await navigator.storage.getDirectory()
           let dir: FileSystemDirectoryHandle
@@ -917,9 +935,7 @@ for (const mib of sizes) {
           }
           return sizes
         })
-      expect(await stored()).toEqual(
-        mib === 128 || mib === 130 ? [] : mib === 129 ? ['IndexedDB'] : [size],
-      )
+      expect(await stored()).toEqual(mib === 128 || mib === 130 ? [] : [size])
       const receivedSize = await guest
         .locator('video')
         .evaluate(async (video: HTMLVideoElement) => {

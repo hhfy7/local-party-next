@@ -67,7 +67,10 @@ export class TransferSamples {
   speed: number | undefined
   details: string | undefined
 
-  constructor(private stream: Stream) {}
+  constructor(private stream: Stream) {
+    this.bytes = this.rateBytes = this.confirmed
+    this.queued = stream.bytesQueued
+  }
 
   private get confirmed() {
     return 'bytesReceived' in this.stream

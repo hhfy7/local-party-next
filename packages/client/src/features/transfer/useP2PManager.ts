@@ -1,3 +1,6 @@
+import type { ResumeRequest } from './resumeSink'
+import { resumeScope } from './useResume'
+import { forgetResumes } from './resumeStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore } from 'zustand/vanilla'
 import toast from 'react-hot-toast'
@@ -13,6 +16,7 @@ import { cleanTemporaryTransfers, type ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
   TransferFileInfo,
+  TransferResult,
   User,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
@@ -30,6 +34,11 @@ export const useP2PManager = (
   const socket = useAppStore(state => state.socket)
   const roomId = useAppStore(state => state.roomId)
   const revision = useAppStore(state => state.media.revision)
+  const instanceId = useAppStore(state => state.instanceId)
+  const member = useAppStore(state => state.currentUser?.clientId)
+  useEffect(() => {
+    if (instanceId && member) forgetResumes(instanceId, member, revision)
+  }, [instanceId, member, revision])
   const [viewStore] = useState(() =>
     createStore<{ views: TransferView[] }>(() => ({ views: [] })),
   )
@@ -179,6 +188,7 @@ export const useP2PManager = (
           receiverId = latest.currentUser.id
           return true
         },
+        resumeScope(state),
       )
       sessions.set(id, session)
       setView(next)
@@ -281,9 +291,19 @@ export const useP2PManager = (
       socket.off('transfer_rejoined', rejoined)
       socket.off('transfer_ended', ended)
       socket.off('disconnect', disconnected)
+      // Explicit exit resets the room first. On browser Back the room page
+      // unmounts before LandingPage performs its recoverable departure.
+      const result: TransferResult =
+        useAppStore.getState().roomId === roomId
+          ? {
+              status: 'failed',
+              failure: 'disconnected',
+              reason: '原传输已中断，请重新分享',
+            }
+          : { status: 'cancelled' }
       for (const session of sessions.values()) {
-        session.requestEnd({ status: 'cancelled' })
-        session.settle({ status: 'cancelled' })
+        session.requestEnd(result)
+        session.settle(result)
       }
     }
   }, [socket, roomId, setView, getGeneration, viewStore])
@@ -376,8 +396,11 @@ export const useP2PManager = (
       viewStore,
       actions: {
         shareFile,
-        acceptTransfer: (id: string, chooseDestination = false) =>
-          active.current.get(id)?.accept(chooseDestination),
+        acceptTransfer: (
+          id: string,
+          chooseDestination = false,
+          decision?: ResumeRequest['decision'],
+        ) => active.current.get(id)?.accept(chooseDestination, decision),
         rejectTransfer: (id: string) =>
           active.current.get(id)?.requestEnd({ status: 'rejected' }),
         cancelTransfer: (id: string) =>

@@ -117,6 +117,7 @@
 }
 .share-decision button {
   flex: 1;
+  white-space: nowrap;
   background: var(--raised);
 }
 .share-decision .share-accept {

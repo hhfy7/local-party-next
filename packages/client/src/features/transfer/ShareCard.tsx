@@ -18,6 +18,9 @@ import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 import { canChooseDestination, MEMORY_TRANSFER_LIMIT } from './FileReceiver'
+import { useResume } from './useResume'
+import { supportsResume } from './resumeStore'
+import { ResumeActions } from './ResumeActions'
 import { ShareContext } from './shareContext'
 import { shareStatus } from './shareStatus'
 import { observations } from './transferDiagnostics'
@@ -41,7 +44,9 @@ function StorageHint({ size }: { size: number }) {
     <p className="text-muted text-xs">
       {available !== undefined && available < size
         ? `浏览器估计可用 ${formatFileSize(available)}，小于影片大小。${window.showSaveFilePicker ? '建议选择保存位置。' : '可以释放空间，或通过系统传送后在房间选片。'}`
-        : '普通接收需要足够的浏览器临时存储空间。'}
+        : supportsResume()
+          ? '普通接收使用浏览器暂存。支持续传时，中断后最多保留 30 分钟。'
+          : '当前浏览器仅支持本页接收，刷新后需要从头接收。'}
     </p>
   )
 }
@@ -165,6 +170,7 @@ export const ShareCard = memo(function ShareCard({
     report,
     details,
   } = shareStatus(message, view, historical)
+  const resume = useResume(message, phase)
   const canOpen = useAppStore(
     s =>
       (phase === 'failed' || phase === 'saved' || phase === 'discarded') &&
@@ -247,9 +253,10 @@ export const ShareCard = memo(function ShareCard({
           </div>
         </div>
       </div>
-      {phase === 'invited' && (
+      {phase === 'invited' && view?.reason && <p role="alert">{view.reason}</p>}
+      {phase === 'invited' && resume === undefined && <p>正在检查本机暂存…</p>}
+      {phase === 'invited' && resume === null && (
         <div className="share-decision">
-          {view?.reason && <p role="alert">{view.reason}</p>}
           {message.size > MEMORY_TRANSFER_LIMIT && (
             <StorageHint size={message.size} />
           )}
@@ -274,6 +281,20 @@ export const ShareCard = memo(function ShareCard({
           </div>
         </div>
       )}
+      {resume && (
+        <ResumeActions
+          key={resume.transferId + phase}
+          record={resume}
+          invitation={phase === 'invited' ? message.transferId : undefined}
+        />
+      )}
+      {view && !!view.reused && (
+        <p className="text-muted text-xs">
+          复用 {formatFileSize(view.reused)} · 本次新增{' '}
+          {formatFileSize(view.bytes - view.reused)}
+        </p>
+      )}
+      {phase === 'preparing' && view?.reason && <p>{view.reason}</p>}
       {view && percent !== undefined && (
         <p className="text-muted text-xs">
           已确认 {formatFileSize(view.bytes)} / {formatFileSize(message.size)}
@@ -321,7 +342,10 @@ export const ShareCard = memo(function ShareCard({
       {phase === 'failed' && (
         <div className="share-failure">
           {summary && <p>{summary}</p>}
-          {interrupted && <p>重新分享会从头传输。</p>}
+          {interrupted && message.size <= MEMORY_TRANSFER_LIMIT && (
+            <p>重新分享会从头传输。</p>
+          )}
+          {resume && <p>请房主重新分享，收到邀请后可继续接收。</p>}
           {peer && (
             <button
               className="share-recover"

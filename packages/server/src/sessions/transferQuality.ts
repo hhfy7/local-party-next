@@ -218,6 +218,11 @@ export class TransferQuality {
       t.transfer.waiting ||
       (d.bytes !== 0 && d.step !== 'transferring' && d.step !== 'confirming') ||
       !Number.isSafeInteger(d.bytes) ||
+      (d.reused !== undefined &&
+        (!Number.isSafeInteger(d.reused) ||
+          d.reused <= 0 ||
+          d.reused >= t.size ||
+          d.reused > d.bytes)) ||
       d.bytes < (t.bytes ?? 0) ||
       d.bytes > t.size ||
       typeof d.stalled !== 'boolean'
@@ -252,7 +257,7 @@ export class TransferQuality {
     this.step(d.transferId, d.step)
     if (d.step === 'transferring' || d.step === 'confirming') {
       if (d.arrived === true) t.marks.arrivedAt ??= now
-      if (d.bytes > 0 && t.marks.writtenAt === undefined) {
+      if (d.bytes > (d.reused ?? 0) && t.marks.writtenAt === undefined) {
         t.marks.writtenAt = now
         log('transfer.first_write', {
           ...this.context(t),

@@ -13,7 +13,9 @@ it('立即刷新前提醒中断与暂存风险，留下或先保存都不会刷�
   const save = vi.fn()
   render(<ClientUpdateNotice hasActive={() => true} save={save} />)
   fireEvent.click(screen.getByText('立即刷新'))
-  expect(screen.getByRole('dialog')).toHaveTextContent('从头接收')
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    '有效暂存可继续使用，其余需从头接收',
+  )
   fireEvent.click(screen.getByText('留在本页'))
   expect(save).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('立即刷新'))

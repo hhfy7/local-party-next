@@ -1,3 +1,4 @@
+import { frame, HEADER_BYTES } from './resumeProtocol'
 import { TransferActivity } from './transferSamples'
 import { RECEIVE_WINDOW } from './FileReceiver'
 
@@ -22,11 +23,17 @@ export class FileSender {
     maxMessageSize: number | undefined,
     private onError: (message: string, kind: 'send' | 'read') => void,
     private onFirstSend?: () => void,
+    private initialOffset?: number,
   ) {
+    this.offset = this.acknowledged = initialOffset ?? 0
     this.chunkSize =
       maxMessageSize && maxMessageSize >= 1
         ? Math.min(MAX_NEGOTIATED_CHUNK_SIZE, Math.floor(maxMessageSize))
         : DEFAULT_CHUNK_SIZE
+  }
+
+  private get header() {
+    return this.initialOffset === undefined ? 0 : HEADER_BYTES
   }
 
   acknowledge(bytes: number) {
@@ -54,6 +61,10 @@ export class FileSender {
   }
 
   start() {
+    if (this.chunkSize <= this.header) {
+      this.onError('文件通道可用分片过小，请重新分享', 'send')
+      return
+    }
     this.reader.onerror = () => this.onError('无法读取视频文件', 'read')
     this.reader.onload = () => {
       if (this.stopped || this.paused) return
@@ -64,7 +75,7 @@ export class FileSender {
       }
       this.firstChunk ??= chunk.byteLength
       try {
-        this.channel.send(chunk)
+        this.channel.send(this.header ? frame(this.offset, chunk) : chunk)
       } catch (error) {
         // A synchronous size rejection did not enqueue any bytes. Retry this offset.
         if (error instanceof TypeError && chunk.byteLength > 1024) {
@@ -79,7 +90,7 @@ export class FileSender {
         )
         return
       }
-      if (this.offset === 0) this.onFirstSend?.()
+      if (this.offset === (this.initialOffset ?? 0)) this.onFirstSend?.()
       this.offset += chunk.byteLength
       this.readNext()
     }
@@ -97,7 +108,7 @@ export class FileSender {
       this.activity.set('read')
       return
     }
-    const queue = this.channel.bufferedAmount >= HIGH_WATER_MARK
+    const queue = this.channel.bufferedAmount + this.header >= HIGH_WATER_MARK
     const ack = this.offset - this.acknowledged >= RECEIVE_WINDOW
     if (queue || ack) {
       this.activity.set(queue && ack ? 'both' : queue ? 'queue' : 'ack')
@@ -109,9 +120,9 @@ export class FileSender {
         this.offset,
         this.offset +
           Math.min(
-            this.chunkSize,
+            this.chunkSize - this.header,
             RECEIVE_WINDOW - (this.offset - this.acknowledged),
-            HIGH_WATER_MARK - this.channel.bufferedAmount,
+            HIGH_WATER_MARK - this.channel.bufferedAmount - this.header,
           ),
       ),
     )
