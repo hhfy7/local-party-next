@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSHA256, sha256 } from 'hash-wasm'
 import * as store from '../resumeStore'
+import * as disk from '../resumeDisk'
 import { resumeSink } from '../resumeSink'
 import {
   canResume,
@@ -136,7 +137,7 @@ describe('直连协商与续传分片', () => {
 describe('接收端重读已提交的分段', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  async function fixture() {
+  async function fixture(onDisk = false) {
     const bytes = new Uint8Array(3077)
     bytes.fill(1, 0, 1024)
     bytes.fill(2, 1024, 2048)
@@ -149,7 +150,7 @@ describe('接收端重读已提交的分段', () => {
     }
     const previous = {
       ...record,
-      disk: false,
+      disk: onDisk,
       bytes: 2048,
       size: file.size,
       sha256: file.sha256,
@@ -171,6 +172,28 @@ describe('接收端重读已提交的分段', () => {
     const erase = vi.spyOn(store, 'eraseResume').mockResolvedValue(undefined)
     return { bytes, file, request, unlock, erase }
   }
+
+  it('续传写入器就绪后更新索引失败，先关闭写入器再放开锁，保留原断点', async () => {
+    const { bytes, file, request, unlock, erase } = await fixture(true)
+    vi.spyOn(store, 'diskFile').mockResolvedValue({
+      getFile: async () => ({
+        slice(start: number, end: number) {
+          const data = bytes.slice(start, end)
+          return { size: data.length, arrayBuffer: async () => data.buffer }
+        },
+      }),
+    } as unknown as FileSystemFileHandle)
+    const close = vi.fn(async () => {})
+    vi.spyOn(disk, 'openDisk').mockResolvedValue({ write: vi.fn(), close })
+    vi.spyOn(store, 'rewind').mockRejectedValue(new Error('事务中止'))
+    await expect(
+      resumeSink(request, file, 'new-file', await createSHA256()),
+    ).rejects.toThrow('事务中止')
+    expect(close).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledBefore(unlock)
+    expect(unlock).toHaveBeenCalledOnce()
+    expect(erase).not.toHaveBeenCalled()
+  })
 
   it('校验回退后从最后的好分段继续计算整片摘要，坏分段不进入最终文件', async () => {
     const { bytes, file, request, unlock, erase } = await fixture()

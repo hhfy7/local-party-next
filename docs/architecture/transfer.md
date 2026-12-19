@@ -33,9 +33,9 @@
 ## 未完成文件的短时暂存
 
 - [本机记录](../../packages/client/src/features/transfer/resumeStore.ts)在本站 IndexedDB 的 `local-party-resume` 库，`files` 保存任务、文件身份和有效期，`segments` 保存连续分段的起点、长度与截至该段末尾的前缀摘要。同一场次、接收者、媒体版本只有一个写入者，Web Lock 覆盖核对、写入和播放。清理也须取得锁并重查记录。跨标签页旧卡不能清掉另一页新增的进度。
-- [接收写入器](../../packages/client/src/features/transfer/resumeSink.ts)先登记任务，再由[专用 Worker](../../packages/client/src/features/transfer/resumeDisk.worker.ts)同步写入 OPFS 的 `local-party-transfers/resume-<随机编号>`。写入并刷新到存储后才提交索引。无法建立该写入器时，改用 `blocks` 存放 Blob，数据和索引同事务提交。新片到达且累积满 1 MiB 或距上次提交满 1 秒时保存到 1 KiB 边界，尾片强制提交。只有提交成功的字节才可确认。
-- [分享卡](../../packages/client/src/features/transfer/useResume.ts)用场次实例、双方稳定身份、影片版本、文件长度和完整 SHA-256 查找暂存。展示卡片时只检查第一段的记录和数据长度，确认首段丢失时直接提示从头接收。只有新收到的定向邀请可以继续。[核对前缀](../../packages/client/src/features/transfer/resumeSink.ts)时分段回读并重建整片摘要状态。校验过程中只恢复本次计算的内存状态，不从站点存储载入哈希器状态。遇到缺失、损坏或未提交的尾部就回退至连续验证边界。没有可用前缀时回到邀请。确认继续后按新传输重新排队，走[文件通道协议](../COMMUNICATION_PROTOCOL.md#webrtc-文件)。
-- 意外中断后保留 30 分钟。来不及记录中断时，以上次成功提交时间为准。已有传输受锁保护，只有新增分段才为下一次中断重新计时。到期即拒绝复用。启动本站、页面恢复和到期定时器触发清理，关闭期间到期的记录下次运行补清。拒绝新邀请和清空聊天不删除暂存。确认删除或从头接收、主动取消、换片或移交、明确离房、被移除、得知场次结束及整片校验失败时丢弃对应进度。
+- [接收写入器](../../packages/client/src/features/transfer/resumeSink.ts)先登记任务，再由[专用 Worker](../../packages/client/src/features/transfer/resumeDisk.worker.ts)同步写入 OPFS 的 `local-party-transfers/resume-<随机编号>`。写入并刷新到存储后才提交索引。首次接收无法建立该写入器时，改用 `blocks` 存放 Blob，数据和索引同事务提交。新片到达且累积满 1 MiB 或距上次提交满 1 秒时保存到 1 KiB 边界，尾片强制提交。只有提交成功的字节才可确认。
+- [分享卡](../../packages/client/src/features/transfer/useResume.ts)用场次实例、双方稳定身份、影片版本、文件长度和完整 SHA-256 查找暂存。展示卡片时只检查第一段的记录和数据长度，确认首段丢失时直接提示从头接收。只有新收到的定向邀请可以继续。[核对前缀](../../packages/client/src/features/transfer/resumeSink.ts)时分段回读并重建整片摘要状态。校验过程中只恢复本次计算的内存状态，不从站点存储载入哈希器状态。遇到缺失、损坏或未提交的尾部就回退至连续验证边界。没有可用前缀时回到邀请。续传时先打开原暂存的写入器，再把进度关联到新分享卡。若打开失败，拒绝新邀请后仍能从原中断卡查看和删除暂存。确认继续后按新传输重新排队，走[文件通道协议](../COMMUNICATION_PROTOCOL.md#webrtc-文件)。
+- 意外中断后保留 30 分钟。来不及记录中断时，以上次成功提交时间为准。已有传输受锁保护，只有新增分段才为下一次中断重新计时。到期即拒绝复用。启动本站、页面恢复和到期定时器触发清理，关闭期间到期的记录下次运行补清。若过期残片仍被占用或删除失败，页面运行时一分钟后重试，重试不延长有效期。拒绝新邀请和清空聊天不删除暂存。确认删除或从头接收、主动取消、换片或移交、明确离房、被移除、得知场次结束及整片校验失败时丢弃对应进度。
 
 ## 交付与清理
 

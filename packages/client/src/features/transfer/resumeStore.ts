@@ -37,6 +37,7 @@ export interface Segment {
 }
 
 export const RESUME_TTL = 30 * 60_000
+const CLEANUP_RETRY_MS = 60_000
 export const ALIGNMENT = 1024
 const database = 'local-party-resume'
 const stores = ['files', 'segments', 'blocks']
@@ -282,17 +283,28 @@ async function sweep(remove: (record: ResumeRecord) => boolean) {
       next = Math.min(next, record.expiresAt)
       continue
     }
-    const unlock = await lockResume(record)
-    if (!unlock) continue
+    let unlock: (() => void) | null = null
     try {
+      unlock = await lockResume(record)
+      if (!unlock) {
+        // Another tab may close without notifying us. Don't poll files
+        // held for playback or a new receive that has not yet written.
+        if (record.bytes > 0 && record.bytes < record.size)
+          next = Math.min(next, Date.now() + CLEANUP_RETRY_MS)
+        continue
+      }
       // A new owner may have committed after the enumeration.
       const current = await findResume(record)
-      if (current && current.id === record.id && remove(current))
+      if (!current) continue
+      if (current.id === record.id && remove(current))
         await eraseResume(current)
+      else next = Math.min(next, current.expiresAt)
     } catch {
-      // One inaccessible backing file must not prevent cleanup of the rest.
+      // A transient OPFS or transaction failure must not strand the last
+      // expired file until the next visit. This never extends its lifetime.
+      next = Math.min(next, Date.now() + CLEANUP_RETRY_MS)
     } finally {
-      unlock()
+      unlock?.()
     }
   }
   return next

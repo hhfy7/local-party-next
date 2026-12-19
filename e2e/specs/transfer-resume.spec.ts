@@ -276,6 +276,28 @@ test('P2P 0005 房主刷新后核对原件再邀请，拒绝保留进度，接�
     await expect(card(guest.page)).toContainText('继续接收')
     await card(guest.page).getByRole('button', { name: '拒绝' }).click()
     await expect(card(guest.page)).toContainText('分享已被拒绝')
+    await host.shareVideo()
+    await expect(card(guest.page)).toContainText('继续接收')
+    // A temporary failure to reopen OPFS must not take the checkpoint
+    // away from the interrupted card if this invitation is then rejected.
+    await guest.page.evaluate(() => {
+      const original = window.Worker
+      window.Worker = new Proxy(original, {
+        construct() {
+          window.Worker = original
+          throw new DOMException('Blocked', 'SecurityError')
+        },
+      })
+    })
+    await card(guest.page).getByRole('button', { name: '继续接收' }).click()
+    await expect(card(guest.page).getByRole('alert')).toContainText(
+      '无法读取本机暂存',
+    )
+    await card(guest.page).getByRole('button', { name: '拒绝' }).click()
+    await expect(card(guest.page)).toContainText('分享已被拒绝')
+    await expect(
+      guest.page.getByRole('button', { name: '删除暂存' }),
+    ).toBeVisible()
     await guest.page.getByRole('button', { name: '删除暂存' }).click()
     await guest.page.getByRole('button', { name: '确认删除' }).click()
     await expect.poll(() => countRecords(guest.page)).toBe(0)

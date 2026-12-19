@@ -125,8 +125,16 @@ async function prepareResume(
       throw new ResumeUnavailable('没有可复用的暂存，请从头接收。')
     }
     const record = { ...previous, bytes: offset, transferId }
-    await rewind(record)
+    // A failed reopen leaves the invitation pending. Keep the old card's
+    // ownership until the writer is available and the index can commit.
     const writer = handle && (await openDisk(handle, offset))
+    try {
+      signal?.throwIfAborted()
+      await rewind(record)
+    } catch (error) {
+      await writer?.close()
+      throw error
+    }
     return { record, handle, writer }
   }
   signal?.throwIfAborted()

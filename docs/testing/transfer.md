@@ -53,7 +53,7 @@ pnpm test --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' -
 ## 断点续传
 
 - `pnpm test --grep 'P2P 0005' --workers=1` 复测[真实直连与分享卡](../../e2e/specs/transfer-resume.spec.ts)和[存储故障](../../e2e/specs/resume-storage.spec.ts)。两套存储分别走普通接收，在接收端扣住累计确认，待写入后刷新或关闭标签页。检查旧卡不授权、新邀请能恢复、再次中断、清空聊天、房主重选原件、拒绝、从头接收、主动删除、误后退、离房、被移除及两人并发。记录发送端每片绝对位置和净视频字节，完成后对比原件与播放器文件 SHA-256。
-- 存储测试用浏览器时钟推进 30 分钟，另开标签页争用写入锁，覆盖页面关闭后补清、真实事务中止和分段损坏。检查元数据和实际文件大小。另见[身份、偏移和测速单测](../../packages/client/src/features/transfer/__tests__/resume.test.ts)。
+- 存储测试用浏览器时钟推进 30 分钟，另开标签页争用写入锁，覆盖页面关闭后补清、过期删除失败后自动重试、真实事务中止和分段损坏。模拟续传时 OPFS 写入器无法打开，拒绝新邀请后检查原卡仍可删除暂存。检查元数据和实际文件大小。另见[身份、偏移和测速单测](../../packages/client/src/features/transfer/__tests__/resume.test.ts)。
 - `P2P_LARGE=1 pnpm test transfer-resume --grep 'P2P 0005 (4|8) GiB' --workers=1` 使用临时 Chromium 持久配置，预留至少 20 GiB 磁盘。4 GiB 加 1 字节的样片在 3 GiB 后停止确认并刷新。8 GiB 的样片在 5 GiB 后刷新，用来检查超过 32 位范围的续传起点。核对再次发送量等于总大小减去已提交的连续字节，重新导出并独立计算整片 SHA-256。输出含校验和建连合计时间，以及接收端抽样的 Chromium `backingStorageSize` 峰值，该值不代表进程全部内存。
 
 2026-12-20 在 `9c8f592` 基础上的续传分支使用 Linux、Node 24.24.0、Playwright 1.66.0 同机 Chromium，实测如下。偏移随最后一笔成功提交变化，复测时核对两列字节数之和与原片大小相等，分片无重复或缺口。四组最终 SHA-256 均匹配。

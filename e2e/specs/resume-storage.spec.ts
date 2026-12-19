@@ -113,6 +113,34 @@ test('P2P 0005 活动锁跨标签页保护，30 分钟从中断开始，无进�
   await expect(open(page, true)).rejects.toThrow(/失效/)
 })
 
+test('P2P 0005 到期删除遇到临时文件占用，不刷新也会补清 @files', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto('/')
+  await open(page)
+  await append(page)
+  await interrupt(page)
+  await page.evaluate(id => {
+    const proto = FileSystemDirectoryHandle.prototype
+    const remove = proto.removeEntry
+    proto.removeEntry = async function (name, options) {
+      if (name !== 'resume-' + id) return remove.call(this, name, options)
+      proto.removeEntry = remove
+      Object.assign(window, { deletionAttempted: true })
+      throw new DOMException('Busy', 'NoModificationAllowedError')
+    }
+  }, id)
+  await page.clock.fastForward(30 * 60_000 + 1000)
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, 'deletionAttempted')))
+    .toBe(true)
+  expect(await diskBytes(page)).toBe(MiB)
+  await page.clock.fastForward(61_000)
+  await expect.poll(() => checkpoint(page)).toBeUndefined()
+  expect(await diskBytes(page)).toBeNull()
+})
+
 test('P2P 0005 页面关闭期间到期，重开首页补清未交付的文件 @files', async ({
   page,
   context,
