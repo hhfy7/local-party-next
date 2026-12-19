@@ -3,13 +3,13 @@ import { act, fireEvent, render } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { PlayerTimeline } from '../PlayerTimeline'
 
-function Player() {
+function Player({ canSeek = true }: { canSeek?: boolean }) {
   const player = useRef<HTMLDivElement>(null)
   const media = useRef<HTMLVideoElement>(null)
   return (
     <div ref={player} role="region" tabIndex={0}>
       <video ref={media} />
-      <PlayerTimeline playerRef={player} mediaRef={media} canSeek />
+      <PlayerTimeline playerRef={player} mediaRef={media} canSeek={canSeek} />
     </div>
   )
 }
@@ -26,8 +26,24 @@ function start() {
   })
   Object.defineProperty(video, 'currentTime', { get: () => time, set: writes })
   fireEvent.durationChange(video)
-  return { player, slider, writes }
+  return { player, slider, video, writes, rerender: view.rerender }
 }
+
+it('换集清掉旧片方向键预览，房主交接后再松手不跳转', () => {
+  const { player, slider, video, writes, rerender } = start()
+  fireEvent.keyDown(player, { key: 'ArrowRight' })
+  expect(slider).toHaveValue('17')
+  fireEvent.emptied(video)
+  fireEvent.durationChange(video)
+  fireEvent.keyUp(player, { key: 'ArrowRight' })
+  expect(writes).not.toHaveBeenCalled()
+  expect(slider).toHaveValue('12')
+  fireEvent.keyDown(player, { key: 'ArrowLeft' })
+  rerender(<Player canSeek={false} />)
+  fireEvent.keyUp(player, { key: 'ArrowLeft' })
+  expect(player.querySelector('.player-scrub-time')).toBeNull()
+  expect(writes).not.toHaveBeenCalled()
+})
 
 it('同时按住两个方向键，反向微调后在最后一次抬键时提交', () => {
   const { player, slider, writes } = start()
@@ -73,6 +89,8 @@ it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进�
   fireEvent.pointerMove(slider, { ...pointer, clientX: 60 })
   expect(slider).toHaveValue('18')
   fireEvent.pointerUp(slider, { ...pointer, pointerId: 6 })
+  fireEvent.pointerCancel(slider, { ...pointer, pointerId: 6 })
+  expect(slider).toHaveValue('18')
   expect(writes).not.toHaveBeenCalled()
   fireEvent.pointerCancel(slider, pointer)
   fireEvent.pointerUp(slider, pointer)

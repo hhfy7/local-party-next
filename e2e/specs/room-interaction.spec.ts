@@ -50,6 +50,16 @@ test('拖入本地视频先核对文件名，确认后打开，取消更换会�
   const stage = page.locator('.video-stage')
   await page.getByRole('button', { name: '粘贴选片' }).click()
   const picker = page.getByRole('region', { name: '选片' })
+  const draft = picker.getByLabel('视频链接')
+  await draft.fill('还在编辑的地址')
+  await picker.drop({ files: [videoPath, videoPath] })
+  await expect(page.getByText('请一次拖入一份视频或字幕文件')).toBeVisible()
+  await picker.drop({
+    files: { name: '空片.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(0) },
+  })
+  await expect(page.getByText('请选择非空视频文件')).toBeVisible()
+  await expect(draft).toHaveValue('还在编辑的地址')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await picker.drop({ files: videoPath })
   await expect(page.getByRole('dialog')).toContainText('small-video.mp4')
   await expect(page.locator('video')).toHaveCount(0)

@@ -1,3 +1,5 @@
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
+import { presentDialog, useOverlayExit } from '@/components/ui/overlayMotion'
 import {
   useId,
   useLayoutEffect,
@@ -54,8 +56,8 @@ export function EpisodePicker(props: Props) {
         ref={trigger}
         className="cinema-field choice-trigger episode-trigger"
         hidden={open && !sheet}
-        aria-label={label}
-        aria-description={summary}
+        aria-label={(props.parts ? label : '选集') + ' ' + summary}
+        aria-description={props.parts ? undefined : label}
         aria-haspopup={sheet ? 'dialog' : 'listbox'}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -72,7 +74,9 @@ export function EpisodePicker(props: Props) {
         <span>{summary}</span>
         <ControlIcon name="chevron" />
       </button>
-      {open && <EpisodePanel {...props} id={id} sheet={sheet} />}
+      <OverlayPresence>
+        {open && <EpisodePanel {...props} id={id} sheet={sheet} />}
+      </OverlayPresence>
     </>
   )
 }
@@ -90,7 +94,9 @@ function EpisodePanel({
 }: Props & { id: string; sheet: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const { closing, reopening } = useOverlayExit(dialog)
   const search = useRef<HTMLInputElement>(null)
+  const editing = useRef(false)
   const [searching, setSearching] = useState(options.length > searchThreshold)
   const [query, setQuery] = useState('')
   const key = query.trim().toLowerCase()
@@ -109,18 +115,26 @@ function EpisodePanel({
     close()
   }
   useLayoutEffect(() => {
+    if (closing) return
     const modal = dialog.current
-    modal?.showModal()
-    panel.current
-      ?.querySelector<HTMLElement>('[tabindex="0"]')
-      ?.focus({ preventScroll: true })
-    return () => modal?.close()
-  }, [sheet])
+    const restoreSearch = editing.current
+    const dismiss = modal ? presentDialog(modal) : undefined
+    // Changing orientation can move this panel into or out of a native
+    // dialog. Keep an active search, but never open the keyboard on entry.
+    const target = restoreSearch
+      ? search.current
+      : panel.current?.querySelector<HTMLElement>('[tabindex="0"]')
+    target?.focus({ preventScroll: true })
+    return dismiss
+  }, [sheet, closing])
 
   const content = (
     <div
       className="episode-panel"
       ref={panel}
+      onFocus={event => {
+        editing.current = event.target === search.current
+      }}
       onKeyDown={event => {
         if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
         event.preventDefault()
@@ -191,7 +205,7 @@ function EpisodePanel({
           onChange={choose}
         />
       ) : (
-        <div className="episode-empty">
+        <div id={id} className="episode-empty">
           没有找到匹配的分集
           <button
             type="button"
@@ -210,6 +224,9 @@ function EpisodePanel({
   return sheet ? (
     <dialog
       ref={dialog}
+      data-reopening={reopening || undefined}
+      inert={closing}
+      aria-hidden={closing || undefined}
       className="episode-sheet"
       aria-label={label}
       onCancel={event => {

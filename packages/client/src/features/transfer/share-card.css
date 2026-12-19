@@ -1,62 +1,59 @@
 .share-card {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--panel);
-  padding: 12px 14px;
+  border-radius: 13px;
+  background: var(--page);
+  padding: 10px 12px;
   color: var(--body);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
   scroll-margin: 8px;
 }
 .share-card:focus {
-  outline: 2px solid var(--ready);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 .share-byline,
 .share-meta,
-.share-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.share-hint,
+.share-actions,
+.share-details {
   color: var(--muted);
   font-size: 12px;
 }
-.share-byline {
+.share-byline,
+.share-actions {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.share-byline span {
-  overflow-wrap: anywhere;
-}
-.share-byline b {
+.share-byline bdi {
   color: var(--body);
   font-weight: 600;
 }
 .share-byline time {
-  font-size: 10px;
+  flex: none;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .share-file {
   display: flex;
-  gap: 11px;
   align-items: center;
-  margin-top: 10px;
+  gap: 10px;
+  margin-top: 8px;
 }
 .share-status {
   font-size: 14px;
-  line-height: 1.35;
   font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.share-card[data-phase='failed'] .share-status,
-.share-card[data-phase='failed'] .share-ring {
-  color: var(--danger);
-}
-.share-name {
-  overflow-wrap: anywhere;
 }
 .share-meta {
-  flex-wrap: wrap;
-  margin-top: 3px;
+  margin-top: 2px;
+  word-break: break-all;
+}
+.share-meta span {
+  white-space: nowrap;
 }
 .share-ring {
   position: relative;
@@ -69,11 +66,29 @@
   place-items: center;
 }
 .share-ring[role='progressbar'],
-.share-card[data-phase='completed'] .share-ring {
-  background: var(--ready-soft);
-  color: var(--ready);
+.share-card[data-phase='invited'] .share-ring {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
-.share-ring[role='progressbar'] svg {
+.share-card[data-interrupted] .share-ring,
+.share-card[data-phase='queued'] .share-ring {
+  color: var(--attention);
+  background: var(--attention-soft);
+}
+.share-card[data-phase='failed'] .share-ring {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.share-card[data-phase='failed'] .share-status,
+.share-decision [role='alert'] {
+  color: var(--danger);
+}
+.share-card[data-phase='completed'] .share-ring {
+  color: var(--ready);
+  background: var(--ready-soft);
+}
+.share-ring[role='progressbar'] > svg,
+.share-check {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -89,68 +104,69 @@
 .share-arc {
   transition: stroke-dashoffset 150ms linear;
 }
-.share-card[data-phase='completed'] .share-ring path {
+/* The path stays mounted. Only a live state change draws the tick, never
+   opening a sidebar or remounting an already completed history card. */
+.share-check {
+  display: grid;
+  place-items: center;
+  visibility: hidden;
+}
+.share-check path {
   stroke-dasharray: 24;
-  animation: share-check 260ms ease-out;
+  stroke-dashoffset: 24;
 }
-@keyframes share-check {
-  from {
-    stroke-dashoffset: 24;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+.share-card[data-phase='completed'] .share-check {
+  visibility: visible;
 }
-.share-decision {
-  margin-top: 10px;
+.share-card:is([data-phase='completed'], [data-phase='history'])
+  .share-check
+  path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 260ms var(--motion-ease);
+}
+.share-decision,
+.share-hint,
+.share-failure {
+  margin-top: 8px;
 }
 .share-decision p {
   margin-bottom: 6px;
 }
 .share-card button {
   cursor: pointer;
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: 9px;
   font-weight: 600;
   padding: 5px 10px;
   min-height: 44px;
+  min-width: 44px;
+  transition:
+    background-color 140ms,
+    transform 120ms var(--motion-ease);
 }
 .share-decision button {
   flex: 1;
   background: var(--raised);
 }
-.share-decision .share-accept {
+.share-decision .share-accept,
+.share-card .share-recover {
   background: var(--accent);
   color: var(--on-accent);
-}
-.share-card button:hover {
-  filter: brightness(0.92);
-}
-.share-actions {
-  justify-content: space-between;
-  margin-top: 5px;
-  font-variant-numeric: tabular-nums;
-}
-.share-actions button {
-  margin-left: auto;
-}
-.share-failure {
-  font-size: 13px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-  margin-top: 8px;
 }
 .share-card .share-recover {
   width: 100%;
   margin-top: 8px;
   font-size: 14px;
-  background: var(--accent);
-  color: var(--on-accent);
+}
+.share-actions {
+  font-variant-numeric: tabular-nums;
+}
+.share-actions button {
+  flex: none;
+  margin-left: auto;
 }
 .share-details {
-  color: var(--muted);
-  font-size: 12px;
   line-height: 1.6;
+  border-top: 1px solid var(--line);
   margin: 6px 0 -6px;
 }
 .share-details button[aria-expanded]::before {
@@ -160,6 +176,7 @@
   border-width: 4px 0 4px 6px;
   border-color: transparent transparent transparent currentColor;
   margin-right: 8px;
+  transition: transform 150ms var(--motion-ease);
 }
 .share-details button[aria-expanded='true']::before {
   transform: rotate(90deg);
@@ -168,17 +185,115 @@
   padding-bottom: 6px;
 }
 .share-details .share-report {
-  background: var(--raised);
+  background: var(--panel);
   border-radius: 8px;
   padding: 10px;
   margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-sheet:has(.share-picker) {
+  display: flex;
+  flex-direction: column;
+}
+.share-picker {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  margin: 0 -4px;
+  padding: 4px;
+  scroll-padding: 8px;
+}
+.share-picker-file,
+.share-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.share-picker-file {
+  margin-bottom: 14px;
+  word-break: break-all;
+}
+.share-picker-file svg {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.share-member {
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+}
+.share-member input {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  accent-color: var(--accent);
+}
+.share-member:has(:enabled),
+.share-member input:enabled {
+  cursor: pointer;
+}
+.share-member:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.share-member:has(:disabled) {
+  cursor: not-allowed;
+  color: var(--muted);
+}
+.share-picker-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.share-picker-actions .cinema-button--primary {
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  min-height: 52px;
+  padding: 5px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .share-card button:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .share-decision .share-accept:hover,
+  .share-card .share-recover:hover {
+    background: var(--accent-hover);
+    color: var(--on-accent);
+  }
+  .share-member:has(:enabled):hover {
+    border-color: var(--accent);
+  }
+}
+.share-card button:active {
+  transform: scale(0.97);
 }
 
 @media (max-height: 700px) {
-  .share-card[data-phase='failed'] {
-    padding: 6px 10px;
+  .share-card {
+    padding: 5px 9px;
   }
-  .share-card[data-phase='failed'] .share-file,
+  .share-byline,
+  .share-meta {
+    line-height: 1.35;
+  }
+  .share-file,
+  .share-decision,
   .share-failure,
   .share-failure .share-recover {
     margin-top: 4px;
@@ -192,8 +307,40 @@
   }
 }
 
-@media (max-height: 360px) {
-  .share-card:has(> .share-actions) {
-    padding-bottom: 2px;
+@container messages (max-height: 60px) {
+  .share-card:has(.share-decision, .share-actions) {
+    padding-bottom: 0;
+  }
+  .share-card button:focus-visible {
+    outline-color: currentColor;
+    outline-offset: -4px;
+  }
+}
+
+@media (max-height: 400px) {
+  .room-sheet:has(.share-picker) {
+    max-height: calc(100dvh - 8px);
+    padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+  }
+  .room-sheet:has(.share-picker) > h2 {
+    margin-bottom: 4px;
+  }
+  .share-picker-file {
+    margin-bottom: 6px;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .share-picker-actions {
+    margin-top: 6px;
+  }
+}
+
+@media (forced-colors: active) {
+  .share-card button {
+    border: 1px solid ButtonText;
+  }
+  .share-member:has(:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

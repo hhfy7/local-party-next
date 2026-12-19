@@ -53,7 +53,8 @@ export function NameEditor({
     <form
       aria-label="修改昵称"
       onSubmit={save}
-      className="min-w-0 flex-1"
+      className="member-editor"
+      aria-busy={pending}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || composing.current) {
           if (event.key === 'Enter') event.preventDefault()
@@ -64,7 +65,7 @@ export function NameEditor({
         }
       }}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="member-fields">
         <input
           aria-label="昵称"
           onFocus={event => event.currentTarget.select()}
@@ -84,7 +85,7 @@ export function NameEditor({
           onCompositionEnd={() => {
             composing.current = false
           }}
-          className="border-line bg-panel text-body focus:outline-accent min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-base focus:outline-2 focus:-outline-offset-2"
+          className="border-line bg-panel text-body focus:outline-accent min-h-11 min-w-0 rounded-lg border px-1.5 text-base focus:outline-2 focus:-outline-offset-2"
         />
         <button
           type="submit"
@@ -93,7 +94,11 @@ export function NameEditor({
           title="保存昵称"
           className="bg-accent text-on-accent hover:bg-accent-hover grid size-11 shrink-0 place-items-center rounded-lg disabled:opacity-50"
         >
-          <ControlIcon name="check" />
+          {pending ? (
+            <span aria-hidden="true">…</span>
+          ) : (
+            <ControlIcon name="check" />
+          )}
         </button>
         <button
           type="button"

@@ -1,8 +1,8 @@
 import crypto from 'crypto'
+import { INVITE_VALIDITY_MS } from '@local-party/shared'
 
 // Generate a random secret on server startup
 const SECRET = crypto.randomBytes(32).toString('hex')
-const TOKEN_VALIDITY_MS = 3 * 60 * 1000 // 3 minutes
 
 /**
  * Generates a short invite token
@@ -36,7 +36,7 @@ export const verifyToken = (token: string, instanceId: string): boolean => {
     if (isNaN(timestamp)) return false
 
     // 1. Check validity period
-    if (Date.now() - timestamp >= TOKEN_VALIDITY_MS) {
+    if (Date.now() - timestamp >= INVITE_VALIDITY_MS) {
       return false
     }
 

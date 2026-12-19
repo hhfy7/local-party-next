@@ -1,0 +1,170 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import {
+  emptyMedia,
+  type Failure,
+  type SeriesPosition,
+} from '@local-party/shared'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
+import { SeriesBanner } from '../SeriesBanner'
+
+afterEach(() => {
+  cleanup()
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.useRealTimers()
+})
+
+function finish(kind: 'ended' | 'heartbeat' | 'restore') {
+  vi.useFakeTimers()
+  let reject!: (reply: Failure) => void
+  const first = new Promise<Failure>(resolve => {
+    reject = resolve
+  })
+  const emit = vi
+    .fn()
+    .mockReturnValueOnce(first)
+    .mockResolvedValue({ success: true })
+  const socket = {
+    id: 'host',
+    connected: true,
+    timeout: () => ({ emitWithAck: emit }),
+  } as unknown as AppState['socket']
+  const series: SeriesPosition = {
+    startRevision: 1,
+    index: 0,
+    total: 3,
+    nextTitle: '第二集',
+  }
+  useAppStore.setState({
+    hostId: 'host',
+    currentUser: {
+      id: 'host',
+      username: '房主',
+      clientId: 'me',
+      roomId: 'room',
+    },
+    socket,
+    connected: true,
+    media: {
+      ...emptyMedia(1),
+      source: {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'bilibili', name: '哔哩哔哩' },
+        videoId: 'BV1WJyFzvEzD',
+        title: '第一集',
+        part: { id: 'p1', label: 'P1', durationSeconds: 30 },
+        stream: { url: 'https://test.bilivideo.com/1.mp4', version: 1 },
+        series,
+      },
+      playback: {
+        kind,
+        state: 'ended',
+        revision: 1,
+        sequence: 4,
+        timestamp: 30,
+        rate: 1,
+        sampledAt: 0,
+        lastSeek: null,
+      },
+    },
+  })
+  render(
+    <SeriesBanner
+      mediaRef={{ current: document.createElement('video') }}
+      series={series}
+      revision={1}
+      host
+      visible
+      ready
+      followState="following"
+      waiting={null}
+    />,
+  )
+  act(() => {
+    vi.advanceTimersByTime(0)
+  })
+  expect(emit).toHaveBeenCalledExactlyOnceWith('series_control', {
+    action: 'advance',
+    revision: 1,
+    sequence: 4,
+  })
+  const confirmEnd = (sequence = 5) =>
+    act(() =>
+      useAppStore.setState(({ media }) => ({
+        media: {
+          ...media,
+          playback: { ...media.playback!, kind: 'ended', sequence },
+        },
+      })),
+    )
+  const reply = (code: Failure['code'] = 'invalid_media') =>
+    act(async () => {
+      reject({ success: false, code, error: '连播请求失败' })
+    })
+  return { emit, confirmEnd, reply }
+}
+
+it.each(['heartbeat', 'restore'] as const)(
+  '片尾 %s 和 ended 先后确认，只在前一条已失效时消费同一片尾的新序号',
+  async kind => {
+    const { emit, confirmEnd, reply } = finish(kind)
+    confirmEnd()
+    expect(emit).toHaveBeenCalledOnce()
+    await reply()
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(emit).toHaveBeenLastCalledWith('series_control', {
+      action: 'advance',
+      revision: 1,
+      sequence: 5,
+    })
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  },
+)
+
+it('独立 ended 照常推进，真实失败由房主决定是否重试', async () => {
+  const { emit, reply } = finish('ended')
+  await reply()
+  expect(emit).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: '重试' })).toBeVisible()
+})
+
+it.each(['停止', '重新进房', '跨序号', '正常失败', '操作中'])(
+  '片尾出现%s时不重新发起自动连播',
+  async scenario => {
+    const { emit, confirmEnd, reply } = finish('heartbeat')
+    confirmEnd(scenario === '跨序号' ? 7 : 5)
+    if (scenario === '停止')
+      fireEvent.click(screen.getByRole('button', { name: '停止连播' }))
+    if (scenario === '重新进房')
+      act(() => useAppStore.setState({ requestId: 'replacement' }))
+    if (scenario === '操作中') render(<dialog open>选择</dialog>)
+    await reply(
+      scenario === '正常失败' ? 'source_unavailable' : 'invalid_media',
+    )
+    expect(
+      emit.mock.calls.filter(([, data]) => data.action === 'advance'),
+    ).toHaveLength(1)
+    if (scenario === '操作中')
+      expect(screen.getByRole('button', { name: '继续连播' })).toBeVisible()
+  },
+)
+
+it('复核中的片尾遇到停止连播，迟到的拒绝不能重新显示下一集重试', async () => {
+  const { emit, confirmEnd, reply } = finish('heartbeat')
+  let fail!: (reply: Failure) => void
+  emit.mockReturnValueOnce(
+    new Promise<Failure>(resolve => {
+      fail = resolve
+    }),
+  )
+  confirmEnd()
+  await reply()
+  expect(emit).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button', { name: '停止连播' }))
+  await act(async () => {
+    fail({ success: false, code: 'invalid_media', error: '原任务已失效' })
+  })
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  expect(screen.queryByText(/原任务已失效/)).toBeNull()
+})

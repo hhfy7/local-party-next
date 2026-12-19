@@ -120,6 +120,7 @@ function place(panel: HTMLElement, trigger: HTMLElement, speed: boolean) {
   const up = speed
     ? above >= height || above > below
     : below < height && above > below
+  panel.toggleAttribute('data-above', up)
   panel.style.left =
     Math.max(8, Math.min(box.right - width, innerWidth - width - 8)) + 'px'
   panel.style.maxHeight = Math.max(0, up ? above : below) + 'px'
@@ -143,6 +144,7 @@ export function ChoiceMenu({
   const open = expanded && !disabled
   if (expanded && disabled) setExpanded(false)
   const selected = options.find(option => option.value === value)
+  const selection = selected?.label ?? placeholder
   const close = () => {
     setExpanded(false)
     trigger.current?.focus({ preventScroll: true })
@@ -175,8 +177,7 @@ export function ChoiceMenu({
         ref={trigger}
         type="button"
         className={speed ? 'player-rate' : 'cinema-field choice-trigger'}
-        aria-label={label}
-        aria-description={selected?.label ?? placeholder}
+        aria-label={selection ? label + ' ' + selection : label}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -188,45 +189,49 @@ export function ChoiceMenu({
           setExpanded(true)
         }}
       >
-        <span>{selected?.label ?? placeholder}</span>
+        <span>{selection}</span>
         <ControlIcon name="chevron" />
       </button>
-      {open && (
-        <div
-          ref={panel}
-          className={'choice-popup' + (speed ? ' rate-popup' : '')}
-          popover="auto"
-          onToggle={event => {
-            if (event.newState === 'closed') setExpanded(false)
+      <div
+        ref={panel}
+        inert={!open}
+        aria-hidden={!open || undefined}
+        className={'choice-popup' + (speed ? ' rate-popup' : '')}
+        popover="auto"
+        onToggle={event => {
+          if (
+            event.newState === 'closed' &&
+            !event.currentTarget.matches(':popover-open')
+          )
+            setExpanded(false)
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            event.preventDefault()
+            close()
+          }
+        }}
+        onBlur={event => {
+          if (
+            event.relatedTarget &&
+            event.relatedTarget !== trigger.current &&
+            !event.currentTarget.contains(event.relatedTarget)
+          )
+            setExpanded(false)
+        }}
+      >
+        <ChoiceList
+          id={id}
+          label={label}
+          options={options}
+          value={value}
+          onChange={next => {
+            close()
+            onChange(next)
           }}
-          onKeyDown={event => {
-            if (event.key === 'Escape') {
-              event.stopPropagation()
-              event.preventDefault()
-              close()
-            }
-          }}
-          onBlur={event => {
-            if (
-              event.relatedTarget &&
-              event.relatedTarget !== trigger.current &&
-              !event.currentTarget.contains(event.relatedTarget)
-            )
-              setExpanded(false)
-          }}
-        >
-          <ChoiceList
-            id={id}
-            label={label}
-            options={options}
-            value={value}
-            onChange={next => {
-              close()
-              onChange(next)
-            }}
-          />
-        </div>
-      )}
+        />
+      </div>
     </>
   )
 }

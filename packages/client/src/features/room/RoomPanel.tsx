@@ -1,5 +1,5 @@
-import { activeShareFor } from '@local-party/shared'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { activeShareFor, ROOM_CAPACITY, type User } from '@local-party/shared'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
@@ -9,22 +9,41 @@ import { usePlaybackAttention } from './usePlaybackAttention'
 import { AttentionButton } from './AttentionButton'
 import { UserList } from './UserList'
 import { ClearChatButton } from './ClearChatDialog'
+import './members.css'
 
 export type PanelTab = 'chat' | 'users'
 
+// The sidebar stays mounted while closing. Keep it out of the focus order
+// during the transition, but restore access if the layout stacks instead.
+const sidebar = window.matchMedia?.(
+  '(min-width: 1200px), (min-width: 600px) and (orientation: landscape)',
+)
+function observeLayout(update: () => void) {
+  sidebar?.addEventListener('change', update)
+  return () => sidebar?.removeEventListener('change', update)
+}
+
 export function RoomPanel({
   queued = 0,
+  arrivals = [],
   tab,
   onTabChange,
   open,
 }: {
   queued?: number
+  arrivals?: readonly User[]
   tab: PanelTab
   onTabChange: (tab: PanelTab) => void
   open: boolean
 }) {
+  const sideBySide = useSyncExternalStore(
+    observeLayout,
+    () => !!sidebar?.matches,
+  )
   const [expanded, setExpanded] = useState(false)
+  const panel = useRef<HTMLElement>(null)
   const expandButton = useRef<HTMLButtonElement>(null)
+  const startTop = useRef<number | null>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const count = useAppStore(s => s.users.length)
   const ready = useAppStore(playableCount)
@@ -46,6 +65,45 @@ export function RoomPanel({
     if (tab === 'users' && locate.current) focusMember()
     locate.current = false
   }, [tab])
+  function endPull() {
+    swipe.current = null
+    panel.current?.style.removeProperty('--panel-pull')
+    panel.current?.removeAttribute('data-pulling')
+  }
+  function expand(next: boolean) {
+    if (expanded === next) return
+    startTop.current = panel.current?.getBoundingClientRect().top ?? null
+    setExpanded(next)
+  }
+  // Only deliberate expansion moves the panel. Rotation and keyboard resizes
+  // adopt the new layout immediately, without animating the video or list.
+  useLayoutEffect(() => {
+    const from = startTop.current
+    startTop.current = null
+    const node = panel.current
+    if (
+      from === null ||
+      !node ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    const distance = from - node.getBoundingClientRect().top
+    if (!distance) return
+    const settling = node.animate?.(
+      [{ translate: '0 ' + distance + 'px' }, { translate: '0 0' }],
+      { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    )
+    if (!settling) return
+    const cancel = () => {
+      settling.cancel()
+      window.removeEventListener('resize', cancel)
+      window.visualViewport?.removeEventListener('resize', cancel)
+    }
+    window.addEventListener('resize', cancel)
+    window.visualViewport?.addEventListener('resize', cancel)
+    settling.onfinish = cancel
+    return cancel
+  }, [expanded])
   const latest = useAppStore(s =>
     s.messages.reduce<string | undefined>(
       (last, m) =>
@@ -67,15 +125,23 @@ export function RoomPanel({
     setLastRead(latest)
     onTabChange(next)
   }
+  const arrival =
+    arrivals.length > 1 ? arrivals.length + ' 位朋友' : arrivals[0]?.username
   return (
     <aside
+      ref={panel}
+      inert={sideBySide && !open}
       aria-label="房间面板"
       className="cinema-room-panel"
       data-open={open}
       data-tab={tab}
       data-expanded={expanded}
+      onFocusCapture={event => {
+        if (tab !== 'chat' && event.target.closest('.chat-panel'))
+          switchTab('chat')
+      }}
       onTouchStart={event => {
-        swipe.current = null
+        endPull()
         const point = event.touches[0]
         if (
           !point ||
@@ -99,9 +165,22 @@ export function RoomPanel({
         }
         swipe.current = { x: point.clientX, y: point.clientY }
       }}
+      onTouchMove={event => {
+        const start = swipe.current
+        const point = event.touches[0]
+        if (!start || !point || event.touches.length !== 1) return
+        const dy = point.clientY - start.y
+        if (Math.abs(dy) <= Math.abs(point.clientX - start.x)) return
+        const pull = expanded ? Math.max(0, dy) : Math.min(0, dy)
+        event.currentTarget.setAttribute('data-pulling', '')
+        event.currentTarget.style.setProperty(
+          '--panel-pull',
+          Math.max(-10, Math.min(10, pull / 4)) + 'px',
+        )
+      }}
       onTouchEnd={event => {
         const start = swipe.current
-        swipe.current = null
+        endPull()
         const point = event.changedTouches[0]
         if (
           !start ||
@@ -115,14 +194,12 @@ export function RoomPanel({
           Math.abs(dy) >= 36 &&
           Math.abs(dy) > Math.abs(point.clientX - start.x)
         )
-          setExpanded(dy < 0)
+          expand(dy < 0)
       }}
-      onTouchCancel={() => {
-        swipe.current = null
-      }}
+      onTouchCancel={endPull}
     >
       <span role="status" className="sr-only">
-        {attention.label}
+        {attention.label || (arrival && arrival + '来了')}
       </span>
       <div className="panel-head">
         <div className="tab-strip panel-tabs">
@@ -147,11 +224,24 @@ export function RoomPanel({
               }}
             />
           ) : (
-            ready !== null && (
-              <span className="text-ready text-xs">
-                {ready} / {count} 可播放
-              </span>
-            )
+            <div className="panel-summary">
+              {tab === 'chat' && arrival && (
+                <span className="panel-arrival" aria-hidden="true">
+                  <span>{arrival}</span>来了
+                </span>
+              )}
+              {ready !== null ? (
+                <span className="text-ready">
+                  {ready} / {count} 可播放
+                </span>
+              ) : (
+                tab === 'users' && (
+                  <span className="text-muted">
+                    {count} / {ROOM_CAPACITY}
+                  </span>
+                )
+              )}
+            </div>
           )}
         </div>
         <h2 className="text-sm font-semibold">聊天</h2>
@@ -161,7 +251,7 @@ export function RoomPanel({
           aria-expanded={expanded}
           aria-label={expanded ? '还原播放区' : '放大聊天区'}
           title={expanded ? '下拉还原播放区' : '上拉放大聊天区'}
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => expand(!expanded)}
         >
           <ControlIcon name="chevron" />
         </button>
@@ -170,6 +260,7 @@ export function RoomPanel({
       <div className="panel-users" ref={members}>
         <UserList
           queued={queued}
+          arrivals={arrivals}
           attention={attention}
           onLocate={focusMember}
           onInteract={() => switchTab('users')}

@@ -1,4 +1,5 @@
 import type { User } from '@local-party/shared'
+import { Button } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
 
 export function KickConfirmModal({
@@ -30,23 +31,17 @@ export function KickConfirmModal({
         的新成员需等待 5 分钟。
       </p>
       <div className="mt-5 grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          autoFocus
-          disabled={pending}
-          onClick={onCancel}
-          className="bg-raised text-body hover:bg-line min-h-11 rounded-xl disabled:opacity-50"
-        >
+        <Button type="button" autoFocus disabled={pending} onClick={onCancel}>
           取消
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           disabled={pending || disabled}
           onClick={onConfirm}
-          className="min-h-11 rounded-xl bg-red-700 font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+          variant="danger"
         >
           {pending ? '移除中…' : '确认移除'}
-        </button>
+        </Button>
       </div>
     </Dialog>
   )

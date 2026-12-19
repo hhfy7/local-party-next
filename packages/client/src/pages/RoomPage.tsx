@@ -1,3 +1,4 @@
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { subtitleFormat } from '@/features/subtitle/subtitle'
 import { useCallback, useRef, useState, useMemo, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
@@ -19,6 +20,9 @@ import { useRoomLogic } from '@/features/room/useRoomLogic'
 import { useFileHandler } from '@/features/player/useFileHandler'
 import { isVideoFile } from '@/features/player/videoFiles'
 import { useVideoSync } from '@/features/player/useVideoSync'
+import { preventFileNavigation } from '@/components/ui/useFileDrop'
+import { useArrivals } from '@/features/room/useArrivals'
+import { ArrivalContext } from '@/features/room/sceneMotion'
 import { useRoomLayout } from '@/features/room/useRoomLayout'
 import { useP2PManager } from '@/features/transfer/useP2PManager'
 import { useSubtitle } from '@/features/subtitle/useSubtitle'
@@ -26,7 +30,7 @@ import { RoomEntry } from '@/features/room/RoomEntry'
 import {
   LoadingScreen,
   RoomNotFoundScreen,
-} from '@/components/ui/StatusScreens'
+} from '@/features/room/StatusScreens'
 import { SharePicker } from '@/features/transfer/SharePicker'
 import { ShareContext } from '@/features/transfer/shareContext'
 import { StageFrame } from '@/features/player/StageFrame'
@@ -94,13 +98,17 @@ function RoomGate({ roomId }: { roomId: string }) {
         }}
       />
     )
-  if (
-    instanceId &&
-    (invitationToken(location.hash) ||
-      !new URLSearchParams(location.search).has('session'))
+  const tidyUrl =
+    invitationToken(location.hash) ||
+    !new URLSearchParams(location.search).has('session')
+  return (
+    <>
+      {tidyUrl && instanceId && (
+        <Navigate replace to={roomPath({ roomId, instanceId })} />
+      )}
+      <ActiveRoom key={instanceId} instanceId={instanceId ?? undefined} />
+    </>
   )
-    return <Navigate replace to={roomPath({ roomId, instanceId })} />
-  return <ActiveRoom key={instanceId} instanceId={instanceId ?? undefined} />
 }
 
 const ActiveRoom = memo(function ActiveRoom({
@@ -117,6 +125,7 @@ const ActiveRoom = memo(function ActiveRoom({
     openChat,
     showMessage,
   } = useRoomLayout()
+  const arrivals = useArrivals()
   const [leaving, setLeaving] = useState(false)
   const [sharing, setSharing] = useState(false)
   const navigate = useNavigate()
@@ -157,6 +166,7 @@ const ActiveRoom = memo(function ActiveRoom({
   const {
     active: picker,
     open: openPicker,
+    paste,
     close: closePicker,
   } = useSourcePicker(publication, fileIdentity)
   const identity = useAppStore(
@@ -207,6 +217,15 @@ const ActiveRoom = memo(function ActiveRoom({
       void openQueuedFile(fileObject, cachedFileHandle ?? undefined, intent)
   }
   const privatePicker = picker?.messageId ? null : picker
+  function changeFilm() {
+    if (!privatePicker) return openPicker()
+    const panel =
+      layoutRef.current?.querySelector<HTMLElement>('.source-picker')
+    if (panel)
+      (
+        panel.querySelector<HTMLInputElement>('input:not(:disabled)') ?? panel
+      ).focus()
+  }
   const start = useAppStore(s => s.quickStart)
   const previewDisabled = !!picker || !!pending || !!start
   const queue = useUpNext(isHost, canShare ? fileObject : null)
@@ -255,13 +274,13 @@ const ActiveRoom = memo(function ActiveRoom({
   }
   const handleFileDrop = useCallback(
     (file: File) => {
-      if (useAppStore.getState().quickStart) return
       const name = file.name.toLowerCase()
       if (subtitleFormat(name)) {
         if (online?.player === 'youtube')
           return void toast.error('请在 YouTube 播放器中选择字幕')
         void handleUploadSubtitle(file)
       } else if (isVideoFile(file)) {
+        if (!file.size) return void toast.error('请选择非空视频文件')
         if (online && !isHost)
           return void toast.error('只有房主可以更换在线影片')
         closePicker()
@@ -301,6 +320,8 @@ const ActiveRoom = memo(function ActiveRoom({
       />
       <main
         ref={layoutRef}
+        onDrop={preventFileNavigation}
+        onDragOver={preventFileNavigation}
         className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
       >
         <RoomHeader
@@ -310,55 +331,49 @@ const ActiveRoom = memo(function ActiveRoom({
         />
         <div className={`room-body ${sidebarOpen ? 'sidebar-open' : ''}`}>
           <section className="cinema-main">
-            <StageFrame onFileDrop={handleFileDrop}>
-              <VideoStage
-                ref={videoRef}
-                videoUrl={videoUrl}
-                onlineKey={onlineKey}
-                seriesStart={online?.series?.startRevision}
-                youtube={online?.player === 'youtube' ? online : undefined}
-                streamStatus={streamStatus}
-                retryStream={retryStream}
-                requiredVideo={requiredVideo}
-                isReading={isReading}
-                verificationFraction={
-                  fileObject?.size ? verifiedBytes / fileObject.size : 0
-                }
-                verificationText={
-                  fileObject
-                    ? formatFileSize(verifiedBytes) +
-                      ' / ' +
-                      formatFileSize(fileObject.size)
-                    : ''
-                }
-                onCancelVerification={cancelVerification}
-                verificationFailed={verificationFailed}
-                onRetryFile={retryable ? retryFile : undefined}
-                interrupted={interrupted}
-                followState={followState}
-                triggerResync={triggerResync}
-                cachedFileHandle={cachedFileHandle}
-                onRestore={restoreCachedVideo}
-                onReopen={reopenFile}
-                onChange={() => openPicker()}
-                onPick={pickFile}
-                subtitle={subtitle}
-                onLink={() => openPicker('')}
-              />
-              {downloading && !privatePicker && (
-                <div
-                  role="status"
-                  className="absolute top-2 right-2 z-10 rounded-lg bg-black/80 px-3 py-2 text-xs text-white"
-                >
-                  {retrySubtitle ? (
-                    <button onClick={retrySubtitle} className="underline">
-                      字幕加载失败，点击重试
-                    </button>
-                  ) : (
-                    '正在加载字幕…'
-                  )}
-                </div>
-              )}
+            <StageFrame onFileDrop={handleFileDrop} busy={!!start || !!pending}>
+              <ArrivalContext value={arrivals}>
+                <VideoStage
+                  ref={videoRef}
+                  videoUrl={videoUrl}
+                  onlineKey={onlineKey}
+                  seriesStart={online?.series?.startRevision}
+                  youtube={online?.player === 'youtube' ? online : undefined}
+                  streamStatus={streamStatus}
+                  retryStream={retryStream}
+                  requiredVideo={requiredVideo}
+                  isReading={isReading}
+                  verificationFraction={
+                    fileObject?.size ? verifiedBytes / fileObject.size : 0
+                  }
+                  verificationText={
+                    fileObject
+                      ? formatFileSize(verifiedBytes) +
+                        ' / ' +
+                        formatFileSize(fileObject.size)
+                      : ''
+                  }
+                  onCancelVerification={cancelVerification}
+                  verificationFailed={verificationFailed}
+                  onRetryFile={retryable ? retryFile : undefined}
+                  interrupted={interrupted}
+                  followState={followState}
+                  triggerResync={triggerResync}
+                  cachedFileHandle={cachedFileHandle}
+                  onRestore={restoreCachedVideo}
+                  onReopen={reopenFile}
+                  onChange={changeFilm}
+                  onPick={pickFile}
+                  subtitle={subtitle}
+                  onLink={paste}
+                  subtitleDownload={
+                    downloading && !privatePicker
+                      ? { retry: retrySubtitle }
+                      : undefined
+                  }
+                />
+              </ArrivalContext>
+              {!hasVideo && upNext}
               {start && (
                 <InitialSelection
                   start={start}
@@ -369,6 +384,7 @@ const ActiveRoom = memo(function ActiveRoom({
               {privatePicker && (
                 <SourcePicker
                   initialLink={privatePicker.link}
+                  clipboard={privatePicker.clipboard}
                   revision={privatePicker.revision}
                   queue={queue}
                   onPick={pickFile}
@@ -377,7 +393,6 @@ const ActiveRoom = memo(function ActiveRoom({
               )}
             </StageFrame>
             <WaitingForHost />
-            {!hasVideo && upNext}
             {hasVideo && !requiredVideo && (
               <VideoActions
                 upNext={upNext}
@@ -393,107 +408,114 @@ const ActiveRoom = memo(function ActiveRoom({
                 subtitleName={subtitleName}
                 onSubtitle={handleUploadSubtitle}
                 onRemoveSubtitle={removeSubtitle}
-                onChange={isHost ? () => openPicker() : pickFile}
+                onChange={isHost ? changeFilm : pickFile}
                 onShare={share}
                 onSave={saveFile}
               />
             )}
           </section>
-          {leaving && (
-            <Dialog
-              sheet
-              title="离开放映室？"
-              onCancel={() => setLeaving(false)}
-            >
-              <p className="mb-4">
-                当前文件分享尚未结束，此操作将取消正在进行的传输。
-              </p>
-              <div className="flex gap-2">
-                <button
-                  className="rounded-xl border px-4 py-2"
-                  onClick={() => setLeaving(false)}
-                >
-                  返回
-                </button>
-                <button
-                  className="bg-accent text-on-accent rounded-xl px-4 py-2"
-                  onClick={() => {
-                    leave()
-                    void navigate('/')
-                  }}
-                >
-                  确认离开
-                </button>
-              </div>
-            </Dialog>
-          )}
-          {pending && (
-            <Dialog
-              anchored
-              title={replacing ? '更换影片？' : '确认选片'}
-              onCancel={cancelSelection}
-            >
-              <strong className="block break-all">{pending.file.name}</strong>
-              <p className="text-muted mt-1 text-sm">
-                {formatFileSize(pending.file.size)}
-              </p>
-              <p className="my-4 text-sm leading-relaxed">
-                {pending.publication ? (
-                  <>
-                    {replacing && '换片将重置房间进度和字幕，结束当前分享。'}
-                    验证后成员可见文件名、大小和校验值。视频仅在另行分享并被接受后直传。
-                    {isHost && '加入待播只在本页保留文件。'}
-                  </>
-                ) : (
-                  '打开本地文件将取消当前接收。文件信息仅在本机比对。'
-                )}
-              </p>
-              <div className="flex flex-wrap justify-end gap-2">
-                <button
-                  className="rounded-xl border px-4 py-2"
-                  onClick={cancelSelection}
-                >
-                  返回
-                </button>
-                {pending.publication && isHost && (
+          <OverlayPresence>
+            {leaving && (
+              <Dialog
+                sheet
+                title="离开放映室？"
+                onCancel={() => setLeaving(false)}
+              >
+                <p className="mb-4">
+                  当前文件分享尚未结束，此操作将取消正在进行的传输。
+                </p>
+                <div className="flex gap-2">
                   <button
-                    className="border-line rounded-xl border px-3 py-2"
+                    autoFocus
+                    className="rounded-xl border px-4 py-2"
+                    onClick={() => setLeaving(false)}
+                  >
+                    返回
+                  </button>
+                  <button
+                    className="bg-accent text-on-accent rounded-xl px-4 py-2"
                     onClick={() => {
-                      queue.add({
-                        kind: 'file',
-                        file: pending.file,
-                        handle: pending.handle,
-                      })
-                      cancelSelection()
+                      leave()
+                      void navigate('/')
                     }}
                   >
-                    加入待播
+                    确认离开
                   </button>
+                </div>
+              </Dialog>
+            )}
+          </OverlayPresence>
+          <OverlayPresence>
+            {pending && (
+              <Dialog
+                anchored
+                title={replacing ? '更换影片？' : '确认选片'}
+                onCancel={cancelSelection}
+              >
+                <strong className="block break-all">{pending.file.name}</strong>
+                <p className="text-muted mt-1 text-sm">
+                  {formatFileSize(pending.file.size)}
+                </p>
+                <p className="file-disclosure my-4 text-sm leading-relaxed">
+                  {pending.publication ? (
+                    <>
+                      {replacing && '换片将重置房间进度和字幕，结束当前分享。'}
+                      验证后成员可见文件名、大小和校验值。视频仅在另行分享并被接受后直传。
+                      {isHost && '加入待播只在本页保留文件。'}
+                    </>
+                  ) : (
+                    '打开本地文件将取消当前接收。文件信息仅在本机比对。'
+                  )}
+                </p>
+                <div className="file-confirm-actions bg-panel sticky bottom-0 flex flex-wrap justify-end gap-2">
+                  <button
+                    className="rounded-xl border px-4 py-2"
+                    onClick={cancelSelection}
+                  >
+                    返回
+                  </button>
+                  {pending.publication && isHost && (
+                    <button
+                      className="border-line rounded-xl border px-3 py-2"
+                      onClick={() => {
+                        queue.add({
+                          kind: 'file',
+                          file: pending.file,
+                          handle: pending.handle,
+                        })
+                        cancelSelection()
+                      }}
+                    >
+                      加入待播
+                    </button>
+                  )}
+                  <button
+                    className="bg-accent text-on-accent rounded-xl px-4 py-2"
+                    onClick={pending.confirm}
+                  >
+                    {replacing ? '确认更换' : '确认打开'}
+                  </button>
+                </div>
+              </Dialog>
+            )}
+          </OverlayPresence>
+          <OverlayPresence>
+            {sharing && hostFile && isHost && canShare && (
+              <SharePicker
+                users={users.filter(
+                  user =>
+                    user.id !== useAppStore.getState().hostId &&
+                    !user.awaitingReceipt,
                 )}
-                <button
-                  className="bg-accent text-on-accent rounded-xl px-4 py-2"
-                  onClick={pending.confirm}
-                >
-                  {replacing ? '确认更换' : '确认打开'}
-                </button>
-              </div>
-            </Dialog>
-          )}
-          {sharing && hostFile && isHost && canShare && (
-            <SharePicker
-              users={users.filter(
-                user =>
-                  user.id !== useAppStore.getState().hostId &&
-                  !user.awaitingReceipt,
-              )}
-              file={hostFile}
-              onShare={targets => {
-                p2p.actions.shareFile(fileObject, targets)
-                setSharing(false)
-              }}
-              onCancel={() => setSharing(false)}
-            />
-          )}
+                file={hostFile}
+                onShare={targets => {
+                  p2p.actions.shareFile(fileObject, targets)
+                  setSharing(false)
+                }}
+                onCancel={() => setSharing(false)}
+              />
+            )}
+          </OverlayPresence>
           <Recommendations
             host={
               isHost
@@ -508,6 +530,7 @@ const ActiveRoom = memo(function ActiveRoom({
             }
           >
             <RoomPanel
+              arrivals={arrivals}
               queued={queue.items.length}
               tab={tab}
               onTabChange={setTab}

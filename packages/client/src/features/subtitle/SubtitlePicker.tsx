@@ -30,7 +30,7 @@ export function SubtitlePicker({
         type="button"
         disabled={disabled}
         onClick={() => input.current?.click()}
-        className="media-tool"
+        className="media-tool subtitle-tool"
         aria-label={name ? `更换字幕 · ${name}` : '上传字幕 (CC)'}
         title={name ? `更换字幕 · ${name}` : '上传字幕 (CC)'}
       >

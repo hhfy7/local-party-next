@@ -1,3 +1,4 @@
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   canTransferHostTo,
@@ -41,14 +42,31 @@ export function MemberActions({
   }, [confirming])
   const connected = useAppStore(s => s.connected && s.socket?.id === s.hostId)
   const eligible = useAppStore(s => canTransferHostTo(user, s.media))
+  const confirmation = action && (
+    <Confirmation
+      {...controls}
+      user={user}
+      transfer={confirming}
+      close={() => {
+        restore.current = confirming
+        close()
+      }}
+    />
+  )
   return (
     <>
-      <div className={confirming ? 'hidden' : 'flex shrink-0 items-center'}>
+      <div className="member-actions" hidden={confirming}>
         <button
           type="button"
           ref={trigger}
           aria-label={'移交房主给' + user.username}
-          title={eligible ? '移交房主' : '对方可播放当前影片后才能移交'}
+          title={
+            user.awaitingReceipt
+              ? '等待对方进入房间'
+              : eligible
+                ? '移交房主'
+                : '对方可播放当前影片后才能移交'
+          }
           disabled={controls.pending || !connected || !eligible}
           onClick={() => open('transfer')}
           className="text-accent hover:bg-accent-soft min-h-11 min-w-11 rounded-lg text-sm font-semibold disabled:opacity-40"
@@ -70,17 +88,8 @@ export function MemberActions({
           <KickIcon className="size-[18px]" />
         </button>
       </div>
-      {action && (
-        <Confirmation
-          {...controls}
-          user={user}
-          transfer={confirming}
-          close={() => {
-            restore.current = confirming
-            close()
-          }}
-        />
-      )}
+      {confirming && confirmation}
+      <OverlayPresence>{!confirming && confirmation}</OverlayPresence>
     </>
   )
 }
@@ -129,6 +138,7 @@ function Confirmation({
     const { socket, instanceId } = useAppStore.getState()
     if (!socket?.connected || !current || pending) return
     if (!instanceId || (transfer && !eligible)) return
+    const row = confirmation.current?.closest('article')
     setPending(true)
     try {
       const reply = transfer
@@ -144,6 +154,8 @@ function Confirmation({
             .emitWithAck('kick_user', { targetUserId: user.id })
       if (!reply.success) toast.error(reply.error)
       else if (!transfer) toast.success('已移除')
+      else if (document.activeElement === document.body)
+        row?.focus({ preventScroll: true })
     } catch {
       toast.error('无法确认操作结果，请检查连接和成员列表')
     } finally {
@@ -166,7 +178,7 @@ function Confirmation({
       ref={confirmation}
       role="group"
       aria-label={'确认移交给' + target.name}
-      className="transfer-confirm basis-full px-1 pt-1 pb-1 text-sm leading-relaxed wrap-anywhere"
+      className="transfer-confirm"
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.stopPropagation()
@@ -201,7 +213,7 @@ function Confirmation({
             : '对方在线并可播放当前影片后才能移交。'}
         </p>
       )}
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <div className="transfer-decisions">
         <Button autoFocus disabled={pending} onClick={cancel}>
           取消
         </Button>

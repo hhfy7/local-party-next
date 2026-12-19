@@ -45,6 +45,7 @@
   max-height: min(34dvh, 300px);
 }
 .episode-panel .choice-list > button {
+  min-height: 44px;
   font-size: 13px;
 }
 .episode-panel .choice-index {
@@ -78,8 +79,8 @@
 .episode-head button,
 .episode-empty button {
   justify-content: center;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 8px;
   color: var(--accent);
   font-size: 13px;
@@ -109,7 +110,7 @@
 .episode-search input {
   width: 100%;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   color: var(--body);
   font-size: 16px;
   outline: none;
@@ -131,7 +132,7 @@
   background: var(--panel);
 }
 .episode-sheet::backdrop {
-  background: #09150e66;
+  background: #0b193966;
 }
 .episode-sheet .episode-panel {
   padding: 10px max(10px, env(safe-area-inset-right))
@@ -139,6 +140,8 @@
   border: none;
   max-height: min(78dvh, var(--usable-viewport-height, 100dvh) - 16px);
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .episode-sheet .episode-panel::before {
   content: '';
@@ -149,13 +152,9 @@
   border-radius: 4px;
   margin: 0 auto 5px;
 }
-.episode-sheet .episode-head button,
-.episode-sheet .episode-search input {
-  min-height: 44px;
-  min-width: 44px;
-}
 .episode-sheet .choice-list {
   max-height: 54dvh;
+  min-height: 56px;
   padding-block: 4px;
 }
 .episode-sheet .choice-list > button {
@@ -164,4 +163,14 @@
 }
 .episode-sheet .episode-empty {
   min-height: 64px;
+}
+@container room (max-height: 420px) {
+  .episode-sheet .episode-panel {
+    max-height: calc(var(--usable-viewport-height, 100dvh) - 8px);
+    padding-top: 5px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .episode-sheet .episode-panel::before {
+    display: none;
+  }
 }

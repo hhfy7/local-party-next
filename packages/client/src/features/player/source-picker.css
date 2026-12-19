@@ -1,0 +1,374 @@
+/* A private preview replaces the lobby actions. Once a film is playing the
+   picker must sit outside the player, including the official YouTube iframe. */
+.stage-frame:has(.source-picker) .lobby-content {
+  display: none;
+}
+.source-picker {
+  --inset: clamp(18px, 3vw, 48px);
+  container: picker / inline-size;
+  position: absolute;
+  inset: auto auto var(--inset) var(--inset);
+  width: min(450px, 100% - 2 * var(--inset));
+  max-height: calc(100% - 2 * var(--inset));
+  overflow: auto;
+  scroll-padding-top: 56px;
+  padding: 0 18px 18px;
+  z-index: 30;
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--body);
+  box-shadow: var(--shadow);
+}
+.source-picker:not([data-source-picker]) {
+  padding-top: 16px;
+}
+.source-picker:focus {
+  outline: none;
+}
+.source-picker:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.source-picker .source-choices {
+  margin-top: 0;
+}
+.source-picker .source-choices button {
+  flex: 1;
+  padding-inline: 8px;
+}
+.source-head,
+.source-summary,
+.source-parts,
+.source-confirm,
+.source-run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.source-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-right: -8px;
+  padding-block: 5px;
+  gap: 6px;
+  font-weight: 650;
+  font-size: 16px;
+  background: var(--panel);
+}
+.source-head h2 {
+  margin-right: auto;
+}
+.source-head button {
+  flex: none;
+}
+.source-picker input {
+  background: var(--page);
+}
+.source-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.source-change svg {
+  width: 16px;
+}
+.source-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.source-summary h3 {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.source-picker .source-summary {
+  min-height: 64px;
+  align-items: center;
+}
+.source-parts {
+  align-items: stretch;
+  gap: 8px;
+}
+.source-parts button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  text-wrap: balance;
+  font-size: 13px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
+}
+.source-parts [aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+.source-confirm {
+  justify-content: space-between;
+  scroll-margin-bottom: 6px;
+}
+.source-confirm span,
+.source-run span,
+.source-collection {
+  color: var(--muted);
+  font-size: 13px;
+}
+.source-confirm button {
+  flex: none;
+}
+.source-confirm.with-queue {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.source-confirm.with-queue span {
+  flex-basis: 100%;
+}
+.source-collection {
+  margin-bottom: -5px;
+  overflow-wrap: anywhere;
+}
+.source-run {
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.source-run span,
+.source-confirm.single-choice span {
+  flex: 1 0 auto;
+  margin-right: auto;
+}
+.source-run button {
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.source-run button:disabled,
+.source-parts button:disabled,
+.source-change:disabled {
+  opacity: 0.55;
+}
+@media (hover: hover) {
+  .source-run button:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .source-parts button:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .source-change:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .source-picker {
+    transition:
+      opacity 150ms ease-out,
+      transform 190ms var(--motion-ease);
+    @starting-style {
+      opacity: 0.4;
+      transform: translateY(5px);
+    }
+  }
+  /* Results and episode rows already occupy their final hit areas when
+     keyboard focus is restored or the enclosing chat measures its scroll. */
+  .source-picker > :is(.source-result, form),
+  .source-result > .episode-panel {
+    transition: opacity 160ms ease-out;
+    @starting-style {
+      opacity: 0.45;
+    }
+  }
+  .source-parts button,
+  .source-run button {
+    transition:
+      background-color 140ms,
+      color 140ms,
+      border-color 140ms,
+      transform 140ms;
+  }
+  :is(.source-run, .source-parts) button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+.stage-frame:has(.video-stage-active):has(.source-picker) {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.stage-frame:has(.source-picker) .video-stage-active {
+  flex: 1 0 clamp(154px, 30cqh, 420px);
+}
+.stage-frame:has(.youtube-stage, .video-stage-active) .source-picker {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin: 0 auto;
+  width: min(100%, 680px);
+  max-height: none;
+  overflow: visible;
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+@media (max-width: 599px), (max-width: 1199px) and (orientation: portrait) {
+  /* On a stacked screen the picker, tools and conversation share the actual
+     room height. Only the stage yields space to a taller composer or toolbar.
+     A short 500–599px landscape uses the two-column layout in index.css. */
+  @container room (max-width: 499px) or (min-width: 600px) or (min-height: 451px) {
+    .room-body:has(.source-picker) {
+      overflow-y: auto;
+    }
+    .cinema-main:has(.source-picker) {
+      display: contents;
+    }
+    .cinema-main .stage-frame:has(.source-picker) {
+      flex: 0 1 auto;
+      min-height: 100px;
+    }
+    .stage-frame:has(.source-picker) .video-stage-active {
+      flex-basis: clamp(154px, min(30cqh, (100cqw - 20px) * 0.5625), 420px);
+    }
+    .cinema-main:has(.source-picker) .media-tools {
+      flex: none;
+      padding-top: 0;
+    }
+    .room-body:has(.source-picker) .cinema-room-panel {
+      flex: 1 0 auto;
+      min-height: min(154px, 40cqh);
+    }
+    .room-body:has(.source-picker) .panel-users {
+      contain: size;
+    }
+  }
+  .stage-frame:has(.source-picker) {
+    height: auto;
+    overflow: auto;
+    scroll-padding-top: 48px;
+  }
+  .stage-frame:has(.source-picker) .video-stage:not(.video-stage-active) {
+    height: clamp(74px, 15cqh, 154px);
+  }
+  .stage-frame:has(.source-result) .video-stage:not(.video-stage-active) {
+    height: clamp(74px, 12cqh, 112px);
+  }
+  .stage-frame .source-picker {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    border: 1px solid var(--line);
+    box-shadow: none;
+    border-radius: var(--screen-radius);
+  }
+}
+@media (max-width: 599px) {
+  .source-picker {
+    padding: 0 14px 14px;
+  }
+  .stage-frame:has(.video-stage-active, .youtube-stage) {
+    .source-result {
+      gap: 8px;
+    }
+    .source-head {
+      padding-block: 2px;
+    }
+    .source-picker,
+    .source-run {
+      padding-bottom: 8px;
+    }
+  }
+}
+@container picker (min-width: 365px) {
+  .source-confirm.with-queue span {
+    flex: 1 1 120px;
+  }
+}
+@container picker (max-width: 339px) {
+  .source-head {
+    padding-block: 2px;
+    font-size: 15px;
+  }
+  .source-head h2 {
+    gap: 4px;
+  }
+  .source-result {
+    gap: 10px;
+  }
+  .source-summary h3 {
+    font-size: 14px;
+  }
+  .source-confirm span {
+    font-size: 12px;
+  }
+  .source-confirm button {
+    padding-inline: 12px;
+  }
+  .source-run button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}
+@container picker (max-width: 274px) {
+  .source-change svg {
+    display: none;
+  }
+  .source-parts button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .source-run,
+  .source-confirm.with-queue {
+    gap: 5px;
+  }
+  .source-run span,
+  .source-confirm button {
+    font-size: 12px;
+  }
+  .source-confirm button {
+    padding-inline: 7px;
+  }
+}
+@container room (max-height: 650px) and (max-width: 599px) {
+  .stage-frame:has(.source-result) .video-stage:not(.video-stage-active) {
+    display: none;
+  }
+  .source-result:has(.source-run) {
+    gap: 8px;
+  }
+}
+@container room (max-height: 560px) {
+  .source-picker {
+    --inset: 8px;
+    padding: 0 12px 12px;
+  }
+  .source-head {
+    padding-block: 2px;
+  }
+  .source-result {
+    gap: 8px;
+  }
+}
+@container room (max-height: 560px) and (max-width: 599px) {
+  .room-body
+    .stage-frame:has(.source-picker)
+    .video-stage:not(.video-stage-active) {
+    display: none;
+  }
+}

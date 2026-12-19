@@ -33,7 +33,7 @@ export function PlayerTimeline({
         duration: Number.isFinite(video.duration) ? video.duration : 0,
       })
     update()
-    const events = ['durationchange', 'timeupdate', 'seeked']
+    const events = ['durationchange', 'timeupdate', 'seeked', 'emptied']
     for (const name of events) video.addEventListener(name, update)
     return () => {
       for (const name of events) video.removeEventListener(name, update)
@@ -50,6 +50,9 @@ export function PlayerTimeline({
     pointer.current = null
     setPreview(null)
   }, [])
+  const cancelPointer = (event: PointerEvent<HTMLInputElement>) => {
+    if (pointer.current === event.pointerId) cancel()
+  }
   const seek = useCallback(
     (target: number) => {
       const video = mediaRef.current
@@ -123,6 +126,9 @@ export function PlayerTimeline({
     player.addEventListener('keydown', keyDown, { signal })
     player.addEventListener('keyup', keyUp, { signal })
     player.addEventListener('focusout', reset, { signal })
+    // Consecutive episodes and refreshed URLs reuse the same media element.
+    // A held key or a late pointerup belongs to the old timeline.
+    video.addEventListener('emptied', reset, { signal })
     player.addEventListener(
       'pointerdown',
       () => {
@@ -138,13 +144,17 @@ export function PlayerTimeline({
       },
       { signal },
     )
-    return () => listeners.abort()
+    return () => {
+      listeners.abort()
+      reset()
+    }
   }, [playerRef, mediaRef, seek, cancel, canSeek])
 
   const time = preview ?? clock.time
   return (
     <div
       className="player-timeline"
+      data-preview={preview !== null}
       style={
         {
           '--progress':
@@ -183,8 +193,8 @@ export function PlayerTimeline({
               seek(position(event))
               cancel()
             }}
-            onLostPointerCapture={cancel}
-            onPointerCancel={cancel}
+            onLostPointerCapture={cancelPointer}
+            onPointerCancel={cancelPointer}
             onChange={event => {
               if (pointer.current === null)
                 seek(event.currentTarget.valueAsNumber)
@@ -212,7 +222,7 @@ export function PlayerTimeline({
         )}
       </div>
       <span className="player-clock" aria-hidden="true">
-        {formatDuration(clock.time)} <i>/</i> {formatDuration(clock.duration)}
+        {formatDuration(time)} <i>/</i> {formatDuration(clock.duration)}
       </span>
     </div>
   )

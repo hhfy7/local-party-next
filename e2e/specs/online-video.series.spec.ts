@@ -90,7 +90,7 @@ test('合集按选中集的实际 BV 去重，两个 BV 的 P1 都可待播，�
     await page.getByLabel('视频链接', { exact: true }).fill(url)
   }
   const choose = async (name: string) => {
-    await button('选择合集分集').click()
+    await page.getByRole('button', { name: /^选集 / }).click()
     await page.getByRole('option', { name: new RegExp(name) }).click()
   }
   await open(seriesLink)
@@ -136,12 +136,12 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await expect(page.getByRole('heading', { name: '序章' })).toBeVisible()
     await expect(page.getByRole('button', { name: /连播/ })).toHaveCount(0)
     await expect(
-      page.getByRole('button', { name: /选择合集分集|选择分 P/ }),
+      page.getByRole('button', { name: /^选集 |选择分 P/ }),
     ).toHaveCount(0)
     await page.getByText('更换链接').click()
     await input.fill(seriesLink)
-    const list = page.getByRole('button', { name: '选择合集分集' })
-    await expect(list).toContainText('第 2 集')
+    const list = page.getByRole('button', { name: /^选集 / })
+    await expect(list).toHaveAccessibleName('选集 第 2 集 / 共 3 集')
     await list.click()
     await expect(
       page.getByRole('dialog', { name: '选择合集分集' }),
@@ -162,6 +162,7 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
       page.getByRole('button', { name: /从第 .* 集连播/ }),
     ).toHaveCount(0)
     await expect(guest.locator('video')).toHaveCount(0)
+    await expect(list).toHaveAccessibleName('选集 第 3 集 / 共 3 集')
     await list.click()
     await page.getByRole('option', { name: /山间的来信/ }).click()
     await page.getByRole('button', { name: '从头连播' }).click()

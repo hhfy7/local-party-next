@@ -24,11 +24,17 @@ try {
     await host
       .getByRole('button', { name: mode === 'dark' ? '夜场' : '日场' })
       .click()
-    await host.keyboard.press('Escape')
+    await host.getByRole('button', { name: '外观' }).click()
   }
   const audit = {}
   const capture = async (name, page = host) => {
-    await page.waitForTimeout(250)
+    // Sample settled controls without disabling the scene's idle motion.
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      const still = document.querySelector('.lobby-still')
+      if (still) await still.decode()
+    })
+    await page.waitForTimeout(440)
     await page.screenshot({ path: join(directory, name + '.png') })
     if (process.env.AXE_PATH) {
       if (!(await page.evaluate(() => !!window.axe)))
@@ -51,10 +57,12 @@ try {
   }
   await host.goto(server.base)
   await theme('dark')
-  await host.waitForTimeout(500)
   await capture('night-home')
   await theme('light')
   await capture('light-home')
+  await host.setViewportSize({ width: 390, height: 844 })
+  await capture('mobile-home')
+  await host.setViewportSize({ width: 1440, height: 900 })
   await host.getByRole('button', { name: /房间名和密码/ }).click()
   await host.getByPlaceholder('例如: Jack').fill('林')
   await host.getByLabel('房间名称').fill('周末放映室')
@@ -66,6 +74,10 @@ try {
       viewport: { width: 1440, height: 900 },
     })
     await guest.goto(host.url())
+    if (!members.length) {
+      await guest.getByPlaceholder('例如: Jack').waitFor()
+      await capture('light-invitation', guest)
+    }
     await guest.getByPlaceholder('例如: Jack').fill(name)
     await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(guest.getByRole('textbox', { name: '聊天消息' })).toBeVisible()

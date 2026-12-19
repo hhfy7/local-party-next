@@ -49,12 +49,14 @@ function ShareRail({
       )?.id,
   )
   const rail = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  const [{ width, target }, setSize] = useState({ width: 0, target: 0 })
   const visible = shares.length > 0
   useLayoutEffect(() => {
     const el = rail.current
     if (!el) return
-    const resize = () => setWidth(el.clientWidth)
+    // CSS gives this row the exact height of one desktop/touch target.
+    const resize = () =>
+      setSize({ width: el.clientWidth, target: el.clientHeight })
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(el)
@@ -64,17 +66,18 @@ function ShareRail({
   const groups: { x: number; cards: [ShareMessage, ...ShareMessage[]] }[] = []
   for (const card of [...shares].sort((a, b) => a.position - b.position)) {
     const x = Math.max(
-      12,
-      Math.min(width - 12, (width * card.position) / duration),
+      target / 2,
+      Math.min(width - target / 2, (width * card.position) / duration),
     )
     const previous = groups[groups.length - 1]
-    if (previous && x - previous.x < 24) previous.cards.push(card)
+    if (previous && x - previous.x < target) previous.cards.push(card)
     else groups.push({ x, cards: [card] })
   }
   return (
     <div className="share-markers" ref={rail}>
       {width > 0 &&
         groups.map(({ x, cards }) => {
+          const groupKey = cards[0].id
           // Timeline order groups nearby markers, but chat order breaks ties,
           // including repeats sent in the same millisecond.
           const newest = cards.sort(
@@ -97,7 +100,7 @@ function ShareRail({
           return (
             <button
               type="button"
-              key={cards[0].id}
+              key={groupKey}
               style={{ left: x }}
               title={label}
               aria-label={label}

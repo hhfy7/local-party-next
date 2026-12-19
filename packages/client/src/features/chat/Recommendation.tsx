@@ -26,8 +26,14 @@ import {
   type selectedMovie,
 } from '@/features/player/useUpNext'
 import { SourcePicker } from '@/features/player/SourcePicker'
+import { VideoCover } from '@/features/player/VideoCover'
 import type { useSourcePicker } from '@/features/player/useSourcePicker'
 import { selectFromLink } from '@/features/player/onlineSelection'
+import {
+  prepareCoverTransition,
+  sameEpisode,
+  watchCoverTransitions,
+} from './coverTransition'
 import './recommendation.css'
 
 interface Host {
@@ -41,8 +47,8 @@ interface Controls {
   host: Host | null
   confirming: string | null
   confirm: (id: string | null) => void
-  busy: boolean
-  setBusy: (value: boolean) => void
+  busy: string | null
+  setBusy: (id: string | null) => void
   covers: boolean
   toggleCovers: () => void
 }
@@ -60,7 +66,8 @@ export function Recommendations({
     id: string
     revision: number
   } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  useEffect(watchCoverTransitions, [])
   const revision = useAppStore(s => s.media.revision)
   const connected = useAppStore(s => s.connected)
   const confirming = selection?.id ?? null
@@ -90,52 +97,60 @@ function ChatCover({ src }: { src: string | undefined }) {
   const controls = useContext(ControlsContext)
   const ref = useRef<HTMLButtonElement>(null)
   const [visible, setVisible] = useState(false)
-  const [failed, setFailed] = useState(false)
   const enabled = controls?.covers
   useEffect(() => {
     const button = ref.current
-    if (!enabled || !button || visible || failed) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) setVisible(true)
-    })
+    if (!enabled || !button || visible) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (
+          entry?.isIntersecting &&
+          entry.intersectionRatio > 0 &&
+          !button.closest('[inert]')
+        )
+          setVisible(true)
+      },
+      { threshold: [0.01, 1] },
+    )
     observer.observe(button)
     return () => observer.disconnect()
-  }, [enabled, visible, failed])
-  if (!src)
-    return (
-      <div className="source-cover">
-        <ControlIcon name="film" />
-      </div>
-    )
+  }, [enabled, visible])
+  if (!src) return <VideoCover src={undefined} />
   return (
     <button
       ref={ref}
       type="button"
-      className="source-cover"
+      className="recommend-cover"
       onClick={controls?.toggleCovers}
       aria-label={enabled ? '关闭聊天外部封面' : '显示封面'}
       title={enabled ? '关闭聊天外部封面' : '允许本机从图片站加载聊天封面'}
     >
       {enabled ? (
-        failed ? (
-          <ControlIcon name="film" />
-        ) : (
-          visible && (
-            <img
-              alt=""
-              src={src}
-              referrerPolicy="no-referrer"
-              onError={() => setFailed(true)}
-            />
-          )
-        )
+        <VideoCover src={visible ? src : undefined} />
       ) : (
-        <>
+        <span className="source-cover">
           <ControlIcon name="film" />
           显示封面
-        </>
+        </span>
       )}
     </button>
+  )
+}
+
+function ScreeningStatus({ host }: { host: boolean }) {
+  const playing = useAppStore(
+    s =>
+      s.connected &&
+      !!s.hostId &&
+      s.currentUser?.id === s.socket?.id &&
+      s.media.playback?.state === 'playing',
+  )
+  return (
+    <span className="recommend-current">
+      <ControlIcon name="check" />
+      {host && <span>已在房间</span>}
+      {playing ? <span>本场正在看</span> : !host && '本场已选中'}
+    </span>
   )
 }
 
@@ -144,30 +159,30 @@ function RecommendationActions({
   video,
   controls,
   host,
+  current,
 }: {
   message: RecommendationMessage
   video: VideoSummary
   controls: Controls
   host: Host
+  current: boolean
 }) {
   const { id, provider } = message
   const { videoId, part, multiple } = video
   const { queue, open } = host
   const { confirming, confirm, busy, setBusy } = controls
   const source = useAppStore(s => s.media.source)
+  const revision = useAppStore(s => s.media.revision)
   const transferring = useAppStore(s => s.messages.some(isActiveShare))
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
   const link = { provider, videoId, partId: part.id }
   const queued = queuedEntry(queue.items, link)
-  const current =
-    source?.kind === 'online' &&
-    source.provider.id === provider.id &&
-    source.videoId === videoId &&
-    source.part.id === part.id
   const checking = !!source && confirming === id
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<{ text: string; revision: number }>()
+  const error = failure?.revision === revision && failure.text
+  const actions = useRef<HTMLDivElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const choose = useRef<HTMLButtonElement>(null)
   const episodes = useRef<HTMLButtonElement>(null)
@@ -182,21 +197,41 @@ function RecommendationActions({
       episodes.current?.focus({ preventScroll: true })
     wasEditing.current = editing
   }, [editing])
-  const disabled = busy || !connected || host.disabled
+  const disabled = !!busy || !connected || host.disabled
   const returnFocus = useRef(false)
   useLayoutEffect(() => {
     if (checking) {
       cancel.current?.focus({ preventScroll: true })
-      cancel.current?.parentElement?.scrollIntoView?.({ block: 'nearest' })
     } else if (returnFocus.current) {
       returnFocus.current = false
       choose.current?.focus({ preventScroll: true })
     }
   }, [checking])
+  useLayoutEffect(() => {
+    if (!checking && !error) return
+    const row = actions.current
+    const log = row?.closest('[role="log"]')
+    if (!row || !log) return
+    const reveal = () => {
+      if (!log.clientHeight) return
+      const card = row.closest('article')
+      const target =
+        card && card.clientHeight + 12 <= log.clientHeight ? card : row
+      const area = target.getBoundingClientRect()
+      const bounds = log.getBoundingClientRect()
+      if (area.bottom > bounds.bottom)
+        log.scrollTop += area.bottom - bounds.bottom + 6
+      else if (area.top < bounds.top) log.scrollTop += area.top - bounds.top - 6
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(log)
+    return () => observer.disconnect()
+  }, [checking, error])
   const dismiss = useCallback(() => {
     returnFocus.current = true
     confirm(null)
-    setError('')
+    setFailure(undefined)
   }, [confirm])
   useEffect(() => {
     if (!checking || busy) return
@@ -214,25 +249,30 @@ function RecommendationActions({
   }, [checking, busy, dismiss])
   async function select() {
     if (disabled || current) return
-    setError('')
+    setFailure(undefined)
     if (source && !checking) {
       confirm(id)
       return
     }
-    setBusy(true)
+    setBusy(id)
+    const clear = prepareCoverTransition(
+      actions.current?.closest('article') ?? null,
+      link,
+    )
     try {
       const result = await selectFromLink(link, id)
       if (!result) return
       if (!result.success) {
-        setError(result.error)
+        setFailure({ text: result.error, revision })
         return
       }
       if (queued) queue.remove(queued)
       confirm(null)
     } catch {
-      setError('无法确认选片，请检查房间连接')
+      setFailure({ text: '无法确认选片，请检查房间连接', revision })
     } finally {
-      setBusy(false)
+      clear()
+      setBusy(null)
     }
   }
   function enqueue() {
@@ -284,19 +324,19 @@ function RecommendationActions({
           {error}
         </p>
       )}
-      <div className="recommend-actions">
+      <div ref={actions} className="recommend-actions">
         {checking ? (
           <>
             <Button
               variant="quiet"
               ref={cancel}
-              disabled={busy}
+              disabled={!!busy}
               onClick={dismiss}
             >
               取消
             </Button>
             <Button variant="primary" disabled={disabled} onClick={select}>
-              {busy ? '正在确认…' : '确认换片'}
+              {busy === id ? '正在确认…' : '确认换片'}
             </Button>
           </>
         ) : (
@@ -304,7 +344,7 @@ function RecommendationActions({
             {multiple && (
               <button
                 ref={episodes}
-                className="recommend-episodes text-action text-ready mr-auto"
+                className="recommend-episodes text-action mr-auto"
                 disabled={disabled}
                 onClick={() => {
                   confirm(null)
@@ -316,11 +356,11 @@ function RecommendationActions({
               </button>
             )}
             {current ? (
-              <span className="text-muted text-sm">已在房间</span>
+              <ScreeningStatus host />
             ) : (
               <>
                 <Button
-                  disabled={!!queued || busy || !connected}
+                  disabled={!!queued || !!busy || !connected}
                   onClick={enqueue}
                 >
                   {queued ? '已在待播' : '加入待播'}
@@ -331,7 +371,7 @@ function RecommendationActions({
                   disabled={disabled}
                   onClick={select}
                 >
-                  {source ? '换片' : '放入房间'}
+                  {busy === id ? '正在确认…' : source ? '换片' : '放入房间'}
                 </Button>
               </>
             )}
@@ -362,7 +402,7 @@ function RecommendationSummary({
       <div className="min-w-0">
         <h3>{title}</h3>
         <p className="text-muted mt-1 text-xs">
-          <b className="text-ready">{provider}</b>
+          <b>{provider}</b>
           {multiPart && ' · ' + part.label}
           {part.durationSeconds > 0 &&
             ' · ' + formatDuration(part.durationSeconds)}
@@ -380,9 +420,21 @@ export function Recommendation({
   const { state, provider, videoId, content, appTitle } = message
   const controls = useContext(ControlsContext)
   const socket = useAppStore(s => s.socket)
-  const connected = useAppStore(s => s.connected)
-  const revision = useAppStore(s => s.media.revision)
+  const connected = useAppStore(
+    s => s.connected && s.currentUser?.id === s.socket?.id,
+  )
   const video = state.status === 'ready' ? state.video : null
+  const current = useAppStore(
+    s =>
+      !!video &&
+      sameEpisode(s.media.source, {
+        provider,
+        videoId: video.videoId,
+        partId: video.part.id,
+      }),
+  )
+  const pending = controls?.busy === message.id
+  const editing = controls?.host?.active?.messageId === message.id
   // Desktop Bilibili shares often omit the app suffix. Keep actual comments.
   const duplicateTitle =
     video && (appTitle || content === '【' + video.title + '】')
@@ -390,7 +442,11 @@ export function Recommendation({
     <article
       className="recommendation"
       aria-label="影片推荐"
-      aria-busy={state.status === 'loading'}
+      aria-busy={state.status === 'loading' || pending}
+      data-current={(current && !editing) || undefined}
+      data-selecting={
+        pending || controls?.confirming === message.id || undefined
+      }
     >
       {content && !duplicateTitle && (
         <p className="text-sm">
@@ -401,24 +457,27 @@ export function Recommendation({
       {video ? (
         controls?.host ? (
           <RecommendationActions
-            key={revision}
+            current={current}
             video={video}
             message={message}
             controls={controls}
             host={controls.host}
           />
         ) : (
-          <RecommendationSummary
-            title={video.title}
-            cover={video.coverUrl}
-            provider={provider.name}
-            part={video.part}
-            multiPart={video.multiPart}
-          />
+          <>
+            <RecommendationSummary
+              title={video.title}
+              cover={video.coverUrl}
+              provider={provider.name}
+              part={video.part}
+              multiPart={video.multiPart}
+            />
+            {current && <ScreeningStatus host={false} />}
+          </>
         )
       ) : state.status === 'loading' ? (
         <div className="source-summary text-muted text-sm">
-          <div className="source-cover" />
+          <VideoCover src={undefined} />
           <span>正在加载影片信息…</span>
         </div>
       ) : (

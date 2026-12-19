@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from 'react'
 import type { SeriesPosition, FollowState } from '@local-party/shared'
-import { useAppStore } from '@/stores/useAppStore'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
 
 interface Props {
   mediaRef: RefObject<HTMLVideoElement | null>
@@ -16,8 +16,35 @@ interface Props {
   visible: boolean
   ready: boolean
   followState: FollowState
-  fullscreen: boolean
-  resume: () => void
+  waiting: string | null
+}
+
+// A seek to the end can report ended first in a heartbeat/restore, then in
+// the native ended event. Never delay a lone snapshot. If the server rejected
+// the first sequence as stale, only its immediate confirmation may replace it.
+function confirmedEnd(initial: AppState) {
+  const before = initial.media.playback
+  if (before?.kind !== 'heartbeat' && before?.kind !== 'restore') return
+  const room = useAppStore.getState()
+  const { playback, source } = room.media
+  if (
+    room.instanceId === initial.instanceId &&
+    room.connected &&
+    room.socket === initial.socket &&
+    room.socket?.connected &&
+    room.socket.id === initial.hostId &&
+    room.hostId === initial.hostId &&
+    room.currentUser?.id === initial.hostId &&
+    room.media.revision === initial.media.revision &&
+    source?.kind === 'online' &&
+    source.series?.nextTitle &&
+    playback?.kind === 'ended' &&
+    playback.state === 'ended' &&
+    playback.sequence === before.sequence + 1 &&
+    playback.timestamp === before.timestamp
+  )
+    return playback.sequence
+  return undefined
 }
 
 export function SeriesBanner({
@@ -28,8 +55,7 @@ export function SeriesBanner({
   visible,
   ready,
   followState,
-  fullscreen,
-  resume,
+  waiting,
 }: Props) {
   const ended = useAppStore(s => s.media.playback?.state === 'ended')
   const connected = useAppStore(
@@ -40,6 +66,7 @@ export function SeriesBanner({
   const [busy, setBusy] = useState(false)
   const [deferred, setDeferred] = useState(false)
   const pending = useRef(false)
+  const automatic = useRef(false)
   const { index, total, nextTitle } = series
   const [nearEnd, setNearEnd] = useState(false)
 
@@ -53,8 +80,22 @@ export function SeriesBanner({
     return () => video.removeEventListener('timeupdate', update)
   }, [mediaRef, nextTitle])
 
-  async function command(action: 'advance' | 'stop' | 'skip') {
-    const { socket, media, currentUser, hostId } = useAppStore.getState()
+  function deferAutomatic() {
+    if (
+      !document.hidden &&
+      !document.querySelector(
+        '[data-source-picker],dialog[open],:popover-open:not(.rate-popup)',
+      )
+    )
+      return false
+    setError('')
+    setDeferred(true)
+    return true
+  }
+
+  async function command(action: 'advance' | 'stop' | 'skip', fromEnd = false) {
+    const initial = useAppStore.getState()
+    const { socket, media, currentUser, hostId } = initial
     if (
       !socket?.connected ||
       socket.id !== currentUser?.id ||
@@ -70,18 +111,41 @@ export function SeriesBanner({
       setBusy(true)
       setDeferred(false)
     }
+    if (!fromEnd) automatic.current = false
     setError('')
+    const current = () => {
+      const room = useAppStore.getState()
+      return (
+        room.requestId === initial.requestId &&
+        room.hostId === hostId &&
+        room.media.revision === revision &&
+        (!fromEnd || automatic.current)
+      )
+    }
     try {
-      const result = await socket.timeout(23000).emitWithAck('series_control', {
-        action,
-        revision,
-        sequence: media.playback.sequence,
-      })
-      if (!result.success) {
+      const send = (sequence: number) =>
+        socket
+          .timeout(23000)
+          .emitWithAck('series_control', { action, revision, sequence })
+      let result = await send(media.playback.sequence)
+      if (
+        !result.success &&
+        result.code === 'invalid_media' &&
+        fromEnd &&
+        current()
+      ) {
+        const sequence = confirmedEnd(initial)
+        if (sequence !== undefined) {
+          if (deferAutomatic()) return
+          result = await send(sequence)
+        }
+      }
+      if (!result.success && current()) {
         setError(result.error)
         setFailedIndex(result.failedIndex)
       }
     } catch {
+      if (!current()) return
       setError('请检查房间连接')
       setFailedIndex(undefined)
     } finally {
@@ -92,43 +156,40 @@ export function SeriesBanner({
     }
   }
 
-  const advance = useEffectEvent(() => command('advance'))
+  const advance = useEffectEvent(() => {
+    if (!deferAutomatic()) void command('advance', true)
+  })
   useEffect(() => {
     if (!ended || !host || !nextTitle || !connected) return
     // Preserve other selections and authorization dialogs. Playback controls
     // belong to the current run and should not interrupt an episode change.
+    automatic.current = true
     const timer = setTimeout(() => {
-      if (
-        document.hidden ||
-        document.querySelector(
-          '[data-source-picker],dialog[open],:popover-open:not(.rate-popup)',
-        )
-      ) {
-        setError('')
-        setDeferred(true)
-        return
-      }
-      void advance()
+      if (automatic.current) advance()
     }, 0)
-    return () => clearTimeout(timer)
+    return () => {
+      automatic.current = false
+      clearTimeout(timer)
+    }
   }, [ended, host, nextTitle, connected, revision])
 
-  if (followState === 'paused' || followState === 'offline') return null
-  if (followState === 'blocked') {
+  if (
+    followState === 'paused' ||
+    followState === 'offline' ||
+    followState === 'blocked' ||
+    (followState === 'waiting' && !waiting)
+  )
+    return null
+  if (!nextTitle && index < total - 1) {
     return (
-      <div className="series-banner" role="status">
-        <span>{host ? '等待你继续播放' : '等待播放授权'}</span>
-        {fullscreen && (
-          <button onClick={resume}>
-            {host ? '点一下继续播放' : '点击播放并追赶'}
-          </button>
-        )}
-      </div>
+      waiting && (
+        <span role="status" className="playback-notice">
+          {waiting}
+        </span>
+      )
     )
   }
-  if (!nextTitle && index < total - 1) return null
-  const buffering = followState === 'waiting'
-  if (!visible && !nearEnd && !ended && ready && !buffering) return null
+  const ordinary = !nearEnd && !ended && ready && !waiting
   const number = '第 ' + (index + 1) + ' / ' + total + ' 集'
   const failed = ended && !!error
   function status() {
@@ -141,14 +202,20 @@ export function SeriesBanner({
     if (ended && deferred) return '已暂停连播'
     if (ended)
       return host ? '正在加载下一集 · ' + nextTitle : '等待房主切换下一集…'
+    if (waiting) return waiting + ' · ' + number
     if (!ready) return '正在加载第 ' + (index + 1) + ' 集…'
-    if (buffering) return number + ' · 正在缓冲…'
-    return number + (nextTitle ? ' · 接下来 ' + nextTitle : ' · 最后一集')
+    if (nearEnd && nextTitle) return '接下来 · ' + nextTitle
+    return nextTitle ? number : number + ' · 最后一集'
   }
   const message = status()
   return (
-    <div className="series-banner" data-error={failed}>
-      <span role="status" title={message}>
+    <div
+      className="playback-notice series-banner"
+      data-error={failed}
+      data-ordinary={ordinary}
+      data-quiet={!visible && ordinary}
+    >
+      <span key={message} role="status" title={message}>
         {message}
       </span>
       {host && nextTitle && (

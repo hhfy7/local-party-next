@@ -1,48 +1,43 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import toast from 'react-hot-toast'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { useFileDrop } from '@/components/ui/useFileDrop'
 
-// 接收区域覆盖整个画面，包括选片卡片。拖入链接时保留输入框的原生行为。
 export function StageFrame({
   children,
   onFileDrop,
+  busy = false,
 }: {
   children: ReactNode
   onFileDrop: (file: File) => void
+  busy?: boolean
 }) {
-  const [dragging, setDragging] = useState(false)
+  const { dragging, handlers } = useFileDrop(
+    files => {
+      if (!files[0] || files.length !== 1)
+        return void toast.error('请一次拖入一份视频或字幕文件')
+      onFileDrop(files[0])
+    },
+    { busy },
+  )
   return (
     <div
       className="stage-frame"
-      onDragOver={event => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'copy'
-        setDragging(true)
-      }}
-      onDragLeave={event => {
-        const next = event.relatedTarget
-        if (!(next instanceof Node) || !event.currentTarget.contains(next))
-          setDragging(false)
-      }}
-      onDrop={event => {
-        setDragging(false)
-        const file = event.dataTransfer.files[0]
-        if (!file) return
-        event.preventDefault()
-        onFileDrop(file)
-      }}
+      {...handlers}
+      data-dragging={dragging ? (busy ? 'busy' : 'true') : undefined}
     >
       {children}
       {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-50 grid place-items-center bg-black/75 p-3 text-center text-white">
-          <div className="rounded-2xl border-2 border-dashed border-white/60 px-5 py-3 md:p-8">
-            <span className="flex items-center justify-center gap-2 text-lg font-semibold">
-              <ControlIcon name="folder" /> 松开以打开文件
-            </span>
-            <p className="mt-2 text-sm text-white/90">
-              视频在本机打开。房主可为本地或哔哩哔哩影片拖入字幕。
-            </p>
-          </div>
+        <div className="drop-location" role="status">
+          <strong>
+            <ControlIcon name="folder" />{' '}
+            {busy ? '正在处理上一部影片' : '松开核对影片'}
+          </strong>
+          <p>
+            {busy
+              ? '请完成或取消后重试'
+              : '房主也可以为本地或哔哩哔哩影片拖入字幕'}
+          </p>
         </div>
       )}
     </div>

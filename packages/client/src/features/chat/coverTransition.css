@@ -1,0 +1,29 @@
+.cover-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+  clip-path: var(--player-mask);
+}
+
+body:has(.cinema-player[data-reveal='opening'][data-frame-ready='false']):not(
+    :has(.player-notices:not(:empty), .playback-notice)
+  )
+  .cover-transition {
+  clip-path: var(--controls-mask, var(--player-mask));
+}
+
+.cover-transition canvas {
+  position: absolute;
+  object-fit: cover;
+  transform-origin: top left;
+  border-radius: var(--screen-radius);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover-transition {
+    display: none;
+  }
+}

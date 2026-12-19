@@ -1,11 +1,12 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import { Toaster } from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
+import { EntryBounds, type SceneBounds } from '@/features/room/sceneMotion'
 import { LandingPage } from '@/pages/LandingPage'
 import { AppErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { ClientUpdateNotice } from '@/components/ui/ClientUpdateNotice'
-import { LoadingScreen } from '@/components/ui/StatusScreens'
+import { LoadingScreen } from '@/features/room/StatusScreens'
 import { GlobalConnectionAlert } from '@/components/ui/GlobalConnectionAlert'
 
 const AdminPage = lazy(() => import('@/features/admin/AdminPage'))
@@ -15,6 +16,7 @@ const RoomPage = lazy(() =>
 )
 
 export function App() {
+  const bounds = useRef<SceneBounds | null>(null)
   const inRoom = useAppStore(s => !!s.currentUser)
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
@@ -34,13 +36,31 @@ export function App() {
       <GlobalConnectionAlert />
       <AppErrorBoundary>
         {!inRoom && <ClientUpdateNotice />}
-        <Suspense fallback={<LoadingScreen />}>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/admin" element={<AdminPage />} />
-            <Route path="/room/:roomId" element={<RoomPage />} />
-          </Routes>
-        </Suspense>
+        <EntryBounds value={bounds}>
+          <Suspense fallback={<LoadingScreen />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route
+                path="/admin"
+                element={
+                  <Suspense
+                    fallback={
+                      <main
+                        className="grid min-h-dvh place-items-center"
+                        role="status"
+                      >
+                        正在加载房间管理…
+                      </main>
+                    }
+                  >
+                    <AdminPage />
+                  </Suspense>
+                }
+              />
+              <Route path="/room/:roomId" element={<RoomPage />} />
+            </Routes>
+          </Suspense>
+        </EntryBounds>
       </AppErrorBoundary>
     </BrowserRouter>
   )

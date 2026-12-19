@@ -103,6 +103,14 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
   await expect.poll(bottomGap).toBeLessThanOrEqual(2)
   const cdp = await page.context().newCDPSession(page)
   async function swipe(target: typeof log, distance: number) {
+    // CDP dispatches to a physical point. Sample the destination once the
+    // previous gesture has settled, not at a point moving under the pointer.
+    await target.evaluate(async el => {
+      const panel = el.closest('aside')!
+      await Promise.allSettled(
+        [...panel.getAnimations(), ...el.getAnimations()].map(a => a.finished),
+      )
+    })
     const box = (await target.boundingBox())!
     const x = box.x + box.width * 0.52
     const y = box.y + box.height / 2
@@ -145,9 +153,16 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
   await swipe(header, 95)
   await expect(expand).toBeVisible()
   await expect.poll(bottomGap).toBeGreaterThan(48)
+  await swipe(header, -26)
+  await expect(expand).toBeVisible()
   await swipe(header, -90)
   await expect(restore).toBeVisible()
   await cdp.detach()
+  // Keyboard reversal doesn't require the 180ms animation to finish.
+  await restore.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(restore).toBeFocused()
   await expect(draft).toHaveValue('保留我的草稿')
   await expect(video).toHaveJSProperty('currentTime', 4)
   expect(await element.evaluate(el => el.isConnected)).toBe(true)

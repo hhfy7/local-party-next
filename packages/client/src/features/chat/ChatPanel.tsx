@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Recommendation } from './Recommendation'
 import {
   chatContent,
@@ -10,6 +10,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
 import { MAX_CONTENT_LEN, type ChatMessage } from '@local-party/shared'
+import './chat.css'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
@@ -20,102 +21,137 @@ const timeFormat = new Intl.DateTimeFormat('zh-CN', {
 const Message = memo(function Message({
   message,
   own,
-  animate,
 }: {
   message: ChatMessage
   own: boolean
-  animate: boolean
 }) {
   const time = timeFormat.format(message.timestamp)
   if (message.type === 'share')
     return <ShareCard message={message} time={time} />
+  const stamp = (
+    <time dateTime={new Date(message.timestamp).toISOString()}>{time}</time>
+  )
   if (message.type === 'system') {
     return (
-      <div
-        className={`flex justify-center ${animate ? 'animate-message-in' : ''}`}
-      >
-        <span className="text-muted flex flex-wrap items-center gap-1.5 px-2 py-1 text-xs">
-          <span className="font-mono text-[10px]">{time}</span>
-          {message.username && (
-            <span className="font-semibold">{message.username}</span>
-          )}
-          <span className="break-all">{message.content}</span>
-        </span>
+      <div className="chat-system">
+        {stamp}
+        {message.username && <b>{message.username}</b>}
+        <span>{message.content}</span>
       </div>
     )
   }
-  if (message.type === 'recommendation')
-    return (
-      <div
-        data-message-id={message.id}
-        data-own={own}
-        className={animate ? 'animate-message-in' : ''}
-      >
-        <div className="text-muted mb-1 flex items-center justify-between gap-2 px-1 text-xs">
-          <span className="font-semibold">{own ? '我' : message.username}</span>
-          <time dateTime={new Date(message.timestamp).toISOString()}>
-            {time}
-          </time>
-        </div>
-        <Recommendation message={message} />
-      </div>
-    )
   return (
-    <div
-      data-message-id={message.id}
-      data-own={own}
-      className={`flex flex-col ${animate ? 'animate-message-in' : ''} ${own ? 'items-end' : 'items-start'}`}
-    >
-      {!own && (
-        <span className="text-muted mb-1 px-1 text-xs font-semibold">
-          {message.username}
-        </span>
-      )}
-      <div
-        className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words ${own ? 'bg-accent-soft text-accent rounded-tr-none' : 'border-line bg-panel text-body rounded-tl-none border'}`}
-      >
-        <span>{message.content}</span>
-        <time
-          dateTime={new Date(message.timestamp).toISOString()}
-          className={`mt-1 block text-right text-[10px] ${own ? 'text-accent' : 'text-muted'}`}
-        >
-          {time}
-        </time>
+    <div className="chat-message" data-message-id={message.id} data-own={own}>
+      <div className="chat-byline">
+        <b>{own ? '我' : message.username}</b>
+        {stamp}
       </div>
+      {message.type === 'recommendation' ? (
+        <Recommendation message={message} />
+      ) : (
+        <p className="chat-bubble">{message.content}</p>
+      )}
     </div>
   )
 })
 
+interface MessageHistory {
+  requestId: string | null
+  ids: Set<string>
+}
+
 function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
   const messages = useAppStore(s => s.messages)
-  const [initialIds] = useState(
-    () => new Set(messages.map(message => message.id)),
-  )
+  const requestId = useAppStore(s => s.requestId)
+  const previous = useRef<MessageHistory | null>(null)
   const memberId = useAppStore(s => s.currentUser?.clientId)
   const scroll = useRef<HTMLDivElement>(null)
-  const size = useRef({ width: 0, height: 0 })
-  useLayoutEffect(() => {
+  const feed = useRef<HTMLDivElement>(null)
+  const size = useRef({ width: 0, height: 0, top: 0 })
+
+  const follow = useCallback(() => {
     const el = scroll.current
     if (!el) return
-    const move = () => {
-      size.current = { width: el.clientWidth, height: el.clientHeight }
-      // The picker reveals its own controls. A new message or a resize must
-      // not pull the catalogue out from under the host.
-      if (el.querySelector('[data-source-picker]')) return
-      if (followRef.current || !messages.length) el.scrollTop = el.scrollHeight
-    }
-    move()
-    const observer = new ResizeObserver(move)
-    observer.observe(el)
+    const { clientWidth: width, clientHeight: height, scrollTop: top } = el
+    // A feed resize may run between a reader scrolling up and the scroll
+    // event. An unchanged viewport rules out clamping on rotation.
+    if (
+      width === size.current.width &&
+      height === size.current.height &&
+      top < size.current.top &&
+      el.scrollHeight - top - height >= 48
+    )
+      followRef.current = false
+    size.current = { width, height, top }
+    // These cards keep the controls or the report in view themselves.
+    if (
+      !followRef.current ||
+      el.querySelector(
+        '[data-source-picker], .share-report, .recommendation[data-selecting]',
+      )
+    )
+      return
+    el.scrollTop = el.scrollHeight
+    size.current.top = el.scrollTop
+  }, [followRef])
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(follow)
+    if (scroll.current) observer.observe(scroll.current)
+    if (feed.current) observer.observe(feed.current)
     return () => observer.disconnect()
-  }, [messages, followRef])
+  }, [follow])
+
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = { requestId, ids: new Set(messages.map(m => m.id)) }
+    if (!messages.length) followRef.current = true
+    follow()
+
+    // Only animate real arrivals while visible. A reconnect replaces history,
+    // and a hidden tab or an update to an existing card must not replay it.
+    const el = scroll.current
+    const rows = feed.current
+    if (
+      !el?.clientHeight ||
+      !rows ||
+      !before ||
+      before.requestId !== requestId ||
+      document.hidden ||
+      el.closest('[inert]') ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    const bounds = el.getBoundingClientRect()
+    for (const [index, message] of messages.entries()) {
+      if (before.ids.has(message.id) || message.type === 'share') continue
+      const row = rows.children[index]
+      if (!row) continue
+      const { top, bottom } = row.getBoundingClientRect()
+      if (
+        bottom <= Math.max(0, bounds.top) ||
+        top >= Math.min(window.innerHeight, bounds.bottom)
+      )
+        continue
+      row.animate?.(
+        [
+          { opacity: 0.2, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        {
+          id: 'chat-arrival',
+          duration: 160,
+          easing: 'cubic-bezier(.2,.8,.2,1)',
+        },
+      )
+    }
+  }, [messages, requestId, followRef, follow])
 
   return (
     <div
       aria-label="聊天记录"
       role="log"
       ref={scroll}
-      className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
       onScroll={event => {
         const el = event.currentTarget
         // Resizing can clamp scrollTop and fire scroll before ResizeObserver.
@@ -126,39 +162,41 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
           el.clientWidth !== size.current.width
         )
           return
+        size.current.top = el.scrollTop
         followRef.current =
           el.scrollHeight - el.scrollTop - el.clientHeight < 48
       }}
     >
-      {messages.length === 0 && (
-        <div className="text-muted flex h-full flex-col items-center justify-center gap-2">
-          <span className="chat-empty-icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <path
-                d="M6 8h20v14H15l-6 4v-4H6z"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M11 15h2m3 0h2m3 0h1"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </svg>
-          </span>
-          <span className="text-sm">暂无消息，打个招呼吧！</span>
-        </div>
-      )}
-      {messages.map(message => (
-        <Message
-          key={message.id}
-          message={message}
-          animate={!initialIds.has(message.id)}
-          own={'memberId' in message && message.memberId === memberId}
-        />
-      ))}
+      <div className="chat-feed" ref={feed}>
+        {messages.length === 0 && (
+          <div className="chat-empty">
+            <span className="chat-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path
+                  d="M6 8h20v14H15l-6 4v-4H6z"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M11 15h2m3 0h2m3 0h1"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+            暂无消息，打个招呼吧！
+          </div>
+        )}
+        {messages.map(message => (
+          <Message
+            key={message.id}
+            message={message}
+            own={'memberId' in message && message.memberId === memberId}
+          />
+        ))}
+      </div>
     </div>
   )
 }
@@ -173,19 +211,24 @@ function ChatComposer({ followRef }: ComposerProps) {
   const [used, setUsed] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const content = chatContent(draft)
-  const share = !plain && content && videoShare(draft)
-  const recommendation = share ? inputUrl(share.link) : undefined
+  const share = content && videoShare(draft)
+  const recommendation = share && !plain ? inputUrl(share.link) : undefined
   const hint = multipleLinks(draft)
     ? '多个链接将按文字发送，请单独推荐'
-    : plain || /https?:\/\//i.test(draft)
+    : /https?:\/\//i.test(draft)
       ? '按普通文字发送，内容对全房可见'
       : !used && !draft
-        ? '粘贴哔哩哔哩或 YouTube 链接，推荐给大家'
+        ? '发送哔哩哔哩或 YouTube 链接，推荐给大家'
         : ''
   const pendingGuard = useRef(false)
   const composing = useRef(false)
   const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState('')
+  const shortened = content && content !== draft.trim()
+  const alert =
+    content === null
+      ? '消息超过 ' + MAX_CONTENT_LEN + ' 字，请精简内容或检查视频链接'
+      : error
   const retry = useRef<{ id: string; draft: string; plain: boolean } | null>(
     null,
   )
@@ -220,55 +263,64 @@ function ChatComposer({ followRef }: ComposerProps) {
           }
         : { id: attempt.id, content }
     setPending(true)
-    setFailed(false)
+    setError('')
     try {
       const reply = await socket.timeout(5000).emitWithAck('send_message', data)
       if (!reply.success) throw new Error('Message not confirmed')
       retry.current = null
       setUsed(true)
-      if (field.current?.value === draft) {
+      if (field.current?.value === draft && !composing.current) {
         setDraft('')
         setPlain(false)
       }
     } catch {
-      setFailed(true)
+      setError(
+        field.current?.value === draft
+          ? '发送未确认，草稿已保留，点击发送重试'
+          : '上一条消息发送未确认，请查看聊天记录',
+      )
     } finally {
       pendingGuard.current = false
       setPending(false)
     }
   }
   return (
-    <form onSubmit={handleSend} className="chat-composer shrink-0 p-3">
+    <form onSubmit={handleSend} className="chat-composer">
       {share ? (
-        <div className="recommend-intent">
-          <span>推荐给大家 · {share.link.provider.name}</span>
+        <div className="recommend-intent" data-plain={plain}>
+          <span role="status">
+            {plain
+              ? '文字消息 · 全房可见'
+              : '推荐给大家 · ' + share.link.provider.name}
+          </span>
           <button
             type="button"
             className="text-action"
             disabled={pending}
             onClick={() => {
-              setPlain(true)
-              field.current?.focus()
+              setPlain(!plain)
+              setError('')
+              field.current?.focus({ preventScroll: true })
             }}
           >
-            仅发文字
+            {plain ? '改为推荐' : '仅发文字'}
           </button>
         </div>
       ) : (
-        content !== null &&
-        hint && <p className="chat-hint text-muted text-xs">{hint}</p>
+        content !== null && hint && <p className="chat-hint">{hint}</p>
       )}
-      <div className="relative flex items-center gap-2">
+      <div className="chat-field">
         <input
           ref={field}
           type="text"
           aria-label="聊天消息"
+          enterKeyHint="send"
           value={draft}
           aria-invalid={content === null}
           onChange={e => {
             setDraft(e.currentTarget.value)
             setPlain(false)
-            setFailed(false)
+            setError('')
           }}
           onCompositionStart={() => {
             composing.current = true
@@ -279,49 +331,46 @@ function ChatComposer({ followRef }: ComposerProps) {
           onKeyDown={event => {
             if (
               event.key === 'Enter' &&
-              (event.nativeEvent.isComposing || composing.current)
+              (event.nativeEvent.isComposing ||
+                composing.current ||
+                event.nativeEvent.keyCode === 229)
             )
               event.preventDefault()
           }}
           placeholder="聊天或粘贴链接"
-          className="bg-raised text-body placeholder:text-muted focus:ring-accent min-w-0 flex-1 rounded-xl py-3 pr-12 pl-4 outline-none focus:ring-2 md:text-sm"
         />
         <button
           type="submit"
-          aria-label={share ? '发送推荐' : '发送消息'}
+          aria-label={recommendation ? '发送推荐' : '发送消息'}
+          aria-busy={pending}
           disabled={!content || !connected || pending}
-          className="bg-accent text-on-accent hover:bg-accent disabled:text-disabled absolute right-0.5 grid size-11 place-items-center rounded-xl transition-colors disabled:bg-transparent"
+          onPointerDown={event => {
+            // Keep the software keyboard open while sending another message.
+            if (document.activeElement === field.current) event.preventDefault()
+          }}
         >
           <svg
-            className="h-5 w-5"
+            aria-hidden="true"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
-            strokeWidth={2.5}
+            strokeWidth={2.25}
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 20V4M5 11l7-7 7 7"
-            />
+            {pending ? (
+              <path d="M5 12h.1m7 0h.1m7 0h.1" strokeWidth={3.5} />
+            ) : (
+              <path d="M12 20V4M5 11l7-7 7 7" />
+            )}
           </svg>
         </button>
       </div>
-      {content === null ? (
-        <p role="alert" className="text-danger mt-1 text-xs">
-          消息超过 {MAX_CONTENT_LEN} 字，请精简内容或检查视频链接
-        </p>
-      ) : (
-        content !== draft.trim() && (
-          <p role="status" className="text-muted mt-1 text-xs break-all">
-            将发送精简链接 {content}
-          </p>
-        )
-      )}
-      {failed && content !== null && (
-        <p role="alert" className="text-danger mt-1 text-xs">
-          发送未确认，草稿已保留，点击发送重试
-        </p>
+      {(shortened || alert) && (
+        <div className="chat-note">
+          {alert && <p role="alert">{alert}</p>}
+          {shortened && <p role="status">将发送精简链接 {content}</p>}
+        </div>
       )}
       {pending && (
         <span role="status" className="sr-only">

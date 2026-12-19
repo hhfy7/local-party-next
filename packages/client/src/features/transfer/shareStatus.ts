@@ -105,7 +105,7 @@ export function shareStatus(
     view &&
     (phase === 'transferring' ||
       phase === 'confirming' ||
-      (phase === 'settling' && view.bytes > 0))
+      ((phase === 'settling' || phase === 'awaiting') && view.bytes > 0))
   const percent = measured
     ? Math.min(99, Math.floor((100 * view.bytes) / message.size))
     : undefined
@@ -126,10 +126,20 @@ export function shareStatus(
       : canCancel && view.recovery === 'ice' && phase !== 'connecting'
         ? '网络暂时中断，正在恢复'
         : label
+  // Rate samples describe the transfer, never the subsequent disk or room wait.
+  const speed =
+    phase === 'transferring' &&
+    !view?.delay &&
+    !view?.recovery &&
+    view?.bytesPerSecond &&
+    view.bytes < message.size
+      ? view.bytesPerSecond
+      : undefined
   return {
     phase,
     status,
     percent,
+    speed,
     canCancel,
     ...feedback(message, view, phase === 'failed'),
   }

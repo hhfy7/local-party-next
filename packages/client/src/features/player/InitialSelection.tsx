@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { pickerLink } from '@local-party/shared/videoLinks'
 import { Button } from '@/components/ui/CinemaUI'
+import { prepareCoverTransition } from '@/features/chat/coverTransition'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { canPublish, publicationIntent } from './localMedia'
 import { identifyVideo, selectVideo } from './onlineSelection'
 import type { useFileHandler } from './useFileHandler'
+import { VideoCaption, VideoCover } from './VideoCover'
 
 // A successful creation authorizes just this selection. Never put the file or
 // the unconfirmed link into browser history, storage or a room message.
@@ -18,6 +20,7 @@ export function InitialSelection({
   chooseAgain: () => void
 }) {
   const { candidate, requestId, revision } = start
+  const panel = useRef<HTMLElement>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(requestId)
   const connected = useAppStore(
@@ -55,11 +58,24 @@ export function InitialSelection({
       }
       const link = pickerLink(candidate.url)
       if (!link.success) return setError(link.error)
+      let release: (() => void) | undefined
       try {
         const result = await identifyVideo(socket, link)
         if (!current()) return
         if (!result.success) return setError(result.error)
-        const { candidateId, selectedPartId, collection } = result.candidate
+        const { candidateId, selectedPartId, collection, provider, videoId } =
+          result.candidate
+        if (
+          provider.id === link.provider.id &&
+          candidate.summary?.videoId === videoId &&
+          candidate.summary.part.id === selectedPartId
+        ) {
+          release = prepareCoverTransition(panel.current, {
+            provider,
+            videoId,
+            partId: selectedPartId,
+          })
+        }
         const selected = await selectVideo(
           socket,
           candidateId,
@@ -71,6 +87,8 @@ export function InitialSelection({
         if (current() && !selected.success) setError(selected.error)
       } catch {
         if (current()) setError('加载超时，请重试')
+      } finally {
+        release?.()
       }
     }, 0)
     return () => {
@@ -84,13 +102,27 @@ export function InitialSelection({
       ? '连接已恢复，请重试。'
       : error
   return (
-    <section className="source-picker" aria-label="首页选片">
-      <h2 className="font-semibold" role={message ? 'alert' : 'status'}>
-        {message || '正在加载影片…'}
-      </h2>
-      <p className="text-muted mt-2 text-sm break-all">
-        {candidate.kind === 'file' ? candidate.file.name : candidate.url}
-      </p>
+    <section ref={panel} className="source-picker" aria-label="首页选片">
+      <div role={message ? 'alert' : 'status'}>
+        <h2 className="font-semibold">{message || '正在加载影片…'}</h2>
+      </div>
+      {candidate.kind === 'online' && candidate.summary ? (
+        <div className="source-summary mt-3">
+          <VideoCover src={candidate.summary.coverUrl} />
+          <VideoCaption
+            title={candidate.summary.title}
+            detail={
+              candidate.summary.multiPart
+                ? candidate.summary.part.label
+                : candidate.url
+            }
+          />
+        </div>
+      ) : (
+        <p className="text-muted mt-2 text-sm break-all">
+          {candidate.kind === 'file' ? candidate.file.name : candidate.url}
+        </p>
+      )}
       {message && (
         <div className="mt-3 flex gap-2">
           <Button

@@ -1,32 +1,87 @@
 .recommendation {
   display: grid;
-  gap: 10px;
+  gap: 9px;
   grid-template-columns: minmax(0, 1fr);
-  padding: 12px;
+  padding: 11px;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
+  border-radius: 14px;
+  background: var(--page);
   color: var(--body);
   overflow-wrap: anywhere;
+  transition:
+    border-color 180ms,
+    background-color 180ms;
 }
 [data-own='true'] > .recommendation {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
-  background: color-mix(in srgb, var(--accent-soft) 24%, var(--panel));
+  background: color-mix(in srgb, var(--accent-soft) 46%, var(--panel));
+}
+.recommendation[data-current] {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 65%, var(--panel));
 }
 .recommendation .source-summary {
+  display: flex;
   gap: 10px;
   align-items: flex-start;
 }
-.recommendation .source-cover {
-  width: clamp(66px, 32%, 112px);
+.recommend-cover,
+.recommendation .source-summary > .source-cover {
+  width: clamp(66px, 31%, 104px);
   min-height: 44px;
+  aspect-ratio: 16 / 10;
+  flex: none;
+  border-radius: 9px;
+}
+.recommend-cover .source-cover {
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  color: var(--muted);
   font-size: 12px;
-  aspect-ratio: 16 / 9;
   align-content: center;
   gap: 2px;
 }
+.recommendation .source-cover svg {
+  width: 18px;
+}
+.recommend-cover:active {
+  opacity: 0.8;
+}
+@media (hover: hover) {
+  .recommend-cover:hover {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
 .recommendation .source-summary h3 {
   font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.recommendation .source-summary b {
+  color: var(--body);
+  font-weight: 500;
+}
+.recommend-current,
+.recommend-episodes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.recommend-current {
+  justify-self: end;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.recommend-current span + span::before {
+  content: '· ';
+}
+.recommend-current svg,
+.recommend-episodes svg {
+  width: 15px;
 }
 .recommendation .cinema-button {
   flex: none;
@@ -36,12 +91,18 @@
 }
 .recommend-actions {
   border-top: 1px solid var(--line);
-  padding-top: 9px;
+  padding-top: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+.recommend-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+  font-size: 13px;
 }
 .recommend-warning {
   background: var(--attention-soft);
@@ -49,36 +110,6 @@
   border-radius: 9px;
   padding: 8px 10px;
   font-size: 13px;
-}
-.recommend-intent {
-  background: var(--accent-soft);
-  color: var(--accent);
-  padding: 0 10px;
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.recommend-intent button,
-.recommend-actions button {
-  min-width: 44px;
-  min-height: 44px;
-  flex: none;
-  font-size: 13px;
-}
-.chat-hint {
-  margin: 0 4px 8px;
-  line-height: 1.5;
-}
-.chat-composer input {
-  min-height: 48px;
-}
-.chat-panel {
-  container: chat / inline-size;
 }
 @container chat (max-width: 300px) {
   .recommendation {
@@ -94,41 +125,6 @@
   .recommend-actions {
     gap: 4px;
   }
-  .chat-panel [role='log'] {
-    padding-inline: 10px;
-  }
-}
-/* Leave room for the transfer actions above an empty composer. */
-@container room (max-height: 360px) {
-  .chat-composer:has(input:placeholder-shown) .chat-hint {
-    display: none;
-  }
-}
-@container room (max-height: 400px) {
-  .chat-hint {
-    margin-bottom: 3px;
-    line-height: 1.25;
-  }
-  .chat-composer input {
-    min-height: 44px;
-  }
-  .chat-composer {
-    padding-block: 3px;
-  }
-  .chat-composer:has(.recommend-intent) [role='status']:not(.sr-only) {
-    max-height: 2.5em;
-    overflow: auto;
-  }
-}
-
-.recommend-episodes {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-weight: 600;
-}
-.recommend-episodes svg {
-  width: 15px;
 }
 .recommendation:has(.chat-picker) {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
@@ -194,9 +190,6 @@
 .chat-picker .choice-list button {
   min-height: 44px;
   min-width: 44px;
-}
-.chat-panel [role='log'] {
-  container: messages / size;
 }
 .chat-picker .source-result > .episode-panel .choice-list {
   max-height: clamp(108px, 100cqh - 134px, 310px);

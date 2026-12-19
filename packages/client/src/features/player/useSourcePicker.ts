@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { roomFile, sameFile, type FileIdentity } from '@local-party/shared'
 import type { Publication } from './localMedia'
-import { videoShare } from '@local-party/shared/videoLinks'
+import {
+  inputUrl,
+  pickerLink,
+  type VideoInput,
+} from '@local-party/shared/videoLinks'
 import { useAppStore } from '@/stores/useAppStore'
 
 export function useSourcePicker(
@@ -32,6 +36,7 @@ export function useSourcePicker(
     scope: typeof scope
     messageId: string | undefined
     link: string | undefined
+    clipboard?: VideoClipboard | undefined
   } | null>(null)
   const available = useAppStore(
     s =>
@@ -45,7 +50,12 @@ export function useSourcePicker(
   )
   const active =
     draft && available && draft.hostId === hostId && draft.scope === scope
-      ? { link: draft.link, messageId: draft.messageId, revision }
+      ? {
+          link: draft.link,
+          messageId: draft.messageId,
+          clipboard: draft.clipboard,
+          revision,
+        }
       : null
   const open = useCallback(
     (link?: string, messageId?: string) => {
@@ -53,16 +63,47 @@ export function useSourcePicker(
     },
     [hostId, scope],
   )
+  const paste = useCallback(() => {
+    if (hostId)
+      setDraft({
+        hostId,
+        scope,
+        messageId: undefined,
+        link: '',
+        clipboard: readVideoClipboard(),
+      })
+  }, [hostId, scope])
   const close = useCallback(() => setDraft(null), [])
   if (draft && !active) setDraft(null)
   const starting = useAppStore(s => !!s.quickStart)
-  useVideoPaste(!!hostId && !active && !starting, open)
-  return { active, open, close }
+  useVideoPaste(!!hostId && !active && !starting, link => open(inputUrl(link)))
+  return { active, open, paste, close }
+}
+
+export type VideoClipboard = Promise<{ link: VideoInput } | { error: string }>
+export const pasteManually = '浏览器无法读取剪贴板，请在这里粘贴。'
+
+// Read during the actual click, before the picker mounts. Only a parsed video
+// or a local explanation can survive the permission prompt.
+export function readVideoClipboard(): VideoClipboard | undefined {
+  try {
+    if (!navigator.clipboard?.readText) return
+    return navigator.clipboard
+      .readText()
+      .then(text => {
+        if (!text.trim()) return { error: '剪贴板为空，请在这里粘贴。' }
+        const link = pickerLink(text)
+        return link.success ? { link } : { error: link.error }
+      })
+      .catch(() => ({ error: '未获准读取剪贴板，请在这里粘贴。' }))
+  } catch {
+    return
+  }
 }
 
 export function useVideoPaste(
   enabled: boolean,
-  onPaste: (url: string) => void | false,
+  onPaste: (link: VideoInput) => void,
 ) {
   const accept = useEffectEvent(onPaste)
   useEffect(() => {
@@ -78,16 +119,16 @@ export function useVideoPaste(
         return
       const el = event.target
       if (
-        el instanceof HTMLElement &&
-        (el.isContentEditable ||
-          el.closest(
-            'input,textarea,select,[role="textbox"],[contenteditable]',
-          ))
+        el instanceof Element &&
+        el.closest('input,textarea,select,[role="textbox"],[contenteditable]')
       )
         return
       const value = event.clipboardData?.getData('text/plain').trim()
-      if (!value || (!/^https?:\/\//i.test(value) && !videoShare(value))) return
-      if (accept(value) !== false) event.preventDefault()
+      if (!value) return
+      const link = pickerLink(value)
+      if (!link.success) return
+      event.preventDefault()
+      accept(link)
     }
     document.addEventListener('paste', paste)
     return () => document.removeEventListener('paste', paste)

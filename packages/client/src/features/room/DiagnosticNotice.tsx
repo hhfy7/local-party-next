@@ -1,3 +1,4 @@
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Dialog } from '@/components/ui/Dialog'
 import { useAppStore } from '@/stores/useAppStore'
@@ -55,19 +56,21 @@ export function DiagnosticNoticeButton() {
         <ControlIcon name="info" />
         入房后会自动上报什么？
       </button>
-      {open && (
-        <Dialog title="数据与隐私" sheet onCancel={() => setOpen(false)}>
-          <button
-            type="button"
-            aria-label="关闭"
-            className="icon-action text-muted absolute top-3 right-2 grid size-11 place-items-center"
-            onClick={() => setOpen(false)}
-          >
-            <ControlIcon name="close" />
-          </button>
-          <DiagnosticNotice />
-        </Dialog>
-      )}
+      <OverlayPresence>
+        {open && (
+          <Dialog title="数据与隐私" sheet onCancel={() => setOpen(false)}>
+            <button
+              type="button"
+              aria-label="关闭"
+              className="icon-action text-muted absolute top-3 right-2 grid size-11 place-items-center"
+              onClick={() => setOpen(false)}
+            >
+              <ControlIcon name="close" />
+            </button>
+            <DiagnosticNotice />
+          </Dialog>
+        )}
+      </OverlayPresence>
     </>
   )
 }
@@ -78,7 +81,7 @@ export function SessionInfo() {
   const [copied, setCopied] = useState(false)
   const value = sessionId ?? ''
   return (
-    <div className="border-line text-muted border-t px-4 text-xs">
+    <div className="member-session border-line text-muted border-t text-xs wrap-anywhere">
       {sessionId && (
         <a
           className="text-action flex min-h-11 items-center justify-between gap-2"
@@ -89,14 +92,17 @@ export function SessionInfo() {
           }
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="管理本场"
         >
-          <strong>管理本场 ↗</strong>
+          <strong>
+            管理本场 <span aria-hidden="true">↗</span>
+          </strong>
           <span>需站点管理口令</span>
         </a>
       )}
       <details className="pb-2">
-        <summary className="cursor-pointer py-1">场次与诊断说明</summary>
+        <summary className="min-h-11 cursor-pointer py-3">
+          场次与诊断说明
+        </summary>
         <DiagnosticNotice />
         <label className="mt-2 block">
           场次编号 · {nickname}
@@ -104,12 +110,12 @@ export function SessionInfo() {
             aria-label="本场编号"
             readOnly
             value={value}
-            className="text-body my-1 block w-full rounded font-mono select-all"
+            className="text-body my-1 block min-h-11 w-full rounded font-mono select-all"
             onFocus={e => e.target.select()}
           />
         </label>
         <button
-          className="text-action text-accent py-2 font-semibold"
+          className="text-action text-accent min-h-11 py-2 font-semibold"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value)

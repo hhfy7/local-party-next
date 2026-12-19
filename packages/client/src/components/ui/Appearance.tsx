@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
-import { getTheme, setTheme } from './theme'
+import { getTheme, setTheme, useDarkTheme } from './theme'
 
 const modes = [
   ['system', '自动'],
@@ -10,6 +10,7 @@ const modes = [
 
 export function Appearance({ children }: { children?: ReactNode }) {
   const id = useId()
+  const dark = useDarkTheme()
   const [theme, changeTheme] = useState(getTheme)
   return (
     <>
@@ -19,13 +20,16 @@ export function Appearance({ children }: { children?: ReactNode }) {
         aria-label="外观"
         popoverTarget={id}
       >
-        <ControlIcon name={theme === 'dark' ? 'moon' : 'sun'} />
+        <ControlIcon name={dark ? 'moon' : 'sun'} />
         <span>外观</span>
       </button>
       <div
         id={id}
         className="appearance-panel"
         popover="auto"
+        onBeforeToggle={event => {
+          event.currentTarget.inert = event.newState === 'closed'
+        }}
         aria-label="外观设置"
       >
         <strong>外观</strong>

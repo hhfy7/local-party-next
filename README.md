@@ -8,7 +8,7 @@ Local Party Next 是一间轻量、私密的同步放映室，专为两个人一
 
 [快速开始](#快速开始) · [观影指南](docs/USAGE.md) · [部署指南](docs/DEPLOYMENT_GUIDE.md) · [本地开发](#本地开发)
 
-![四人房间的选片界面，左侧可以粘贴链接或打开本地视频，右侧是成员列表和聊天](docs/assets/room.png)
+![日场的四人放映室，房主可在海边候场画面内选片，右边是成员与聊天](docs/assets/room.png)
 
 ## 一起看什么？
 
@@ -30,10 +30,12 @@ TAG=local docker compose up -d --build --wait
 
 在本机体验，打开 [http://localhost:3000/local-party/](http://localhost:3000/local-party/)。和同一局域网的朋友一起看，请先把地址中的 `localhost` 换成电脑的局域网 IP。跨网访问请先[配置 HTTPS](docs/DEPLOYMENT_GUIDE.md#https-与网络)。
 
-1. 填昵称，点「创建并进入」。
-2. 点「邀请」，把链接发给朋友。
-3. 点「粘贴选片」并确认「放入房间」，或点「打开本地视频」。朋友没有同一份文件时，点「分享影片」邀请对方接收。
-4. 等朋友准备好，房主点播放。
+1. 填昵称，点「创建并进入」。想先选好片，可以点「粘贴链接」，或把本地视频拖到大图上，核对后直接建房。
+2. 点房间顶部的「邀请」，把复制的链接发给朋友。朋友进房时，成员列表和候场画面会一起回应。
+3. 空房里点「粘贴选片」或「打开本地视频」。确认在线影片后大家各自加载。打开本地文件后，朋友可以打开同一文件，也可以接受房主的分享。
+4. 看成员列表里的状态，准备好后由房主点播放。有人临时暂停时，其他人继续看。
+
+「外观」可切换日夜场、候场图和场景动效。看看[桌面入口](docs/assets/entry.png)与[手机夜场](docs/assets/room-mobile.png)。
 
 更多操作见[字幕与播放控制](docs/USAGE.md#播放与字幕)、[聊天与待播](docs/USAGE.md#聊天与待播)和[常见问题](docs/USAGE.md#常见问题)。文件分享仅支持直连，部分网络组合可能无法连接。
 
@@ -52,7 +54,7 @@ pnpm dev
 
 ### 观影体验原型
 
-[从建房到一起开播](docs/research/reviews/2026-12-19-screening/preview.html)可以连续体验朋友加入、原位选片和[待播列表](docs/research/reviews/2026-12-19-screening/preview.html#queue)。这是使用模拟数据的交互与样式原型，尚未应用到正式客户端。见[研究与多端对照](docs/research/reviews/2026-12-19-screening/README.md)和[提案 0011](docs/proposals/0011-screening-interaction.md)。
+[从建房到一起开播](docs/research/reviews/2026-12-19-screening/preview.html)可以连续体验朋友加入、原位选片和[待播列表](docs/research/reviews/2026-12-19-screening/preview.html#queue)。原型使用本地样片和模拟成员，方便对照设计。正式界面使用真实房间状态，按上面的开发步骤打开即可。见[研究与多端对照](docs/research/reviews/2026-12-19-screening/README.md)和[提案 0011](docs/proposals/0011-screening-interaction.md)。
 
 用浏览器打开[四版交互原型](docs/assets/party-roadmap.html)，可查看继续观看、首页粘贴、双人分享与中断恢复。开发范围见[版本安排](docs/proposals/README.md#版本安排)。
 

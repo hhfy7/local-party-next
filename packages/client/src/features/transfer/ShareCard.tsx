@@ -1,6 +1,7 @@
 import './share-card.css'
 import {
   memo,
+  type MouseEvent,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -21,6 +22,23 @@ import { canChooseDestination, MEMORY_TRANSFER_LIMIT } from './FileReceiver'
 import { ShareContext } from './shareContext'
 import { shareStatus } from './shareStatus'
 import { observations } from './transferDiagnostics'
+
+function SendQueue({ revision }: { revision: number }) {
+  const { viewStore } = useContext(ShareContext)!.p2p
+  // Subscribe only on the host's queued cards, without rerendering on byte updates.
+  const counts = useStore(viewStore, ({ views }) => {
+    let sending = 0
+    let queued = 0
+    for (const item of views) {
+      if (item.revision !== revision || item.direction !== 'send') continue
+      if (item.phase === 'transferring' && !item.recovery && !item.delay)
+        sending++
+      if (item.phase === 'queued') queued++
+    }
+    return (sending ? sending + ' 人传输，' : '') + queued + ' 人排队'
+  })
+  return <>{counts}。</>
+}
 
 function StorageHint({ size }: { size: number }) {
   const [available, setAvailable] = useState<number>()
@@ -56,20 +74,32 @@ function TransferDetails({
   details: string
 }) {
   const [open, setOpen] = useState(false)
-  const [copyStatus, setCopyStatus] = useState<'copied' | 'manual'>()
+  const [copyStatus, setCopyStatus] = useState<'copied' | { manual: string }>()
+  const attempt = useRef(0)
 
   const panel = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (open) panel.current?.scrollIntoView?.({ block: 'nearest' })
+    const log = panel.current?.closest('[role="log"]')
+    if (!open || !panel.current || !log) return
+    // Reveal the start of a long report without losing the close/copy buttons.
+    const bounds = log.getBoundingClientRect()
+    const box = panel.current.getBoundingClientRect()
+    const space = box.top - bounds.top - 4
+    log.scrollTop += Math.min(
+      space,
+      Math.max(0, box.bottom - bounds.bottom + 4),
+    )
   }, [open])
 
   async function copy() {
+    const id = ++attempt.current
     try {
       await navigator.clipboard.writeText(report)
-      setCopyStatus('copied')
+      if (id === attempt.current) setCopyStatus('copied')
     } catch {
+      if (id !== attempt.current) return
       setOpen(true)
-      setCopyStatus('manual')
+      setCopyStatus({ manual: report })
     }
   }
 
@@ -79,6 +109,7 @@ function TransferDetails({
         <button
           aria-expanded={open}
           onClick={() => {
+            attempt.current++
             setOpen(!open)
             setCopyStatus(undefined)
           }}
@@ -95,8 +126,11 @@ function TransferDetails({
         </p>
       )}
       {open && (
-        <p className="share-report text-body wrap-anywhere whitespace-pre-wrap select-text">
-          {copyStatus === 'manual' ? report : details}
+        <p
+          className="share-report text-body wrap-anywhere whitespace-pre-wrap select-text"
+          aria-live="off"
+        >
+          {typeof copyStatus === 'object' ? copyStatus.manual : details}
         </p>
       )}
     </div>
@@ -158,6 +192,7 @@ export const ShareCard = memo(function ShareCard({
     phase,
     status,
     percent,
+    speed,
     canCancel,
     summary,
     interrupted,
@@ -177,18 +212,34 @@ export const ShareCard = memo(function ShareCard({
       !context.matchesVideo &&
       !activeShareFor(s.messages, message.recipientClientId),
   )
+  const card = useRef<HTMLElement>(null)
+  function retainFocus(event: MouseEvent) {
+    // Keyboard activation removes its own button. Keep the next Tab in this card.
+    if (event.detail === 0) card.current?.focus({ preventScroll: true })
+  }
+  const bytes =
+    view && percent !== undefined
+      ? (view.direction === 'send' ? '已确认 ' : '已写入 ') +
+        formatFileSize(view.bytes) +
+        ' / ' +
+        formatFileSize(message.size)
+      : undefined
   return (
     <section
+      ref={card}
       id={'share-' + message.id}
       data-message-id={message.id}
       data-phase={phase}
+      data-interrupted={
+        canCancel && (view?.delay || view?.recovery) ? '' : undefined
+      }
       tabIndex={-1}
       aria-label={`文件传输，分享给 ${message.recipient}，${time}${order > 1 ? '，第 ' + order + ' 笔' : ''}`}
       className="share-card"
     >
       <div className="share-byline">
         <span>
-          <b>{message.sender}</b> 分享给 <b>{message.recipient}</b>
+          <bdi>{message.sender}</bdi> 分享给 <bdi>{message.recipient}</bdi>
         </span>
         <time dateTime={new Date(message.timestamp).toISOString()}>{time}</time>
       </div>
@@ -196,11 +247,16 @@ export const ShareCard = memo(function ShareCard({
         <div
           className="share-ring"
           role={percent === undefined ? undefined : 'progressbar'}
+          aria-live="off"
           aria-label={percent === undefined ? undefined : '文件传输进度'}
           aria-valuenow={percent}
+          aria-valuetext={bytes && percent + '%，' + bytes}
           aria-valuemin={percent === undefined ? undefined : 0}
           aria-valuemax={percent === undefined ? undefined : 100}
         >
+          <span className="share-check" aria-hidden="true">
+            <ControlIcon name="check" />
+          </span>
           {percent !== undefined ? (
             <>
               <svg aria-hidden="true" viewBox="0 0 48 48" fill="none">
@@ -222,7 +278,7 @@ export const ShareCard = memo(function ShareCard({
                   transform="rotate(-90 24 24)"
                   stroke="currentColor"
                   strokeWidth="3"
-                  strokeLinecap="round"
+                  strokeLinecap={percent ? 'round' : 'butt'}
                 />
               </svg>
               <span>
@@ -231,24 +287,31 @@ export const ShareCard = memo(function ShareCard({
               </span>
             </>
           ) : (
-            <ControlIcon name={phase === 'completed' ? 'check' : 'film'} />
+            phase !== 'completed' && (
+              <ControlIcon
+                name={
+                  phase === 'invited'
+                    ? 'download'
+                    : phase === 'failed'
+                      ? 'info'
+                      : 'film'
+                }
+              />
+            )
           )}
         </div>
         <div className="min-w-0">
           <p className="share-status" role="status">
             {status}
           </p>
-          <div className="share-meta">
-            <span className="share-name" title={message.content}>
-              {message.content}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{formatFileSize(message.size)}</span>
-          </div>
+          <p className="share-meta">
+            <bdi title={message.content}>{message.content}</bdi>{' '}
+            <span>· {formatFileSize(message.size)}</span>
+          </p>
         </div>
       </div>
       {phase === 'invited' && (
-        <div className="share-decision">
+        <div className="share-decision" onClickCapture={retainFocus}>
           {view?.reason && <p role="alert">{view.reason}</p>}
           {message.size > MEMORY_TRANSFER_LIMIT && (
             <StorageHint size={message.size} />
@@ -274,9 +337,15 @@ export const ShareCard = memo(function ShareCard({
           </div>
         </div>
       )}
-      {view && percent !== undefined && (
-        <p className="text-muted text-xs">
-          已确认 {formatFileSize(view.bytes)} / {formatFileSize(message.size)}
+      {phase === 'queued' && view && !view.recovery && (
+        <p className="share-hint">
+          {view.direction === 'send' && <SendQueue revision={view.revision} />}
+          有空位后自动开始。
+        </p>
+      )}
+      {bytes && (
+        <p className="share-hint tabular-nums" aria-live="off">
+          {bytes}
         </p>
       )}
       {canCancel && view?.delay && view.recovery !== 'room' && (
@@ -291,27 +360,17 @@ export const ShareCard = memo(function ShareCard({
       )}
       {canCancel && view && (
         <div className="share-actions">
-          {percent !== undefined &&
-          view.bytesPerSecond &&
-          !view.delay &&
-          !view.recovery ? (
-            <span
-              title={
-                formatFileSize(view.bytes) +
-                ' / ' +
-                formatFileSize(message.size)
-              }
-            >
-              {view.bytesPerSecond < 1
-                ? '小于 1 B'
-                : formatFileSize(view.bytesPerSecond)}
+          {speed ? (
+            <span aria-live="off">
+              {speed < 1 ? '小于 1 B' : formatFileSize(speed)}
               /s · 余{' '}
-              {formatDuration(
-                Math.ceil((message.size - view.bytes) / view.bytesPerSecond),
-              )}
+              {formatDuration(Math.ceil((message.size - view.bytes) / speed))}
             </span>
           ) : null}
-          <button onClick={() => actions.cancelTransfer(message.transferId)}>
+          <button
+            onClickCapture={retainFocus}
+            onClick={() => actions.cancelTransfer(message.transferId)}
+          >
             取消传输
           </button>
         </div>
@@ -325,6 +384,7 @@ export const ShareCard = memo(function ShareCard({
           {peer && (
             <button
               className="share-recover"
+              onClickCapture={retainFocus}
               onClick={() => context.retry(peer)}
             >
               重新分享当前视频

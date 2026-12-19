@@ -1,6 +1,15 @@
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
-import { memo, useCallback, useEffect, useRef, useState, type Ref } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import {
   formatDuration,
   type Subtitle,
@@ -17,6 +26,8 @@ import { hasVideoPicture } from './localMedia'
 interface Props {
   ref: Ref<HTMLVideoElement>
   src: string
+  sessionKey: string
+  notice: ReactNode
   subtitle: Subtitle | null
   streamStatus: StreamStatus
   retryStream: () => void
@@ -25,6 +36,22 @@ interface Props {
   triggerResync: () => void
 }
 type Zone = 'left' | 'center' | 'right'
+
+// The gradient and the gaps between share markers can cover the center of
+// a phone's picture. Only the two control rows and individual markers wake it.
+function hitsControls(player: HTMLElement, x: number, y: number) {
+  for (const row of player.querySelectorAll(
+    '.player-timeline, .player-tools',
+  )) {
+    const rect = row.getBoundingClientRect()
+    if (rect.height && y >= rect.top) return true
+  }
+  for (const marker of player.querySelectorAll('.share-markers button')) {
+    const { left, top, right, bottom } = marker.getBoundingClientRect()
+    if (x >= left && x < right && y >= top && y < bottom) return true
+  }
+  return false
+}
 
 function PausedFramePrompt({
   videoRef,
@@ -53,12 +80,11 @@ function PausedFramePrompt({
 
   if (phase === 'waiting') return null
   return (
-    <div className="paused-frame-prompt pointer-events-none absolute inset-0 bottom-12 z-10 flex flex-col items-center justify-center gap-2 text-center text-sm text-white">
+    <div className="playback-notice paused-frame-prompt">
       <span role="status" className="tabular-nums">
         房主已暂停 · {formatDuration(position)}
       </span>
       <button
-        className="pointer-events-auto rounded-full bg-white px-5 py-3 font-medium text-black disabled:opacity-60"
         disabled={phase === 'loading'}
         onClick={() => {
           const video = videoRef.current
@@ -77,6 +103,8 @@ function PausedFramePrompt({
 export const VideoPlayer = memo(function VideoPlayer({
   ref,
   src,
+  sessionKey,
+  notice,
   subtitle,
   onError,
   streamStatus,
@@ -87,7 +115,15 @@ export const VideoPlayer = memo(function VideoPlayer({
   const mediaRef = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const [idle, setIdle] = useState(false)
-  const [frameReady, setFrameReady] = useState(false)
+  // A run keeps its video element, even as its session (episode) or just
+  // its signed URL changes. Only the very first decoded picture opens the curtain.
+  const [frame, setFrame] = useState({
+    src,
+    sessionKey,
+    ready: false,
+    reveal: 'opening',
+  })
+  const frameReady = frame.ready
   const [missingPicture, setMissingPicture] = useState(false)
   const checkFrame = (event: React.SyntheticEvent<HTMLVideoElement>) => {
     const video = event.currentTarget
@@ -95,7 +131,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       return
     const picture = !src.startsWith('blob:') || hasVideoPicture(video)
     setMissingPicture(!picture && video.readyState >= 3 && !video.error)
-    if (picture) setFrameReady(true)
+    if (picture) setFrame({ ...frame, ready: true })
   }
   const [portrait, setPortrait] = useState(false)
   const updateSize = ({
@@ -114,7 +150,15 @@ export const VideoPlayer = memo(function VideoPlayer({
   const revision = useAppStore(s => s.media.revision)
   const roomRate = useAppStore(s => s.media.playback?.rate ?? 1)
   const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
-  const roomPlaying = useAppStore(s => s.media.playback?.state === 'playing')
+  const roomState = useAppStore(s => s.media.playback?.state)
+  const offlineHost = useAppStore(s => s.hostId === '')
+  const roomPlaying = roomState === 'playing'
+  const waiting =
+    followState !== 'waiting' || offlineHost
+      ? null
+      : !isHost && roomState && !roomPlaying
+        ? '等待房主'
+        : '缓冲等待'
   const pausedAt = useAppStore(s =>
     s.connected &&
     s.media.source?.kind === 'online' &&
@@ -128,13 +172,46 @@ export const VideoPlayer = memo(function VideoPlayer({
     label: string
     key: number
   } | null>(null)
+  if (frame.src !== src || frame.sessionKey !== sessionKey) {
+    // An ownership handover changes the session, not the decoded picture.
+    const sameSource = frame.src === src
+    setFrame({
+      src,
+      sessionKey,
+      ready: sameSource && frame.ready,
+      reveal:
+        !sameSource && frame.sessionKey !== sessionKey
+          ? 'episode'
+          : frame.ready
+            ? 'none'
+            : frame.reveal,
+    })
+    setIdle(false)
+    setMissingPicture(false)
+    setFeedback(null)
+  }
+  const wakeOnly = useRef(false)
   const feedbackId = useRef(0)
   const pendingPlay = useRef(0)
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const tap = useRef<{
     zone: Zone
-    timer: ReturnType<typeof setTimeout>
+    timer: ReturnType<typeof setTimeout> | undefined
   } | null>(null)
+  const cancelTap = useCallback(() => {
+    clearTimeout(tap.current?.timer)
+    tap.current = null
+  }, [])
+
+  // A delayed single tap belongs to the role and video that received it.
+  useLayoutEffect(
+    () => () => {
+      cancelTap()
+      pendingPlay.current++
+      wakeOnly.current = false
+    },
+    [src, sessionKey, isHost, cancelTap],
+  )
 
   const captureRef = useCallback(
     (element: HTMLVideoElement | null) => {
@@ -145,12 +222,19 @@ export const VideoPlayer = memo(function VideoPlayer({
     [ref],
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const video = mediaRef.current
     const panel = container.current
     if (!video || !panel) return
     let timer: ReturnType<typeof setTimeout>
     const wake = (event: Event) => {
+      if (
+        event.type === 'keydown' ||
+        ((event.type === 'pointerdown' || event.type === 'click') &&
+          event.target instanceof Element &&
+          !event.target.closest('.player-picture'))
+      )
+        cancelTap()
       // On touch screens the browser hit-tests again for the synthetic mouse
       // events after pointerup. Keep hidden controls inert until click.
       if (
@@ -167,7 +251,7 @@ export const VideoPlayer = memo(function VideoPlayer({
           if (
             window.matchMedia?.('(hover: hover)').matches &&
             panel.querySelector(
-              '.player-controls:hover, .series-banner button:hover',
+              '.player-controls:hover, .player-notices button:hover',
             )
           )
             return
@@ -175,9 +259,6 @@ export const VideoPlayer = memo(function VideoPlayer({
         }, 3000)
     }
     const rateChanged = () => setLocalRate(video.playbackRate)
-    const invalidatePlay = () => {
-      pendingPlay.current++
-    }
     video.addEventListener('ratechange', rateChanged)
     const interactions = [
       'pointermove',
@@ -192,15 +273,12 @@ export const VideoPlayer = memo(function VideoPlayer({
     return () => {
       clearTimeout(timer)
       clearTimeout(feedbackTimer.current)
-      clearTimeout(tap.current?.timer)
-      tap.current = null
-      invalidatePlay()
       video.removeEventListener('ratechange', rateChanged)
       for (const event of interactions) panel.removeEventListener(event, wake)
       video.removeEventListener('play', wake)
       video.removeEventListener('pause', wake)
     }
-  }, [src])
+  }, [src, sessionKey, cancelTap])
 
   const flash = (label: string) => {
     clearTimeout(feedbackTimer.current)
@@ -218,7 +296,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       }
       try {
         await video.play()
-        if (pendingPlay.current === request) flash('▶')
+        if (pendingPlay.current === request && !video.paused) flash('▶')
       } catch (error) {
         if (
           pendingPlay.current === request &&
@@ -240,7 +318,6 @@ export const VideoPlayer = memo(function VideoPlayer({
     )
     flash((seconds > 0 ? '+' : '−') + Math.abs(seconds) + ' s')
   }
-  const wakeOnly = useRef(false)
   const pictureClick = (event: React.MouseEvent<HTMLDivElement>) => {
     container.current?.focus({ preventScroll: true })
     if (wakeOnly.current) {
@@ -288,7 +365,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         switch (event.key.toLowerCase()) {
           case ' ':
             event.preventDefault()
-            void togglePlay()
+            if (!event.repeat) void togglePlay()
             break
           case 'f':
             event.preventDefault()
@@ -298,6 +375,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       }}
       data-portrait={portrait}
       data-page-fullscreen={pageFullscreen}
+      data-reveal={frame.reveal}
       data-frame-ready={frameReady}
       data-idle={idle}
       className="cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black"
@@ -317,9 +395,16 @@ export const VideoPlayer = memo(function VideoPlayer({
           checkFrame(event)
         }}
         onEmptied={() => {
-          setFrameReady(false)
+          setFrame(previous =>
+            previous.ready
+              ? {
+                  ...previous,
+                  ready: false,
+                  reveal: 'none',
+                }
+              : previous,
+          )
           setMissingPicture(false)
-          setPortrait(false)
         }}
         onLoadedData={checkFrame}
         onPlaying={checkFrame}
@@ -334,26 +419,41 @@ export const VideoPlayer = memo(function VideoPlayer({
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
       <div className="player-curtain" aria-hidden="true" />
-      {missingPicture && (
-        <span role="status" className="playback-notice pointer-events-none">
-          浏览器没有读到视频画面。请换用支持该编码的浏览器，或将视频转为 H.264
-          格式后重新打开。
-        </span>
-      )}
       <div
         className="player-picture"
         aria-hidden="true"
         onPointerDown={event => {
-          const controls =
-            idle && container.current?.querySelector('.player-controls')
+          // A second contact within 300ms belongs to the same gesture, even
+          // if the browser delivers the click later. A cancelled or suppressed
+          // click must not carry over to a third contact.
+          const first = tap.current
+          if (first) {
+            if (
+              first.timer === undefined ||
+              !event.isPrimary ||
+              event.button !== 0
+            )
+              cancelTap()
+            else {
+              clearTimeout(first.timer)
+              first.timer = undefined
+            }
+          }
+          const picture = event.currentTarget
+          const rect = picture.getBoundingClientRect()
+          const { clientX, clientY } = event
           wakeOnly.current =
-            !!controls &&
-            (event.clientY >= controls.getBoundingClientRect().top ||
-              (!!series?.nextTitle &&
-                event.clientY <
-                  event.currentTarget.getBoundingClientRect().top + 52))
-          if (wakeOnly.current)
-            event.currentTarget.setPointerCapture(event.pointerId)
+            idle &&
+            !!container.current &&
+            (hitsControls(container.current, clientX, clientY) ||
+              (!!series?.nextTitle && clientY < rect.top + 52))
+          picture.style.setProperty('--tap-x', clientX - rect.left + 'px')
+          picture.style.setProperty('--tap-y', clientY - rect.top + 'px')
+          if (wakeOnly.current) picture.setPointerCapture(event.pointerId)
+        }}
+        onPointerCancel={() => {
+          cancelTap()
+          wakeOnly.current = false
         }}
         onClick={pictureClick}
         title={
@@ -368,54 +468,77 @@ export const VideoPlayer = memo(function VideoPlayer({
           </span>
         )}
       </div>
-      {!isHost && followState === 'paused' && !streamStatus && (
-        <span role="status" className="playback-notice pointer-events-none">
-          临时暂停 · 点击播放跟上房主
-        </span>
-      )}
-      {!isHost &&
-        followState === 'following' &&
-        !frameReady &&
-        !streamStatus &&
-        pausedAt !== null && (
-          <PausedFramePrompt videoRef={mediaRef} position={pausedAt} />
-        )}
-      {series && !streamStatus && (
-        <SeriesBanner
-          key={revision}
-          mediaRef={mediaRef}
-          revision={revision}
-          host={isHost}
-          series={series}
-          visible={!idle}
-          ready={frameReady}
-          followState={followState}
-          fullscreen={fullscreen}
-          resume={triggerResync}
-        />
-      )}
-      {streamStatus && (
-        <div
-          role="status"
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 p-3 text-center text-sm text-white"
-        >
-          {streamStatus === 'offline' ? (
-            '等待网络连接，恢复后将自动重试…'
-          ) : streamStatus === 'refreshing' ? (
-            '正在重新获取播放地址…'
-          ) : (
-            <>
-              在线视频加载失败，请检查网络或更换影片
-              <button
-                className="rounded-full bg-white px-5 py-2 text-black"
-                onClick={retryStream}
-              >
-                重试
+      <div className="player-notices">
+        {streamStatus ? (
+          <div role="status" className="playback-notice">
+            {streamStatus === 'offline' ? (
+              '等待网络连接，恢复后将自动重试…'
+            ) : streamStatus === 'refreshing' ? (
+              '正在重新获取播放地址…'
+            ) : (
+              <>
+                <span>在线视频加载失败，请检查网络或更换影片</span>
+                <button onClick={retryStream}>重试</button>
+              </>
+            )}
+          </div>
+        ) : followState === 'offline' ? (
+          <span role="status" className="playback-notice">
+            连接中断
+          </span>
+        ) : followState === 'blocked' && (series || fullscreen) ? (
+          <div role="status" className="playback-notice">
+            <span>{isHost ? '等待你继续播放' : '等待播放授权'}</span>
+            {fullscreen && (
+              <button onClick={triggerResync}>
+                {isHost ? '点一下继续播放' : '点击播放并追赶'}
               </button>
-            </>
+            )}
+          </div>
+        ) : !isHost && followState === 'paused' ? (
+          <span role="status" className="playback-notice">
+            临时暂停 · 点击播放跟上房主
+          </span>
+        ) : null}
+        {notice}
+        {missingPicture && (
+          <span role="status" className="playback-notice">
+            浏览器没有读到视频画面。请换用支持该编码的浏览器，或将视频转为 H.264
+            格式后重新打开。
+          </span>
+        )}
+        {!isHost &&
+          followState === 'following' &&
+          !frameReady &&
+          !streamStatus &&
+          pausedAt !== null && (
+            <PausedFramePrompt
+              key={sessionKey}
+              videoRef={mediaRef}
+              position={pausedAt}
+            />
           )}
-        </div>
-      )}
+        {!streamStatus &&
+          (series ? (
+            <SeriesBanner
+              key={revision}
+              mediaRef={mediaRef}
+              revision={revision}
+              host={isHost}
+              series={series}
+              visible={!idle}
+              ready={frameReady}
+              followState={followState}
+              waiting={waiting}
+            />
+          ) : (
+            waiting && (
+              <span role="status" className="playback-notice">
+                {waiting}
+              </span>
+            )
+          ))}
+      </div>
       <PlayerControls
         playerRef={container}
         mediaRef={mediaRef}

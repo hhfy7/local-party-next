@@ -1,0 +1,100 @@
+:is(.room-dialog, .room-sheet, .queue-panel, .episode-sheet) {
+  overscroll-behavior: contain;
+  scroll-padding-block: 10px;
+}
+:is(.room-dialog, .room-sheet, .queue-panel) button {
+  min-height: 44px;
+}
+@media (max-width: 767px) {
+  :is(.room-sheet, .queue-panel, .episode-sheet) {
+    padding-inline: max(16px, env(safe-area-inset-left))
+      max(16px, env(safe-area-inset-right));
+  }
+}
+@container room (max-height: 400px) {
+  .queue-panel:has(.file-confirm-actions) {
+    --available: var(--usable-viewport-height, 100dvh);
+    bottom: calc(100dvh - var(--available));
+    max-height: calc(var(--available) - 10px);
+    padding-block: 10px max(8px, env(safe-area-inset-bottom));
+  }
+  .queue-panel:has(.file-confirm-actions) h2 {
+    margin-bottom: 4px;
+  }
+  .file-disclosure {
+    margin-block: 6px;
+    line-height: 1.45;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(
+    .room-dialog,
+    .room-sheet,
+    .queue-panel,
+    .episode-sheet,
+    .choice-popup,
+    .appearance-panel
+  ) {
+    --rest: translateY(7px) scale(0.985);
+    opacity: 0;
+    transform: var(--rest);
+    transition:
+      opacity 130ms ease-in,
+      transform 140ms ease-in,
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+  .queue-panel {
+    transform-origin: bottom left;
+  }
+  .appearance-panel {
+    --rest: translateY(-4px) scale(0.98);
+    transform-origin: top right;
+  }
+  .choice-popup {
+    --rest: translateY(-4px) scale(0.98);
+    transform-origin: top right;
+  }
+  .choice-popup[data-above] {
+    --rest: translateY(4px) scale(0.98);
+    transform-origin: bottom right;
+  }
+  .episode-sheet {
+    --rest: translateY(22px);
+  }
+  @media (max-width: 767px) {
+    .room-sheet,
+    .queue-panel {
+      --rest: translateY(22px);
+    }
+  }
+  :is(.room-dialog, .room-sheet, .queue-panel, .episode-sheet)[open],
+  :is(.appearance-panel, .choice-popup):popover-open {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 160ms ease-out,
+      transform 200ms var(--motion-ease);
+    @starting-style {
+      opacity: 0;
+      transform: var(--rest);
+    }
+  }
+  :is(.room-dialog, .room-sheet, .queue-panel, .episode-sheet)::backdrop {
+    transition:
+      opacity 140ms ease-out,
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+    opacity: 0;
+  }
+  :is(.room-dialog, .room-sheet, .queue-panel, .episode-sheet)[open]::backdrop {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+dialog[open][data-reopening],
+dialog[open][data-reopening]::backdrop {
+  transition: none;
+}

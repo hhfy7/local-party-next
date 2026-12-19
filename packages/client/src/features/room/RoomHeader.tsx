@@ -15,7 +15,9 @@ export function RoomHeader({
 }) {
   const roomId = useAppStore(s => s.roomId)
   const roomName = useAppStore(s => s.roomName)
-  const count = useAppStore(s => s.users.length)
+  const count = useAppStore(
+    s => s.users.filter(user => !user.awaitingReceipt).length,
+  )
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
@@ -26,7 +28,9 @@ export function RoomHeader({
           <Brand />
         </div>
         <div className="room-name">
-          <h1 className="truncate font-bold">{roomName}</h1>
+          <h1 title={roomName} className="max-w-full truncate font-bold">
+            {roomName}
+          </h1>
           <p className="text-muted text-xs">
             房间号{' '}
             <span className="text-accent font-mono font-semibold">
@@ -41,7 +45,7 @@ export function RoomHeader({
       </div>
       <div className="room-header-actions">
         <span className="room-online">
-          <StatusBadge tone={connected ? 'ready' : 'attention'}>
+          <StatusBadge tone={connected ? 'neutral' : 'attention'}>
             {connected ? `${count} 人在线` : '正在恢复连接'}
           </StatusBadge>
         </span>

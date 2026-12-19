@@ -2,9 +2,10 @@ import { activeShareFor, formatDuration } from '@local-party/shared'
 import { useContext } from 'react'
 import { Button } from '@/components/ui/CinemaUI'
 import { ShareContext } from '@/features/transfer/shareContext'
-import { useScene } from '@/features/room/screeningScenes'
+import { ScreeningArt } from '@/features/room/ScreeningArt'
 import { useAppStore } from '@/stores/useAppStore'
 import { SourceChoices } from './SourceChoices'
+import { useScrollableText } from './useScrollableText'
 
 interface Props {
   cachedFileHandle: FileSystemFileHandle | null
@@ -26,6 +27,7 @@ export function VideoEmptyState({
   requiredVideo,
 }: Props) {
   const host = useAppStore(s => s.currentUser?.id === s.hostId)
+  const filename = useScrollableText(requiredVideo)
   const share = useContext(ShareContext)
   const invite = useAppStore(s =>
     !host && s.currentUser
@@ -44,24 +46,20 @@ export function VideoEmptyState({
       ),
   )
   const position = useAppStore(s => s.media.playback?.timestamp ?? 0)
-  const scene = useScene(s => s.scene)
   return (
     <section className="empty-cinema">
-      <img className="lobby-still" src={scene.image} alt="" />
-      <div className="lobby-content" data-recovery={host && !!requiredVideo}>
+      <ScreeningArt />
+      <div className="lobby-content lobby-actions" data-file={!!requiredVideo}>
         {host && requiredVideo ? (
           <>
             <h2 className="truncate" title={requiredVideo}>
               继续看《{requiredVideo.replace(/\.[^.]+$/, '') || requiredVideo}》
             </h2>
-            <p className="flex items-baseline gap-3">
+            <p className="lobby-recovery">
               <span className="shrink-0 tabular-nums">
                 已保留进度　{formatDuration(position)}
               </span>
-              <span
-                className="truncate text-sm opacity-85"
-                title={requiredVideo}
-              >
+              <span ref={filename} className="lobby-file" title={requiredVideo}>
                 {requiredVideo}
               </span>
             </p>
@@ -79,16 +77,22 @@ export function VideoEmptyState({
         ) : (
           <>
             <h2>{requiredVideo ? '与房主匹配影片' : '等待房主选片'}</h2>
-            <p>
-              {requiredVideo
-                ? requiredVideo +
-                  (invite
-                    ? ''
-                    : received
-                      ? ' · 打开已保存的原件。没有另存时，请房主重新分享。'
-                      : ' · 本地文件需手动打开，或等房主分享。')
-                : '房主确认在线影片后，这里会自动加载。'}
-            </p>
+            {requiredVideo ? (
+              <>
+                <p ref={filename} className="lobby-file" title={requiredVideo}>
+                  {requiredVideo}
+                </p>
+                {!invite && (
+                  <p className="lobby-explain">
+                    {received
+                      ? '打开已保存的原件。没有另存时，请房主重新分享。'
+                      : '本地文件需手动打开，或等房主分享。'}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p>房主确认在线影片后，这里会自动加载。</p>
+            )}
             <div className="source-choices">
               <Button onClick={onPick}>
                 {requiredVideo ? '打开同一文件' : '选择视频文件'}

@@ -18,6 +18,7 @@
 | `pnpm test:p2p-network`            | [本地 UDP 网络回归](testing/transfer.md#本地-udp-网络回归)，原生与房间对照，真实 ICE、双向和单向丢包、迟到映射、恢复与文件校验 |
 | `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放                 |
 | `pnpm test`                        | 全部 E2E                                                                                               |
+| `pnpm perf:screening`              | 生产首页首屏、提交到候场、确认文件到解码与首帧，见[改造对照](PERFORMANCE.md#动效实现) |
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |
 
 按改动范围选择验证。只改文档可运行 `node scripts/check-doc-links.mjs` 并核对相关内容。局部改动可运行相关 Vitest 文件，需要快速回归时用 `pnpm test:quick` 检查[断线只恢复一个席位](../e2e/specs/room-session.spec.ts)、[双端跟播和暂停](../e2e/specs/lifecycle.spec.ts)、[桌面端直传字节一致](../e2e/specs/p2p.spec.ts)和[管理关房回执丢失](../e2e/specs/admin.spec.ts)。只重跑这四条可用 `pnpm test --grep @quick --workers=1`。完整验收仍执行 `pnpm verify`。
@@ -111,7 +112,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 - [暂存边界](../e2e/specs/transfer-limits.spec.ts)在 Chromium 里中止真实 IndexedDB 事务，确认接收端只回报已提交字节。另模拟缺少数据库枚举接口的环境，重新进房后只回收遗留接收库及其标记，保留名称相近的其他数据库。
 - [字幕](../e2e/specs/subtitle.spec.ts)从房主上传入口验证 WebVTT 首句误入文件头时能提示行号。房主、在场成员、晚加入者的原生轨道都应保留原文件名、两句对白和时间。
 - [会话](../e2e/specs/room-session.spec.ts) 在 WebSocket 升级后分别推迟预确认、最终回执 8.45 秒，核对首页缓存、重试和对端人数。另在落盘后截断最终确认，检查恢复后只保留一个席位。还覆盖两轮主动离开、存储不可读／不可写／不可删除、配额耗尽。密码房邀请只在 fragment 携带凭据。
-- [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。播放精度的固定采样与性能分布见[性能规范](PERFORMANCE.md)。
+- [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。四档倍速的稳态偏差 P95 超过 250 毫秒、出现额外定位或定位计数丢失时，在该用例的 `test-results` 目录保留 `playback-drift.json`。按采集顺序核对两端的读取时刻、影片时间、实际倍速、就绪与定位状态，再看[同步复测](PERFORMANCE.md#两人开播和跟随)。
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
 - 隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
@@ -126,6 +127,24 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 2. 选片后依次聚焦换片和分享影片。播报名称包含可见文字。双人房用 Enter 直接邀请按钮上的对象。三人及以上用 Enter 打开面板，按 Tab 到达选择框和确认按钮，按 Escape 关闭，焦点回到触发按钮。短屏和减少动效模式也要能完成操作。
 3. 点自己的名字直接编辑，Esc 退出后焦点回到名字。房主点「移交」在同一行确认，换片后旧确认失效。检查手机清聊和移除贴底，桌面居中，取消后焦点回到原按钮。
 4. 暂停在同一位置发出邀请，拒绝后重发。卡片按接收者、时间和同秒顺序区分。用键盘打开合并标记时，播报的卡片应是屏幕滚到并获得焦点的那一笔，播放位置不变。接收者只有一处接受和拒绝入口。
+
+## 从建房到开播的验收
+
+[提案 0011](proposals/0011-screening-interaction.md#验收) · [界面规范](DESIGN.md) · [19 种窗口与改名对照](research/reviews/2026-12-19-screening/README.md#正式客户端复测)
+
+用 `pnpm test screening- --workers=1` 跑下表，包含一条真实直传。完整验收另跑 `pnpm verify`，覆盖恢复、授权、多人排队和原有平台样本。生产构建后按[复测入口](research/reviews/2026-12-19-screening/README.md#复测入口)检查 76 个页面状态，配合上面的 `pnpm review:cinema` 复核明暗主题、邀请、已放片、分享面板和接收卡。性能测量单独跑，避开并行浏览器与构建。
+
+| 正式客户端入口 | 重点复核 |
+| --- | --- |
+| [首页、邀请与候场](../e2e/specs/screening-entry.spec.ts) | 默认只请求一张图。外观、减少动效与强制颜色均保留操作。静置后动画暂停，昵称交互可续播，密码不参与。窄屏复制邀请时按钮不移位。[剪贴板授权迟到](../packages/client/src/features/room/__tests__/RoomInviteButton.test.tsx)时检查免密链接是否过期。[一次拖入多份或空文件](../e2e/specs/room-interaction.spec.ts)保留正在填写的地址。 |
+| [私下选片](../e2e/specs/screening-picker.spec.ts) | 校验只发生在对应草稿，迟到权限不能抢回焦点。失败、长标题和坏封面保留取消与恢复入口。320 × 270 仍可填写链接、读到聊天草稿、核对本地文件。已放片时往返横竖屏并模拟键盘收起，换片焦点仍在可视区。 |
+| [到场、改名与移交](../e2e/specs/screening-members.spec.ts) | 真实新到者只反馈一次。窄栏中文组词、长昵称、出错、取消和移交均可见，切换标签、侧栏或重连不重播。 |
+| [聊天与推荐](../e2e/specs/screening-chat.spec.ts) | 旧消息、重复推荐与隐藏封面不触发误导动画。双方按同一集判断，换片在原卡确认。鼠标和触屏连点取消清聊，检查暂停、草稿、焦点及回车重开。[单测](../packages/client/src/components/ui/overlayMotion.test.ts)另查异步关闭和其他位置的操作。 |
+| [待播与片尾](../e2e/specs/screening-queue.spec.ts) | 同名分集置顶保留焦点，列表独立滚动。删除末项返回入口。连播优先，稍后再说保留待播。 |
+| [播放器](../e2e/specs/screening-player.spec.ts) | 等控制栏隐去，分别点进度条、分享标记和同排的画面中央，只有最后一次暂停。减少动效下快进至片尾，换集后清除跳转提示。手机连播中移交，核对双方暂停位置、画面不清空、新房主继续播放。窄屏、全屏、等待和字幕重试保留操作。匹配原件和房主回房时，长文件名可用方向键滚动，能完整显示时跳过该焦点。在[触屏双点](../e2e/specs/video-controls.spec.ts)和[延迟点击](../packages/client/src/features/player/__tests__/VideoStage.test.tsx)确认全屏切换不会误播。另见[手机安全区](../e2e/specs/mobile-safe-area.spec.ts)。 |
+| [直传](../e2e/specs/screening-transfer.spec.ts) | 核对长昵称、限制接收人操作、真实收发、原卡焦点和完成反馈次数。多路上传和断线另按[传输清单](testing/transfer.md)走查。 |
+
+**实机待验。** 两个人用桌面与手机互换房主，分别试无聊天、朋友推荐、先选片建房，再用长片观察打扰程度。iOS Safari、Android Chrome 和常用内置浏览器各记录系统及版本，核对中文键盘、安全区、长按粘贴、系统剪贴板与文件权限、首次出声、原生全屏、画中画、常亮和后台返回。用实际读屏器听焦点和状态，用两条网络核对同步、直传、切网与失败恢复。平台样本不能证明真实站点当天的播放授权和外链封面均可用。
 
 ## 场景验收
 

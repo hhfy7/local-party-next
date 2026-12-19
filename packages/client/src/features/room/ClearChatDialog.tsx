@@ -1,3 +1,4 @@
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { isActiveShare } from '@local-party/shared'
@@ -69,15 +70,17 @@ export function ClearChatButton() {
           </svg>
         </button>
       )}
-      {clear && host && (
-        <ClearChatDialog
-          onClose={() => setClear(false)}
-          onConfirm={() => {
-            if (socket?.connected) socket.emit('clear_chat_history')
-            setClear(false)
-          }}
-        />
-      )}
+      <OverlayPresence>
+        {clear && host && (
+          <ClearChatDialog
+            onClose={() => setClear(false)}
+            onConfirm={() => {
+              if (socket?.connected) socket.emit('clear_chat_history')
+              setClear(false)
+            }}
+          />
+        )}
+      </OverlayPresence>
     </>
   )
 }

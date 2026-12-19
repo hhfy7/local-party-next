@@ -80,8 +80,9 @@ export function PlayerControls({
     playback()
     sound()
     subtitle()
-    video.addEventListener('play', playback)
-    video.addEventListener('pause', playback)
+    // Loading another source on this video can reset paused without a pause event.
+    const playbackEvents = ['play', 'pause', 'ended', 'emptied']
+    for (const name of playbackEvents) video.addEventListener(name, playback)
     video.addEventListener('volumechange', sound)
     for (const name of ['addtrack', 'removetrack', 'change'])
       tracks.addEventListener(name, subtitle)
@@ -102,8 +103,8 @@ export function PlayerControls({
       active = false
       if (watch !== undefined)
         void remote.cancelWatchAvailability(watch).catch(() => {})
-      video.removeEventListener('play', playback)
-      video.removeEventListener('pause', playback)
+      for (const name of playbackEvents)
+        video.removeEventListener(name, playback)
       video.removeEventListener('volumechange', sound)
       for (const name of ['addtrack', 'removetrack', 'change'])
         tracks.removeEventListener(name, subtitle)

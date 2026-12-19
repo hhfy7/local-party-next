@@ -1,11 +1,15 @@
 // Production bundle probe. Real browser, local data, reproducible measurements.
 import { copyFile, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir, cpus, totalmem, platform } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
 import { root, startProductionServer } from '../fixtures/production-server.mjs'
 
-const server = await startProductionServer()
+const clientDist = process.env.PERF_CLIENT_DIST
+const server = await startProductionServer(
+  ':memory:',
+  clientDist ? resolve(clientDist) : undefined,
+)
 const temporary = await mkdtemp(join(tmpdir(), 'local-party-perf-'))
 const browser = await chromium.launch({
   headless: true,

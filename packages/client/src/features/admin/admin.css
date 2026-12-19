@@ -2,7 +2,10 @@
   max-width: 1280px;
   margin: auto;
   height: 100dvh;
-  padding: 0 clamp(16px, 4vw, 56px) max(16px, env(safe-area-inset-bottom));
+  --admin-gutter: clamp(16px, 4vw, 56px);
+  padding-block: env(safe-area-inset-top) max(16px, env(safe-area-inset-bottom));
+  padding-inline: max(var(--admin-gutter), env(safe-area-inset-left))
+    max(var(--admin-gutter), env(safe-area-inset-right));
   display: flex;
   flex-direction: column;
   font-variant-numeric: tabular-nums;
@@ -64,6 +67,7 @@
   width: 100%;
   height: clamp(64px, 19dvh, 158px);
   object-fit: cover;
+  object-position: 50% 58%;
 }
 .adm-login > div {
   padding: clamp(22px, 4vw, 34px);
@@ -81,6 +85,7 @@
   color: var(--muted);
 }
 .adm-nav nav button {
+  min-height: 44px;
   padding-block: 8px;
   border-bottom: 3px solid transparent;
 }
@@ -134,9 +139,12 @@
   padding: 17px 20px;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
+  transition: background-color 140ms ease-out;
 }
-.adm-row:hover {
-  background: var(--raised);
+@media (hover: hover) {
+  .adm-row:hover {
+    background: var(--raised);
+  }
 }
 .adm-row:focus-visible {
   outline-offset: -4px;
@@ -162,6 +170,7 @@
   border-top: 1px solid var(--line);
 }
 .adm-number {
+  min-height: 44px;
   color: var(--accent);
   font:
     14px ui-monospace,
@@ -289,7 +298,7 @@
 .adm-filter .cinema-field {
   width: 100%;
   min-width: 0;
-  font-size: 14px;
+  font-size: 16px;
   padding-inline: 8px;
 }
 .adm-filter .cinema-button {
@@ -346,6 +355,7 @@
   }
   .adm-back {
     display: block;
+    min-height: 44px;
     color: var(--accent);
     padding: 14px 16px 0;
     font-size: 14px;
@@ -370,7 +380,7 @@
     display: none;
   }
   .adm {
-    padding-inline: 8px;
+    --admin-gutter: 8px;
   }
 }
 @media (max-height: 520px) {
@@ -440,6 +450,8 @@
   font-size: 14px;
 }
 .adm-platform summary {
+  min-height: 44px;
+  padding-block: 11px;
   cursor: pointer;
   font-weight: 600;
   color: var(--accent);
@@ -453,7 +465,7 @@
 }
 .adm-source-filter .choice-trigger {
   width: auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   font-size: 14px;
 }
@@ -487,10 +499,19 @@
   color: var(--body);
 }
 .adm-evidence summary {
+  min-height: 44px;
   color: var(--accent);
   cursor: pointer;
   padding: 10px 0;
   font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .adm[data-detail='true'] article {
+    transition: opacity 160ms ease-out;
+    @starting-style {
+      opacity: 0;
+    }
+  }
 }
 .adm-evidence details[open] {
   padding: 0 12px 10px;

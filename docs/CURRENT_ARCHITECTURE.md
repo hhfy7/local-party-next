@@ -14,12 +14,12 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 | `packages/server/src/admin/`                | 登录和鉴权、读取看板与历史、校验管理操作并发起关房。                                             |
 | `packages/server/src/sessions/`             | 归并房间已确认的动作，计算播放、传输和片源诊断，生成看板及场次记录。                             |
 | `packages/server/src/storage/`              | SQLite 工作线程、记录补写与故障报告、结构升级和分页查询。                                        |
-| `packages/client/src/features/room/`        | 创建/加入表单、恢复请求、房间面板和布局、候场背景、邀请、昵称与管理操作。                        |
-| `packages/client/src/features/chat/`        | 持久于当前房间的聊天草稿、滚动状态和单实例消息列表。既有消息不随输入更新。                       |
-| `packages/client/src/features/player/`      | 选片、文件身份与 Blob URL、原生与 YouTube 播放、同步和直连地址恢复。                             |
+| `packages/client/src/features/room/`        | 创建与加入、恢复和错误页、首页与候场场景、面板布局、到场反馈、邀请、昵称与管理操作。             |
+| `packages/client/src/features/chat/`        | 房内草稿、滚动位置、单实例消息列表、公开推荐与封面过渡。既有消息不随输入更新。                   |
+| `packages/client/src/features/player/`      | 选片、待播、文件身份与 Blob URL、原生与 YouTube 播放、同步和直连地址恢复。                       |
 | `packages/client/src/features/subtitle/`    | 字幕选择、格式归一化、按媒体版本提交。track 组件拥有其 Blob URL。                                |
 | `packages/client/src/features/transfer/`    | 按接收者与媒体 revision 区分的分享会话、RTC 连接、流量窗口、接收存储和确认状态。进度单独订阅。   |
-| `packages/client/src/components/ui/`        | 通用对话框、主题选择、状态提示和错误恢复边界。                                                   |
+| `packages/client/src/components/ui/`        | 对话框与退场处理、主题选择、文件拖放、状态提示和错误恢复边界。                                   |
 | `packages/server/src/sources/`              | 在线来源的输入解析、元数据和播放地址。平台 API 参数只在服务端构造。                              |
 | `packages/server/src/state/`                | 房间成员索引、房主恢复/移交、媒体及聊天领域状态；服务端专有模型 `RoomState`。                    |
 | `packages/server/src/socket/handlers/`      | Socket 输入验证、授权、事件绑定、反馈及信令转发。                                                |

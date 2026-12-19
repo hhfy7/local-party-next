@@ -332,6 +332,51 @@ it('预览仅发送规范链接，换片和移除后忽略旧回复，坏图不�
   }
 })
 
+it('直接粘贴立即取预览，优先于迟到的点击读取，建房只在本地交接预览', async () => {
+  const late = deferred<string>()
+  clipboard().mockReturnValueOnce(late.promise)
+  const summary = {
+    videoId: 'BV1PnnK61E6r',
+    title: '一部影片',
+    multiPart: true,
+    part: { id: 'p2', label: 'P2 · 第二集', durationSeconds: 32 },
+  }
+  const socket = {
+    connected: true,
+    timeout: vi.fn().mockReturnThis(),
+    emitWithAck: vi.fn().mockResolvedValue({ success: true, summary }),
+  }
+  useAppStore.setState({ socket: socket as unknown as AppState['socket'] })
+  const start = quickHome()
+  vi.useFakeTimers()
+  try {
+    pasteButton()
+    paste(video)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(
+      'preview_video',
+      video,
+    )
+    await act(async () => late.resolve('https://youtu.be/M7lc1UVf-VE'))
+    expect(screen.getByText('一部影片')).toBeVisible()
+    const reply = { success: true, roomId: 'ROOM1' }
+    requestRoom.mockResolvedValueOnce(reply)
+    await act(async () => click('创建并放入影片'))
+    expect(requestRoom).toHaveBeenCalledExactlyOnceWith({
+      kind: 'create',
+      input: { username: '放映员', roomName: '', password: '' },
+    })
+    expect(start).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'online', url: video, summary },
+      reply,
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('全局粘贴只接管支持的单条链接，保留分 P，创建成功前不交出候选', async () => {
   const start = quickHome()
   click(/房间名和密码/)
@@ -419,6 +464,21 @@ it('取消或切换模式后忽略剪贴板回执，加入和返回创建都不�
   click('创建房间')
   await act(async () => switched.resolve(video))
   expect(screen.getByText('创建并进入')).toBeVisible()
+})
+
+it('剪贴板结果迟到时不从昵称输入中夺取焦点，也不显示无关原文', async () => {
+  const late = deferred<string>()
+  clipboard().mockReturnValueOnce(late.promise)
+  quickHome()
+  pasteButton()
+  const nickname = screen.getByLabelText('你的昵称')
+  nickname.focus()
+  change('你的昵称', '正在输入昵称')
+  await act(async () => late.resolve('剪贴板中的私密内容'))
+  expect(screen.getByLabelText('粘贴视频链接')).toHaveValue('')
+  expect(nickname).toHaveFocus()
+  expect(nickname).toHaveValue('正在输入昵称')
+  expect(document.body).not.toHaveTextContent('剪贴板中的私密内容')
 })
 
 it('只在大图接收单份非空影片，误拖不替换候选，建房期间不重复提交或改选', async () => {

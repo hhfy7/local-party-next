@@ -1,16 +1,57 @@
-import { useRef, useState } from 'react'
-import { MAX_TRANSFER_BYTES } from '@local-party/shared'
+import { useEffect, useRef, useState } from 'react'
+import { MAX_TRANSFER_BYTES, type VideoSummary } from '@local-party/shared'
 import {
   inputUrl,
   pickerLink,
   type VideoInput,
 } from '@local-party/shared/videoLinks'
-import { useVideoPaste } from '@/features/player/useSourcePicker'
+import {
+  pasteManually,
+  readVideoClipboard,
+  useVideoPaste,
+} from '@/features/player/useSourcePicker'
 import { isVideoFile } from '@/features/player/videoFiles'
+import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 export type QuickStart =
-  { kind: 'online'; url: string } | { kind: 'file'; file: File }
+  | { kind: 'online'; url: string; summary?: VideoSummary }
+  | { kind: 'file'; file: File }
+
+// This visual handoff never supplies a server candidate. InitialSelection
+// checks the link again under the new room's permissions and media revision.
+function usePreview(url: string | undefined, typed: boolean) {
+  const socket = useAppStore(s => (s.connected ? s.socket : null))
+  const [result, setResult] = useState<{
+    url: string
+    summary: VideoSummary | null
+  }>()
+  if (result && result.url !== url) setResult(undefined)
+  useEffect(() => {
+    if (!socket || !url) return
+    let active = true
+    const timer = setTimeout(
+      async () => {
+        if (!socket.connected) return
+        try {
+          const reply = await socket
+            .timeout(15000)
+            .emitWithAck('preview_video', url)
+          if (active)
+            setResult({ url, summary: reply.success ? reply.summary : null })
+        } catch {
+          if (active) setResult({ url, summary: null })
+        }
+      },
+      typed ? 300 : 0,
+    )
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [socket, url, typed])
+  return result?.summary
+}
 
 function describe(item: File | VideoInput) {
   if (item instanceof File) {
@@ -38,7 +79,9 @@ export function useQuickStart(creating: boolean, pending: boolean) {
   const [selected, setSelected] = useState<File | VideoInput>()
   const [reading, setReading] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
+  const [composing, setComposing] = useState(false)
   const [error, setError] = useState('')
+  const [hint, setHint] = useState('')
   const request = useRef(0)
   const desktop = useRef<HTMLButtonElement>(null)
   const enabled = creating && !pending
@@ -47,6 +90,8 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     request.current++
     setReading(false)
     setDraft(null)
+    setComposing(false)
+    setHint('')
     setError('')
   }
   function choose(item?: File | VideoInput) {
@@ -54,31 +99,25 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     setSelected(item)
   }
 
-  useVideoPaste(enabled, text => {
-    const link = pickerLink(text)
-    if (!link.success) return false
-    return choose(link)
-  })
+  useVideoPaste(enabled, choose)
 
   async function read() {
     const id = ++request.current
     setReading(true)
     setError('')
-    let value = ''
-    try {
-      value = await navigator.clipboard.readText()
-    } catch {
-      // The manual field also works on insecure origins and after permission denial.
-    }
+    setHint('')
+    const result = await readVideoClipboard()
     if (request.current !== id) return
-    const link = pickerLink(value)
-    if (link.success) return choose(link)
+    if (result && 'link' in result) return choose(result.link)
     setReading(false)
     if (draft === null) setDraft('')
-    if (value) setError(link.error)
+    setHint(result?.error ?? pasteManually)
   }
 
   function drop(files: FileList) {
+    request.current++
+    setReading(false)
+    setHint('')
     const file = files[0]
     if (!file || files.length !== 1) return setError('请只拖入一份视频文件')
     if (!isVideoFile(file)) return setError('请选择视频文件')
@@ -88,14 +127,17 @@ export function useQuickStart(creating: boolean, pending: boolean) {
 
   // Keep a manually typed link editable even when a valid prefix (e.g. P1)
   // is followed by more input, such as the desired ?p=2.
-  const typed = draft?.trim() ? pickerLink(draft) : null
+  const typed = !composing && draft?.trim() ? pickerLink(draft) : null
   const current = typed?.success ? typed : selected
   const info = current && describe(current)
+  const url =
+    current && !(current instanceof File) ? inputUrl(current) : undefined
+  const summary = usePreview(url, !!typed?.success)
   const candidate: QuickStart | undefined =
     current instanceof File
       ? { kind: 'file', file: current }
-      : current
-        ? { kind: 'online', url: inputUrl(current) }
+      : url
+        ? { kind: 'online', url, ...(summary && { summary }) }
         : undefined
   const warning = error || (typed && !typed.success && typed.error)
 
@@ -107,8 +149,10 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     pending,
     draft,
     typed,
+    setComposing,
     reading,
     info,
+    summary,
     warning,
     choose,
     cancel,
@@ -117,7 +161,9 @@ export function useQuickStart(creating: boolean, pending: boolean) {
       if (reading) cancel()
       setDraft(value)
       setError('')
+      setHint('')
     },
+    hint,
     paste: reading ? cancel : read,
     pasteLabel: reading ? '取消粘贴' : '粘贴链接',
   }

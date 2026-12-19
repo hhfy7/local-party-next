@@ -1,3 +1,4 @@
+import { presentDialog, useOverlayExit } from './overlayMotion'
 import { useLayoutEffect, useId, useRef, type ReactNode } from 'react'
 
 export function Dialog({
@@ -17,20 +18,24 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
+  const { closing, reopening } = useOverlayExit(ref)
   useLayoutEffect(() => {
     const element = ref.current
     const opener = document.activeElement
-    if (!element) return
-    element.showModal()
+    if (!element || closing) return
+    const dismiss = presentDialog(element)
     return () => {
-      element.close()
+      dismiss()
       if (opener instanceof HTMLElement && opener.isConnected)
         opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [closing])
   return (
     <dialog
       ref={ref}
+      data-reopening={reopening || undefined}
+      inert={closing}
+      aria-hidden={closing || undefined}
       aria-labelledby={id}
       aria-describedby={description ? `${id}-description` : undefined}
       onCancel={event => {

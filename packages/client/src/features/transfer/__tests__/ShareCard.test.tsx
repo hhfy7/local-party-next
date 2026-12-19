@@ -70,6 +70,8 @@ function setup(
     actions,
     retry: context.retry,
     openSameFile: context.openSameFile,
+    replaceViews: (next: TransferView[]) =>
+      act(() => p2p.viewStore.setState({ views: next })),
     update: (state: ShareMessage['state']) => rerender(card(state)),
   }
 }
@@ -87,6 +89,10 @@ it('停滞时直接显示等待步骤，保留进度和取消，隐藏过期速�
 it('显示实际接收字节，只有确认完成后百分比才变为勾', () => {
   const { actions, update } = setup([view])
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45')
+  expect(screen.getByRole('progressbar')).toHaveAttribute(
+    'aria-valuetext',
+    '45%，已写入 45 B / 100 B',
+  )
   fireEvent.click(screen.getByRole('button', { name: '取消传输' }))
   expect(actions.cancelTransfer).toHaveBeenCalledWith(view.id)
   update({ status: 'completed' })
@@ -107,6 +113,65 @@ it.each(['awaiting', 'discarded', 'saved'] as const)(
 it('收齐字节尚待确认时保持 99%', () => {
   setup([{ ...view, bytes: 100, phase: 'confirming' }])
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '99')
+})
+it('收尾和延迟确认显示已写入的字节，不用旧速度预测保存或确认耗时', () => {
+  const received = { ...view, bytes: message.size, bytesPerSecond: 300 }
+  const { replaceViews, update } = setup([{ ...received, phase: 'confirming' }])
+  expect(screen.getByText('已写入 100 B / 100 B')).toBeVisible()
+  expect(screen.queryByText(/B\/s/)).toBeNull()
+  for (const phase of ['settling', 'awaiting'] as const) {
+    replaceViews([{ ...received, phase }])
+    update({ status: 'completed' })
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '99',
+    )
+    expect(screen.queryByText('视频传输完成')).toBeNull()
+    expect(screen.queryByRole('button', { name: '取消传输' })).toBeNull()
+  }
+  replaceViews([{ ...received, phase: 'completed' }])
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('视频传输完成')
+})
+it('排队按本机当前发送对象汇总，连接和确认不虚报正在传输，也不显示进度和预计时间', () => {
+  const sender = { ...view, direction: 'send' as const }
+  const queued = { ...sender, phase: 'queued' as const, bytes: 0 }
+  const { replaceViews } = setup([
+    queued,
+    { ...sender, id: 'a' },
+    { ...sender, id: 'b' },
+    { ...sender, id: 'old', phase: 'completed' },
+    { ...sender, id: 'pending', phase: 'waiting' },
+    { ...sender, id: 'recovering', recovery: 'room' },
+    { ...queued, id: 'previous', revision: 0 },
+    { ...queued, id: 'other', direction: 'receive' },
+  ])
+  expect(screen.getByRole('status')).toHaveTextContent('等待发送槽位')
+  expect(screen.getByText(/2 人传输，1 人排队/)).toBeVisible()
+  replaceViews([
+    queued,
+    { ...sender, id: 'a', phase: 'confirming' },
+    { ...sender, id: 'b', phase: 'connecting' },
+  ])
+  expect(screen.queryByText(/人传输/)).toBeNull()
+  expect(screen.getByText(/1 人排队/)).toBeVisible()
+  replaceViews([{ ...queued, direction: 'receive' }])
+  expect(screen.getByText(/有空位后自动开始/)).toBeVisible()
+  expect(screen.queryByText(/人排队|余 |B\/s/)).toBeNull()
+  expect(screen.queryByRole('progressbar')).toBeNull()
+})
+it('发送方用收到的确认数，收发期间短断仅保留真实进度', () => {
+  const sender = { ...view, direction: 'send' as const, bytesPerSecond: 10 }
+  const { replaceViews } = setup([sender])
+  expect(screen.getByText('已确认 45 B / 100 B')).toBeVisible()
+  expect(screen.getByText(/10 B\/s/)).toBeVisible()
+  replaceViews([{ ...sender, recovery: 'ice' }])
+  expect(screen.getByText('已确认 45 B / 100 B')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent('网络暂时中断，正在恢复')
+  expect(screen.queryByText(/B\/s/)).toBeNull()
+  replaceViews([{ ...sender, phase: 'confirming' }])
+  expect(screen.getByRole('status')).toHaveTextContent('等待接收结果')
+  expect(screen.queryByText(/B\/s/)).toBeNull()
 })
 it('旁观成员可以查看分享，但只有双方拥有传输操作和字节进度', () => {
   const { update } = setup([])
@@ -325,6 +390,29 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
   unmount()
 })
 
+it('选人时接收者离开会撤下预计总量，空列表仍能取消', () => {
+  const onShare = vi.fn()
+  const onCancel = vi.fn()
+  const picker = (users: (typeof guest)[]) => (
+    <SharePicker
+      users={users}
+      file={identity}
+      onShare={onShare}
+      onCancel={onCancel}
+    />
+  )
+  const { rerender } = render(picker([guest]))
+  fireEvent.click(screen.getByLabelText('邀请 苏'))
+  expect(screen.getByText(/预计发送总量/)).toBeVisible()
+  rerender(picker([]))
+  expect(screen.getByRole('status')).toHaveTextContent('暂无可邀请的成员')
+  expect(screen.queryByText(/预计发送总量/)).toBeNull()
+  expect(screen.getByRole('button', { name: '邀请 0 位成员' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(onCancel).toHaveBeenCalledOnce()
+  expect(onShare).not.toHaveBeenCalled()
+})
+
 it('失败卡先给房主操作，目标有新邀请、离开或换片后不再提供重发', () => {
   useAppStore.setState({
     hostId: host.id,
@@ -393,6 +481,37 @@ it('迟到的确认不推断磁盘问题，复制失败时原始记录和双端�
 it('写入等待只在接收端提示检查可用空间', () => {
   setup([{ ...view, delay: '接收端已收到分片，仍在等本机写入' }])
   expect(screen.getByText(/检查.*可用空间/)).toBeVisible()
+})
+it('收起传输详情后迟到的复制失败不再展开报告', async () => {
+  let reject!: () => void
+  const writeText = () =>
+    new Promise<void>((_, fail) => {
+      reject = () => fail(new Error('denied'))
+    })
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  setup([{ ...view, localDetails: '当前区间' }])
+  const toggle = screen.getByRole('button', { name: '传输详情' })
+  fireEvent.click(toggle)
+  fireEvent.click(screen.getByRole('button', { name: '复制详情' }))
+  fireEvent.click(toggle)
+  await act(async () => reject())
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText(/手动选择|当前区间/)).toBeNull()
+})
+it('手动选取的诊断文本不被新区间替换，重新展开后可见新记录', async () => {
+  vi.stubGlobal('navigator', {
+    clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+  })
+  const { replaceViews } = setup([{ ...view, localDetails: '当前区间' }])
+  const toggle = screen.getByRole('button', { name: '传输详情' })
+  fireEvent.click(toggle)
+  fireEvent.click(screen.getByRole('button', { name: '复制详情' }))
+  expect(await screen.findByText(/手动选择/)).toBeVisible()
+  replaceViews([{ ...view, bytes: 56, localDetails: '后续区间' }])
+  expect(screen.getByText('当前区间')).toBeVisible()
+  fireEvent.click(toggle)
+  fireEvent.click(toggle)
+  expect(screen.getByText('后续区间')).toBeVisible()
 })
 it('房间断开时优先显示重连提示，保留已确认进度', () => {
   setup([

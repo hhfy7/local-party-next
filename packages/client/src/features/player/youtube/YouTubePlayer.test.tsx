@@ -202,6 +202,19 @@ it('慢连接可以主动重试，等待时仍能就绪，旧计时器不打断�
   expect(frame(1).destroy).not.toHaveBeenCalled()
 })
 
+it('YouTube 的房间缓冲在成员的官方画面下提示等待房主，开播后撤下', async () => {
+  const { update } = mount(false, true)
+  await act(async () => {})
+  act(() => frame(0).ready())
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '播放并追赶' }))
+  })
+  act(() => update({ state: 'waiting', kind: 'waiting' }))
+  expect(screen.getByRole('status')).toHaveTextContent('等待房主')
+  act(() => update({ state: 'playing', kind: 'play' }))
+  expect(screen.getByRole('status')).toHaveTextContent('正在跟随房主')
+})
+
 it('成员授权后追赶，平台阻拦显示操作入口，本地暂停后可再次追赶', async () => {
   const { socket, update, consent } = mount(false, true)
   await act(async () => {

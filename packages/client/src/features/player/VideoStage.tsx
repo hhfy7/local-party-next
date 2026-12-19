@@ -13,8 +13,35 @@ import {
 import type { Subtitle, FollowState, OnlineVideo } from '@local-party/shared'
 import { VideoPlayer } from '@/features/player/VideoPlayer'
 import { VideoEmptyState } from '@/features/player/VideoEmptyState'
+import { handoverSession } from './videoIdentity'
 
 const YouTubePlayer = lazy(() => import('./youtube/YouTubePlayer'))
+
+// The room changes owner before publishing the new revision. Remember the
+// owner of the mounted session, not the socket that last reconnected. Keep
+// the decoder across a handover, but let the controller adopt the new session.
+function useNativePlayerKey(session: string | null, seriesStart?: number) {
+  const owner = useAppStore(
+    s => s.users.find(user => user.id === s.hostId)?.clientId ?? null,
+  )
+  const key = seriesStart === undefined ? session : 'series-' + seriesStart
+  const [mounted, setMounted] = useState({ session, owner, key })
+  const handover = useAppStore(
+    s =>
+      session !== mounted.session &&
+      session !== null &&
+      mounted.session !== null &&
+      mounted.owner !== null &&
+      handoverSession(mounted.owner, mounted.session, {
+        hostId: owner,
+        media: s.media,
+      }) === session,
+  )
+  if (mounted.session === session) return mounted.key
+  const next = { session, owner, key: handover ? mounted.key : key }
+  setMounted(next)
+  return next.key
+}
 
 interface VideoStageProps {
   youtube?: Extract<OnlineVideo, { player: 'youtube' }> | undefined
@@ -41,6 +68,7 @@ interface VideoStageProps {
   onPick: () => void
   onLink: () => void
   subtitle: Subtitle | null
+  subtitleDownload?: { retry: (() => void) | null } | undefined
 }
 
 export const VideoStage = memo(function VideoStage({
@@ -67,13 +95,14 @@ export const VideoStage = memo(function VideoStage({
   onPick,
   onLink,
   subtitle,
+  subtitleDownload,
   ref,
 }: VideoStageProps) {
   const consent = useRef(false)
   const mutedSession = useRef<string | null>(null)
-  const offlineHost = useAppStore(s => s.hostId === '')
   const hasRoomFile = useAppStore(s => s.media.source?.kind === 'file')
   const showVideo = videoUrl && !requiredVideo
+  const playerKey = useNativePlayerKey(youtube ? null : onlineKey, seriesStart)
 
   const [mediaError, setMediaError] = useState<{
     url: string | null
@@ -127,19 +156,45 @@ export const VideoStage = memo(function VideoStage({
       </Suspense>
     )
 
+  const fileNotice = (isReading || retryNeeded) && (
+    <div role="status" className="playback-notice verification-notice">
+      <span>
+        {interrupted
+          ? '连接已恢复，影片还未放入房间'
+          : mediaError?.url === videoUrl
+            ? mediaError.message
+            : verificationFailed
+              ? '视频验证失败'
+              : '正在验证视频 · ' + verificationText}
+      </span>
+      {isReading ? (
+        <>
+          <div
+            className="verification-track"
+            role="progressbar"
+            aria-label="影片验证"
+            aria-valuenow={Math.round(verificationFraction * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <i style={{ transform: `scaleX(${verificationFraction})` }} />
+          </div>
+          <button onClick={onCancelVerification}>取消验证</button>
+        </>
+      ) : (
+        <>
+          {onRetryFile && <button onClick={onRetryFile}>重试</button>}
+          <button onClick={hasRoomFile ? onReopen : onPick}>重新选择</button>
+        </>
+      )}
+    </div>
+  )
+
   return (
     <div
       className={`video-stage relative ${showVideo ? 'video-stage-active bg-black' : ''}`}
     >
       <div className="relative flex h-full w-full items-center justify-center">
-        {showVideo &&
-          !streamStatus &&
-          ((followState === 'waiting' && !offlineHost) ||
-            followState === 'offline') && (
-            <span role="status" className="playback-notice">
-              {followState === 'offline' ? '连接中断' : '缓冲等待'}
-            </span>
-          )}
         {!showVideo && (
           <VideoEmptyState
             cachedFileHandle={cachedFileHandle}
@@ -153,65 +208,27 @@ export const VideoStage = memo(function VideoStage({
         )}
         {videoUrl && (
           <div className="h-full w-full" hidden={Boolean(requiredVideo)}>
-            {(isReading || retryNeeded) && (
-              <div
-                role="status"
-                className="absolute top-2 left-2 z-20 max-w-[80%] rounded-lg bg-gray-900/95 px-3 py-2 text-xs text-white"
-              >
-                {interrupted
-                  ? '连接已恢复，影片还未放入房间'
-                  : mediaError?.url === videoUrl
-                    ? mediaError.message
-                    : verificationFailed
-                      ? '视频验证失败'
-                      : '正在验证视频 · ' + verificationText}
-                {isReading && (
-                  <>
-                    <div
-                      className="verification-track"
-                      role="progressbar"
-                      aria-label="影片验证"
-                      aria-valuenow={Math.round(verificationFraction * 100)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i
-                        style={{ transform: `scaleX(${verificationFraction})` }}
-                      />
-                    </div>
-                    <button
-                      onClick={onCancelVerification}
-                      className="ml-2 underline"
-                    >
-                      取消验证
-                    </button>
-                  </>
-                )}
-                {retryNeeded && !isReading && (
-                  <>
-                    {onRetryFile && (
-                      <button
-                        className="ml-2 min-h-11 underline"
-                        onClick={onRetryFile}
-                      >
-                        重试
-                      </button>
-                    )}
-                    <button
-                      onClick={hasRoomFile ? onReopen : onPick}
-                      className="ml-2 min-h-11 underline"
-                    >
-                      重新选择
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
             <VideoPlayer
-              key={
-                seriesStart !== undefined
-                  ? 'series-' + seriesStart
-                  : (onlineKey ?? videoUrl)
+              key={playerKey ?? videoUrl}
+              sessionKey={onlineKey ?? videoUrl}
+              notice={
+                <>
+                  {fileNotice}
+                  {subtitleDownload && (
+                    <div
+                      role="status"
+                      className="playback-notice subtitle-notice"
+                    >
+                      {subtitleDownload.retry ? (
+                        <button onClick={subtitleDownload.retry}>
+                          字幕加载失败，点击重试
+                        </button>
+                      ) : (
+                        '正在加载字幕…'
+                      )}
+                    </div>
+                  )}
+                </>
               }
               streamStatus={streamStatus}
               retryStream={retryStream}

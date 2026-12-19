@@ -6,6 +6,7 @@ import {
 } from '../../../../e2e/fixtures/production-server.mjs'
 import { mkdir } from 'node:fs/promises'
 const dir = process.env.SCREENING_SHOTS
+const hasTouch = process.env.SCREENING_TOUCH === '1'
 if (dir) await mkdir(dir, { recursive: true })
 const sizes = [
   [1920, 1080],
@@ -35,8 +36,8 @@ const browser = await chromium.launch({
     : {}),
 })
 try {
-  const host = await browser.newPage({ colorScheme: 'light' })
-  host.setDefaultTimeout(6000)
+  const host = await browser.newPage({ colorScheme: 'light', hasTouch })
+  host.setDefaultTimeout(12000)
   const click = name => host.getByRole('button', { name, exact: true }).click()
   const measure = async (page, mode, width, height) => {
     await page.setViewportSize({ width, height })
@@ -68,19 +69,28 @@ try {
           .filter(visible)
           .map(s => [s, size(s)]),
       )
-      const outside = [
+      const controls = [
         ...document.querySelectorAll(
-          '.room-header button,.lobby-content button,.chat-composer input,.panel-tabs button,.media-tool',
+          '.room-header button,.lobby-content button,.chat-composer input,.chat-field button,.panel-tabs button,.media-tool,.share-tool',
         ),
-      ].filter(b => {
+      ].filter(b => b.offsetWidth && !b.closest('[inert]'))
+      const outside = controls.filter(b => {
         const r = b.getBoundingClientRect()
         return (
-          r.width &&
-          (r.top < -0.5 ||
-            r.left < -0.5 ||
-            r.bottom > innerHeight + 0.5 ||
-            r.right > innerWidth + 0.5)
+          r.top < -0.5 ||
+          r.left < -0.5 ||
+          r.bottom > innerHeight + 0.5 ||
+          r.right > innerWidth + 0.5
         )
+      })
+      const obscured = controls.filter(b => {
+        if (b.disabled || outside.includes(b)) return false
+        const r = b.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          r.x + r.width / 2,
+          r.y + r.height / 2,
+        )
+        return !b.contains(hit)
       })
       const columns = visible('.panel-tabs')
         ? 'tabs'
@@ -100,9 +110,10 @@ try {
           b => label(b) + ':' + b.offsetWidth + '×' + b.offsetHeight,
         ),
         outside: outside.map(label),
+        obscured: obscured.map(label),
       }
     })
-    console.log(JSON.stringify({ mode, width, height, ...data }))
+    console.log(JSON.stringify({ mode, width, height, hasTouch, ...data }))
     if (dir)
       await page.screenshot({
         path: dir + '/' + mode + '-' + width + 'x' + height + '.png',
@@ -137,7 +148,7 @@ try {
     [1440, 900],
   ]) {
     await host.setViewportSize({ width, height })
-    await click('修改昵称')
+    await host.getByRole('button', { name: /^修改昵称/ }).click()
     const input = host.getByRole('textbox', { name: '昵称', exact: true })
     await input.fill('这是一个十二个字的长昵称')
     console.log(
@@ -170,6 +181,15 @@ try {
   await host.waitForTimeout(450)
   await host.evaluate(() => {
     window.starts = []
+    // The pre-redesign rows used CSS. The current client uses the Web
+    // Animations API so that re-displaying a tab cannot restart a keyframe.
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args)
+      if (this.matches('.member-card, [data-message-id]'))
+        window.starts.push(animation.id || this.className)
+      return animation
+    }
     document.addEventListener('animationstart', e => {
       if (e.target.matches('.member-card, [data-message-id]'))
         window.starts.push(e.animationName)

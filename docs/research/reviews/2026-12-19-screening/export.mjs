@@ -69,9 +69,14 @@ files.set(
   preview.replace(title, () => metadata),
 )
 files.set('share.html', share)
-for (const name of ['cover.jpg', 'day.webp', 'night.webp'])
-  files.set(name, read(name))
-for (const name of ['first-light.webp', 'afterglow.webp', 'dune.webp'])
+files.set('cover.jpg', read('cover.jpg'))
+for (const name of [
+  'day.webp',
+  'night.webp',
+  'first-light.webp',
+  'afterglow.webp',
+  'dune.webp',
+])
   files.set(name, read(stills + name))
 for (const [, name] of (preview + share).matchAll(
   /<(?:script|link)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi,

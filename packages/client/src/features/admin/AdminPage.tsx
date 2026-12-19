@@ -1,10 +1,12 @@
 import { ChoiceMenu } from '@/components/ui/Choices'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { LiveRoom } from '@local-party/shared'
 import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { Appearance } from '@/components/ui/Appearance'
-import still from '@/assets/stills/afterglow.webp'
+import { useDarkTheme } from '@/components/ui/theme'
+import day from '@/assets/stills/day.webp'
+import night from '@/assets/stills/night.webp'
 import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
 import { HistoryList } from './HistoryList'
@@ -15,6 +17,7 @@ import { attention, labels, stage, readiness, presence } from './labels'
 import './admin.css'
 
 function Login({ success }: { success: () => void }) {
+  const dark = useDarkTheme()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   if (!window.isSecureContext)
@@ -46,7 +49,7 @@ function Login({ success }: { success: () => void }) {
           }
         }}
       >
-        <img src={still} alt="" />
+        <img src={dark ? night : day} alt="" />
         <div>
           <h1>放映室管理</h1>
           <label>
@@ -78,7 +81,7 @@ function Login({ success }: { success: () => void }) {
   )
 }
 
-type Select = (id: string) => void
+type Select = (id: string, row?: HTMLButtonElement) => void
 function LiveList({
   rooms,
   selected,
@@ -111,7 +114,7 @@ function LiveList({
         key={room.sessionId}
         className="adm-row"
         aria-pressed={selected === room.sessionId}
-        onClick={() => select(room.sessionId)}
+        onClick={event => select(room.sessionId, event.currentTarget)}
       >
         <span className="adm-between">
           <b>{room.name}</b>
@@ -231,9 +234,22 @@ export default function AdminPage() {
   const board = !history && data && 'rooms' in data ? data : null
   const page = history && data && 'rows' in data ? data : null
   const room = board?.rooms.find(r => r.sessionId === id)
-  const select: Select = selected => {
+  const origin = useRef<HTMLButtonElement | null>(null)
+  const back = useRef<HTMLButtonElement>(null)
+  const select: Select = (selected, row) => {
+    if (row) origin.current = row
     setParams(selectSession(params, selected), { replace: !!id })
   }
+  // Only the single-column view hides the opener. Polls and paging leave
+  // focus alone, including while an administrator is typing a query.
+  useLayoutEffect(() => {
+    if (!origin.current) return
+    if (back.current?.getClientRects().length) {
+      const target = id ? back.current : origin.current
+      target.focus({ preventScroll: true })
+    }
+    if (!id) origin.current = null
+  }, [id])
   return (
     <main className="adm" data-detail={Boolean(id)}>
       <header className="adm-between">
@@ -315,6 +331,7 @@ export default function AdminPage() {
               </aside>
               <article key={id}>
                 <button
+                  ref={back}
                   className="text-action adm-back"
                   onClick={() => select('')}
                 >

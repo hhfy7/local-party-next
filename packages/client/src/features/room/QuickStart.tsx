@@ -1,133 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
-import { formatDuration, type VideoSummary } from '@local-party/shared'
-import { VideoCover } from '@/features/player/VideoCover'
-import { useAppStore } from '@/stores/useAppStore'
+import { useRef } from 'react'
+import { formatDuration } from '@local-party/shared'
+import { VideoCaption, VideoCover } from '@/features/player/VideoCover'
 import { pickerLink } from '@local-party/shared/videoLinks'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
-import { useScene } from './screeningScenes'
 import type { useQuickStart } from './useQuickStart'
+import './quick-start.css'
 
 type Picker = ReturnType<typeof useQuickStart>
 
-export function EntryArt({ picker }: { picker: Picker }) {
-  const scene = useScene(s => s.scene)
-  const [dragging, setDragging] = useState(false)
-  return (
-    <section
-      className="entry-art"
-      aria-label={picker.creating ? '拖入本地影片' : undefined}
-      data-dragging={dragging || undefined}
-      onDragOver={event => {
-        event.preventDefault()
-        if (picker.enabled && event.dataTransfer.types.includes('Files'))
-          setDragging(true)
-      }}
-      onDragLeave={event => {
-        if (
-          event.relatedTarget instanceof Node &&
-          event.currentTarget.contains(event.relatedTarget)
-        )
-          return
-        setDragging(false)
-      }}
-      onDrop={event => {
-        event.preventDefault()
-        setDragging(false)
-        if (picker.enabled) picker.drop(event.dataTransfer.files)
-      }}
-    >
-      <img src={scene.image} alt="" className="lobby-still" />
-      <div>
-        <h1>
-          和朋友一起看<span>。</span>
-        </h1>
-        {picker.creating ? (
-          <div className="entry-paste">
-            <p>
-              {dragging ? '松开放入本地影片' : '拖入本地影片，或粘贴视频链接'}
-            </p>
-            <button
-              ref={picker.desktop}
-              type="button"
-              className="min-h-11 font-semibold underline underline-offset-4"
-              disabled={picker.pending}
-              onClick={picker.paste}
-            >
-              {picker.pasteLabel}
-            </button>
-            <kbd className="ml-3 font-sans text-sm">⌘ / Ctrl + V</kbd>
-          </div>
-        ) : (
-          <p>粘贴视频链接或打开本地视频，同步观看。</p>
-        )}
-      </div>
-    </section>
+function focusManual(input: HTMLInputElement | null) {
+  const active = document.activeElement
+  if (
+    active === document.body ||
+    active?.matches('.entry-paste button,.entry-mobile-paste')
   )
-}
-
-function OnlinePreview({
-  url,
-  provider,
-  link,
-}: {
-  url: string
-  provider: string
-  link: string
-}) {
-  const socket = useAppStore(s => (s.connected ? s.socket : null))
-  const [summary, setSummary] = useState<VideoSummary | null>()
-  useEffect(() => {
-    if (!socket) return
-    let active = true
-    // A valid link may still be changing while the user types the part number.
-    const timer = setTimeout(async () => {
-      if (!socket.connected) return
-      try {
-        const reply = await socket
-          .timeout(15000)
-          .emitWithAck('preview_video', url)
-        if (active) setSummary(reply.success ? reply.summary : null)
-      } catch {
-        if (active) setSummary(null)
-      }
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [socket, url])
-
-  const part = summary?.multiPart ? summary.part.label : ''
-  const detail = summary ? [provider, part].filter(Boolean).join(' · ') : link
-  return (
-    <>
-      <VideoCover
-        key={summary?.coverUrl}
-        src={summary?.coverUrl}
-        duration={
-          summary && summary.part.durationSeconds > 0
-            ? formatDuration(summary.part.durationSeconds)
-            : ''
-        }
-      />
-      <div className="min-w-0 flex-1">
-        <strong
-          className="line-clamp-2 text-sm leading-5 wrap-anywhere"
-          title={summary?.title ?? link}
-        >
-          {summary?.title ?? provider}
-        </strong>
-        <p className="text-muted mt-1 truncate text-xs" title={detail}>
-          {detail}
-        </p>
-      </div>
-    </>
-  )
+    input?.focus()
 }
 
 export function QuickStartFields({ picker }: { picker: Picker }) {
-  const { info, pending, draft, typed, warning, choose } = picker
+  const { info, summary, pending, draft, typed, warning, choose } = picker
   const mobile = useRef<HTMLButtonElement>(null)
 
   function dismiss(clear: boolean) {
@@ -154,7 +46,7 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
         </Button>
       )}
       {draft !== null && (
-        <div>
+        <div className="quick-manual">
           <div className="flex items-center justify-between">
             <label htmlFor="home-video">粘贴视频链接</label>
             <button
@@ -167,14 +59,19 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
             </button>
           </div>
           <input
-            autoFocus
+            ref={focusManual}
             id="home-video"
+            aria-describedby={picker.hint ? 'home-video-hint' : undefined}
             className={fieldClass}
             placeholder="哔哩哔哩或 YouTube"
             autoComplete="off"
+            inputMode="url"
+            autoCapitalize="none"
             spellCheck={false}
             value={draft}
             readOnly={pending}
+            onCompositionStart={() => picker.setComposing(true)}
+            onCompositionEnd={() => picker.setComposing(false)}
             onChange={e => picker.edit(e.target.value)}
             onPaste={e => {
               if (pending) return
@@ -190,6 +87,15 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
               if (e.key === 'Escape') dismiss(false)
             }}
           />
+          {picker.hint && (
+            <p
+              className="text-muted mt-2 text-xs"
+              id="home-video-hint"
+              role="status"
+            >
+              {picker.hint}
+            </p>
+          )}
         </div>
       )}
       {info && picker.candidate?.kind === 'online' ? (
@@ -197,13 +103,28 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
           role="group"
           aria-label="影片预览"
           aria-live="polite"
-          className="border-line bg-panel flex items-center gap-2.5 rounded-xl border py-2.5 pr-1 pl-2.5"
+          className="quick-preview"
         >
-          <OnlinePreview
+          <VideoCover
+            key={summary?.coverUrl}
+            src={summary?.coverUrl}
+            duration={
+              summary && summary.part.durationSeconds > 0
+                ? formatDuration(summary.part.durationSeconds)
+                : ''
+            }
+          />
+          <VideoCaption
+            heading="h2"
             key={picker.candidate.url}
-            url={picker.candidate.url}
-            provider={info.title}
-            link={info.detail}
+            title={summary?.title ?? info.title}
+            detail={
+              summary
+                ? [info.title, summary.multiPart && summary.part.label]
+                    .filter(Boolean)
+                    .join(' · ')
+                : info.detail
+            }
           />
           <button
             type="button"
@@ -218,10 +139,7 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
         </div>
       ) : (
         info && (
-          <div
-            className="border-line bg-panel rounded-xl border px-3 pb-3 wrap-anywhere"
-            aria-live="polite"
-          >
+          <div className="quick-file" aria-live="polite">
             <div className="flex items-center justify-between gap-2">
               <strong className="py-2">{info.title}</strong>
               <button

@@ -218,7 +218,7 @@ try {
       await act('invite')
       await act('copyInvite:link')
       const copied = await page.evaluate(() => window.copied[0])
-      const expected = await page.evaluate(() => invitationKit.link())
+      const expected = await page.evaluate(() => window.invitationKit.link())
       assert.equal(copied, expected)
       assert.ok(!copied.includes('file:') && !copied.includes('#token='))
       await act('copyInvite:card')

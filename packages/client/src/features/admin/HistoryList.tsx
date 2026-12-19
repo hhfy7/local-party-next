@@ -18,7 +18,7 @@ export function HistoryList({
   page: HistoryPage
   params: URLSearchParams
   change: (params: URLSearchParams) => void
-  select: (id: string) => void
+  select: (id: string, row: HTMLButtonElement) => void
 }) {
   const selected = params.get('selected')
   const offset = Number(params.get('offset') || 0)
@@ -39,7 +39,7 @@ export function HistoryList({
           key={row.sessionId}
           className="adm-row"
           aria-pressed={selected === row.sessionId}
-          onClick={() => select(row.sessionId)}
+          onClick={event => select(row.sessionId, event.currentTarget)}
         >
           <span className="adm-between">
             <b>
@@ -85,7 +85,10 @@ export function HistoryList({
         (search &&
         !page.selected &&
         page.operations.some(o => o.sessionId === search) ? (
-          <button className="adm-row" onClick={() => select(search)}>
+          <button
+            className="adm-row"
+            onClick={event => select(search, event.currentTarget)}
+          >
             仅有关房操作 · {search}
           </button>
         ) : (

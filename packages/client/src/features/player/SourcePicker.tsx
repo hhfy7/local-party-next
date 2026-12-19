@@ -11,15 +11,29 @@ import {
   type CollectionEpisode,
   type VideoCandidate,
 } from '@local-party/shared'
-import { pickerLink, videoSiteNames } from '@local-party/shared/videoLinks'
+import {
+  inputUrl,
+  pickerLink,
+  videoSiteNames,
+} from '@local-party/shared/videoLinks'
 import { fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import {
+  prepareCoverTransition,
+  sameEpisode,
+} from '@/features/chat/coverTransition'
 import { useAppStore } from '@/stores/useAppStore'
-import { VideoCover } from './VideoCover'
+import './source-picker.css'
+import { VideoCaption, VideoCover } from './VideoCover'
 import { EpisodePicker } from './EpisodePicker'
 import { matchEpisode, queuedStart } from './episodeSelection'
 import { SourceChoices } from './SourceChoices'
-import { useVideoPaste } from './useSourcePicker'
+import {
+  pasteManually,
+  readVideoClipboard,
+  useVideoPaste,
+  type VideoClipboard,
+} from './useSourcePicker'
 import { identifyVideo, selectVideo } from './onlineSelection'
 import {
   movieLink,
@@ -39,11 +53,13 @@ type Props = {
 } & (
   | {
       initialLink?: string | undefined
+      clipboard?: VideoClipboard | undefined
       onPick: () => void
       chatSummary?: never
     }
   | {
       initialLink: string
+      clipboard?: never
       onPick?: never
       chatSummary: (movie?: ReturnType<typeof selectedMovie>) => ReactNode
     }
@@ -55,6 +71,7 @@ function compactParts(video: VideoPreview) {
 
 export function SourcePicker({
   initialLink,
+  clipboard,
   revision,
   onPick,
   chatSummary,
@@ -68,6 +85,10 @@ export function SourcePicker({
   const source = useAppStore(s => s.media.source)
   const replacing = !!source
   const [input, setInput] = useState(initialLink)
+  const [reading, setReading] = useState(clipboard)
+  const [hint, setHint] = useState(
+    initialLink === '' && !clipboard ? pasteManually : '',
+  )
   const [preview, setPreview] = useState<{
     candidate: VideoPreview
     candidateId: string | undefined
@@ -82,9 +103,10 @@ export function SourcePicker({
   const [action, setAction] = useState<WatchMode | null>(null)
   const confirming = action !== null
   const [query, setQuery] = useState(() =>
-    initialLink ? { text: initialLink } : null,
+    initialLink ? { text: initialLink, immediate: true } : null,
   )
   const field = useRef<HTMLInputElement>(null)
+  const composing = useRef(false)
   const panel = useRef<HTMLElement>(null)
   const collection = candidate?.collection
   const { index, episode, part, missing } = matchEpisode(
@@ -97,12 +119,7 @@ export function SourcePicker({
   const cover = episode ? episode.coverUrl : candidate?.coverUrl
   const movie = candidate && part && selectedMovie(candidate, part, index)
   const queued = items && movie && queuedEntry(items, movieLink(movie))
-  const inRoom =
-    source?.kind === 'online' &&
-    movie &&
-    source.provider.id === movie.video.provider.id &&
-    source.videoId === movie.video.videoId &&
-    source.part.id === part?.id
+  const inRoom = movie && sameEpisode(source, movieLink(movie))
   const count = collection?.episodes.length ?? candidate?.parts.length ?? 0
   const multiple = candidate?.provider.id === 'bilibili' && count > 1
   const number = (n: number) =>
@@ -114,7 +131,28 @@ export function SourcePicker({
     setError('')
   }
   const choosing = input === undefined
-  useVideoPaste(!chatSummary && !confirming, edit)
+  const loading = !chatSummary && !candidate && !error && query?.immediate
+  const manual = !choosing && !chatSummary && !reading && !candidate && !loading
+  useVideoPaste(!chatSummary && !confirming, link =>
+    edit(inputUrl(link), 'paste'),
+  )
+  const resolve = useEffectEvent((result: Awaited<VideoClipboard>) => {
+    if ('link' in result) edit(inputUrl(result.link), 'paste')
+    else {
+      setReading(undefined)
+      setHint(result.error)
+    }
+  })
+  useEffect(() => {
+    if (!reading) return
+    let active = true
+    void reading.then(result => {
+      if (active) resolve(result)
+    })
+    return () => {
+      active = false
+    }
+  }, [reading])
 
   // resetMedia invalidates server candidates even when our local preview
   // just finished publishing. Keep the input, re-identify before confirming.
@@ -174,18 +212,34 @@ export function SourcePicker({
       return
     }
     if (
-      candidate &&
       document.activeElement !== document.body &&
+      document.activeElement !== previous &&
       !panel.current?.contains(document.activeElement)
     )
       return
+    const node = panel.current
     const target = candidate
-      ? panel.current?.querySelector('.source-confirm')
-      : panel.current
+      ? node?.querySelector('.source-confirm')
+      : manual
+        ? field.current
+        : node
     target?.scrollIntoView?.({ block: 'nearest' })
-    if (!candidate && !choosing) field.current?.focus({ preventScroll: true })
-    else panel.current?.focus({ preventScroll: true })
-  }, [candidate, choosing, inChat])
+    if (manual) field.current?.focus({ preventScroll: true })
+    else node?.focus({ preventScroll: true })
+
+    // Opening the keyboard or rotating can move the next action outside
+    // the stage. Keep the active task in view without reclaiming chat focus.
+    const stage = node?.closest('.stage-frame')
+    if (!stage || !node || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      const focus = document.activeElement
+      if (!node.contains(focus) || node.querySelector('dialog[open]')) return
+      const action = focus === node ? target : focus
+      action?.scrollIntoView({ block: 'nearest' })
+    })
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [candidate, manual, inChat, previous])
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (
@@ -234,7 +288,7 @@ export function SourcePicker({
           if (current) setChecking(false)
         }
       },
-      inChat ? 0 : 300,
+      query.immediate ? 0 : 300,
     )
     return () => {
       current = false
@@ -266,7 +320,9 @@ export function SourcePicker({
     showPreview(video, selectedPartId, expand, candidateId)
   }
 
-  function edit(value: string, auto = true) {
+  function edit(value: string, mode: 'type' | 'paste' | 'manual' = 'type') {
+    setReading(undefined)
+    setHint('')
     setInput(value)
     if (value !== input) {
       setChosenEpisode(undefined)
@@ -276,7 +332,11 @@ export function SourcePicker({
     setChecking(false)
     setPreview(undefined)
     setExpanded(undefined)
-    setQuery(auto && value.trim() ? { text: value } : null)
+    setQuery(
+      mode !== 'manual' && value.trim()
+        ? { text: value, immediate: mode === 'paste' }
+        : null,
+    )
   }
   async function confirm(mode: WatchMode) {
     if (!socket?.connected || !candidate || !part || confirming || missing)
@@ -288,6 +348,7 @@ export function SourcePicker({
     setExpanded(undefined)
     setAction(mode)
     setError('')
+    let release: (() => void) | undefined
     try {
       let start = mode === 'start' ? 0 : index
       const first = collection?.episodes[start]?.part ?? candidate.parts[start]
@@ -314,6 +375,8 @@ export function SourcePicker({
         }
         id = fresh.candidate.candidateId
       }
+      if (movie)
+        release = prepareCoverTransition(panel.current, movieLink(movie))
       const result = await selectVideo(
         socket,
         id,
@@ -335,6 +398,7 @@ export function SourcePicker({
     } catch {
       if (current()) setError('无法确认选片，请检查房间连接')
     } finally {
+      release?.()
       if (current()) setAction(null)
     }
   }
@@ -363,11 +427,24 @@ export function SourcePicker({
               ? '选择新影片'
               : candidate
                 ? '确认影片'
-                : checking
-                  ? '正在识别链接…'
-                  : '粘贴选片'}
+                : reading
+                  ? '正在读取剪贴板…'
+                  : checking || loading
+                    ? '正在识别链接…'
+                    : '粘贴选片'}
             <small className="text-muted text-xs font-normal">仅房主可见</small>
           </h2>
+        )}
+        {!inChat && candidate && input !== undefined && (
+          <button
+            type="button"
+            className="source-change"
+            disabled={confirming}
+            onClick={() => edit(input, 'manual')}
+          >
+            <ControlIcon name="link" />
+            更换链接
+          </button>
         )}
         <button
           type="button"
@@ -381,12 +458,35 @@ export function SourcePicker({
       </div>
       {choosing ? (
         <SourceChoices
-          onLink={() => edit('')}
+          onLink={() => {
+            edit('')
+            const request = readVideoClipboard()
+            if (request) setReading(request)
+            else setHint(pasteManually)
+          }}
           onPick={() => {
             onClose()
             onPick?.()
           }}
         />
+      ) : reading || loading ? (
+        <div className="source-summary">
+          <VideoCover src={undefined} />
+          <p className="text-muted flex-1 text-sm" role="status">
+            {!connected
+              ? '正在连接…'
+              : reading
+                ? '也可以直接粘贴链接'
+                : '正在获取影片信息…'}
+          </p>
+          <button
+            type="button"
+            className="source-change"
+            onClick={() => edit(input, 'manual')}
+          >
+            手动输入
+          </button>
+        </div>
       ) : candidate && part && title && movie ? (
         <div className="source-result">
           {chatSummary ? (
@@ -394,23 +494,16 @@ export function SourcePicker({
           ) : (
             <div className="source-summary">
               <VideoCover key={cover} src={cover} />
-              <div className="min-w-0">
-                <h3 title={title}>{title}</h3>
-                <p className="text-muted mt-1 text-xs">
-                  {candidate.provider.name}
-                  {part.durationSeconds > 0 &&
-                    ' · ' + formatDuration(part.durationSeconds)}
-                </p>
-                <button
-                  type="button"
-                  className="text-action text-ready inline-flex items-center gap-1 text-xs"
-                  disabled={confirming}
-                  onClick={() => edit(input, false)}
-                >
-                  <ControlIcon name="link" />
-                  更换链接
-                </button>
-              </div>
+              <VideoCaption
+                key={title}
+                title={title}
+                detail={
+                  candidate.provider.name +
+                  (part.durationSeconds > 0
+                    ? ' · ' + formatDuration(part.durationSeconds)
+                    : '')
+                }
+              />
             </div>
           )}
           {collection && (
@@ -478,7 +571,7 @@ export function SourcePicker({
             !collection && (
               <button
                 type="button"
-                className="text-action text-ready min-h-11"
+                className="text-action text-accent min-h-11"
                 onClick={() => choosePart(partId)}
               >
                 改选链接中的影片
@@ -514,9 +607,9 @@ export function SourcePicker({
           {error && (
             <button
               type="button"
-              className="text-action text-ready min-h-11"
+              className="text-action text-accent min-h-11"
               disabled={!connected}
-              onClick={() => edit(initialLink)}
+              onClick={() => edit(initialLink, 'paste')}
             >
               重新识别
             </button>
@@ -527,7 +620,7 @@ export function SourcePicker({
           noValidate
           onSubmit={e => {
             e.preventDefault()
-            if (!checking) edit(input)
+            if (!checking && !composing.current) edit(input, 'paste')
           }}
         >
           <input
@@ -542,7 +635,23 @@ export function SourcePicker({
             placeholder="在这里粘贴视频链接"
             value={input}
             onFocus={e => e.currentTarget.select()}
-            onChange={e => edit(e.currentTarget.value)}
+            onCompositionStart={() => {
+              composing.current = true
+              edit(input, 'manual')
+            }}
+            onCompositionEnd={e => {
+              composing.current = false
+              edit(e.currentTarget.value)
+            }}
+            onChange={e =>
+              edit(e.currentTarget.value, composing.current ? 'manual' : 'type')
+            }
+            onPaste={event => {
+              const link = pickerLink(event.clipboardData.getData('text/plain'))
+              if (!link.success) return
+              event.preventDefault()
+              edit(inputUrl(link), 'paste')
+            }}
             onKeyDown={e => {
               if (e.key === 'Enter' && e.nativeEvent.isComposing)
                 e.preventDefault()
@@ -556,11 +665,11 @@ export function SourcePicker({
               ? '正在连接…'
               : checking
                 ? '正在获取影片信息…'
-                : '可粘贴' + videoSiteNames + '公开视频链接'}
+                : hint || '可粘贴' + videoSiteNames + '公开视频链接'}
             {error && (
               <button
                 type="submit"
-                className="text-action text-ready min-h-11"
+                className="text-action text-accent min-h-11"
                 disabled={!connected}
               >
                 重新识别

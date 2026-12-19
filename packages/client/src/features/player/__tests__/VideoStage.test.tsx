@@ -1,7 +1,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createRef, type ComponentProps } from 'react'
-import { emptyMedia } from '@local-party/shared'
+import {
+  emptyMedia,
+  onlineSessionKey,
+  type RoomMedia,
+} from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { exitPageFullscreen } from '../usePlayerFullscreen'
@@ -197,7 +201,7 @@ it('临时暂停后点播放恢复跟随，等待时不误报暂停，误选文�
   const { renderState, props, play } = mount({ followState: 'paused' })
   expect(screen.getByRole('status')).toHaveTextContent('临时暂停')
   expect(screen.getByRole('progressbar', { name: '播放进度' })).toBeVisible()
-  expect(screen.queryByLabelText('播放速度')).toBeNull()
+  expect(screen.queryByLabelText(/^播放速度/)).toBeNull()
   expect(screen.queryByRole('button', { name: /10 秒|追赶/ })).toBeNull()
   fireEvent.click(button('播放'))
   expect(play).not.toHaveBeenCalled()
@@ -267,6 +271,146 @@ it('缺少 loadeddata 时按实际解码状态显示首帧，清空媒体后重�
   expect(player).toHaveAttribute('data-frame-ready', 'false')
   fireEvent.timeUpdate(video)
   expect(player).toHaveAttribute('data-frame-ready', 'true')
+})
+
+it('解码后首次揭幕，同片换址不重复，连播只淡入并取消旧片手势', () => {
+  const { video, renderState, play, props } = mount({
+    videoUrl: 'https://test.bilivideo.com/1.mp4',
+    onlineKey: 'episode-1',
+    seriesStart: 1,
+  })
+  const player = screen.getByRole('region', { name: '视频播放器' })
+  expect(player).toHaveAttribute('data-reveal', 'opening')
+  fireEvent.loadedData(video)
+  renderState({ videoUrl: 'https://test.bilivideo.com/1.mp4?v=2' })
+  fireEvent.emptied(video)
+  expect(player).toHaveAttribute('data-frame-ready', 'false')
+  expect(player).toHaveAttribute('data-reveal', 'none')
+  fireEvent.loadedData(video)
+  expect(player).toHaveAttribute('data-frame-ready', 'true')
+  fireEvent.click(button('前进 10 秒'))
+  expect(screen.getByText('+10 s')).toBeVisible()
+  fireEvent.click(screen.getByTitle(/中央双击/))
+  renderState({
+    videoUrl: 'https://test.bilivideo.com/2.mp4',
+    onlineKey: 'episode-2',
+  })
+  expect(props.ref.current).toBe(video)
+  expect(screen.queryByText('+10 s')).toBeNull()
+  expect(player).toHaveAttribute('data-frame-ready', 'false')
+  expect(player).toHaveAttribute('data-reveal', 'episode')
+  fireEvent.emptied(video)
+  fireEvent.loadedData(video)
+  expect(player).toHaveAttribute('data-frame-ready', 'true')
+  expect(player).toHaveAttribute('data-reveal', 'episode')
+  act(() => {
+    vi.advanceTimersByTime(500)
+  })
+  expect(play).not.toHaveBeenCalled()
+})
+
+it('移交和归还保留同一集已解码的画面，房主重连后主动重选仍重新加载', () => {
+  const host = useAppStore.getState().currentUser!
+  const guest = { ...host, id: 'other', clientId: 'friend', username: '小林' }
+  const url = 'https://test.bilivideo.com/1.mp4'
+  const media: RoomMedia = {
+    ...emptyMedia(1),
+    source: {
+      kind: 'online',
+      player: 'native',
+      provider: { id: 'bilibili', name: '哔哩哔哩' },
+      videoId: 'BV1WJyFzvEzD',
+      title: '影片',
+      part: { id: 'p1', label: 'P1', durationSeconds: 720 },
+      stream: { url, version: 1 },
+    },
+  }
+  useAppStore.setState({ media, users: [host, guest] })
+  const { props, video, renderState } = mount({
+    videoUrl: url,
+    onlineKey: onlineSessionKey(media),
+  })
+  fireEvent.loadedData(video)
+  const player = screen.getByRole('region', { name: '视频播放器' })
+  function advance(revision: number) {
+    const next = { ...media, revision }
+    act(() => useAppStore.setState({ media: next }))
+    renderState({ onlineKey: onlineSessionKey(next) })
+  }
+  for (const [index, user] of [guest, host].entries()) {
+    act(() => useAppStore.setState({ hostId: user.id }))
+    advance(index + 2)
+    expect(props.ref.current).toBe(video)
+    expect(player).toHaveAttribute('data-frame-ready', 'true')
+    expect(player).toHaveAttribute('data-reveal', 'none')
+  }
+  const reconnected = { ...host, id: 'new-socket' }
+  act(() =>
+    useAppStore.setState({
+      hostId: reconnected.id,
+      currentUser: reconnected,
+      users: [reconnected, guest],
+    }),
+  )
+  advance(4)
+  expect(props.ref.current).not.toBe(video)
+  expect(screen.getByRole('region', { name: '视频播放器' })).toHaveAttribute(
+    'data-frame-ready',
+    'false',
+  )
+})
+
+it('连播等房主、自己缓冲、断线只提示一次，字幕重试独立可用', () => {
+  const url = 'https://test.bilivideo.com/1.mp4'
+  useAppStore.setState({
+    hostId: 'other',
+    media: {
+      ...emptyMedia(1),
+      source: {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'bilibili', name: '哔哩哔哩' },
+        videoId: 'BV1WJyFzvEzD',
+        title: '影片',
+        part: { id: 'p1', label: 'P1', durationSeconds: 720 },
+        stream: { url, version: 1 },
+        series: { index: 0, total: 3, nextTitle: '下集', startRevision: 1 },
+      },
+      playback: {
+        revision: 1,
+        sequence: 1,
+        lastSeek: null,
+        state: 'waiting',
+        kind: 'waiting',
+        timestamp: 8,
+        rate: 1,
+        sampledAt: 0,
+      },
+    },
+  })
+  const retry = vi.fn()
+  const { video, renderState } = mount({
+    videoUrl: url,
+    onlineKey: 'episode-1',
+    seriesStart: 1,
+    followState: 'waiting',
+    subtitleDownload: { retry },
+  })
+  fireEvent.loadedData(video)
+  expect(screen.getByText(/等待房主/)).toBeVisible()
+  expect(screen.queryByText(/缓冲/)).toBeNull()
+  fireEvent.click(button('字幕加载失败，点击重试'))
+  expect(retry).toHaveBeenCalledOnce()
+  act(() =>
+    useAppStore.setState(({ media }) => ({
+      media: { ...media, playback: { ...media.playback!, state: 'playing' } },
+    })),
+  )
+  expect(screen.getByText(/缓冲/)).toBeVisible()
+  expect(screen.queryByText(/等待房主/)).toBeNull()
+  renderState({ followState: 'offline' })
+  expect(screen.getByText('连接中断')).toBeVisible()
+  expect(screen.queryByText(/缓冲|等待房主/)).toBeNull()
 })
 
 it('本地解码失败可重新选片，旧错误不带入新片，在线故障走换址流程', () => {
@@ -365,6 +509,112 @@ it('空格只切换当前画面，按键修饰及控件上的按键不会误触�
   expect(region).toHaveAttribute('data-idle', 'false')
 })
 
+it('控制栏隐去后，轨道只唤醒，轨道上方的渐变仍是可单击的画面', async () => {
+  const { play, pause } = mount()
+  const picture = screen.getByTitle(/中央双击/)
+  const controls = screen.getByRole('group', { name: '播放控制' })
+  vi.spyOn(controls, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 86, 356, 114),
+  )
+  vi.spyOn(
+    controls.querySelector('.player-timeline')!,
+    'getBoundingClientRect',
+  ).mockReturnValue(new DOMRect(8, 106, 340, 44))
+  browserFeature(picture, 'setPointerCapture', vi.fn())
+  const tapAfterIdle = (clientY: number) => {
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    const point = { pointerType: 'touch', clientX: 178, clientY }
+    fireEvent.pointerDown(picture, point)
+    fireEvent.click(picture, point)
+    act(() => {
+      vi.advanceTimersByTime(300)
+    })
+  }
+  await act(play)
+  tapAfterIdle(128)
+  expect(pause).not.toHaveBeenCalled()
+  tapAfterIdle(100)
+  expect(pause).toHaveBeenCalledOnce()
+})
+
+it('跨区点按只保留最后一次，操作控件撤下未决单击，换集清空后恢复播放键', async () => {
+  const { play, pause, video } = mount()
+  const player = screen.getByRole('region', { name: '视频播放器' })
+  const picture = screen.getByTitle(/中央双击/)
+  vi.spyOn(picture, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 100, 100),
+  )
+  fireEvent.click(picture, { clientX: 10 })
+  fireEvent.click(picture, { clientX: 90 })
+  act(() => {
+    vi.advanceTimersByTime(299)
+  })
+  expect(video.currentTime).toBe(0)
+  expect(play).not.toHaveBeenCalled()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(play).toHaveBeenCalledOnce()
+  fireEvent.click(picture, { clientX: 50 })
+  fireEvent.click(button('静音'))
+  act(() => {
+    vi.advanceTimersByTime(300)
+  })
+  fireEvent.keyDown(player, { key: ' ', repeat: true })
+  expect(pause).not.toHaveBeenCalled()
+  browserFeature(video, 'paused', true)
+  fireEvent.emptied(video)
+  expect(button('播放')).toBeVisible()
+})
+
+it('双点以第二次按下判定，抬手较晚或被滚动取消都不会误播', async () => {
+  const { play, video } = mount()
+  const picture = screen.getByTitle(/中央双击/)
+  vi.spyOn(picture, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 100, 100),
+  )
+  const point = {
+    clientX: 90,
+    pointerType: 'touch',
+    isPrimary: true,
+    button: 0,
+  }
+  const beginDoubleTap = () => {
+    fireEvent.click(picture, point)
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+    fireEvent.pointerDown(picture, point)
+  }
+  beginDoubleTap()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(150)
+  })
+  fireEvent.pointerUp(picture, point)
+  fireEvent.click(picture, point)
+  expect(video.currentTime).toBe(10)
+  beginDoubleTap()
+  fireEvent.pointerCancel(picture, point)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(video.currentTime).toBe(10)
+  expect(play).not.toHaveBeenCalled()
+})
+
+it('房主移交期间不执行原身份尚未判定的画面单击', async () => {
+  const { play, props } = mount()
+  fireEvent.click(screen.getByTitle(/中央双击/))
+  act(() => useAppStore.setState({ hostId: 'other' }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  expect(play).not.toHaveBeenCalled()
+  expect(props.triggerResync).not.toHaveBeenCalled()
+})
+
 it('播放中止不误报，真实拒绝可重试，卸载后丢弃延迟拒绝', async () => {
   const { play, unmount } = mount()
   const invoke = () =>
@@ -413,7 +663,7 @@ it('双击两侧只跳转，单击延后切换播放，音量、静音和倍速�
   })
   expect(video.volume).toBe(0.5)
   expect(video.muted).toBe(false)
-  fireEvent.click(screen.getByRole('button', { name: '播放速度' }))
+  fireEvent.click(screen.getByRole('button', { name: '播放速度 1×' }))
   fireEvent.click(screen.getByRole('option', { name: '1.5×' }))
   expect(video.playbackRate).toBe(1.5)
 })

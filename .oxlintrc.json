@@ -180,7 +180,11 @@
       }
     },
     {
-      "files": ["e2e/smoke/**/*.mjs", "e2e/benchmarks/**/*.mjs"],
+      "files": [
+        "e2e/smoke/**/*.mjs",
+        "e2e/benchmarks/**/*.mjs",
+        "docs/research/reviews/**/{audit,check,contrast}.mjs"
+      ],
       "env": {
         "node": true,
         "browser": true

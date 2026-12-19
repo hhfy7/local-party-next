@@ -1,3 +1,4 @@
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { ChoiceMenu } from '@/components/ui/Choices'
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
@@ -474,15 +475,17 @@ export function RoomDetails({
           强制关房
         </Button>
       </div>
-      {confirm && (
-        <CloseDialog
-          room={confirm}
-          disabled={disabled || confirm.impact !== room.impact}
-          cancel={() => setConfirm(undefined)}
-          done={done}
-          refresh={refresh}
-        />
-      )}
+      <OverlayPresence>
+        {confirm && (
+          <CloseDialog
+            room={confirm}
+            disabled={disabled || confirm.impact !== room.impact}
+            cancel={() => setConfirm(undefined)}
+            done={done}
+            refresh={refresh}
+          />
+        )}
+      </OverlayPresence>
     </>
   )
 }

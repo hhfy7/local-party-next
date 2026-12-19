@@ -69,6 +69,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  Reflect.deleteProperty(navigator, 'clipboard')
   useAppStore.setState(useAppStore.getInitialState(), true)
   vi.useRealTimers()
   emitWithAck.mockReset()
@@ -115,14 +116,16 @@ it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆�
 
 function HostPicker() {
   const queue = useUpNext(true, null)
-  const { active, open, close } = useSourcePicker()
+  const { active, open, paste, close } = useSourcePicker()
   return (
     <>
       <input aria-label="聊天消息" />
       <button onClick={() => open()}>换片</button>
+      <button onClick={paste}>候场粘贴</button>
       {active && (
         <SourcePicker
           queue={queue}
+          clipboard={active.clipboard}
           initialLink={active.link}
           revision={active.revision}
           onPick={vi.fn()}
@@ -132,6 +135,110 @@ function HostPicker() {
     </>
   )
 }
+
+function clipboard() {
+  const readText = vi.fn<() => Promise<string>>()
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { readText },
+  })
+  return readText
+}
+
+const immediate = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+
+it('点击粘贴才读取，直接识别完整分享文案，非视频粘贴不覆盖候选', async () => {
+  const read = clipboard().mockResolvedValue(
+    '【分享】' + link + '?from=private',
+  )
+  emitWithAck.mockResolvedValue(candidate)
+  render(<HostPicker />)
+  fireEvent.click(screen.getByText('换片'))
+  fireEvent(document, new Event('visibilitychange'))
+  expect(read).not.toHaveBeenCalled()
+  await act(async () => fireEvent.click(screen.getByText('粘贴选片')))
+  expect(read).toHaveBeenCalledOnce()
+  expect(screen.queryByLabelText('视频链接')).toBeNull()
+  await immediate()
+  expect(emitWithAck).toHaveBeenCalledExactlyOnceWith(
+    'identify_video',
+    link + '/',
+  )
+  expect(screen.getByText('预览影片')).toBeVisible()
+  for (const text of ['https://example.org/private', link + ' ' + link]) {
+    expect(
+      fireEvent.paste(document.body, {
+        clipboardData: { getData: () => text },
+      }),
+    ).toBe(true)
+  }
+  await settle()
+  expect(screen.getByText('预览影片')).toBeVisible()
+  expect(emitWithAck).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['未授权', () => Promise.reject(new Error('denied'))],
+  ['剪贴板为空', () => Promise.resolve(' ')],
+  ['内容无效', () => Promise.resolve('我的私密内容')],
+] as const)(
+  '%s 时可原位手动粘贴，输入法组合期间不提前识别',
+  async (_, read) => {
+    clipboard().mockImplementation(read)
+    emitWithAck.mockResolvedValue(candidate)
+    render(<HostPicker />)
+    await act(async () => fireEvent.click(screen.getByText('候场粘贴')))
+    const input = screen.getByLabelText('视频链接')
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('')
+    expect(document.body).not.toHaveTextContent('我的私密内容')
+    fireEvent.compositionStart(input)
+    fireEvent.change(input, { target: { value: link } })
+    await settle()
+    expect(emitWithAck).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(input)
+    fireEvent.paste(input, { clipboardData: { getData: () => link + '?p=2' } })
+    await immediate()
+    expect(emitWithAck).toHaveBeenCalledExactlyOnceWith(
+      'identify_video',
+      link + '/?p=2',
+    )
+  },
+)
+
+it.each(['新粘贴', '取消', '移交'] as const)(
+  '%s 后忽略迟到的剪贴板结果',
+  async action => {
+    let finish!: (value: string) => void
+    clipboard().mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish = resolve
+        }),
+    )
+    emitWithAck.mockResolvedValue(candidate)
+    render(<HostPicker />)
+    fireEvent.click(screen.getByText('候场粘贴'))
+    expect(screen.queryByLabelText('视频链接')).toBeNull()
+    if (action === '新粘贴') {
+      fireEvent.paste(document.body, { clipboardData: { getData: () => link } })
+      await immediate()
+      expect(screen.getByText('预览影片')).toBeVisible()
+    } else if (action === '取消') {
+      fireEvent.click(screen.getByLabelText('取消选片'))
+    } else {
+      act(() => useAppStore.setState({ hostId: 'another' }))
+    }
+    await act(async () => finish('https://youtu.be/M7lc1UVf-VE'))
+    await settle()
+    expect(emitWithAck.mock.calls).toEqual(
+      action === '新粘贴' ? [['identify_video', link + '/']] : [],
+    )
+  },
+)
 
 it('A5 聊天粘贴和非链接不选片，旧确认不能关闭新版本选片面板', async () => {
   let complete!: () => void
@@ -251,7 +358,7 @@ async function refreshSelectedEpisode(episodes: (typeof first)[]) {
   )
   const { rerender } = render(picker(1))
   await settle()
-  fireEvent.click(screen.getByRole('button', { name: '选择合集分集' }))
+  fireEvent.click(screen.getByRole('button', { name: /^选集 / }))
   fireEvent.click(screen.getByRole('option', { name: /续集/ }))
   publishLocalFile()
   rerender(picker(2))
@@ -282,7 +389,7 @@ it('本地发布后所选集的 CID 发生变化，提示重新选择才能换�
   await refreshSelectedEpisode([first, { ...second, cid: 202 }])
   expect(screen.getByRole('alert')).toHaveTextContent('合集已更新，请重新选片')
   expect(screen.queryByText('确认换片')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '选择合集分集' }))
+  fireEvent.click(screen.getByRole('button', { name: /^选集 / }))
   fireEvent.click(screen.getByRole('option', { name: /续集/ }))
   expect(screen.queryByRole('alert')).toBeNull()
   await act(async () => {
@@ -370,21 +477,21 @@ it('合集和分 P 共存时分别预览，中文输入法确认不会误选或�
     />,
   )
   await settle()
-  const open = (name: string) =>
+  const open = (name: string | RegExp) =>
     fireEvent.click(screen.getByRole('button', { name }))
-  open('选择分 P')
+  open(/^选择分 P /)
   fireEvent.click(screen.getByRole('option', { name: /原声/ }))
-  open('选择合集分集')
+  open(/^选集 /)
   open('筛选')
   const input = screen.getByRole('searchbox')
   fireEvent.change(input, { target: { value: '2025' } })
   fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
   expect(screen.getByRole('option')).toHaveTextContent('2025 年回顾')
   fireEvent.keyDown(input, { key: 'Enter' })
-  expect(screen.queryByRole('button', { name: '选择分 P' })).toBeNull()
-  open('选择合集分集')
+  expect(screen.queryByRole('button', { name: /^选择分 P / })).toBeNull()
+  open(/^选集 /)
   fireEvent.click(screen.getByRole('option', { name: /预览影片/ }))
-  expect(screen.getByRole('button', { name: '选择分 P' })).toHaveTextContent(
+  expect(screen.getByRole('button', { name: /^选择分 P / })).toHaveTextContent(
     'P3 · 原声',
   )
   expect(emitWithAck).toHaveBeenCalledTimes(1)
@@ -485,7 +592,7 @@ it('待播预览确认单集时合集调序，按选中的 BV 和 CID 直接提�
   await pasteLink()
   fireEvent.click(screen.getByText('加入待播'))
   await pasteLink()
-  fireEvent.click(screen.getByRole('button', { name: '选择合集分集' }))
+  fireEvent.click(screen.getByRole('button', { name: /^选集 / }))
   fireEvent.click(screen.getByRole('option', { name: /续集/ }))
   await act(async () => {
     fireEvent.click(screen.getByText('放入房间'))

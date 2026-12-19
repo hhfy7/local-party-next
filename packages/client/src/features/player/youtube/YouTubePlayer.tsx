@@ -249,7 +249,8 @@ function playbackNotice(
 ): { message: string; followAction?: string } {
   if (!status) return { message: '正在加载 YouTube 播放器…' }
   if (status === 'offline') return { message: '连接中断' }
-  if (status === 'waiting') return { message: '缓冲等待' }
+  if (status === 'waiting')
+    return { message: host || playing ? '缓冲等待' : '等待房主' }
   if (host) return { message: '房主控制 · 在播放器内播放或拖动进度' }
   switch (status) {
     case 'permission':

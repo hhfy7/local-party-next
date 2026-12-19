@@ -1,0 +1,266 @@
+.media-tool.queue-tool {
+  flex: none;
+  gap: 4px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.queue-tool b {
+  font-variant-numeric: tabular-nums;
+  animation: queue-count 180ms var(--motion-ease);
+}
+@keyframes queue-count {
+  from {
+    transform: translateY(3px) scale(0.88);
+    opacity: 0.35;
+  }
+}
+.queue-tool::after {
+  content: attr(title);
+  display: none;
+  border-left: 1px solid currentColor;
+  margin-left: 4px;
+  padding-left: 8px;
+  max-width: 178px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 450;
+}
+@container media-tools (min-width: 930px) {
+  .queue-tool::after {
+    display: block;
+  }
+}
+@container media-tools (max-width: 420px) {
+  .queue-tool svg {
+    display: none;
+  }
+}
+
+/* Adding the first film must not push down the chat. */
+.stage-frame > .queue-tool {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 10px;
+  max-width: 52%;
+  background: #0b2549df;
+  color: white;
+}
+.stage-frame > .queue-tool:focus-visible {
+  outline-color: white;
+  outline-offset: -4px;
+}
+.stage-frame > .queue-tool:hover:not(:disabled) {
+  background: #123a6b;
+  color: white;
+}
+.stage-frame:has(.source-picker) > .queue-tool {
+  visibility: hidden;
+}
+@container room (min-width: 1024px) {
+  .stage-frame > .queue-tool::after {
+    display: block;
+  }
+}
+@container room (max-height: 560px) and (max-width: 599px) {
+  .stage-frame:has(> .queue-tool) .empty-cinema .lobby-actions {
+    padding-right: 74px;
+  }
+  .stage-frame > .queue-tool {
+    inset: auto 6px 4px auto;
+    width: 60px;
+    padding-inline: 2px;
+  }
+  .stage-frame > .queue-tool svg {
+    display: none;
+  }
+}
+@container room (max-height: 560px) and (max-width: 360px) {
+  .stage-frame:has(> .queue-tool) .lobby-actions .source-choices svg {
+    display: none;
+  }
+}
+
+/* The dialog also hosts local file confirmation. Only the queue has a
+   separately scrolling list and persistent change/cancel controls. */
+.queue-panel:has(.up-next-list) {
+  --queue-inset: 0px;
+  --available: var(--usable-viewport-height, 100dvh);
+  bottom: calc(100dvh - var(--available) + var(--queue-inset));
+  max-height: calc(var(--available) - var(--queue-inset) - 12px);
+  padding: 16px max(14px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  transform-origin: bottom left;
+  overscroll-behavior: contain;
+  flex-direction: column;
+  gap: 12px;
+}
+.queue-panel[open]:has(.up-next-list) {
+  display: flex;
+}
+.queue-panel:has(.up-next-list)::backdrop {
+  background: #071c3d40;
+}
+.queue-panel:has(.up-next-list) h2 {
+  margin: 0;
+}
+.up-next-count {
+  margin-top: -9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.up-next-list {
+  position: relative;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  max-height: min(50dvh, 420px);
+  min-height: 72px;
+}
+.up-next-list li {
+  display: grid;
+  grid-template-columns: min(21%, 80px) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 80px;
+  padding: 9px 0;
+  background: var(--panel);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.up-next-list li:first-child {
+  position: relative;
+  z-index: 1;
+  grid-template-columns: min(30%, 115px) minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 12px 0 12px 10px;
+  min-height: 94px;
+  background: var(--accent-soft);
+}
+.up-next-list li + li:not(:nth-child(2)) {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.up-next-list li:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.up-next-list .source-cover,
+.up-next-file {
+  width: 100%;
+  aspect-ratio: 1.6;
+  border-radius: 8px;
+}
+.up-next-file {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #233e64;
+}
+.up-next-list li:first-child :is(.up-next-file, .source-cover) svg {
+  width: 26px;
+  height: 26px;
+}
+.up-next-position {
+  font-weight: 600;
+}
+.up-next-list li:first-child .up-next-position {
+  color: var(--accent);
+}
+.up-next-list strong {
+  display: block;
+  margin-block: 2px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 600;
+}
+.up-next-list li:first-child strong {
+  font-size: 16px;
+}
+.up-next-list button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.up-next-list .text-action {
+  color: var(--accent);
+  font-weight: 600;
+}
+.up-next-list button:disabled {
+  color: var(--disabled);
+}
+.up-next-effect {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.up-next-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.up-next-actions button {
+  min-width: 90px;
+  min-height: 44px;
+}
+@media (min-width: 768px) {
+  .queue-panel:has(.up-next-list) {
+    --queue-inset: calc(var(--inset-bottom) + 12px);
+    left: calc(var(--inset-start) + 12px);
+    padding: 18px;
+  }
+  .media-tools .queue-panel:has(.up-next-list) {
+    --queue-inset: calc(var(--inset-bottom) + 64px);
+  }
+  .up-next-list li {
+    gap: 8px;
+  }
+}
+@media (max-width: 767px) {
+  .up-next-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+  }
+}
+@container room (max-height: 540px) {
+  .room-layout .queue-panel:has(.up-next-list) {
+    --queue-inset: 0px;
+    gap: 5px;
+    padding-block: 6px max(8px, env(safe-area-inset-bottom));
+  }
+  .queue-panel:has(.up-next-list) h2 {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  .up-next-count {
+    margin-top: -4px;
+  }
+  .up-next-list {
+    max-height: max(84px, calc(var(--available) - 148px));
+  }
+  .up-next-list,
+  .up-next-list li,
+  .up-next-list li:first-child {
+    min-height: 66px;
+  }
+  .up-next-list li,
+  .up-next-list li:first-child {
+    padding-block: 4px;
+  }
+  .up-next-effect {
+    padding-top: 4px;
+    font-size: 12px;
+  }
+}

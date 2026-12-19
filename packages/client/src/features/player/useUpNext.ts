@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   formatDuration,
   type VideoPart,
   type VideoCandidate,
 } from '@local-party/shared'
 import type { VideoLink } from '@local-party/shared/videoLinks'
-import toast from 'react-hot-toast'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 export interface QueuedFile {
@@ -29,6 +28,9 @@ interface QueuedLink {
 }
 
 export type QueuedMovie = QueuedFile | QueuedLink
+
+// Even two different local files with the same name must keep their own row.
+export type QueueEntry = QueuedMovie & { queueId: number }
 
 // For a different episode, only the part advertised by the collection is
 // known. Keep its own BV and index, not the link that opened the collection.
@@ -94,32 +96,42 @@ export function describeMovie(item: QueuedMovie) {
       title: item.file.name,
       detail: '本地视频 · ' + formatFileSize(item.file.size),
     }
+  const { collection, provider } = item.video
   return {
     title: item.video.title,
     detail: [
-      item.video.provider.name,
+      provider.name,
+      collection && '第 ' + (collection.index + 1) + ' 集',
       item.part.label,
-      formatDuration(item.part.durationSeconds),
-    ].join(' · '),
+      item.part.durationSeconds > 0 &&
+        formatDuration(item.part.durationSeconds),
+    ]
+      .filter(Boolean)
+      .join(' · '),
   }
 }
 
 // Only this room's host page holds file references. Never store a temporary
 // candidate, a CDN address or a blob URL in the list.
 export function useUpNext(isHost: boolean, publishedFile: File | null) {
-  const [items, setItems] = useState<QueuedMovie[]>([])
+  const nextId = useRef(0)
+  const [items, setItems] = useState<QueueEntry[]>([])
   const remove = (item: QueuedMovie) =>
     setItems(current => current.filter(entry => entry !== item))
-  const first = (item: QueuedMovie) =>
-    setItems(current => [item, ...current.filter(entry => entry !== item)])
+  const first = (item: QueueEntry) =>
+    setItems(current =>
+      current.indexOf(item) > 0
+        ? [item, ...current.filter(entry => entry !== item)]
+        : current,
+    )
   const add = (item: QueuedMovie) => {
     if (!isHost) return
-    if (item.kind === 'online' && queuedEntry(items, movieLink(item))) {
-      toast('这部影片已在待播列表中')
-      return
-    }
-    setItems(current => [...current, item])
-    toast.success('已加入待播')
+    const entry = { ...item, queueId: nextId.current++ }
+    setItems(current =>
+      item.kind === 'online' && queuedEntry(current, movieLink(item))
+        ? current
+        : [...current, entry],
+    )
   }
   if (!isHost && items.length) setItems([])
   // The local preview is visible before verification and publication. Leave

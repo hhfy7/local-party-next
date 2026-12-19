@@ -1,4 +1,5 @@
 const paths = {
+  playlist: 'M3 5h17M3 11h10M3 17h6M15 14v6l5-3z',
   folder: 'M3 18V5h6l2 3h9v3M3 19l3-8h16l-3 8H3Z',
   link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8',
   arrow: 'M4 12h16m-6-6 6 6-6 6',

@@ -146,7 +146,7 @@ test.describe('Authentication & Security', () => {
       await guest.getByRole('button', { name: '进入房间', exact: true }).click()
       await expect(guest).toHaveURL(url)
       await expect(
-        page.getByText('房号访客', { exact: true }).first(),
+        page.getByRole('article', { name: '房号访客', exact: true }),
       ).toBeVisible()
     } finally {
       await guest.close()
@@ -231,7 +231,9 @@ test.describe('Authentication & Security', () => {
       await guest.getByLabel('房间密码', { exact: true }).fill('8888')
       await enter.click()
       await expect(guest).toHaveURL(url)
-      await expect(page.getByText('来宾', { exact: true })).toBeVisible()
+      await expect(
+        page.getByRole('article', { name: '来宾', exact: true }),
+      ).toBeVisible()
     } finally {
       await guest.close()
     }
@@ -259,7 +261,7 @@ test.describe('Authentication & Security', () => {
       await guest.getByPlaceholder('输入 4 位房间密码').fill('8888')
       await join.click()
       await expect(
-        page.getByText('邀请访客', { exact: true }).first(),
+        page.getByRole('article', { name: '邀请访客', exact: true }),
       ).toBeVisible()
     } finally {
       await guest.close()

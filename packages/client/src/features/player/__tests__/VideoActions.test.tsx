@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { emptyMedia } from '@local-party/shared'
-import { useAppStore } from '@/stores/useAppStore'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { StageFrame } from '../StageFrame'
 import { VideoActions } from '../VideoActions'
 
@@ -44,6 +44,57 @@ function setup() {
   const view = render(<VideoActions {...props} />)
   return { props, ...view }
 }
+it('片名下区分就绪、共同播放和临时暂停，断线清除旧状态，换人不沿用旧称呼', () => {
+  setup()
+  const ready = { matchedRevision: 1, playbackStatus: 'ready' as const }
+  const owner = { ...host, ...ready }
+  const peer = { ...guest, ...ready, followState: 'following' as const }
+  act(() =>
+    useAppStore.setState({
+      currentUser: owner,
+      users: [owner, peer],
+      socket: { id: host.id, connected: true } as AppState['socket'],
+    }),
+  )
+  expect(screen.getByText('成员已就绪')).toBeVisible()
+  act(() =>
+    useAppStore.setState(({ media }) => ({
+      media: {
+        ...media,
+        playback: {
+          revision: 1,
+          sequence: 1,
+          kind: 'play',
+          state: 'playing',
+          timestamp: 1,
+          rate: 1,
+          sampledAt: 1,
+          lastSeek: null,
+        },
+      },
+    })),
+  )
+  expect(screen.getByText('和成员一起看')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      users: [owner, { ...peer, followState: 'paused' }],
+    }),
+  )
+  expect(screen.getByText('成员 · 临时暂停')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      users: [
+        owner,
+        { ...peer, id: 'new', username: '小林', followState: 'blocked' },
+      ],
+    }),
+  )
+  expect(screen.getByText('等小林点播放')).toBeVisible()
+  expect(screen.queryByText('成员 · 临时暂停')).toBeNull()
+  act(() => useAppStore.setState({ connected: false }))
+  expect(screen.queryByText('等小林点播放')).toBeNull()
+  expect(screen.getByText('重连中')).toBeVisible()
+})
 it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分享或加字幕', () => {
   const { props, rerender } = setup()
   const share = () =>
@@ -215,9 +266,37 @@ it('拖入链接不截获原生行为，视频文件仅在松手时打开一次'
   expect(drop).not.toHaveBeenCalled()
   const video = { dataTransfer: { types: ['Files'], files: [file] } }
   expect(fireEvent.dragOver(field, video)).toBe(false)
-  expect(screen.getByText('松开以打开文件')).toBeVisible()
+  expect(screen.getByText('松开核对影片')).toBeVisible()
   fireEvent.dragLeave(field)
-  expect(screen.queryByText('松开以打开文件')).toBeNull()
+  expect(screen.queryByText('松开核对影片')).toBeNull()
   fireEvent.drop(field, video)
   expect(drop).toHaveBeenCalledExactlyOnceWith(file)
+})
+
+it('处理上一部时不给可放下的反馈，弹层中的文件不会穿透到影片', () => {
+  const drop = vi.fn()
+  const stage = (busy: boolean) => (
+    <StageFrame onFileDrop={drop} busy={busy}>
+      <div>画面</div>
+      <dialog open>确认</dialog>
+      <div popover="manual">倍速</div>
+    </StageFrame>
+  )
+  const { rerender } = render(stage(true))
+  const video = {
+    dataTransfer: { types: ['Files'], files: [file], dropEffect: 'copy' },
+  }
+  const frame = screen.getByText('画面')
+  fireEvent.dragOver(frame, video)
+  expect(screen.getByText('正在处理上一部影片')).toBeVisible()
+  expect(video.dataTransfer.dropEffect).toBe('none')
+  fireEvent.drop(frame, video)
+  rerender(stage(false))
+  for (const label of ['确认', '倍速']) {
+    const overlay = screen.getByText(label)
+    fireEvent.dragOver(overlay, video)
+    expect(screen.queryByText('松开核对影片')).toBeNull()
+    expect(fireEvent.drop(overlay, video)).toBe(false)
+  }
+  expect(drop).not.toHaveBeenCalled()
 })

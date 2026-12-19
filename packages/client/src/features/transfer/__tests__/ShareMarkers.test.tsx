@@ -48,7 +48,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   act(() => useAppStore.setState(useAppStore.getInitialState(), true))
 })
-function setup(actionable: boolean, messages: ShareMessage[]) {
+function setup(actionable: boolean, messages: ShareMessage[], target = 24) {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -57,6 +57,7 @@ function setup(actionable: boolean, messages: ShareMessage[]) {
     },
   )
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(640)
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(target)
   const showMessage = vi.fn()
   const actions = {
     shareFile: vi.fn(),
@@ -111,6 +112,35 @@ function setup(actionable: boolean, messages: ShareMessage[]) {
   )
   return showMessage
 }
+
+it.each([
+  [24, [12, 48, 597, 628]],
+  [44, [22, 597]],
+] as const)(
+  '轨道两端按实际 %ipx 点击区聚合标记，点击仍定位自己的邀请',
+  (target, expected) => {
+    const showMessage = setup(
+      true,
+      [
+        { ...base, position: 0 },
+        { ...retry, position: 4.5 },
+        { ...other, position: 56 },
+        { ...history, position: 60 },
+      ],
+      target,
+    )
+    const markers = screen.getAllByRole('button', { name: /查看分享/ })
+    expect(
+      markers.map(marker => Math.round(parseFloat(marker.style.left))),
+    ).toEqual(expected)
+    fireEvent.click(
+      markers.find(
+        marker => marker.getAttribute('aria-controls') === 'share-' + retry.id,
+      )!,
+    )
+    expect(showMessage).toHaveBeenCalledExactlyOnceWith(retry.id)
+  },
+)
 
 it.each([
   [true, [base, retry, other, history], retry],

@@ -1,0 +1,77 @@
+.source-cover {
+  display: grid;
+  place-items: center;
+  width: min(31%, 132px);
+  flex: none;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--raised);
+  color: var(--muted);
+}
+.source-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.source-cover img:not([data-loaded]) {
+  opacity: 0;
+}
+.video-caption {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.video-caption-title {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  min-height: 2lh;
+}
+.video-caption p {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.video-caption:not([data-expanded]) .video-caption-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.video-caption:not([data-expanded]) p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.video-caption:has(button) {
+  padding-right: 32px;
+}
+.video-caption button {
+  position: absolute;
+  inset: 0 -7px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--accent);
+  border-radius: 50%;
+}
+.video-caption button svg {
+  width: 18px;
+}
+.video-caption[data-expanded] button svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .source-cover img {
+    transition: opacity 180ms ease-out;
+  }
+  .video-caption button svg {
+    transition: transform 160ms ease-out;
+  }
+}

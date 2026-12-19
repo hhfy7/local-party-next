@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import type { User } from '@local-party/shared'
 import { memberPlayback } from './memberPlayback'
@@ -6,39 +6,62 @@ import { useAppStore } from '@/stores/useAppStore'
 import { NameEditor } from './NameEditor'
 
 const display = {
-  choosing: { color: 'bg-disabled', text: '正在选片' },
-  waitingForSelection: { color: 'bg-disabled', text: '等待房主选片' },
-  unmatched: { color: 'bg-disabled', text: '需要同一文件' },
-  unknown: { color: 'bg-disabled', text: '状态待确认' },
-  offline: { color: 'bg-attention', text: '连接中断' },
-  failed: { color: 'bg-attention', text: '加载异常' },
-  blocked: { color: 'bg-attention', text: '等待手动播放' },
-  unsupportedRate: { color: 'bg-attention', text: '不支持当前倍速' },
-  firstPlay: { color: 'bg-attention', text: '等待首播' },
-  loading: { color: 'bg-attention', text: '加载中' },
-  playing: { color: 'bg-ready', text: '播放中' },
-  buffering: { color: 'bg-attention', text: '缓冲等待' },
-  ended: { color: 'bg-ready', text: '已结束' },
-  selected: { color: 'bg-ready', text: '已选片' },
-  roomPaused: { color: 'bg-ready', text: '房间已暂停' },
-  paused: { color: 'bg-attention', text: '临时暂停' },
-  waitingForHost: { color: 'bg-ready', text: '等待房主' },
-  following: { color: 'bg-ready', text: '跟随房主' },
-  ready: { color: 'bg-ready', text: '可播放' },
+  joining: { tone: 'neutral', text: '正在进房' },
+  choosing: { tone: 'neutral', text: '正在选片' },
+  waitingForSelection: { tone: 'neutral', text: '等待房主选片' },
+  unmatched: { tone: 'neutral', text: '需要同一文件' },
+  unknown: { tone: 'neutral', text: '状态待确认' },
+  offline: { tone: 'attention', text: '连接中断' },
+  failed: { tone: 'attention', text: '加载异常' },
+  blocked: { tone: 'attention', text: '等待手动播放' },
+  unsupportedRate: { tone: 'attention', text: '不支持当前倍速' },
+  firstPlay: { tone: 'attention', text: '等待首播' },
+  loading: { tone: 'neutral', text: '加载中' },
+  playing: { tone: 'ready', text: '播放中' },
+  buffering: { tone: 'attention', text: '缓冲等待' },
+  ended: { tone: 'ready', text: '已结束' },
+  selected: { tone: 'ready', text: '已选片' },
+  roomPaused: { tone: 'ready', text: '房间已暂停' },
+  paused: { tone: 'attention', text: '临时暂停' },
+  waitingForHost: { tone: 'neutral', text: '等待房主' },
+  following: { tone: 'ready', text: '跟随房主' },
+  ready: { tone: 'ready', text: '可播放' },
 }
 
 interface Props {
   children: ReactNode
   onInteract: () => void
   attention: boolean
+  arrived: boolean
   user: User
   isHost: boolean
   isMe: boolean
 }
 
+function visibleMember(row: HTMLElement | null) {
+  const panel = row?.closest('.panel-users')
+  if (
+    !row ||
+    !panel ||
+    !row.offsetWidth ||
+    row.closest('[inert]') ||
+    getComputedStyle(row).visibility !== 'visible' ||
+    document.hidden ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  )
+    return false
+  const bounds = panel.getBoundingClientRect()
+  const rect = row.getBoundingClientRect()
+  return (
+    rect.bottom > Math.max(bounds.top, 0) &&
+    rect.top < Math.min(bounds.bottom, window.innerHeight)
+  )
+}
+
 export function UserItem({
   children,
   attention,
+  arrived,
   user,
   isHost,
   isMe,
@@ -46,64 +69,92 @@ export function UserItem({
 }: Props) {
   const [editing, setEditing] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
+  const row = useRef<HTMLElement>(null)
   const status = useAppStore(s => memberPlayback(user, s))
-  const { text: info, color } = display[status]
+  const { text: info, tone } = display[status]
+
+  // Trigger only at the time of arrival. A CSS entrance would replay when
+  // switching tabs, reopening the sidebar or returning from fullscreen.
+  useLayoutEffect(() => {
+    const card = row.current
+    if (!arrived || !card || !visibleMember(card)) return
+    const entrance = card.animate?.(
+      [
+        { opacity: 0.45, transform: 'translateY(6px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 250, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    )
+    return () => entrance?.cancel()
+  }, [arrived])
+
+  // The role only changes after the room broadcasts the new host.
+  const wasHost = useRef(isHost)
+  useLayoutEffect(() => {
+    const promoted = isHost && !wasHost.current
+    wasHost.current = isHost
+    if (!promoted || !visibleMember(row.current)) return
+    const badge = row.current?.querySelector('.member-host')
+    const reveal = badge?.animate?.(
+      [
+        { opacity: 0.5, transform: 'translateX(-4px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 210, easing: 'ease-out' },
+    )
+    return () => reveal?.cancel()
+  }, [isHost])
+
   return (
     <article
+      ref={row}
       data-attention={attention}
+      data-tone={tone}
+      data-me={isMe}
       tabIndex={-1}
       aria-label={user.username}
-      className="member-card flex min-w-0 flex-wrap items-center gap-x-2 rounded-xl p-2 md:shrink-0"
+      className="member-card"
       title={info}
     >
-      <span className={`member-avatar ${color}`} aria-hidden="true">
-        {user.username.slice(0, 1)}
+      <span className="member-avatar" aria-hidden="true">
+        {[...user.username][0]}
       </span>
       {isMe && editing ? (
         <NameEditor
           nickname={user.username}
           close={() => {
             setEditing(false)
-            requestAnimationFrame(() =>
-              opener.current?.focus({ preventScroll: true }),
-            )
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body)
+                opener.current?.focus({ preventScroll: true })
+            })
           }}
         />
       ) : (
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+        <div className="member-copy">
+          <div className="member-identity">
             {isMe ? (
               <button
                 type="button"
                 ref={opener}
-                aria-label="修改昵称"
+                aria-label={'修改昵称 ' + user.username}
                 title="修改昵称"
-                className="text-body hover:text-accent relative flex min-w-0 items-center gap-1.5 text-sm font-semibold after:absolute after:inset-x-0 after:-inset-y-3"
+                className="member-edit"
                 onClick={() => {
                   onInteract()
                   setEditing(true)
                 }}
               >
-                <span className="truncate">{user.username}</span>
-                <span className="text-muted shrink-0 [&>svg]:size-3.5">
-                  <ControlIcon name="pencil" />
-                </span>
+                <span>{user.username}</span>
+                <ControlIcon name="pencil" />
               </button>
             ) : (
-              <span className="text-body truncate text-sm font-semibold">
-                {user.username}
-              </span>
+              <span className="member-name">{user.username}</span>
             )}
-            {isHost && (
-              <span className="bg-attention-soft text-attention shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold">
-                房主
-              </span>
-            )}
-            {isMe && (
-              <span className="text-accent shrink-0 text-[10px]">我</span>
-            )}
+            {isHost && <span className="member-host">房主</span>}
+            {isMe && <span className="member-self">我</span>}
           </div>
-          <p className="text-muted mt-1 text-xs">{info}</p>
+          <p className="member-status">{info}</p>
         </div>
       )}
       {children}

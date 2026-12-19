@@ -24,6 +24,7 @@ export function playableCount(room: Room & Pick<AppState, 'users'>) {
 export function memberPlayback(user: User, room: Room) {
   const { media, hostId, currentUser } = room
   if (!joined(room)) return user.id === currentUser?.id ? 'offline' : 'unknown'
+  if (user.awaitingReceipt) return 'joining'
   const host = user.id === hostId
   const { source, playback } = media
   if (!source) return host ? 'choosing' : 'waitingForSelection'

@@ -191,11 +191,13 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
       .getByText(/峰值 2 人/)
       .click()
     await expect(detail).toContainText('关房操作')
+    await expect(page.getByText('← 返回列表')).toBeFocused()
     await page.screenshot({ path: test.info().outputPath('mobile.png') })
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(375)
     await page.getByText('← 返回列表').click()
+    await expect(page.getByRole('button', { name: /峰值 2 人/ })).toBeFocused()
     await expect(page.getByLabel('场次编号', { exact: true })).toHaveValue(
       sessionId,
     )

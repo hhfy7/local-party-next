@@ -1,0 +1,36 @@
+.quick-preview,
+.quick-file {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.quick-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 10px 10px;
+}
+.quick-preview .video-caption-title {
+  font-size: 14px;
+}
+.quick-preview .source-cover {
+  width: clamp(68px, 30%, 108px);
+}
+.quick-file {
+  overflow-wrap: anywhere;
+  padding: 0 12px 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quick-preview,
+  .quick-file,
+  .quick-manual {
+    transition:
+      opacity 160ms ease-out,
+      transform 200ms cubic-bezier(0.2, 0.8, 0.25, 1);
+    @starting-style {
+      opacity: 0.4;
+      transform: translateY(5px);
+    }
+  }
+}

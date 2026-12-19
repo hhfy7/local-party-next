@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import {
   test,
   expect,
@@ -116,6 +116,16 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
     await guest.injectVideoFile(file)
     const hv = host.page.locator('video'),
       gv = guest.page.locator('video')
+    const maxDrift = 0.25
+    const readFrame = (v: HTMLVideoElement) => ({
+      at: Date.now(),
+      time: v.currentTime,
+      rate: v.playbackRate,
+      readyState: v.readyState,
+      paused: v.paused,
+      seeking: v.seeking,
+      seeks: v.dataset.seeks,
+    })
     for (const rate of [1, 1.25, 1.75, 2]) {
       await hv.evaluate((v: HTMLVideoElement, rate) => {
         v.pause()
@@ -141,7 +151,7 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
           ])
           return Math.abs(a - b)
         })
-        .toBeLessThanOrEqual(0.25)
+        .toBeLessThanOrEqual(maxDrift)
       await gv.evaluate((v: HTMLVideoElement) => {
         v.dataset.seeks = '0'
         v.onseeking = () => {
@@ -152,17 +162,23 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
       for (let i = 0; i < (rate === 1.75 ? 20 : 5); i++) {
         await host.page.waitForTimeout(500)
         const [a, b] = await Promise.all([
-          hv.evaluate((v: HTMLVideoElement) => v.currentTime),
-          gv.evaluate((v: HTMLVideoElement) => v.currentTime),
+          hv.evaluate(readFrame),
+          gv.evaluate(readFrame),
         ])
-        samples.push(Math.abs(a - b))
+        samples.push({ host: a, guest: b, drift: Math.abs(a.time - b.time) })
       }
-      samples.sort((a, b) => a - b)
-      const p95 = samples[Math.ceil(samples.length * 0.95) - 1]
+      const sorted = samples.map(s => s.drift).sort((a, b) => a - b)
+      const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1]
       if (p95 === undefined) throw new Error('缺少漂移采样')
       console.log(`rate ${rate}: drift p95 ${Math.round(p95 * 1000)}ms`)
-      expect(p95).toBeLessThanOrEqual(0.25)
-      expect(Number(await gv.getAttribute('data-seeks'))).toBe(0)
+      const seeks = await gv.getAttribute('data-seeks')
+      if (p95 > maxDrift || seeks !== '0')
+        await writeFile(
+          test.info().outputPath('playback-drift.json'),
+          JSON.stringify({ rate, p95, seeks, samples }, null, 2),
+        )
+      expect(p95).toBeLessThanOrEqual(maxDrift)
+      expect(seeks).toBe('0')
       await hv.evaluate((v: HTMLVideoElement) => v.pause())
       await expect(gv).toHaveJSProperty('paused', true)
     }

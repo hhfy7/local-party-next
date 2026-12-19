@@ -361,6 +361,7 @@ export type Failure = { success: false; code: ErrorCode; error: string }
 export type Reply<T extends object = Record<never, never>> =
   ({ success: true } & T) | Failure
 export const ROOM_REQUEST_TIMEOUT = 8000
+export const INVITE_VALIDITY_MS = 3 * 60 * 1000
 export interface RoomSession {
   instanceId: string
   resumeToken: string
