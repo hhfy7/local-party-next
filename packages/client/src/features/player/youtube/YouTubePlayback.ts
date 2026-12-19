@@ -15,7 +15,9 @@ const ENDED = 0,
   PAUSED = 2,
   BUFFERING = 3
 const POLL_MS = 250
+const SEEK_THRESHOLD = 0.65
 type Sample = { state: number; time: number; rate: number; at: number }
+type BufferStart = Sample & { restoring: boolean }
 export type PlayerStatus = FollowState | 'permission'
 
 function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
@@ -27,7 +29,48 @@ function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
     previous.state === PLAYING
       ? ((bufferingSince ?? next.at) - previous.at) / 1000
       : 0
-  return Math.abs(next.time - previous.time - elapsed * previous.rate) > 0.65
+  return (
+    Math.abs(next.time - previous.time - elapsed * previous.rate) >
+    SEEK_THRESHOLD
+  )
+}
+
+function hostCommand(
+  previous: Sample | undefined,
+  current: Sample,
+  context: {
+    buffer: BufferStart | undefined
+    wasWaiting: boolean
+    restoring: boolean
+    lastSent: number
+  },
+): PlaybackCommand['kind'] | undefined {
+  const { buffer, wasWaiting, restoring, lastSent } = context
+  if (restoring || buffer?.restoring) return 'restore'
+  if (wasWaiting) {
+    // A long stall can reset the iframe clock briefly. Only a jump visible
+    // both on entry and on recovery should move a paused viewer's frame.
+    if (
+      previous &&
+      buffer &&
+      previous.state !== ENDED &&
+      current.state !== ENDED &&
+      jumped(previous, buffer) &&
+      jumped(previous, current, buffer.at) &&
+      Math.abs(current.time - buffer.time) <= SEEK_THRESHOLD
+    )
+      return 'seek'
+    return 'restore'
+  }
+  if (previous?.state !== current.state) {
+    if (current.state === PLAYING) return 'play'
+    return current.state === ENDED ? 'ended' : 'pause'
+  }
+  if (previous.rate !== current.rate) return 'rate'
+  if (jumped(previous, current, buffer?.at)) return 'seek'
+  if (current.state === PLAYING && current.at - lastSent >= HEARTBEAT_MS)
+    return 'heartbeat'
+  return undefined
 }
 
 // A session belongs to one mounted embed and one revision. The store rejects
@@ -44,7 +87,7 @@ export class YouTubePlayback {
   private readonly policy = new FollowPolicy('youtube')
   private published: PlayerStatus | undefined
   private lastSent = 0
-  private bufferingSince: number | undefined
+  private bufferStart: BufferStart | undefined
   private waiting = false
   private lastSeek = -Infinity
   private notice: 'permission' | 'unsupportedRate' | undefined
@@ -89,7 +132,7 @@ export class YouTubePlayback {
     const room = this.room()
     if (document.hidden || !room) return
     this.clock.start(room.socket)
-    this.bufferingSince = undefined
+    this.bufferStart = undefined
     if (this.host) return this.sample(true)
     this.previous = undefined
     if (this.policy.state === 'following')
@@ -157,7 +200,7 @@ export class YouTubePlayback {
       }
       if (host) {
         this.previous = undefined
-        this.bufferingSince = undefined
+        this.bufferStart = undefined
         this.waiting = false
         if (!first || snapshot.timestamp > 0 || snapshot.state === 'waiting')
           this.player.cueVideoById(this.videoId, snapshot.timestamp)
@@ -358,8 +401,8 @@ export class YouTubePlayback {
     const prev = this.previous
     const { snapshot } = room
     if (state === BUFFERING) {
-      this.bufferingSince ??= at
-      if (at - this.bufferingSince >= HEARTBEAT_MS && !this.waiting && prev) {
+      this.bufferStart ??= { ...current, restoring }
+      if (at - this.bufferStart.at >= HEARTBEAT_MS && !this.waiting && prev) {
         this.waiting = true
         if (this.host) this.send('waiting', { ...prev, at })
         if (this.policy.state === 'following') this.display('waiting')
@@ -380,8 +423,8 @@ export class YouTubePlayback {
         this.videoId
     )
       return this.error('当前播放的内容已改变，请重新载入房间影片')
-    const buffered = this.bufferingSince
-    this.bufferingSince = undefined
+    const buffered = this.bufferStart
+    this.bufferStart = undefined
     const wasWaiting = this.waiting
     this.waiting = false
     this.previous = current
@@ -399,18 +442,14 @@ export class YouTubePlayback {
       })
     }
     if (this.host) {
-      if (wasWaiting || restoring) {
-        this.display('following')
-        this.send('restore', current)
-      } else if (prev?.state !== state)
-        this.send(
-          state === PLAYING ? 'play' : state === ENDED ? 'ended' : 'pause',
-          current,
-        )
-      else if (prev.rate !== rate) this.send('rate', current)
-      else if (jumped(prev, current, buffered)) this.send('seek', current)
-      else if (state === PLAYING && at - this.lastSent >= HEARTBEAT_MS)
-        this.send('heartbeat', current)
+      const kind = hostCommand(prev, current, {
+        buffer: buffered,
+        wasWaiting,
+        restoring,
+        lastSent: this.lastSent,
+      })
+      if (wasWaiting || restoring) this.display('following')
+      if (kind) this.send(kind, current)
       return
     }
     const target = this.clock.target(
@@ -440,7 +479,7 @@ export class YouTubePlayback {
       !mismatch &&
       rate === snapshot.rate &&
       state === PLAYING &&
-      !jumped(prev, current, buffered) &&
+      !jumped(prev, current, buffered.at) &&
       Math.abs(time - target) > 1.5
     ) {
       this.apply(snapshot, room.received)
@@ -473,7 +512,7 @@ export class YouTubePlayback {
       mismatch ||
       rate !== snapshot.rate ||
       (prev &&
-        jumped(prev, current, buffered) &&
+        jumped(prev, current, buffered?.at) &&
         Math.abs(time - target) > (state === PAUSED ? 0.15 : 0.65))
     )
       this.apply(snapshot, room.received)

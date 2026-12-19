@@ -16,7 +16,8 @@
 - [在线会话标识](../../packages/shared/src/types.ts) 由房间内的 revision、平台 ID、视频 ID 和分集 ID 共同确定。字幕、同步控制器、资源清理和异步换址使用同一标识。连播时视频元素和网页全屏容器按首集版本保持挂载，其他在线选片按会话标识挂载。相同会话收到新的快照对象时，更新标题和字幕，保留本机可用地址。即使重放相同分集，新 revision 也会让上一次播放的事件和换址结果失效。
 - [YouTubePlayer](../../packages/client/src/features/player/youtube/YouTubePlayer.tsx) 只在确认 YouTube 影片后挂载。加载官方脚本前清除地址栏的邀请令牌。组件按会话标识和本机重试次数重建，切换时释放计时器、订阅和 iframe。房主用平台控件操作，成员在本次进房首次跟随时主动开启。创建官方播放器后等待就绪，20 秒时显示重试和单独观看，60 秒仍未就绪则报告超时并保留原 iframe。迟到的就绪事件仍可启动控制器，实际播放后才能恢复可播放状态。收到就绪或平台错误、手动重试与换片时取消等待计时。脚本启动播放前检查页面可见且播放器露出超过一半。错误只影响当前设备，房主播放中失败会冻结房间进度。
 
-- [YouTubePlayback](../../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。成员通过共用的 [targetTime](../../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员临时暂停时保留暂停画面，点击播放恢复跟随。成员通过官方控件跳转或调速时按跟随状态纠正。设备不支持房主倍速时暂停并提示。
+- [YouTubePlayback](../../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。缓冲满两秒后只发一次 `waiting`。若进入缓冲时已观察到超出正常进度的跳变，且恢复时仍在该目标附近，房主发 `seek`，更新成员的临时暂停画面。普通长缓冲和返回前台时的进度差按 `restore` 处理。重连时丢弃旧样本，按房间冻结位置预载。[控制器回归](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)使用模拟时钟，真实平台能否在缓冲开始时读到目标仍需[双端验证](../testing/online.md#youtube-点播)。
+- 成员通过共用的 [targetTime](../../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员临时暂停时保留暂停画面，点击播放恢复跟随。成员通过官方控件跳转或调速时按跟随状态纠正。设备不支持房主倍速时暂停并提示。
 
 ## 画面方向和全屏
 

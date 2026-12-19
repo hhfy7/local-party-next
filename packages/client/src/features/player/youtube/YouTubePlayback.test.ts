@@ -452,17 +452,56 @@ describe('P1-09 缓冲与主动操作', () => {
     expect(status).toHaveBeenLastCalledWith('following')
     expect(player.time).toBe(22)
   })
-  it('房主恢复解码不会把缓冲误判为 seek', () => {
-    const { player, sync, commands } = setup(true)
-    player.state = 1
-    sync.sample()
-    player.state = 3
-    sync.sample()
-    vi.advanceTimersByTime(1000)
-    player.state = 1
-    sync.sample()
-    expect(commands().map(command => command.kind)).toEqual(['play'])
-  })
+  it.each([1750, 2000, 3000])(
+    '房主跳到 70 秒并缓冲 %d ms，恢复时仍发布跳转以更新成员暂停画面',
+    ms => {
+      const { player, sync, commands, status } = setup(true)
+      player.state = 1
+      player.time = 3
+      sync.sample()
+      player.state = 3
+      player.time = 70
+      sync.sample()
+      // The clock can be unavailable while the iframe fetches the new segment.
+      player.time = 0
+      vi.advanceTimersByTime(ms)
+      player.time = 70
+      player.state = 1
+      sync.sample()
+      expect(commands().map(command => command.kind)).toEqual(
+        ms < 2000 ? ['play', 'seek'] : ['play', 'waiting', 'seek'],
+      )
+      expect(commands().pop()).toMatchObject({
+        timestamp: 70,
+        state: 'playing',
+      })
+      expect(status).toHaveBeenLastCalledWith('following')
+    },
+  )
+  it.each([
+    { ms: 1000, entry: 3, resume: 3 },
+    { ms: 3000, entry: 3, resume: 3 },
+    { ms: 3000, entry: 0, resume: 3 },
+    { ms: 3000, entry: 0, resume: 4 },
+  ])(
+    '房主缓冲 $ms ms 时读到 $entry 秒，在 $resume 秒恢复不发布跳转',
+    ({ ms, entry, resume }) => {
+      const { player, sync, commands } = setup(true)
+      player.state = 1
+      player.time = 3
+      sync.sample()
+      player.state = 3
+      player.time = entry
+      sync.sample()
+      vi.advanceTimersByTime(ms)
+      player.time = resume
+      player.state = 1
+      sync.sample()
+      expect(commands().map(command => command.kind)).toEqual(
+        ms < 2000 ? ['play'] : ['play', 'waiting', 'restore'],
+      )
+    },
+  )
 })
 
 it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、临时暂停和恢复', () => {
@@ -510,13 +549,21 @@ it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、临�
   expect(player.state).toBe(2)
 })
 
-it('P1-09 房主恢复前台重报进度，不将中断采样误记作主动播放或跳转', () => {
-  const { player, sync, commands } = setup(true)
-  player.state = 1
-  sync.sample()
-  player.time = 12
-  document.dispatchEvent(new Event('visibilitychange'))
-  sync.sample()
-  expect(commands().map(command => command.kind)).toEqual(['play', 'restore'])
-  expect(commands()[1].timestamp).toBe(12)
-})
+it.each([0, 3000])(
+  'P1-09 房主恢复前台后缓冲 %d ms，不将中断采样误记作跳转',
+  ms => {
+    const { player, sync, commands } = setup(true)
+    player.state = 1
+    sync.sample()
+    player.time = 12
+    if (ms) player.state = 3
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.advanceTimersByTime(ms)
+    player.state = 1
+    sync.sample()
+    expect(commands().map(command => command.kind)).toEqual(
+      ms ? ['play', 'waiting', 'restore'] : ['play', 'restore'],
+    )
+    expect(commands().pop().timestamp).toBe(12)
+  },
+)
