@@ -1,0 +1,998 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>从开播到回房 · Local Party 交互原型</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --fg: light-dark(#20291f, #f4f4e9);
+        --dim: light-dark(#525f54, #b2c3b8);
+        --line: light-dark(#d6dcd2, #414b43);
+        --paper: light-dark(#fcfbf8, #101412);
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--fg);
+        font:
+          15px/1.6 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1080px;
+        margin: auto;
+        padding: 24px clamp(12px, 4vw, 44px);
+      }
+      header,
+      footer,
+      nav {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+      }
+      h1 {
+        font:
+          700 clamp(24px, 4vw, 36px) 'Songti SC',
+          serif;
+        margin: 0;
+      }
+      p {
+        color: var(--dim);
+        margin: 6px 0 12px;
+      }
+      nav {
+        gap: 5px;
+        padding: 12px 0;
+        border-block: 1px solid var(--line);
+      }
+      nav a,
+      header button,
+      footer a {
+        border-radius: 10px;
+        padding: 9px 11px;
+        color: var(--fg);
+        text-decoration: none;
+        font-size: 14px;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        box-sizing: border-box;
+      }
+      nav a:hover,
+      nav a[aria-current] {
+        background: light-dark(#dfebe2, #254335);
+      }
+      nav a[aria-current] {
+        font-weight: 700;
+      }
+      header button,
+      footer a {
+        background: transparent;
+        border: 1px solid var(--line);
+      }
+      button {
+        cursor: pointer;
+      }
+      small {
+        letter-spacing: 0.09em;
+        color: var(--dim);
+      }
+      #note {
+        text-align: center;
+        max-width: 700px;
+        margin: 0 auto 18px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+        color: var(--dim);
+        font-size: 13px;
+      }
+
+      .lp-pane {
+        --paper: light-dark(#f8f7f2, #141613);
+        --ink: light-dark(#21251f, #f5f2e8);
+        --shade: light-dark(#5c6259, #c8cbc1);
+        --line: light-dark(#d9dad1, #40443b);
+        --action: light-dark(#24493d, #e6e7d6);
+        --reverse: light-dark(#fff, #1f372f);
+        --tint: light-dark(#deeadf, #30473c);
+        --panel: light-dark(#fff, #232820);
+        --corner: 14px;
+        --still: url('../../packages/client/src/assets/stills/first-light.webp');
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          14px/1.55 system-ui,
+          sans-serif;
+        border-radius: 18px;
+        border: 1px solid var(--line);
+        width: min(100%, 404px);
+        overflow: hidden;
+        box-shadow: 0 6px 18px #152b2410;
+      }
+      .lp-stage {
+        display: grid;
+        place-items: center;
+        min-height: 450px;
+        padding: 12px 6px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .lp-pane * {
+        box-sizing: border-box;
+      }
+      .lp-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .lp-pad {
+        padding: 17px 19px;
+        display: grid;
+        gap: 13px;
+        min-width: 0;
+      }
+      .lp-brand {
+        font:
+          700 17px Georgia,
+          serif;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .lp-brand:before {
+        content: '';
+        display: block;
+        background: linear-gradient(
+          90deg,
+          #d67b50 33%,
+          #e7c077 33% 66%,
+          #73ac99 66%
+        );
+        width: 18px;
+        height: 13px;
+        border-radius: 3px;
+      }
+      .lp-photo {
+        background:
+          linear-gradient(0deg, #061711ec, transparent 110%),
+          var(--still) center 57% / cover;
+        color: #fffdf6;
+        padding: 22px 19px;
+        min-height: 137px;
+        display: grid;
+        align-content: end;
+        gap: 4px;
+      }
+      .lp-title {
+        font:
+          700 24px/1.38 'Songti SC',
+          serif;
+        letter-spacing: 0.02em;
+      }
+      .lp-sub {
+        font-size: 13px;
+        color: var(--shade);
+        font-variant-numeric: tabular-nums;
+      }
+      .lp-pane button {
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        min-height: 44px;
+        border-radius: var(--corner);
+        background: var(--action);
+        color: var(--reverse);
+        padding: 8px 16px;
+        border: none;
+      }
+      .lp-pane button:hover {
+        opacity: 0.86;
+      }
+      .lp-pane button.lp-quiet {
+        background: transparent;
+        color: var(--action);
+        padding: 7px 4px;
+      }
+      .lp-pane button.lp-soft {
+        background: var(--tint);
+        color: var(--ink);
+      }
+      .lp-box {
+        display: grid;
+        gap: 10px;
+        padding: 13px 14px;
+        background: var(--panel);
+        border-radius: var(--corner);
+        border: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      .lp-strip {
+        display: flex;
+        gap: 18px;
+        border-bottom: 1px solid var(--line);
+        font-size: 15px;
+        color: var(--shade);
+      }
+      .lp-strip b {
+        color: var(--action);
+        border-bottom: 2px solid;
+        padding-bottom: 7px;
+      }
+      .lp-dot {
+        display: inline-block;
+        height: 7px;
+        width: 7px;
+        border-radius: 50%;
+        background: #54a688;
+        margin-right: 5px;
+      }
+      .lp-mark {
+        border-radius: 5px;
+        background: var(--tint);
+        font-size: 12px;
+        padding: 3px 6px;
+      }
+      .lp-track {
+        height: 6px;
+        background: var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .lp-track div {
+        height: 100%;
+        background: var(--action);
+        border-radius: 4px;
+      }
+      .lp-pane [data-step] {
+        display: grid;
+        gap: 12px;
+      }
+      .lp-face {
+        display: grid;
+        place-items: center;
+        background: var(--tint);
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        font-weight: 600;
+      }
+      .lp-compact {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 390px) {
+        .lp-pad {
+          padding: 14px;
+        }
+      }
+      .lp-home {
+        width: 100%;
+        max-width: 880px;
+      }
+      .lp-split {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        min-height: 330px;
+      }
+      .lp-split .lp-photo {
+        border-radius: 14px;
+        margin: 0 0 14px 14px;
+        min-width: 0;
+      }
+      .lp-split .lp-pad {
+        align-content: center;
+      }
+      .lp-pane label {
+        display: flex;
+        min-height: 44px;
+        gap: 9px;
+        align-items: center;
+      }
+      .lp-pane input {
+        accent-color: var(--action);
+        width: 19px;
+        height: 19px;
+      }
+      .lp-stage {
+        min-height: 450px;
+      }
+      @media (max-width: 610px) {
+        .lp-split {
+          grid-template-columns: 100%;
+        }
+        .lp-split .lp-photo {
+          margin: 0 12px;
+          min-height: 112px;
+        }
+        .lp-stage {
+          min-height: 410px;
+        }
+      }
+
+      .lp-pane button.paste {
+        justify-self: start;
+        padding: 6px 0;
+        background: transparent;
+        color: #fffdf6;
+        text-decoration: underline;
+        text-underline-offset: 5px;
+      }
+      kbd {
+        font: 12px system-ui;
+      }
+      .lp-pane #draft {
+        box-sizing: border-box;
+        width: 100%;
+        height: 46px;
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 16px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+      }
+      .lp-pad,
+      .lp-split > * {
+        min-width: 0;
+      }
+      .lp-pane {
+        overflow-wrap: anywhere;
+      }
+      .lp-pane button {
+        white-space: normal;
+      }
+      #drop.is-over {
+        outline: 3px dashed #73ac99;
+        outline-offset: -8px;
+      }
+      #warning {
+        color: light-dark(#953e16, #fbbf90);
+        text-align: center;
+      }
+      @media (max-width: 560px) {
+        nav {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+        }
+        nav a {
+          font-size: 12px;
+          padding: 6px;
+          justify-content: center;
+        }
+        main {
+          padding: 14px 10px;
+        }
+        .lp-stage {
+          padding-inline: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <small>LOCAL PARTY NEXT　 /　设计评审</small>
+          <h1>从开播到回房</h1>
+        </div>
+        <button id="reset">重看本场景</button>
+      </header>
+      <p>
+        交互草图 ·
+        仅使用示例数据，不建房、不主动读取剪贴板或文件内容，不实际传输。
+      </p>
+      <nav aria-label="版本和场景">
+        <a href="#return">V1 继续看</a><a href="#wait">V1 等待房主</a
+        ><a href="#handover">V1 手动移交</a><a href="#home">V2 电脑首页</a
+        ><a href="#phone">V2 手机首页</a><a href="#share">V2 双人分享</a
+        ><a href="#live">V3 传输常亮</a><a href="#reuse">V4.1 完整影片复用</a
+        ><a href="#resume">V4.2 中断续传</a>
+      </nav>
+      <div id="warning" role="alert"></div>
+      <section id="return" aria-label="继续看" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="本地影片恢复">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <span class="lp-brand">Local Party</span
+                ><span class="lp-sub"
+                  ><i class="lp-dot"></i>2 人在线 · 你是房主</span
+                >
+              </div>
+            </div>
+            <div class="lp-photo">
+              <div class="lp-title">继续看《山间来信》</div>
+              <span>已保留进度　48:32 / 1:46:10</span>
+            </div>
+            <div class="lp-pad" aria-live="polite">
+              <div data-step="0">
+                <div>
+                  <b>山间来信.mp4</b>
+                  <div class="lp-sub">重新打开原文件，就能和小林接着看。</div>
+                </div>
+                <button data-to="1">重新打开原文件</button
+                ><button class="lp-quiet" data-to="2">更换影片</button>
+              </div>
+              <div hidden data-step="1">
+                <b>已匹配原片 · 2/2 可播放</b>
+                <div class="lp-sub">字幕和倍速已恢复</div>
+                <button data-to="3">从 48:32 一起播放</button>
+              </div>
+              <div hidden data-step="2">
+                <b>更换影片？</b>
+                <div class="lp-sub">换片将重置房间进度和字幕。</div>
+                <button data-to="0" class="lp-soft">返回原片</button>
+              </div>
+              <div hidden data-step="3">
+                <b>两人正在同步观看</b>
+                <div class="lp-track"><div style="width: 46%"></div></div>
+                <button data-to="1">暂停</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="wait" aria-label="等待房主" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="房主短断">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <span class="lp-brand">Local Party</span
+                ><span class="lp-sub">成员视角</span>
+              </div>
+            </div>
+            <div class="lp-photo" style="min-height: 200px">
+              <div class="lp-track"><div style="width: 46%"></div></div>
+              <div class="lp-row">
+                <span>Ⅱ　48:32</span><span>1:46:10</span>
+              </div>
+            </div>
+            <div class="lp-pad">
+              <b>山间来信.mp4</b>
+              <div class="lp-box">
+                房主暂时离线，正在等待重新连接。
+                <div class="lp-sub">
+                  已暂停在 48:32，一分钟内为房主保留位置。
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="handover" aria-label="手动移交" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="房主移交">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <span class="lp-brand">Local Party</span
+                ><span class="lp-sub">2/2 可播放</span>
+              </div>
+              <div class="lp-strip"><span>聊天</span><b>成员</b></div>
+              <div aria-live="polite">
+                <div data-step="0">
+                  <div class="lp-compact">
+                    <span class="lp-face">林</span><b>小林 · 我</b
+                    ><span class="lp-mark">房主</span>
+                  </div>
+                  <div class="lp-box">
+                    <div class="lp-row">
+                      <div class="lp-compact">
+                        <span class="lp-face">安</span><b>小安</b>
+                      </div>
+                      <button
+                        aria-label="小安的成员操作"
+                        class="lp-quiet"
+                        data-to="1"
+                      >
+                        •••
+                      </button>
+                    </div>
+                    <span class="lp-sub">已匹配原片 · 跟随房主</span>
+                  </div>
+                </div>
+                <div hidden data-step="1">
+                  <b>小安 · 成员操作</b
+                  ><button data-to="2" class="lp-soft">移交房主</button
+                  ><button data-to="0" class="lp-quiet">取消</button>
+                </div>
+                <div hidden data-step="2">
+                  <b>将房主移交给小安？</b>
+                  <div class="lp-sub">
+                    影片会暂停在 48:32，保留字幕和倍速。你将成为成员。
+                  </div>
+                  <div class="lp-row">
+                    <button class="lp-quiet" data-to="0">取消</button
+                    ><button data-to="3">确认移交</button>
+                  </div>
+                </div>
+                <div hidden data-step="3">
+                  <div class="lp-compact">
+                    <span class="lp-face">安</span><b>小安</b
+                    ><span class="lp-mark">房主</span>
+                  </div>
+                  <div class="lp-compact">
+                    <span class="lp-face">林</span><b>小林 · 我</b>
+                  </div>
+                  <div class="lp-sub">房主已移交给小安 · 房间已暂停</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="home" aria-label="电脑首页" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane lp-home" aria-label="大图选片">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <span class="lp-brand">Local Party</span
+                ><span class="lp-sub">房间管理　　 外观</span>
+              </div>
+            </div>
+            <div class="lp-split">
+              <div class="lp-photo" id="drop">
+                <div class="lp-title">
+                  和朋友一起看<span style="color: #f4bf85">。</span>
+                </div>
+                <div>拖入本地影片，或粘贴视频链接</div>
+                <button class="paste" data-to="6">
+                  粘贴链接　<kbd>⌘ / Ctrl + V</kbd>
+                </button>
+              </div>
+              <div class="lp-pad">
+                <div class="lp-strip"><b>创建房间</b><span>加入房间</span></div>
+                <div class="lp-box">
+                  <span class="lp-sub">你的昵称</span>小安
+                </div>
+                <div aria-live="polite">
+                  <div hidden data-step="6">
+                    <label for="draft">粘贴视频链接</label
+                    ><input
+                      type="text"
+                      id="draft"
+                      placeholder="哔哩哔哩或 YouTube"
+                      autocomplete="off"
+                    /><button class="lp-quiet" data-to="0">取消</button>
+                  </div>
+                  <div data-step="0">
+                    <div class="lp-sub">＋　房间名和密码</div>
+                    <button data-to="3">创建并进入 →</button>
+                  </div>
+                  <div data-step="1" hidden>
+                    <div class="lp-box">
+                      <div class="lp-row">
+                        <b>哔哩哔哩</b
+                        ><button class="lp-quiet" data-to="0">移除</button>
+                      </div>
+                      <span class="lp-sub">b23.tv/…　入房后加载</span>
+                    </div>
+                    <button data-to="4">创建并放入影片 →</button>
+                  </div>
+                  <div data-step="2" hidden>
+                    <div class="lp-box">
+                      <div class="lp-row">
+                        <b>YouTube</b
+                        ><button class="lp-quiet" data-to="0">移除</button>
+                      </div>
+                      <span class="lp-sub">youtu.be/…　入房后加载</span>
+                    </div>
+                    <button data-to="4">创建并放入影片 →</button>
+                  </div>
+                  <div data-step="3" hidden>
+                    <b>今晚看什么？</b
+                    ><button class="lp-soft" data-to="0">返回示例首页</button>
+                  </div>
+                  <div data-step="4" hidden>
+                    <b>影片已就绪 · 00:00</b
+                    ><span class="lp-sub">等待房主播放</span
+                    ><button class="lp-soft" data-to="0">返回示例首页</button>
+                  </div>
+                  <div data-step="5" hidden>
+                    <div class="lp-box">
+                      <div class="lp-row">
+                        <b>山间来信.mp4</b
+                        ><button class="lp-quiet" data-to="0">移除</button>
+                      </div>
+                      <span class="lp-sub">4 GB · 验证后成员可见文件信息</span>
+                    </div>
+                    <button data-to="4">创建并打开影片 →</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="lp-pad">
+              <div class="lp-compact">
+                <span class="lp-sub">示例</span
+                ><button data-to="1" class="lp-soft">粘贴 B 站</button
+                ><button data-to="2" class="lp-soft">粘贴 YouTube</button
+                ><button data-to="5" class="lp-soft">拖入文件</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="phone" aria-label="手机首页" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="粘贴链接建房">
+            <div class="lp-photo" style="min-height: 104px">
+              <div class="lp-title">
+                和朋友一起看<span style="color: #f4bf85">。</span>
+              </div>
+            </div>
+            <div class="lp-pad">
+              <div class="lp-strip"><b>创建房间</b><span>加入房间</span></div>
+              <div aria-live="polite">
+                <div data-step="0">
+                  <div class="lp-box lp-row">
+                    <span class="lp-sub">你的昵称</span><b>小安</b>
+                  </div>
+                  <button class="lp-soft" data-to="1">粘贴链接</button
+                  ><button data-to="3">创建并进入　→</button>
+                </div>
+                <div data-step="1" hidden>
+                  <div class="lp-row">
+                    <span class="lp-sub">你的昵称</span><b>小安</b>
+                  </div>
+                  <div class="lp-box">
+                    <div class="lp-row">
+                      <b>哔哩哔哩 · 链接已填入</b
+                      ><button data-to="0" class="lp-quiet">移除</button>
+                    </div>
+                    <span class="lp-sub">b23.tv/…　入房后加载，停在开头</span>
+                  </div>
+                  <button data-to="4">创建并放入影片　→</button>
+                </div>
+                <div data-step="2" hidden>
+                  <div class="lp-row">
+                    <b>山间来信 · 第 3 集</b
+                    ><span class="lp-mark">仅房主可见</span>
+                  </div>
+                  <div class="lp-sub">哔哩哔哩 · 24 分钟</div>
+                  <button data-to="4">放入房间</button
+                  ><button class="lp-quiet" data-to="3">取消选片</button>
+                </div>
+                <div data-step="3" hidden>
+                  <b>今晚看什么？</b
+                  ><button class="lp-soft" data-to="2">粘贴选片</button>
+                </div>
+                <div data-step="4" hidden>
+                  <b>第 3 集 · 已放入房间</b
+                  ><span class="lp-sub">00:00　等待房主播放</span
+                  ><button data-to="5">播放</button>
+                </div>
+                <div data-step="5" hidden>
+                  <b>第 3 集 · 正在播放</b><button data-to="4">暂停</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="share" aria-label="双人分享" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="分享本地影片">
+            <div class="lp-photo" style="min-height: 175px">
+              <div class="lp-row">
+                <span>▶　00:00</span><span>1:46:10</span>
+              </div>
+            </div>
+            <div class="lp-pad" aria-live="polite">
+              <div>
+                <b>山间来信.mp4</b>
+                <div class="lp-sub">本地视频 · 4 GB</div>
+              </div>
+              <div data-step="0">
+                <button data-to="1">分享给小林 · 4 GB</button>
+              </div>
+              <div hidden data-step="1">
+                <div class="lp-box">
+                  <b>已邀请小林接收影片</b>
+                  <div class="lp-sub">等待对方接受</div>
+                  <button data-to="0" class="lp-quiet">取消邀请</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="live" aria-label="传输常亮" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <span class="lp-brand">Local Party</span
+                ><span class="lp-sub">接收方视角</span>
+              </div>
+            </div>
+            <div class="lp-pad">
+              <div class="lp-strip"><b>聊天</b><span>成员</span></div>
+              <div class="lp-box" aria-live="polite">
+                <b>山间来信.mp4</b>
+                <div data-step="0">
+                  <div class="lp-row">
+                    <span>正在接收 · 60%</span><span>2.4 GB / 4 GB</span>
+                  </div>
+                  <div class="lp-track"><div style="width: 60%"></div></div>
+                  <span class="lp-sub">1.1 MB/s · 剩余约 25 分钟</span
+                  ><button class="lp-quiet" data-to="2">取消传输</button>
+                </div>
+                <div data-step="1" hidden>
+                  <b>网络暂时中断，正在恢复</b>
+                  <div class="lp-track"><div style="width: 60%"></div></div>
+                  已确认 2.4 GB / 4 GB<button class="lp-quiet" data-to="2">
+                    取消传输
+                  </button>
+                </div>
+                <div data-step="2" hidden>已取消传输</div>
+                <div data-step="3" hidden>
+                  <div>正在接收 · 61%</div>
+                  <div class="lp-track"><div style="width: 61%"></div></div>
+                  已确认 2.44 GB / 4 GB<button class="lp-quiet" data-to="2">
+                    取消传输
+                  </button>
+                </div>
+              </div>
+              <div class="lp-row">
+                <button class="lp-soft" data-to="1">模拟短断</button
+                ><button class="lp-soft" data-to="3">模拟恢复</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="reuse" aria-label="完整影片复用" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <span class="lp-brand">Local Party</span
+                ><span class="lp-sub">接收方视角</span>
+              </div>
+            </div>
+            <div class="lp-photo" style="min-height: 210px">
+              <div class="lp-track"><div style="width: 46%"></div></div>
+              <div class="lp-row">
+                <span>Ⅱ　48:32</span><span>1:46:10</span>
+              </div>
+            </div>
+            <div class="lp-pad">
+              <div class="lp-row">
+                <b>山间来信.mp4</b><span class="lp-mark">2/2 可播放</span>
+              </div>
+              <div class="lp-sub">房主已暂停 · 48:32</div>
+              <div data-step="0">
+                <button data-to="1" class="lp-quiet">保存视频</button>
+              </div>
+              <div hidden data-step="1">
+                模拟另存到设备<button data-to="0" class="lp-soft">返回</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="resume" aria-label="中断续传" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="重新收到邀请后的接收卡">
+            <div class="lp-pad">
+              <div class="lp-row">
+                <div class="lp-brand">Local Party</div>
+                <span class="lp-sub">接收方视角</span>
+              </div>
+              <div class="lp-strip"><b>聊天</b><span>成员</span></div>
+              <div class="lp-box" aria-live="polite">
+                <div class="lp-row">
+                  <b>小安再次分享给你</b><span class="lp-sub">20:42</span>
+                </div>
+                <span class="lp-sub">山间来信.mp4　·　4 GB</span>
+                <div data-step="0">
+                  <div class="lp-track"><div style="width: 75%"></div></div>
+                  <b>已保留 3 GB · 还需接收 1 GB</b
+                  ><span class="lp-sub">未完成部分保留至 21:12</span
+                  ><button data-to="1">继续接收</button
+                  ><button data-to="2" class="lp-quiet">放弃接收</button>
+                </div>
+                <div data-step="1" hidden>
+                  <div class="lp-track"><div style="width: 81%"></div></div>
+                  <b>正在接收 · 81%</b>
+                  <div class="lp-sub">已复用 3 GB，本次接收 0.24 GB</div>
+                  <button data-to="0" class="lp-quiet">返回邀请预览</button>
+                </div>
+                <div data-step="2" hidden>
+                  <b>放弃接收并清除已收的 3 GB？</b>
+                  <div class="lp-sub">再次接收时需要从头开始。</div>
+                  <div class="lp-row">
+                    <button class="lp-soft" data-to="0">保留</button
+                    ><button data-to="3" class="lp-quiet">确认放弃</button>
+                  </div>
+                </div>
+                <div data-step="3" hidden>
+                  <b>已放弃接收</b
+                  ><button data-to="4">模拟再次受邀并从头接收</button>
+                </div>
+                <div data-step="4" hidden>
+                  <b>正在接收 · 0%</b>
+                  <div class="lp-track"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p id="note" aria-live="polite"></p>
+      <footer>
+        仅供评审，实际功能以需求看板为准。<a href="#original">早期首页局部稿</a>
+      </footer>
+      <section id="original" aria-label="手机首页" hidden>
+        <div class="lp-stage">
+          <div class="lp-pane" aria-label="粘贴链接建房">
+            <div class="lp-photo" style="min-height: 104px">
+              <div class="lp-title">
+                和朋友一起看<span style="color: #f4bf85">。</span>
+              </div>
+            </div>
+            <div class="lp-pad">
+              <div class="lp-strip"><b>创建房间</b><span>加入房间</span></div>
+              <div aria-live="polite">
+                <div data-step="0">
+                  <div class="lp-box lp-row">
+                    <span class="lp-sub">你的昵称</span><b>小安</b>
+                  </div>
+                  <button class="lp-soft" data-to="1">＋　粘贴视频链接</button
+                  ><button data-to="3">创建并进入　→</button>
+                </div>
+                <div data-step="1" hidden>
+                  <div class="lp-row">
+                    <span class="lp-sub">你的昵称</span><b>小安</b>
+                  </div>
+                  <div class="lp-box">
+                    <div class="lp-row">
+                      <b>哔哩哔哩 · 链接已填入</b
+                      ><button data-to="0" class="lp-quiet">移除</button>
+                    </div>
+                    <span class="lp-sub">b23.tv/…　入房后加载，停在开头</span>
+                  </div>
+                  <button data-to="4">创建并放入影片　→</button>
+                </div>
+                <div data-step="2" hidden>
+                  <div class="lp-row">
+                    <b>山间来信 · 第 3 集</b
+                    ><span class="lp-mark">仅房主可见</span>
+                  </div>
+                  <div class="lp-sub">哔哩哔哩 · 24 分钟</div>
+                  <button data-to="4">放入房间</button
+                  ><button class="lp-quiet" data-to="3">取消选片</button>
+                </div>
+                <div data-step="3" hidden>
+                  <b>今晚看什么？</b
+                  ><button class="lp-soft" data-to="2">粘贴选片</button>
+                </div>
+                <div data-step="4" hidden>
+                  <b>第 3 集 · 已放入房间</b
+                  ><span class="lp-sub">00:00　等待房主播放</span
+                  ><button data-to="5">播放</button>
+                </div>
+                <div data-step="5" hidden>
+                  <b>第 3 集 · 正在播放</b><button data-to="4">暂停</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+      const notes = {
+        return: '房主刷新后重新打开原文件。房间保留进度，选错文件可以返回。',
+        wait: '成员视角。服务端确认房主掉线后保留 60 秒，保护期内不能接任。',
+        handover: '点成员旁的「•••」移交。归还房主也走同一入口。',
+        home: '在大图上点「粘贴链接」后手动粘贴，或在非输入区域粘贴单条标准链接。下方示例可模拟不同片源和拖入文件。',
+        phone:
+          '点击粘贴，查看有效链接如何改变建房按钮。这里用示例代替读取剪贴板。',
+        share: '双人房只显示唯一接收者，成员仍需同意接收。',
+        live: '传输中自动申请常亮，结束自动释放。系统拒绝也不阻碍传输。这里模拟原通道短断后恢复。',
+        reuse:
+          '已收完且仍有同场同片的完整副本。刷新后自动恢复播放器，临时文件由应用清理。',
+        resume:
+          '上次只收完 3 GB。房主重新邀请后，接收方可以继续或放弃。未完成数据从中断起保留 30 分钟。',
+      }
+      notes.original =
+        '最初评审的首页局部稿。电脑以大图布局为准，粘贴入口和建房操作已更新。'
+      const links = document.querySelectorAll('nav a,footer a')
+      const scenes = document.querySelectorAll('main>section')
+      const warning = document.querySelector('#warning')
+      const field = document.querySelector('#draft')
+      const home = document.querySelector('#home')
+      function show(scene, n) {
+        warning.textContent = ''
+        for (const part of scene.querySelectorAll('[data-step]'))
+          part.hidden = part.dataset.step !== n
+        if (scene === home) {
+          if (n === '6') field.focus()
+          else field.value = ''
+        }
+      }
+      function select() {
+        const current =
+          Array.from(scenes).find(el => '#' + el.id === location.hash) || home
+        scenes.forEach(el => (el.hidden = el !== current))
+        links.forEach(link => {
+          if (link.hash === '#' + current.id)
+            link.setAttribute('aria-current', 'page')
+          else link.removeAttribute('aria-current')
+        })
+        document.querySelector('#note').textContent = notes[current.id]
+        show(current, '0')
+      }
+      window.addEventListener('hashchange', select)
+      document.querySelector('#reset').onclick = select
+      document
+        .querySelectorAll('[data-to]')
+        .forEach(
+          button =>
+            (button.onclick = () =>
+              show(button.closest('section'), button.dataset.to)),
+        )
+      select()
+      // 仅模拟几个常见链接。上线时复用共享 pickerLink，不在原型发出平台请求。
+      function preview(value) {
+        const input = value.trim()
+        if (!input) return
+        let step
+        if (
+          /^https?:\/\/(?:(?:www\.|m\.)?bilibili\.com\/video\/BV[0-9a-z]{10}|(?:b23\.tv|bili2233\.cn)\/[a-z0-9]{1,32})\/?(?:[?#]\S*)?$/i.test(
+            input,
+          )
+        )
+          step = '1'
+        if (
+          /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)[a-z0-9_-]{11}\/?(?:[?&#]\S*)?$/i.test(
+            input,
+          )
+        )
+          step = '2'
+        if (!step || input.split('://').length !== 2) {
+          warning.textContent = '草图仅演示单条标准视频链接，也可用下方示例。'
+          return
+        }
+        show(home, step)
+      }
+      field.oninput = () => preview(field.value)
+      document.addEventListener('paste', event => {
+        if (
+          home.hidden ||
+          event.target.closest('input,textarea,[contenteditable]')
+        )
+          return
+        preview(event.clipboardData.getData('text/plain'))
+      })
+      const drop = document.querySelector('#drop')
+      drop.ondragover = event => {
+        event.preventDefault()
+        drop.classList.add('is-over')
+      }
+      drop.ondragleave = () => drop.classList.remove('is-over')
+      drop.ondrop = event => {
+        event.preventDefault()
+        drop.classList.remove('is-over')
+        const files = event.dataTransfer.files
+        if (files.length === 1 && files[0].type.startsWith('video/'))
+          show(home, '5')
+        else warning.textContent = '请拖入一份视频文件。'
+      }
+    </script>
+  </body>
+</html>
