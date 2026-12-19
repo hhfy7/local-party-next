@@ -11,6 +11,7 @@ import { pickerLink, videoSiteNames } from '@local-party/shared/videoLinks'
 import { fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
+import { VideoCover } from './VideoCover'
 import { EpisodePicker } from './EpisodePicker'
 import { SourceChoices } from './SourceChoices'
 import { useVideoPaste } from './useSourcePicker'
@@ -45,24 +46,6 @@ type Props = {
 
 function compactParts(video: VideoPreview) {
   return video.parts.length <= 3 && video.parts.every(p => p.label.length <= 14)
-}
-
-function Cover({ src }: { src: string | undefined }) {
-  const [failed, setFailed] = useState(false)
-  return (
-    <div className="source-cover">
-      {src && !failed ? (
-        <img
-          alt=""
-          src={src}
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <ControlIcon name="film" />
-      )}
-    </div>
-  )
 }
 
 export function SourcePicker({
@@ -405,7 +388,7 @@ export function SourcePicker({
             chatSummary(movie)
           ) : (
             <div className="source-summary">
-              <Cover key={cover} src={cover} />
+              <VideoCover key={cover} src={cover} />
               <div className="min-w-0">
                 <h3 title={title}>{title}</h3>
                 <p className="text-muted mt-1 text-xs">

@@ -3,13 +3,21 @@ import { useCallback, useRef, useState, useMemo, memo } from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
+import { ClientUpdateNotice } from '@/components/ui/ClientUpdateNotice'
 import { Dialog } from '@/components/ui/Dialog'
 import { formatFileSize } from '@/utils/fileHelpers'
-import { onlineSessionKey, roomFile, sameFile } from '@local-party/shared'
+import {
+  formatDuration,
+  onlineSessionKey,
+  roomFile,
+  sameFile,
+  type User,
+} from '@local-party/shared'
 import { useShallow } from 'zustand/react/shallow'
 import { playbackIdentity } from '@/features/player/videoIdentity'
 import { useRoomLogic } from '@/features/room/useRoomLogic'
-import { useFileHandler, isVideoFile } from '@/features/player/useFileHandler'
+import { useFileHandler } from '@/features/player/useFileHandler'
+import { isVideoFile } from '@/features/player/videoFiles'
 import { useVideoSync } from '@/features/player/useVideoSync'
 import { useRoomLayout } from '@/features/room/useRoomLayout'
 import { useP2PManager } from '@/features/transfer/useP2PManager'
@@ -24,6 +32,8 @@ import { ShareContext } from '@/features/transfer/shareContext'
 import { StageFrame } from '@/features/player/StageFrame'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
+import { InitialSelection } from '@/features/player/InitialSelection'
+import { publicationIntent } from '@/features/player/localMedia'
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { Recommendations } from '@/features/chat/Recommendation'
@@ -136,9 +146,11 @@ const ActiveRoom = memo(function ActiveRoom({
     isReading,
     verificationFailed,
     isP2PVideo,
+    temporary,
     handleInputSelect,
     restoreCachedVideo,
     pickFile,
+    reopenFile,
     videoUrl: localUrl,
     setVideoFile,
   } = useFileHandler(instanceId)
@@ -169,8 +181,34 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
+  const retryable = useAppStore(
+    s =>
+      !!publication &&
+      !s.media.source &&
+      s.instanceId === publication.instanceId &&
+      s.currentUser?.clientId === publication.clientId &&
+      s.media.revision === publication.revision &&
+      !!publicationIntent(s),
+  )
+  const interrupted = useAppStore(
+    s => retryable && publication?.requestId !== s.requestId,
+  )
+  const retryFile = () => {
+    const intent = publicationIntent(useAppStore.getState())
+    if (
+      retryable &&
+      fileObject &&
+      intent &&
+      publication &&
+      intent.revision === publication.revision &&
+      intent.instanceId === publication.instanceId &&
+      intent.clientId === publication.clientId
+    )
+      void openQueuedFile(fileObject, cachedFileHandle ?? undefined, intent)
+  }
   const privatePicker = picker?.messageId ? null : picker
-  const previewDisabled = !!picker || !!pending
+  const start = useAppStore(s => s.quickStart)
+  const previewDisabled = !!picker || !!pending || !!start
   const queue = useUpNext(isHost, canShare ? fileObject : null)
   const upNext =
     isHost && queue.items.length > 0 ? (
@@ -199,13 +237,15 @@ const ActiveRoom = memo(function ActiveRoom({
       pickFile,
     ],
   )
-  const share = useCallback(() => {
-    if (!canShare || !fileObject) return
-    const peers = users.filter(u => u.id !== useAppStore.getState().hostId)
-    if (!peers.length) return void toast.error('房间里还没有其他成员')
-    openChat()
-    setSharing(true)
-  }, [fileObject, canShare, users, openChat])
+  const share = useCallback(
+    (quick: User | null) => {
+      if (!canShare || !fileObject) return
+      openChat()
+      if (quick) p2p.actions.shareFile(fileObject, quick)
+      else setSharing(true)
+    },
+    [fileObject, canShare, p2p, openChat],
+  )
   const requestLeave = () => {
     if (p2p.actions.hasActive()) setLeaving(true)
     else {
@@ -215,6 +255,7 @@ const ActiveRoom = memo(function ActiveRoom({
   }
   const handleFileDrop = useCallback(
     (file: File) => {
+      if (useAppStore.getState().quickStart) return
       const name = file.name.toLowerCase()
       if (subtitleFormat(name)) {
         if (online?.player === 'youtube')
@@ -224,14 +265,26 @@ const ActiveRoom = memo(function ActiveRoom({
         if (online && !isHost)
           return void toast.error('只有房主可以更换在线影片')
         closePicker()
-        void setVideoFile(file)
+        if (isHost && hostFile && !localUrl && !privatePicker)
+          void setVideoFile(file, null)
+        else void setVideoFile(file)
       } else toast.error('请选择视频文件')
     },
-    [handleUploadSubtitle, setVideoFile, online, isHost, closePicker],
+    [
+      handleUploadSubtitle,
+      setVideoFile,
+      online,
+      isHost,
+      closePicker,
+      hostFile,
+      localUrl,
+      privatePicker,
+    ],
   )
 
+  const replacing = hasVideo || !!(pending?.publication && hostFile)
   const requiredVideo =
-    !isHost &&
+    (!isHost || !publication) &&
     !isReading &&
     !verificationFailed &&
     hostFile &&
@@ -240,6 +293,12 @@ const ActiveRoom = memo(function ActiveRoom({
       : undefined
   return (
     <ShareContext.Provider value={shareContext}>
+      <ClientUpdateNotice
+        hasActive={p2p.actions.hasActive}
+        save={
+          temporary && fileObject ? () => void saveFile(fileObject) : undefined
+        }
+      />
       <main
         ref={layoutRef}
         className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
@@ -274,10 +333,14 @@ const ActiveRoom = memo(function ActiveRoom({
                 }
                 onCancelVerification={cancelVerification}
                 verificationFailed={verificationFailed}
+                onRetryFile={retryable ? retryFile : undefined}
+                interrupted={interrupted}
                 followState={followState}
                 triggerResync={triggerResync}
                 cachedFileHandle={cachedFileHandle}
                 onRestore={restoreCachedVideo}
+                onReopen={reopenFile}
+                onChange={() => openPicker()}
                 onPick={pickFile}
                 subtitle={subtitle}
                 onLink={() => openPicker('')}
@@ -296,6 +359,13 @@ const ActiveRoom = memo(function ActiveRoom({
                   )}
                 </div>
               )}
+              {start && (
+                <InitialSelection
+                  start={start}
+                  openFile={openQueuedFile}
+                  chooseAgain={openPicker}
+                />
+              )}
               {privatePicker && (
                 <SourcePicker
                   initialLink={privatePicker.link}
@@ -306,6 +376,7 @@ const ActiveRoom = memo(function ActiveRoom({
                 />
               )}
             </StageFrame>
+            <WaitingForHost />
             {!hasVideo && upNext}
             {hasVideo && !requiredVideo && (
               <VideoActions
@@ -329,7 +400,11 @@ const ActiveRoom = memo(function ActiveRoom({
             )}
           </section>
           {leaving && (
-            <Dialog title="离开放映室？" onCancel={() => setLeaving(false)}>
+            <Dialog
+              sheet
+              title="离开放映室？"
+              onCancel={() => setLeaving(false)}
+            >
               <p className="mb-4">
                 当前文件分享尚未结束，此操作将取消正在进行的传输。
               </p>
@@ -354,7 +429,8 @@ const ActiveRoom = memo(function ActiveRoom({
           )}
           {pending && (
             <Dialog
-              title={hasVideo ? '更换影片？' : '确认选片'}
+              anchored
+              title={replacing ? '更换影片？' : '确认选片'}
               onCancel={cancelSelection}
             >
               <strong className="block break-all">{pending.file.name}</strong>
@@ -364,7 +440,7 @@ const ActiveRoom = memo(function ActiveRoom({
               <p className="my-4 text-sm leading-relaxed">
                 {pending.publication ? (
                   <>
-                    {hasVideo && '换片将重置房间进度和字幕，结束当前分享。'}
+                    {replacing && '换片将重置房间进度和字幕，结束当前分享。'}
                     验证后成员可见文件名、大小和校验值。视频仅在另行分享并被接受后直传。
                     {isHost && '加入待播只在本页保留文件。'}
                   </>
@@ -398,7 +474,7 @@ const ActiveRoom = memo(function ActiveRoom({
                   className="bg-accent text-on-accent rounded-xl px-4 py-2"
                   onClick={pending.confirm}
                 >
-                  {hasVideo ? '确认更换' : '确认打开'}
+                  {replacing ? '确认更换' : '确认打开'}
                 </button>
               </div>
             </Dialog>
@@ -406,7 +482,9 @@ const ActiveRoom = memo(function ActiveRoom({
           {sharing && hostFile && isHost && canShare && (
             <SharePicker
               users={users.filter(
-                user => user.id !== useAppStore.getState().hostId,
+                user =>
+                  user.id !== useAppStore.getState().hostId &&
+                  !user.awaitingReceipt,
               )}
               file={hostFile}
               onShare={targets => {
@@ -429,7 +507,12 @@ const ActiveRoom = memo(function ActiveRoom({
                 : null
             }
           >
-            <RoomPanel tab={tab} onTabChange={setTab} open={sidebarOpen} />
+            <RoomPanel
+              queued={queue.items.length}
+              tab={tab}
+              onTabChange={setTab}
+              open={sidebarOpen}
+            />
           </Recommendations>
         </div>
         <input
@@ -444,3 +527,29 @@ const ActiveRoom = memo(function ActiveRoom({
     </ShareContext.Provider>
   )
 })
+
+function WaitingForHost() {
+  const waiting = useAppStore(
+    s =>
+      s.connected &&
+      s.socket?.id === s.currentUser?.id &&
+      !s.users.some(user => user.id === s.hostId && !user.awaitingReceipt),
+  )
+  const position = useAppStore(s =>
+    waiting ? s.media.playback?.timestamp : undefined,
+  )
+  if (!waiting) return null
+  return (
+    <div
+      role="status"
+      className="bg-attention-soft text-body shrink-0 px-4 py-2 text-sm"
+    >
+      <strong>房主暂时离线，正在等待重新连接。</strong>{' '}
+      <span className="text-muted text-xs">
+        {position !== undefined &&
+          '已暂停在 ' + formatDuration(position) + '，'}
+        一分钟内为房主保留位置。
+      </span>
+    </div>
+  )
+}

@@ -11,7 +11,6 @@ import type {
 } from '@local-party/shared'
 
 export interface RoomMember extends User {
-  awaitingReceipt?: true
   subtitleUpload?: { info: SubtitleInfo; bytes: Buffer; offset: number }
   videoDuration?: number
   candidate?: {

@@ -168,9 +168,10 @@ try {
         timeout: 60_000,
       })
       const firstFrameMs = Math.round(performance.now() - selected)
-      await expect(
-        host.getByRole('button', { name: /分享(?:影片|当前视频)给成员/ }),
-      ).toBeEnabled({ timeout: 60_000 })
+      const share = host.getByRole('button', {
+        name: guests.length === 1 ? /^分享给性能成员1 · / : '分享影片给成员',
+      })
+      await expect(share).toBeEnabled({ timeout: 60_000 })
       const verifiedMs = Math.round(performance.now() - selected)
       const dimensions = await hv.evaluate(v => ({
         width: v.videoWidth,
@@ -207,15 +208,14 @@ try {
       const decodeStart = await hv.evaluate(
         v => v.getVideoPlaybackQuality().totalVideoFrames,
       )
-      await host
-        .getByRole('button', { name: /分享(?:影片|当前视频)给成员/ })
-        .click()
-      if (guests.length > 1)
+      await share.click()
+      if (guests.length > 1) {
         for (const i of guests.keys())
           await host.getByLabel('邀请 性能成员' + (i + 1)).check()
-      await host
-        .getByRole('button', { name: '邀请 ' + guests.length + ' 位成员' })
-        .click()
+        await host
+          .getByRole('button', { name: '邀请 ' + guests.length + ' 位成员' })
+          .click()
+      }
       const invite = (page, i) => {
         const cards = page
           .getByRole('log')

@@ -1,3 +1,4 @@
+import { TransferSamples } from '../transferSamples'
 import { assert, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cleanTemporaryTransfers,
@@ -302,5 +303,34 @@ it('读取 Blob 期间取消，当前和后续分片都不写入、不回报进�
   expect(read).toHaveBeenCalledOnce()
   expect(receiver.bytesReceived).toBe(0)
   expect(callback).not.toHaveBeenCalled()
+  await receiver.dispose()
+})
+
+it('跨周期慢写按实际等待拆分，已到达的积压不算写入速度，落盘后保留峰值', async () => {
+  vi.useFakeTimers()
+  const { write } = disk()
+  const receiver = await FileReceiver.open(large, id)
+  const samples = new TransferSamples(receiver)
+  write.mockImplementationOnce(
+    () => new Promise(resolve => setTimeout(resolve, 12_000)),
+  )
+  const written = vi.fn()
+  receiver.enqueue(new ArrayBuffer(1024), vi.fn(), written, vi.fn())
+  receiver.enqueue(new ArrayBuffer(1024), vi.fn(), written, vi.fn())
+  await vi.advanceTimersByTimeAsync(10_000)
+  samples.sample()
+  expect(written).not.toHaveBeenCalled()
+  expect(samples.details).toContain('到达 2 KB · 写入 0 B（0 B/s）')
+  expect(samples.details).toContain(
+    '写入耗时 10000 ms · 积压 0 B → 2 KB，峰值 2 KB',
+  )
+  await vi.advanceTimersByTimeAsync(2_000)
+  await receiver.whenIdle
+  samples.sample()
+  expect(written).toHaveBeenCalledTimes(2)
+  expect(samples.details).toContain('到达 0 B · 写入 2 KB（1 KB/s）')
+  expect(samples.details).toContain(
+    '写入耗时 2000 ms · 积压 2 KB → 0 B，峰值 2 KB',
+  )
   await receiver.dispose()
 })

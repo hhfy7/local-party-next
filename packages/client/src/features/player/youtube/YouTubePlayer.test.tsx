@@ -34,10 +34,18 @@ function mount(host = false, playing = false) {
   const sessionKey = onlineSessionKey(media)
   if (!sessionKey) throw Error('缺少影片')
   const consent = { current: false }
-  const view = render(
-    <YouTubePlayer sessionKey={sessionKey} videoId={id} consent={consent} />,
+  const mutedSession = { current: null }
+  const element = (key: string) => (
+    <YouTubePlayer
+      key={key}
+      sessionKey={key}
+      videoId={id}
+      consent={consent}
+      mutedSession={mutedSession}
+    />
   )
-  return { socket, update, consent, ...view }
+  const view = render(element(sessionKey))
+  return { socket, update, consent, ...view, element }
 }
 const disconnect = vi.fn()
 beforeEach(() => {
@@ -64,6 +72,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+it('同片移交重建 YouTube 播放器时沿用静音，主动重新选片时不沿用', async () => {
+  const { rerender, element } = mount(true)
+  await act(async () => {})
+  act(() => frame(0).ready())
+  frame(0).mute()
+  async function next(revision: number, hostId: string) {
+    const { media } = useAppStore.getState()
+    const nextMedia = {
+      ...media,
+      revision,
+      playback: { ...media.playback!, revision },
+    }
+    await act(async () => {
+      useAppStore.setState({ hostId, media: nextMedia })
+      rerender(element(onlineSessionKey(nextMedia)!))
+    })
+    act(() => frame(revision - 1).ready())
+  }
+  await next(2, 'other')
+  expect(frame(1).isMuted()).toBe(true)
+  expect(frame(1).time).toBe(5)
+  await next(3, 'other')
+  expect(frame(2).isMuted()).toBe(false)
 })
 
 it('脚本请求合并，超时后仅在主动重试时释放旧 iframe', async () => {

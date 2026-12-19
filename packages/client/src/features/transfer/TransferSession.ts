@@ -19,6 +19,7 @@ import type {
 } from '@local-party/shared'
 import { createRandomId } from '@/utils/randomId'
 import { FileSender } from '@/features/transfer/FileSender'
+import { SAMPLE_PERIOD, TransferSamples } from './transferSamples'
 import { DirectConnection } from './DirectConnection'
 import { inspectTransfer, summarizeChecks } from './transferDiagnostics'
 import {
@@ -54,7 +55,9 @@ export interface TransferView {
   revision: number
   phase: TransferPhase
   bytes: number
-  bytesPerSecond?: number
+  bytesPerSecond?: number | undefined
+  localDetails?: string | undefined
+  wakeLock?: string
   reason?: string | undefined
   details?: string | undefined
   delay?: string | undefined
@@ -82,8 +85,7 @@ export class TransferSession {
   private finalized = false
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private lastRender = 0
-  private rateAt = 0
-  private rateBytes = 0
+  private samples: TransferSamples | undefined
 
   private progressReport?: ReturnType<typeof setInterval>
   private stallTimer: ReturnType<typeof setTimeout> | undefined
@@ -363,8 +365,6 @@ export class TransferSession {
 
   private connected(channel: RTCDataChannel) {
     if (this.stopped || this.view.phase !== 'connecting') return
-    this.rateAt = performance.now()
-    this.rateBytes = this.view.bytes
     this.update({
       phase: 'transferring',
       recovery: this.roomTimer ? 'room' : undefined,
@@ -389,6 +389,7 @@ export class TransferSession {
         return
       }
       if (this.view.bytes === 0) this.mark('acknowledgedAt')
+      this.samples?.progress()
       this.update({
         bytes,
         phase: bytes === this.view.file.size ? 'confirming' : 'transferring',
@@ -403,6 +404,7 @@ export class TransferSession {
       (reason, kind) => this.fail(reason, kind),
       () => this.mark('submittedAt'),
     )
+    this.startSamples(this.sender)
     this.sender.setPaused(!!this.view.recovery)
     this.sender.start()
   }
@@ -413,6 +415,7 @@ export class TransferSession {
       this.fail('接收准备未完成')
       return
     }
+    this.startSamples(receiver)
     channel.onmessage = event => {
       if (this.stopped) return
       const first = receiver.bytesQueued === 0
@@ -420,6 +423,7 @@ export class TransferSession {
         event.data,
         () => {
           this.ice?.close()
+          this.samples?.progress()
           this.update({
             bytes: receiver.bytesReceived,
             phase: 'confirming',
@@ -432,6 +436,7 @@ export class TransferSession {
           if (!video && receiver.bytesReceived > this.lastWritten) {
             if (!this.lastWritten) this.observeStep()
             this.lastWritten = receiver.bytesReceived
+            this.samples?.progress()
             this.watchProgress()
           }
           if (video) {
@@ -458,6 +463,8 @@ export class TransferSession {
 
   private connectionLost(reason: string) {
     if (this.stopped) return
+    if (this.connection?.channel?.readyState === 'closed')
+      this.samples?.sample('closed')
     // 最后一片入队后，对端可能已收齐并关闭通道，房间的完成通知仍在路上。
     if (this.receiver?.allQueued) return
     if (this.sender?.allQueued) {
@@ -509,6 +516,12 @@ export class TransferSession {
     }, TRANSFER_REJOIN_MS + 3_000)
   }
 
+  // A writer close cannot be aborted. The network session can already be
+  // over while the local saved/discarded outcome is still pending.
+  get awaitingLocalCommit() {
+    return this.finalized && this.view.phase === 'settling'
+  }
+
   rejoinRoom(peerId: string) {
     if (this.stopped || !this.roomTimer || !this.socket.connected) return
     if (this.disconnected && this.rebind && !this.rebind()) {
@@ -547,23 +560,24 @@ export class TransferSession {
     this.onChange(this.view)
   }
 
+  private startSamples(stream: FileSender | FileReceiver) {
+    this.samples = new TransferSamples(stream)
+    if (this.view.recovery)
+      this.samples.sample(this.disconnected ? 'offline' : 'peerOffline')
+    document.addEventListener('visibilitychange', this.visibilityChanged)
+    this.progressReport = setInterval(() => {
+      this.samples?.sample()
+      this.update({})
+      this.observeStep()
+    }, SAMPLE_PERIOD)
+  }
+
+  private visibilityChanged = () => {
+    this.samples?.sample(document.hidden ? 'hidden' : 'visible')
+    this.update({})
+  }
+
   private update(change: Partial<TransferView>) {
-    if (
-      change.bytes !== undefined &&
-      change.bytes > this.view.bytes &&
-      this.rateAt
-    ) {
-      const now = performance.now()
-      const elapsed = (now - this.rateAt) / 1000
-      if (elapsed > 0.05) {
-        const rate = (change.bytes - this.rateBytes) / elapsed
-        change.bytesPerSecond = this.view.bytesPerSecond
-          ? this.view.bytesPerSecond * 0.65 + rate * 0.35
-          : rate
-        this.rateAt = now
-        this.rateBytes = change.bytes
-      }
-    }
     const progressOnly =
       this.view.phase === 'transferring' &&
       (!change.phase || change.phase === this.view.phase)
@@ -575,14 +589,25 @@ export class TransferSession {
       if (this.stopped || change.phase === 'settling' || this.finalized)
         change.recovery = undefined
     }
+    const previous = this.view.recovery
     this.view = { ...this.view, ...change }
-    if (changed && this.view.direction === 'receive') {
-      clearInterval(this.progressReport)
-      if (change.phase === 'transferring') {
-        this.progressReport = setInterval(() => this.observeStep(), 10000)
+    if (this.samples) {
+      const { recovery } = this.view
+      if (changed) {
+        clearInterval(this.progressReport)
+        document.removeEventListener('visibilitychange', this.visibilityChanged)
+        this.samples.sample('end')
+      } else if (previous !== recovery) {
+        if (recovery === 'room')
+          this.samples.sample(this.disconnected ? 'offline' : 'peerOffline')
+        else if (recovery === 'ice') this.samples.sample('recovering')
+        else this.samples.sample(previous === 'room' ? 'rejoined' : 'recovered')
       }
-      this.observeStep()
+      this.view.localDetails = this.samples.details
+      this.view.bytesPerSecond = this.samples.speed
+      if (changed) this.samples = undefined
     }
+    if (changed && this.view.direction === 'receive') this.observeStep()
     const remaining = 150 - (performance.now() - this.lastRender)
     if (progressOnly && remaining > 0) {
       this.renderTimer ??= setTimeout(this.render, remaining)

@@ -1,5 +1,8 @@
 // Only the documented YouTube IFrame API is used. The player owns all media URLs.
 export interface Player {
+  isMuted(): boolean
+  getVolume(): number
+  mute(): void
   getCurrentTime(): number
   getDuration(): number
   getPlayerState(): number

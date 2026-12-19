@@ -50,6 +50,24 @@ afterEach(() => {
 })
 
 describe('YouTube 房间控制', () => {
+  it('房主重连后重定位到冻结画面，不能用断线期间的本机位置开播', () => {
+    const { sync, player, update, commands } = setup(true)
+    player.state = 1
+    sync.sample()
+    useAppStore.setState({ connected: false })
+    player.time = 36
+    update({ state: 'waiting', kind: 'waiting', timestamp: 10, rate: 1.5 })
+    useAppStore.setState({ connected: true })
+    sync.sample()
+    expect(player).toMatchObject({ time: 10, rate: 1.5, state: 5 })
+    expect(commands().pop()).toMatchObject({
+      kind: 'restore',
+      state: 'paused',
+      timestamp: 10,
+      rate: 1.5,
+    })
+  })
+
   it('房主只在可播放后就绪，通过采样捕获没有事件的暂停跳转和播放中跳转', () => {
     const { player, socket, sync, commands } = setup(true)
     sync.sample()

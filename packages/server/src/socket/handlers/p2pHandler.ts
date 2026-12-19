@@ -41,10 +41,16 @@ export const registerP2PHandlers = (
     if (
       !transfer ||
       transfer.roomId !== room.id ||
-      transfer.revision !== room.media.revision ||
-      transfer.senderId !== room.hostId
+      transfer.revision !== room.media.revision
     )
       return
+    // During the independent five-second socket grace period a receiver
+    // can still commit a result sent just before learning of the break.
+    const waitingForHost =
+      !room.hostId &&
+      socket.id === transfer.receiverId &&
+      transfer.waiting?.senderId?.clientId === room.hostMemberId
+    if (transfer.senderId !== room.hostId && !waitingForHost) return
     const peerId =
       socket.id === transfer.senderId ? transfer.receiverId : transfer.senderId
     if (socket.id !== transfer.senderId && socket.id !== transfer.receiverId)
@@ -57,7 +63,7 @@ export const registerP2PHandlers = (
     const room = roomStore.findRoomByUserSocketId(socket.id)
     const reply = logRejections('send_transfer_offer', room, ack)
     const host = room?.users.find(user => user.id === socket.id)
-    if (!room || !host || socket.id !== room.hostId)
+    if (!room || !host || host.awaitingReceipt || socket.id !== room.hostId)
       return reply({
         success: false,
         code: 'forbidden',
@@ -109,13 +115,25 @@ export const registerP2PHandlers = (
       const receiver = room.users.find(
         u => u.id === target?.receiverId && u.id !== socket.id,
       )
-      if (!receiver)
+      if (!receiver || receiver.awaitingReceipt)
         return reply({
           success: false,
           code: 'member_missing',
-          error: '接收成员已离开，请重新选择',
+          error: '接收成员暂不在线，请重新选择',
         })
-      const { id } = target
+      const { id, quick } = target
+      if (
+        quick !== undefined &&
+        (targets.length !== 1 ||
+          room.users.length !== 2 ||
+          quick?.clientId !== receiver.clientId ||
+          quick.username !== receiver.username)
+      )
+        return reply({
+          success: false,
+          code: 'member_missing',
+          error: '分享对象已变化，请重新选择',
+        })
       if (
         typeof id !== 'string' ||
         !id ||

@@ -1,11 +1,9 @@
-import { useState } from 'react'
-import { KickConfirmModal } from '@/features/room/KickConfirmModal'
+import { useRef, useState, type ReactNode } from 'react'
+import { ControlIcon } from '@/components/icons/ControlIcon'
 import type { User } from '@local-party/shared'
 import { memberPlayback } from './memberPlayback'
 import { useAppStore } from '@/stores/useAppStore'
-import toast from 'react-hot-toast'
-import { EditNameButton } from './NameEditor'
-import { KickIcon } from '@/components/icons'
+import { NameEditor } from './NameEditor'
 
 const display = {
   choosing: { color: 'bg-disabled', text: '正在选片' },
@@ -30,60 +28,72 @@ const display = {
 }
 
 interface Props {
-  editName?: (() => void) | undefined
+  children: ReactNode
+  onInteract: () => void
   attention: boolean
   user: User
   isHost: boolean
   isMe: boolean
-  amIHost: boolean
 }
 
 export function UserItem({
+  children,
   attention,
   user,
   isHost,
   isMe,
-  amIHost,
-  editName,
+  onInteract,
 }: Props) {
-  const socket = useAppStore(s => s.socket)
-  const [confirm, setConfirm] = useState(false)
-  const [pending, setPending] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
   const status = useAppStore(s => memberPlayback(user, s))
   const { text: info, color } = display[status]
-  const kick = async () => {
-    if (!socket?.connected || pending) return
-    setPending(true)
-    try {
-      const reply = await socket
-        .timeout(5000)
-        .emitWithAck('kick_user', { targetUserId: user.id })
-      if (!reply.success) toast.error(reply.error || '移除失败')
-      else toast.success('已移除')
-    } catch {
-      toast.error('无法确认移除，请检查连接后重试')
-    } finally {
-      setPending(false)
-      setConfirm(false)
-    }
-  }
   return (
     <article
       data-attention={attention}
       tabIndex={-1}
       aria-label={user.username}
-      className="member-card group flex min-w-0 items-center justify-between gap-2 rounded-xl p-2 md:shrink-0"
+      className="member-card flex min-w-0 flex-wrap items-center gap-x-2 rounded-xl p-2 md:shrink-0"
       title={info}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <span className={`member-avatar ${color}`} aria-hidden="true">
-          {user.username.slice(0, 1)}
-        </span>
-        <div className="min-w-0">
+      <span className={`member-avatar ${color}`} aria-hidden="true">
+        {user.username.slice(0, 1)}
+      </span>
+      {isMe && editing ? (
+        <NameEditor
+          nickname={user.username}
+          close={() => {
+            setEditing(false)
+            requestAnimationFrame(() =>
+              opener.current?.focus({ preventScroll: true }),
+            )
+          }}
+        />
+      ) : (
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="text-body truncate text-sm font-semibold md:max-w-28">
-              {user.username}
-            </span>
+            {isMe ? (
+              <button
+                type="button"
+                ref={opener}
+                aria-label="修改昵称"
+                title="修改昵称"
+                className="text-body hover:text-accent relative flex min-w-0 items-center gap-1.5 text-sm font-semibold after:absolute after:inset-x-0 after:-inset-y-3"
+                onClick={() => {
+                  onInteract()
+                  setEditing(true)
+                }}
+              >
+                <span className="truncate">{user.username}</span>
+                <span className="text-muted shrink-0 [&>svg]:size-3.5">
+                  <ControlIcon name="pencil" />
+                </span>
+              </button>
+            ) : (
+              <span className="text-body truncate text-sm font-semibold">
+                {user.username}
+              </span>
+            )}
             {isHost && (
               <span className="bg-attention-soft text-attention shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold">
                 房主
@@ -95,27 +105,8 @@ export function UserItem({
           </div>
           <p className="text-muted mt-1 text-xs">{info}</p>
         </div>
-      </div>
-      {isMe && editName && <EditNameButton onClick={editName} />}
-      {amIHost && !isMe && (
-        <button
-          type="button"
-          aria-label={`移除成员 ${user.username}`}
-          title="移出房间"
-          onClick={() => setConfirm(true)}
-          className="text-muted hover:text-danger hover:bg-danger-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors md:h-7 md:w-7"
-        >
-          <KickIcon className="h-4 w-4" />
-        </button>
       )}
-      {confirm && (
-        <KickConfirmModal
-          user={user}
-          onConfirm={kick}
-          onCancel={() => setConfirm(false)}
-          pending={pending}
-        />
-      )}
+      {children}
     </article>
   )
 }

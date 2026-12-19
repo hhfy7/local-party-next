@@ -1,0 +1,118 @@
+import { useEffect, useEffectEvent, useState } from 'react'
+import { pickerLink } from '@local-party/shared/videoLinks'
+import { Button } from '@/components/ui/CinemaUI'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
+import { canPublish, publicationIntent } from './localMedia'
+import { identifyVideo, selectVideo } from './onlineSelection'
+import type { useFileHandler } from './useFileHandler'
+
+// A successful creation authorizes just this selection. Never put the file or
+// the unconfirmed link into browser history, storage or a room message.
+export function InitialSelection({
+  start,
+  openFile,
+  chooseAgain,
+}: {
+  start: NonNullable<AppState['quickStart']>
+  openFile: ReturnType<typeof useFileHandler>['openQueuedFile']
+  chooseAgain: () => void
+}) {
+  const { candidate, requestId, revision } = start
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(requestId)
+  const connected = useAppStore(
+    s => s.connected && s.currentUser?.id === s.socket?.id,
+  )
+  const request = useAppStore(s => s.requestId)
+  const interrupted = !connected || request !== attempt
+  const open = useEffectEvent(openFile)
+  useEffect(() => {
+    if (interrupted || error) return
+    let active = true
+    const timer = setTimeout(async () => {
+      const state = useAppStore.getState()
+      const { socket } = state
+      const intent = publicationIntent(state)
+      const current = () =>
+        active &&
+        useAppStore.getState().quickStart === start &&
+        canPublish(intent, useAppStore.getState())
+      if (
+        !intent ||
+        !socket ||
+        intent.requestId !== attempt ||
+        intent.revision !== revision ||
+        state.media.source ||
+        !current()
+      ) {
+        setError('房间已变化，请重新选片')
+        return
+      }
+      if (candidate.kind === 'file') {
+        void open(candidate.file, undefined, intent)
+        useAppStore.setState({ quickStart: null })
+        return
+      }
+      const link = pickerLink(candidate.url)
+      if (!link.success) return setError(link.error)
+      try {
+        const result = await identifyVideo(socket, link)
+        if (!current()) return
+        if (!result.success) return setError(result.error)
+        const { candidateId, selectedPartId, collection } = result.candidate
+        const selected = await selectVideo(
+          socket,
+          candidateId,
+          selectedPartId,
+          revision,
+          collection ? { episodeIndex: collection.index } : {},
+        )
+        // The authoritative media update closes this panel on success.
+        if (current() && !selected.success) setError(selected.error)
+      } catch {
+        if (current()) setError('加载超时，请重试')
+      }
+    }, 0)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [attempt, candidate, error, interrupted, revision, start])
+  const message = !connected
+    ? '连接已中断，恢复连接后可重试。'
+    : interrupted
+      ? '连接已恢复，请重试。'
+      : error
+  return (
+    <section className="source-picker" aria-label="首页选片">
+      <h2 className="font-semibold" role={message ? 'alert' : 'status'}>
+        {message || '正在加载影片…'}
+      </h2>
+      <p className="text-muted mt-2 text-sm break-all">
+        {candidate.kind === 'file' ? candidate.file.name : candidate.url}
+      </p>
+      {message && (
+        <div className="mt-3 flex gap-2">
+          <Button
+            variant="primary"
+            disabled={!connected || !request}
+            onClick={() => {
+              if (request) setAttempt(request)
+              setError('')
+            }}
+          >
+            重试
+          </Button>
+          <Button
+            onClick={() => {
+              useAppStore.setState({ quickStart: null })
+              chooseAgain()
+            }}
+          >
+            重新选片
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}

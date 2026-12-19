@@ -51,7 +51,11 @@ export function ClearChatButton() {
         <button
           aria-label="清空聊天记录"
           title="清空聊天记录"
-          onClick={() => setClear(true)}
+          aria-haspopup="dialog"
+          onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            setClear(true)
+          }}
           className="header-icon clear-chat"
         >
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">

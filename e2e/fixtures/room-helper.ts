@@ -66,10 +66,12 @@ export class RoomHelper {
   /**
    * [Host] 分享视频
    */
-  async shareVideo(confirm = true) {
+  async shareVideo() {
+    await this.page.getByRole('button', { name: /^分享给.+ · / }).click()
+  }
+
+  async openSharePicker() {
     await this.page.getByRole('button', { name: '分享影片给成员' }).click()
-    if (confirm)
-      await this.page.getByRole('button', { name: '邀请 1 位成员' }).click()
   }
 
   async acceptTransfer() {
@@ -98,7 +100,9 @@ export class RoomHelper {
     await expect(this.page.getByText(/^正在验证视频 · /)).toBeHidden({
       timeout,
     })
-    const share = this.page.getByRole('button', { name: '分享影片给成员' })
+    const share = this.page.getByRole('button', {
+      name: /^分享(影片给成员|给)/,
+    })
     if (await share.isVisible()) await expect(share).toBeEnabled()
   }
 }

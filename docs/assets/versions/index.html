@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>三个版本的界面对照 · Local Party</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#faf9f5, #101412);
+        --text: light-dark(#1c322a, #f6f4eb);
+        --line: light-dark(#d8d9d0, #414b43);
+        --muted: light-dark(#536257, #b5bfb7);
+        --accent: light-dark(#245448, #c0dbce);
+      }
+      body {
+        margin: auto;
+        padding: 0 clamp(14px, 4vw, 68px) 5rem;
+        max-width: 1650px;
+        background: var(--paper);
+        color: var(--text);
+        font:
+          15px/1.65 system-ui,
+          sans-serif;
+      }
+      h1,
+      h2 {
+        font-family: 'Songti SC', serif;
+        text-wrap: balance;
+        line-height: 1.25;
+      }
+      h1 {
+        font-size: clamp(30px, 4vw, 50px);
+        margin: 0.25em 0;
+      }
+      h2 {
+        font-size: clamp(22px, 2.4vw, 34px);
+        margin: 0;
+      }
+      h3 {
+        font-size: 18px;
+        margin: 0;
+      }
+      header {
+        padding-top: 2.5rem;
+      }
+      small {
+        font-weight: 700;
+        letter-spacing: 0.1em;
+      }
+      p {
+        margin: 0.45em 0 1.2em;
+        color: var(--muted);
+      }
+      nav,
+      nav div {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      nav {
+        position: sticky;
+        z-index: 1;
+        top: 0;
+        justify-content: space-between;
+        background: var(--paper);
+        border-bottom: 1px solid var(--line);
+        gap: 4px;
+        padding: 6px 0;
+      }
+      nav div {
+        gap: 16px;
+      }
+      nav a,
+      label {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      nav label {
+        cursor: pointer;
+        border-radius: 10px;
+        padding: 0 13px;
+        font-size: 14px;
+      }
+      nav label:has(input:checked) {
+        background: var(--accent);
+        color: var(--paper);
+      }
+      nav label:has(:focus-visible) {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+      }
+      input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+      }
+      nav div + div {
+        gap: 0;
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      section {
+        padding: 2.3rem 0;
+        border-bottom: 1px solid var(--line);
+        scroll-margin-top: 100px;
+      }
+      article {
+        margin-top: 2rem;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(14px, 2vw, 28px);
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        color: var(--muted);
+        font-size: 13px;
+        margin-bottom: 6px;
+      }
+      figure + figure figcaption {
+        color: var(--accent);
+        font-weight: bold;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin: auto;
+        border-radius: 12px;
+        outline: 1px solid var(--line);
+        cursor: zoom-in;
+      }
+      .phone {
+        max-width: 800px;
+        margin: auto;
+      }
+      .phone img {
+        max-width: 375px;
+      }
+      body:has(#before:checked) figure + figure,
+      body:has(#after:checked) figure:first-child {
+        display: none;
+      }
+      body:has(#before:checked) .pair,
+      body:has(#after:checked) .pair {
+        grid-template-columns: minmax(0, 1fr);
+        margin: auto;
+        max-width: 1280px;
+      }
+      @media (max-width: 850px) {
+        .pair {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 560px) {
+        nav a,
+        nav label {
+          font-size: 13px;
+        }
+        nav a {
+          min-height: 38px;
+        }
+        nav label {
+          padding: 0 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <small>LOCAL PARTY　 /　 2026.12.20</small>
+      <h1>从开房到回房，界面有哪些变化？</h1>
+      <p>
+        同一套 Chromium
+        样片。移交、改名、清聊、移除和链接预览对照上一版（45bf626），其余对照各版本开发前。点图查看原尺寸，手机画面来自模拟视口，在线片源和封面使用测试样本。
+      </p>
+    </header>
+    <nav aria-label="查看截图">
+      <div>
+        <a href="#v1">V1 回房</a><a href="#v2">V2 开播</a
+        ><a href="#v3">V3 传输</a>
+      </div>
+      <div role="group" aria-label="显示方式">
+        <label><input type="radio" name="mode" checked />并排对照</label>
+        <label><input type="radio" name="mode" id="before" />改动前</label>
+        <label><input type="radio" name="mode" id="after" />改动后</label>
+      </div>
+    </nav>
+    <main>
+      <section id="v1">
+        <small>V1　 /　 0009</small>
+        <h2>回到同一场放映</h2>
+        <article id="handover">
+          <h3>房主可以主动交接</h3>
+          <p>
+            原来只能移除成员。现在可以从成员行移交房主，保留画面、进度和字幕。
+          </p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v1-handover-before.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-handover-before.png"
+                  alt="房主可以主动交接 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v1-handover-after.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-handover-after.png"
+                  alt="房主可以主动交接 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="centered">
+          <h3>一步展开移交确认</h3>
+          <p>
+            点「移交」，就在对方的成员行核对对象、进度和影响。取消或 Esc
+            返回。另见<a href="v1-handover-phone.png">手机效果</a>和<a
+              href="v1-handover-centered.png"
+              >早期居中试稿</a
+            >。
+          </p>
+          <div class="pair">
+            <figure>
+              <figcaption>上一版 · 悬浮窗</figcaption>
+              <a href="v1-handover-previous.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-handover-previous.png"
+                  alt="一步展开移交确认 · 悬浮窗"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>成员行内确认</figcaption>
+              <a href="v1-handover-after.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-handover-after.png"
+                  alt="一步展开移交确认 · 成员行内确认"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="clear">
+          <h3>手机清空聊天</h3>
+          <p>底部抽屉说明清空范围。点取消，已发消息和草稿都保留。</p>
+          <div class="pair phone">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v1-clear-previous.png"
+                ><img
+                  width="390"
+                  height="844"
+                  src="v1-clear-previous.png"
+                  alt="手机清空聊天 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v1-clear-after.png"
+                ><img
+                  width="390"
+                  height="844"
+                  src="v1-clear-after.png"
+                  alt="手机清空聊天 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="edit">
+          <h3>在自己的成员行改名</h3>
+          <p>点名字直接改，勾选保存，点叉取消。输入框保留在自己的头像旁边。</p>
+          <div class="pair phone">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v1-edit-previous.png"
+                ><img
+                  width="390"
+                  height="844"
+                  src="v1-edit-previous.png"
+                  alt="在自己的成员行改名 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v1-edit-after.png"
+                ><img
+                  width="390"
+                  height="844"
+                  src="v1-edit-after.png"
+                  alt="在自己的成员行改名 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="kick">
+          <h3>从对方的成员行移除</h3>
+          <p>点减员图标后，手机在底部确认对象和影响，桌面居中确认。</p>
+          <div class="pair phone">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v1-kick-previous.png"
+                ><img
+                  width="390"
+                  height="844"
+                  src="v1-kick-previous.png"
+                  alt="从对方的成员行移除 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v1-kick-after.png"
+                ><img
+                  width="390"
+                  height="844"
+                  src="v1-kick-after.png"
+                  alt="从对方的成员行移除 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="reopen">
+          <h3>刷新后重新打开原片</h3>
+          <p>片名和暂停位置留在舞台，重新打开与更换影片各有独立入口。</p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v1-reopen-before.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-reopen-before.png"
+                  alt="刷新后重新打开原片 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v1-reopen-after.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-reopen-after.png"
+                  alt="刷新后重新打开原片 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="wait">
+          <h3>误后退后，朋友看到什么？</h3>
+          <p>
+            房主意外退出后保留控制权 60 秒，其他人可以看到暂停位置和等待原因。
+          </p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v1-wait-before.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-wait-before.png"
+                  alt="误后退后，朋友看到什么？ · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v1-wait-after.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v1-wait-after.png"
+                  alt="误后退后，朋友看到什么？ · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+      </section>
+      <section id="v2">
+        <small>V2　 /　 0010</small>
+        <h2>从首页直接带片建房</h2>
+        <article id="home">
+          <h3>桌面创建页</h3>
+          <p>山林图可接收一份本地影片，也能点击或用快捷键粘贴链接。</p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v2-home-before.png"
+                ><img
+                  width="1366"
+                  height="768"
+                  src="v2-home-before.png"
+                  alt="桌面创建页 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v2-home-after.png"
+                ><img
+                  width="1366"
+                  height="768"
+                  src="v2-home-after.png"
+                  alt="桌面创建页 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="paste">
+          <h3>粘贴同一条分 P 链接</h3>
+          <p>
+            创建前先看封面、片名、分集和时长。建房成功后才加载影片。另见<a
+              href="v2-short-phone.png"
+              >手机夜场的短链接分享</a
+            >。
+          </p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v2-paste-previous.png"
+                ><img
+                  width="1366"
+                  height="768"
+                  src="v2-paste-previous.png"
+                  alt="粘贴同一条分 P 链接 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v2-paste-after.png"
+                ><img
+                  width="1366"
+                  height="768"
+                  src="v2-paste-after.png"
+                  alt="粘贴同一条分 P 链接 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="phone">
+          <h3>手机夜场</h3>
+          <p>昵称下方可以点按粘贴。系统不允许读取时，就在原处输入。</p>
+          <div class="pair phone">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v2-phone-before.png"
+                ><img
+                  width="375"
+                  height="740"
+                  src="v2-phone-before.png"
+                  alt="手机夜场 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v2-phone-after.png"
+                ><img
+                  width="375"
+                  height="740"
+                  src="v2-phone-after.png"
+                  alt="手机夜场 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="share">
+          <h3>双人房邀请</h3>
+          <p>核对对方昵称和大小后点一次即可发邀请，仍要等朋友接受。</p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v2-share-before.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v2-share-before.png"
+                  alt="双人房邀请 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v2-share-after.png"
+                ><img
+                  width="1280"
+                  height="720"
+                  src="v2-share-after.png"
+                  alt="双人房邀请 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+      </section>
+      <section id="v3">
+        <small>V3　 /　 0008</small>
+        <h2>到原分享卡查看传输情况</h2>
+        <article id="send">
+          <h3>房主的发送记录</h3>
+          <p>
+            改动后的截图已展开本机详情。这里按实际收到的写入确认计数，整片交付时未必收到最后一个分片的单独确认。
+          </p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v3-send-before.png"
+                ><img
+                  width="1280"
+                  height="900"
+                  src="v3-send-before.png"
+                  alt="房主的发送记录 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v3-send-after.png"
+                ><img
+                  width="1280"
+                  height="900"
+                  src="v3-send-after.png"
+                  alt="房主的发送记录 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+        <article id="receive">
+          <h3>朋友的接收记录</h3>
+          <p>
+            接收端可核对写入量、耗时和积压。屏幕常亮的申请结果只在本机显示。
+          </p>
+          <div class="pair">
+            <figure>
+              <figcaption>改动前</figcaption>
+              <a href="v3-receive-before.png"
+                ><img
+                  width="1280"
+                  height="900"
+                  src="v3-receive-before.png"
+                  alt="朋友的接收记录 · 改动前"
+              /></a>
+            </figure>
+            <figure>
+              <figcaption>改动后</figcaption>
+              <a href="v3-receive-after.png"
+                ><img
+                  width="1280"
+                  height="900"
+                  src="v3-receive-after.png"
+                  alt="朋友的接收记录 · 改动后"
+              /></a>
+            </figure>
+          </div>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

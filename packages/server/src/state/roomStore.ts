@@ -9,7 +9,7 @@ const membership = new Map<string, string>()
 const cleanupTimers = new Map<string, NodeJS.Timeout>()
 export const hostTransferTimers = new Map<
   string,
-  { timer: NodeJS.Timeout; expectedHostClientId: string }
+  { timer: NodeJS.Timeout; expectedHostClientId: string; deadline: number }
 >()
 const EMPTY_ROOM_TTL = 5 * 60 * 1000
 

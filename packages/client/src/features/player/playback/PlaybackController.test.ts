@@ -402,7 +402,7 @@ describe('播放快照和媒体控制', () => {
       }),
     )
   })
-  it('房主连接改变后重新发布已挂载视频的实际进度', () => {
+  it('房主连接改变后恢复房间进度但不重新发布文件', () => {
     const { video, socket } = setup(true)
     socket.emit.mockClear()
     video.currentTime = 22
@@ -422,9 +422,11 @@ describe('播放快照和媒体控制', () => {
         .flat()
         .some(arg => typeof arg === 'object' && arg?.file),
     ).toBe(false)
+    expect(video.currentTime).toBe(0)
+    video.dispatchEvent(new Event('seeked'))
     expect(socket.emit).toHaveBeenCalledWith(
       'playback_command',
-      expect.objectContaining({ kind: 'restore', timestamp: 22 }),
+      expect.objectContaining({ kind: 'restore', timestamp: 0 }),
     )
   })
   it('成员临时暂停后重连保留暂停点，系统调速不能改变房间倍速', () => {
@@ -447,6 +449,46 @@ describe('播放快照和媒体控制', () => {
     })
     expect(manual).toHaveBeenLastCalledWith('paused')
   })
+  it.each([undefined, online])(
+    '房主重连时只恢复冻结的房间进度和倍速，不发布断线后的本机时钟 %#',
+    source => {
+      const { video, socket, update } = setup(true, source)
+      useAppStore.setState({ connected: false })
+      video.currentTime = 55
+      video.paused = false
+      video.muted = true
+      update({
+        ...snapshot(3, 'waiting', 20, true),
+        state: 'waiting',
+        rate: 1.5,
+      })
+      socket.id = 'new'
+      socket.emit.mockClear()
+      useAppStore.setState({
+        connected: true,
+        currentUser: { ...self, id: socket.id },
+        hostId: socket.id,
+      })
+      expect(video).toMatchObject({
+        paused: true,
+        currentTime: 20,
+        playbackRate: 1.5,
+        muted: true,
+      })
+      expect(video.play).not.toHaveBeenCalled()
+      video.dispatchEvent(new Event('seeked'))
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'playback_command',
+        expect.objectContaining({
+          kind: 'restore',
+          state: 'paused',
+          timestamp: 20,
+          rate: 1.5,
+        }),
+      )
+    },
+  )
+
   it('接任房主时等待新媒体版本，按快照暂停后只发布一次恢复', () => {
     const { video, socket } = setup()
     video.currentTime = 29

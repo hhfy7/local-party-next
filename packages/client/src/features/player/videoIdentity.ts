@@ -87,3 +87,19 @@ export function matchesRoomVideo(
     ? identity.key === onlineSessionKey(media)
     : sameFile(identity?.file ?? null, roomFile(media))
 }
+
+// The room hands over control before advancing the revision. Keep silence
+// across that remount only for the same provider, video and episode.
+export function handoverSession(
+  previousHost: string | null,
+  previousKey: string,
+  { hostId, media }: { hostId: string | null; media: RoomMedia },
+) {
+  if (
+    !hostId ||
+    hostId === previousHost ||
+    onlineSessionKey({ ...media, revision: media.revision - 1 }) !== previousKey
+  )
+    return null
+  return onlineSessionKey(media)
+}

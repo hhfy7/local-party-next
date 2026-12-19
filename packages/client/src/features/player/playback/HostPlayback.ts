@@ -6,7 +6,7 @@ export type SessionChange = 'initial' | 'reconnect' | 'promotion' | null
 // Suppress outbound commands until the new host owns the correct revision
 // and the browser has finished applying the requested playback position.
 export class HostPlayback {
-  private adoption: { revision: number; promoted: boolean } | null = null
+  private adoption: number | null = null
   private restoring: { seek: boolean; play: boolean; pause: boolean } | null =
     null
   private blocked = false
@@ -21,7 +21,7 @@ export class HostPlayback {
   }
 
   get pending() {
-    return !!(this.adoption || this.restoring)
+    return this.adoption !== null || this.restoring !== null
   }
 
   cancel() {
@@ -42,24 +42,20 @@ export class HostPlayback {
       return
     }
     if (change === 'reconnect' || change === 'promotion') {
-      const promoted = change === 'promotion'
-      this.adoption = {
-        revision: media.revision + (promoted ? 1 : 0),
-        promoted,
-      }
+      // A promotion arrives before its media revision. A reconnect already
+      // carries the frozen clock, even when this element kept playing offline.
+      this.adoption = media.revision + (change === 'promotion' ? 1 : 0)
     }
-    if (this.adoption) {
-      if (!matches || media.revision < this.adoption.revision) return
-      const { promoted } = this.adoption
+    if (this.adoption !== null) {
+      if (!matches || media.revision < this.adoption) return
       this.adoption = null
-      // A reconnect keeps the host's mounted player. A promotion adopts the room.
-      if (!promoted || !media.playback) return this.onRestored()
+      if (!media.playback) return this.onRestored()
     } else if (change !== 'initial') return
     if (media.playback)
       this.restore({
         timestamp: target,
         rate: media.playback.rate,
-        playing: media.playback.state === 'playing',
+        playing: change !== 'reconnect' && media.playback.state === 'playing',
       })
   }
 

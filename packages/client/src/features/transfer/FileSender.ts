@@ -1,3 +1,4 @@
+import { TransferActivity } from './transferSamples'
 import { RECEIVE_WINDOW } from './FileReceiver'
 
 // Bound both the browser queue and bytes not yet written by the receiver.
@@ -6,6 +7,7 @@ const DEFAULT_CHUNK_SIZE = 16 * 1024
 const MAX_NEGOTIATED_CHUNK_SIZE = 256 * 1024
 
 export class FileSender {
+  readonly activity = new TransferActivity()
   firstChunk?: number
   private offset = 0
   private stopped = false
@@ -37,6 +39,10 @@ export class FileSender {
     this.acknowledged = bytes
     this.readNext()
     return true
+  }
+
+  get bytesAcknowledged() {
+    return this.acknowledged
   }
 
   get allQueued() {
@@ -83,18 +89,21 @@ export class FileSender {
   }
 
   private readNext() {
-    if (
-      this.stopped ||
-      this.paused ||
-      this.offset >= this.file.size ||
-      this.reader.readyState === FileReader.LOADING
-    )
+    if (this.stopped || this.paused || this.allQueued) {
+      this.activity.set()
       return
-    if (
-      this.channel.bufferedAmount >= HIGH_WATER_MARK ||
-      this.offset - this.acknowledged >= RECEIVE_WINDOW
-    )
+    }
+    if (this.reader.readyState === FileReader.LOADING) {
+      this.activity.set('read')
       return
+    }
+    const queue = this.channel.bufferedAmount >= HIGH_WATER_MARK
+    const ack = this.offset - this.acknowledged >= RECEIVE_WINDOW
+    if (queue || ack) {
+      this.activity.set(queue && ack ? 'both' : queue ? 'queue' : 'ack')
+      return
+    }
+    this.activity.set('read')
     this.reader.readAsArrayBuffer(
       this.file.slice(
         this.offset,
@@ -112,12 +121,13 @@ export class FileSender {
     if (this.stopped || this.paused === paused) return
     this.paused = paused
     // A read finishing during a pause never advanced the queue offset.
-    if (!paused) this.readNext()
+    this.readNext()
   }
 
   stop() {
     if (this.stopped) return
     this.stopped = true
+    this.activity.set()
     this.channel.onbufferedamountlow = null
     this.reader.onload = null
     this.reader.onerror = null

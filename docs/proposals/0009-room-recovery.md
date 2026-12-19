@@ -1,12 +1,12 @@
 # 0009 回房、房主移交与原片恢复
 
-2026-12-19 · V1 · 需求已确认，未开发。基准 `master` / `c8ef7f6`。
+2026-12-19 · V1 · 已合入，真机待验。基准 `master` / `c8ef7f6`。
 
 两人看到 48:32，房主误退，或朋友刚收完 4 GiB 就刷新。回来应能找到同一场放映、认出自己和当前影片，从房间最新进度继续。**V1 恢复房间，并用手头已有的原片接着看。** 未点保存的普通接收在刷新后仍可能需要重传。让浏览器跨刷新保留完整影片和未收完的分片，分别由 [V4.1 和 V4.2](0005-transfer-resume.md) 交付。
 
 [继续看原稿](../assets/party-roadmap.html#return) · [等待房主](../assets/party-roadmap.html#wait) · [移交原稿](../assets/party-roadmap.html#handover) · [版本安排](README.md)
 
-## 当前表现
+## 实施前表现
 
 在 `778ac0a` 用本机 Chromium 的两个独立浏览器会话，各自打开项目样片。待两端可播，房主定位到第 8 秒，分别走下表路径。用成员行的「房主」标记确认角色，重新打开同一文件后核对两端进度。
 
@@ -16,9 +16,9 @@
 | 关页，等朋友接任后在原浏览器重开链接 | 成员，显示「与房主匹配影片」 | 重选后都停在 8 秒 |
 | 后退到首页，或点离开，再点回房 | 两种操作都让朋友接任 | 重选后都停在 8 秒 |
 
-另一次播放中刷新，朋友停在约 3.85 秒。房主重选后约 3.92 秒，点击播放后两端约 4.73 秒。此处只验证各自打开同一文件，未覆盖 P2P 完整接收、真机锁屏或跨网。后续实现前应在当时基线补双端回归。
+另一次播放中刷新，朋友停在约 3.85 秒。房主重选后约 3.92 秒，点击播放后两端约 4.73 秒。此处只验证各自打开同一文件，未覆盖 P2P 完整接收、真机锁屏或跨网。本次基线与改后对照见下方验收。
 
-现行[房主保护](../../packages/server/src/state/roomMembership.ts)只有 5 秒。[首页挂载](../../packages/client/src/pages/LandingPage.tsx)会主动离房。[房间页面](../../packages/client/src/pages/RoomPage.tsx)用本机是否有播放地址判断是否换片。房主回房时可能看不到原片信息和换片后果。
+原有[房主保护](../../packages/server/src/state/roomMembership.ts)只有 5 秒。[首页挂载](../../packages/client/src/pages/LandingPage.tsx)会主动离房。[房间页面](../../packages/client/src/pages/RoomPage.tsx)用本机是否有播放地址判断是否换片。房主回房时可能看不到原片信息和换片后果。
 
 ## A　意外退出与主动离开
 
@@ -48,11 +48,11 @@
 
 保持现有接收流程，普通接收无需额外选择位置。仅靠页面暂存的影片可能在刷新后丢失。[当前双端实测](../research/reviews/2026-12-19-p2p-playback.md#接收完成后刷新)记录了这个边界。复用现有「保存视频」和「选择保存位置并接收」。用户已保存的文件始终由本人管理。
 
-**待评审**　在房内「立即刷新」等本站可控入口，若本机仍在传输，或当前影片仅依赖页面暂存，操作前说明可能要重传，允许留在原页或先保存。正常观看不常驻警告，不承诺拦截浏览器刷新或系统回收。V1 不延长现有文件保留期限，不新增缓存管理页。
+**已实现**　在房内版本提示的「立即刷新」入口，若本机仍在传输，或当前影片仅依赖页面暂存，操作前说明可能要重传，允许留在原页或先保存。正常观看不常驻警告，不承诺拦截浏览器刷新或系统回收。V1 不延长现有文件保留期限，不新增缓存管理页。
 
 ## D　手动移交与归还
 
-现房主从成员菜单选择「移交房主」，确认对象和影响。归还用相同操作。已选片时只允许交给已确认且能播放当前片的在线成员。未匹配、离线、故障或目标已变化时禁止提交。无片时可移交给已确认在线成员。
+现房主点对方成员行的「移交」，直接在该行核对对象和影响，点「确认移交」提交。归还用相同操作。已选片时只允许交给已确认且能播放当前片的在线成员。未匹配、离线、故障或目标已变化时禁止提交。无片时可移交给已确认在线成员。
 
 服务端提交时复核发起者权限、场次、目标和媒体版本。成功只移交一次，双方停在共同进度，保留影片、字幕和倍速，等新房主继续。旧指令、重复点击和同时断线不得再次移交。沿用房主私有待播和连播的现有边界。若会结束活动分享、待播或连播，在确认前列明影响，取消不改变原状态。
 
@@ -63,4 +63,12 @@
 - 成员自己打开或已保存影片时刷新，重选同片后恢复跟随，无需新邀请。未保存且文件已失效时给出真实下一步。确认关页、刷新、误退与主动离开的角色和影片差异。未另存整片的自动复用另按 [V4.1](0005-transfer-resume.md#v41完整影片刷新复用) 验收。
 - 先补边界失败用例，再改状态和权限。沿用[入房回归](../../e2e/specs/auth-security.spec.ts)、[多人回归](../../e2e/specs/multiplayer.spec.ts)、[传输回归](../../e2e/specs/p2p.spec.ts)和[播放器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts)。原型不代替真机验收。
 
-「继续看」的构图已确认。等待提示、移交确认细节、刷新前的提醒仍需界面评审。
+2026-12-19 本地复测。旧版 Chromium 两端在第 8 秒后退会立即交接，新版[双端用例](../../e2e/specs/multiplayer.spec.ts)覆盖等待、回房、选错、重新打开、移交和归还，核对字幕、进度和 1.5 倍速。保护期及抢占边界由[服务端时钟测试](../../packages/server/src/__tests__/unit/authHandler.test.ts)验证。另有[刷新前提醒](../../packages/client/src/components/ui/ClientUpdateNotice.test.tsx)与[移交确认过期](../../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)回归。锁屏、切应用及平台真实授权仍待真机验收。
+
+| Chromium 界面 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 刷新回房 | [前](../assets/versions/v1-reopen-before.png) | [后](../assets/versions/v1-reopen-after.png) |
+| 房主误后退后的成员视角 | [前](../assets/versions/v1-wait-before.png) | [后](../assets/versions/v1-wait-after.png) |
+| 从成员行移交 | [前](../assets/versions/v1-handover-before.png) | [后](../assets/versions/v1-handover-after.png) |
+
+2026-12-20 复测。从上一版的悬浮确认改为成员行原位操作。见[移交](../assets/versions/index.html#centered)、[改名](../assets/versions/index.html#edit)、[清聊](../assets/versions/index.html#clear)和[移除](../assets/versions/index.html#kick)对照。手机使用 Chromium 模拟视口，仍需真机检查软键盘和安全区。

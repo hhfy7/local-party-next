@@ -3,6 +3,7 @@ import type { Server, Socket } from 'socket.io'
 import {
   ROOM_REQUEST_TIMEOUT,
   normalizeNickname,
+  canTransferHostTo,
   type ClientToServerEvents,
   type RoomReply,
   type ServerToClientEvents,
@@ -20,6 +21,9 @@ import { endTransferOnLeave, rejoinTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { log, roomFields, logRejections } from '../../logger'
 import {
+  activeProtection,
+  finishProtection,
+  protectHost,
   leaveRoom,
   promoteHost,
   type LeaveReason,
@@ -94,14 +98,20 @@ export const registerAuthHandlers = (
       })
   }
 
-  function release(reason: LeaveReason) {
+  let paused: ReturnType<typeof leaveRoom>
+  function release(reason: LeaveReason, destination?: string) {
+    if (reason === 'switch' && paused && destination !== paused.roomId) {
+      finishProtection(io, paused.roomId, paused.timer)
+      paused = undefined
+    }
     if (receipt) {
       clearTimeout(receipt.timer)
       receipt.rollback(reason !== 'leave' && reason !== 'switch')
       receipt = undefined
     }
     membership = undefined
-    leaveRoom(io, socket, reason)
+    const protection = leaveRoom(io, socket, reason)
+    if (reason === 'back' && protection) paused = protection
   }
 
   function admit(
@@ -113,6 +123,7 @@ export const registerAuthHandlers = (
     existingToken?: string,
     replaced = false,
     previousRequestId?: string,
+    restoringHost = false,
   ) {
     challenge = undefined
     const previous = room.resumeTokens.get(member.clientId)
@@ -140,11 +151,26 @@ export const registerAuthHandlers = (
         // on disk. The new request ID nevertheless supersedes the old tab.
         if (!persisted && existingToken) credential.token = existingToken
         room.interruptedReceipts?.delete(member.clientId)
+        // Only the final receipt cancels the original 60-second deadline.
+        const protection = activeProtection(io, room)
+        // If everyone was provisional at expiry, the first confirmed user
+        // claims the empty room. Its original owner can still reopen the film.
+        if (
+          restoringHost &&
+          !room.hostId &&
+          room.hostMemberId === member.clientId
+        ) {
+          roomStore.cancelHostProtection(room.id)
+          room.hostId = socket.id
+          paused = undefined
+          io.to(room.id).emit('host_updated', socket.id)
+        }
         delete member.awaitingReceipt
+        io.to(room.id).emit('user_updated', publicUser(member))
         screening(room).confirmed(member, kind, replaced)
         if (kind === 'returned')
           rejoinTransfers(io, room, member, previousRequestId)
-        if (!room.hostId) promoteHost(io, room)
+        if (!room.hostId && !protection) promoteHost(io, room)
       },
       rollback: interrupted => {
         if (room.resumeTokens.get(member.clientId) !== credential) return
@@ -157,7 +183,15 @@ export const registerAuthHandlers = (
       },
     }
     void socket.join(room.id)
-    reply(roomSnapshot(room, requestId, credential.token, member.clientId))
+    reply(
+      roomSnapshot(
+        room,
+        requestId,
+        credential.token,
+        member.clientId,
+        restoringHost ? socket.id : room.hostId,
+      ),
+    )
   }
 
   socket.on('room_received', (requestId, persisted) => {
@@ -167,9 +201,10 @@ export const registerAuthHandlers = (
     receipt.confirm(persisted)
     receipt = undefined
   })
-  socket.on('leave_room', requestId => {
+  socket.on('leave_room', (requestId, reason) => {
     if (challenge?.requestId === requestId) challenge = undefined
-    if (membership && membership === requestId) release('leave')
+    if (membership && membership === requestId)
+      release(reason === 'back' ? 'back' : 'leave')
   })
   socket.on('disconnect', reason => {
     challenge = undefined
@@ -282,10 +317,11 @@ export const registerAuthHandlers = (
         username,
         clientId: data.clientId,
       }
+      activeProtection(io, room)
       const seat = allocateSeat(room, member, !!data.session)
       if (!seat.success) return reply(seat)
       if (roomStore.findRoomByUserSocketId(socket.id) !== room)
-        release('switch')
+        release('switch', room.id)
       else if (receipt)
         return reply({
           success: false,
@@ -293,6 +329,7 @@ export const registerAuthHandlers = (
           error: '正在确认入房，请稍后重试',
         })
       const { duplicate } = seat
+      const replacingHost = duplicate?.id === room.hostId
       if (duplicate) {
         if (duplicate.id !== socket.id)
           endTransferOnLeave(
@@ -308,6 +345,7 @@ export const registerAuthHandlers = (
           )
         roomStore.removeMember(room, duplicate.id)
         screening(room).leave(duplicate, 'replaced')
+        if (replacingHost) protectHost(io, room, duplicate)
         if (duplicate.id !== socket.id) {
           const old = io.sockets.sockets.get(duplicate.id)
           old?.emit('kicked', '您已在其他标签页或设备登录', 'replaced')
@@ -317,7 +355,8 @@ export const registerAuthHandlers = (
       }
 
       roomStore.cancelCleanup(room.id)
-      if (seat.host) {
+      const restoringHost = replacingHost || seat.restoringHost
+      if (seat.host && !restoringHost) {
         roomStore.cancelHostProtection(room.id)
         if (seat.reset) resetMedia(room, null)
         room.hostId = socket.id
@@ -338,6 +377,7 @@ export const registerAuthHandlers = (
         data.session?.resumeToken,
         !!duplicate,
         data.previousRequestId,
+        restoringHost,
       )
       socket.to(room.id).emit('user_joined', publicUser(member))
     })
@@ -385,6 +425,55 @@ export const registerAuthHandlers = (
 
     const token = generateToken(room.instanceId)
     callback({ success: true, token })
+  })
+
+  socket.on('transfer_host', (data, ack) => {
+    if (typeof ack !== 'function') return
+    const room = roomStore.findRoomByUserSocketId(socket.id)
+    const reply = logRejections('transfer_host', room, ack)
+    const host = room?.users.find(user => user.id === socket.id)
+    if (
+      !room ||
+      !host ||
+      host.awaitingReceipt ||
+      room.hostId !== socket.id ||
+      screening(room).closing
+    )
+      return reply({
+        success: false,
+        code: 'forbidden',
+        error: '只有当前房主可以移交房主',
+      })
+    if (
+      data?.instanceId !== room.instanceId ||
+      data.revision !== room.media.revision
+    )
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '房间或影片已变化，请重新确认',
+      })
+    const target = room.users.find(user => user.id === data.targetUserId)
+    if (
+      !target ||
+      target === host ||
+      target.awaitingReceipt ||
+      target.clientId !== data.targetClientId ||
+      target.username !== data.targetName
+    )
+      return reply({
+        success: false,
+        code: 'member_missing',
+        error: '成员已变化，请重新选择',
+      })
+    if (!canTransferHostTo(target, room.media))
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '对方暂时无法播放当前影片',
+      })
+    promoteHost(io, room, target)
+    reply({ success: true })
   })
 
   // --- 踢人 (Kick User) ---

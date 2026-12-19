@@ -62,7 +62,11 @@ export function RoomHeader({
           className="leave-button"
           aria-label="离开房间"
           title="离开房间"
-          onClick={onLeave}
+          aria-haspopup="dialog"
+          onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            onLeave()
+          }}
         >
           <ControlIcon name="leave" />
         </Button>

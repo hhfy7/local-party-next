@@ -38,6 +38,63 @@ async function withRoom(
   }
 }
 
+test('P2P 双人分享核对昵称和大小，第三人加入时恢复选人，仅剩一人可收也要确认 @files', async ({
+  browser,
+}) => {
+  const host = new RoomHelper(
+    await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+    }),
+  )
+  const guest = await RoomHelper.open(browser)
+  const third = await RoomHelper.open(browser)
+  try {
+    const { url } = await host.createRoom('房主用户')
+    await host.injectVideoFile(videoPath)
+    const username = '小林今天在家一起看电影呀'
+    await guest.joinRoom(url, username)
+    const quick = host.page.getByRole('button', {
+      name: new RegExp('^分享给' + username + ' · [0-9.]+ KB$'),
+    })
+    await expect(quick).toBeInViewport({ ratio: 1 })
+    expect(
+      await quick.evaluate(
+        el =>
+          el.getBoundingClientRect().height >= 44 &&
+          el.scrollWidth <= el.clientWidth,
+      ),
+    ).toBe(true)
+    await third.joinRoom(url, '小安')
+    await expect(quick).toHaveCount(0)
+    await third.injectVideoFile(videoPath)
+    await expect(third.page.getByText('2/3 可播放')).toBeVisible()
+    await host.openSharePicker()
+    const picker = host.page.getByRole('dialog', { name: '分享影片' })
+    await expect(picker.getByRole('checkbox')).toHaveCount(1)
+    await expect(picker.getByLabel('邀请 ' + username)).not.toBeChecked()
+    await expect(
+      picker.getByRole('button', { name: '邀请 0 位成员' }),
+    ).toBeDisabled()
+    await host.page.keyboard.press('Escape')
+    await third.page.getByRole('button', { name: '离开房间' }).click()
+    await quick.tap()
+    await expect(picker).toHaveCount(0)
+    await expect(quick).toHaveCount(0)
+    await expect(
+      guest.page.getByRole('button', { name: '接受', exact: true }),
+    ).toBeVisible()
+    await expect(guest.page.locator('video')).toHaveCount(0)
+    await expect(
+      host.page.getByRole('status').filter({ hasText: '等待对方接受' }),
+    ).toBeVisible()
+    await guest.page.getByRole('button', { name: '拒绝', exact: true }).click()
+    await expect(quick).toBeVisible()
+  } finally {
+    await Promise.all([host, guest, third].map(room => room.page.close()))
+  }
+})
+
 test('P2P 浏览器拒绝错误候选后，后续有效地址仍能完成直传 @ice', async ({
   browser,
 }) => {
@@ -470,7 +527,7 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
       async ({ browser }) => {
         await withRoom(browser, mobile, async (host, guest) => {
           await expect(
-            guest.page.getByRole('button', { name: '分享影片给成员' }),
+            guest.page.getByRole('button', { name: /^分享(影片给成员|给)/ }),
           ).toHaveCount(0)
           const hostVideo = host.page.locator('video')
           if (mobile)
@@ -525,6 +582,22 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
               .getByRole('region', { name: '文件传输' })
               .getByRole('status'),
           ).toHaveText('视频传输完成')
+          if (!mobile) {
+            for (const [participant, metric] of [
+              [host, '新增确认'],
+              [guest, '写入耗时'],
+            ] as const) {
+              const card = participant.page.getByRole('region', {
+                name: '文件传输',
+              })
+              const details = card.getByRole('button', { name: '传输详情' })
+              await expect(details).toHaveAttribute('aria-expanded', 'false')
+              await details.click()
+              await expect(card).toContainText('屏幕常亮 · ')
+              await expect(card).toContainText(metric)
+              await details.click()
+            }
+          }
           if (!mobile)
             await hostVideo.evaluate((element: HTMLVideoElement) =>
               element.play(),
@@ -1006,7 +1079,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
     for (const [i, guest] of guests.entries())
       await guest.joinRoom(url, `成员${i + 1}`, true)
     await expect(host.page.getByRole('article')).toHaveCount(5)
-    await host.shareVideo(false)
+    await host.openSharePicker()
     const picker = host.page.getByRole('dialog', { name: '分享影片' })
     await expect(
       picker.getByRole('button', { name: '邀请 0 位成员' }),
@@ -1021,7 +1094,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
     await expect(
       guests[2].page.getByRole('button', { name: '接受', exact: true }),
     ).toHaveCount(0)
-    await host.shareVideo(false)
+    await host.openSharePicker()
     await expect(picker.getByText('已有邀请')).toHaveCount(2)
     await picker.getByLabel('邀请 成员3').check()
     await picker.getByLabel('邀请 成员4').check()

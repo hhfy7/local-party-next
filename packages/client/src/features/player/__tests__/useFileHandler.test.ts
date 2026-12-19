@@ -92,8 +92,100 @@ describe('选片与恢复上次视频', () => {
 
   afterEach(() => {
     cleanup()
+    useAppStore.setState(useAppStore.getInitialState(), true)
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  function recoverHost() {
+    const socket = { id: 'me', connected: true, emit: vi.fn() }
+    const file = { fileName: '原件.mp4', fileHash: 'cached.mp4', fileSize: 3 }
+    useAppStore.setState({
+      socket: socket as unknown as ReturnType<
+        typeof useAppStore.getState
+      >['socket'],
+      currentUser: {
+        id: 'me',
+        roomId: 'ROOM1',
+        username: '房主',
+        clientId: 'stable',
+      },
+      hostId: 'me',
+      instanceId: 'session',
+      connected: true,
+      requestId: 'request',
+      media: { ...emptyMedia(2), source: { kind: 'file', file } },
+    })
+    return socket
+  }
+
+  it('房主刷新后可按内容匹配改名的原片，恢复缓存不会申请换片或重置房间', async () => {
+    const socket = recoverHost()
+    const { result } = await withCache()
+    await act(() => result.current.restoreCachedVideo())
+    expect(result.current.pending).toBeNull()
+    expect(result.current.publication).toBeNull()
+    expect(result.current.fileIdentity?.fileName).toBe('cached.mp4')
+    expect(socket.emit).not.toHaveBeenCalled()
+  })
+
+  it('房主恢复时选错同名文件不能换片、覆盖句柄或遗留播放器', async () => {
+    const socket = recoverHost()
+    const { result, handle, save } = await withCache()
+    pickInOrder(fileHandle(new File(['bad'], '原件.mp4')))
+    await act(() => result.current.reopenFile())
+    expect(result.current.pending).toBeNull()
+    expect(result.current.videoUrl).toBeNull()
+    expect(result.current.cachedFileHandle).toBe(handle)
+    expect(save).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(
+      '文件与房间影片不匹配，请重新打开原文件',
+    )
+    expect(socket.emit).not.toHaveBeenCalled()
+  })
+
+  it('已换片时丢弃旧句柄的授权结果，不读取旧片', async () => {
+    recoverHost()
+    const { result, handle } = await withCache()
+    const permission = deferred<PermissionState>()
+    handle.queryPermission.mockReturnValueOnce(permission.promise)
+    let restoring!: Promise<void>
+    act(() => {
+      restoring = result.current.restoreCachedVideo()
+    })
+    act(() => {
+      useAppStore.setState({ media: emptyMedia(3) })
+    })
+    permission.resolve('granted')
+    await act(() => restoring)
+    expect(handle.getFile).not.toHaveBeenCalled()
+    expect(result.current.videoUrl).toBeNull()
+  })
+
+  it('恢复的哈希在新版影片之后完成也不覆盖新片', async () => {
+    recoverHost()
+    const { result } = await withCache()
+    const digest = deferred<FileIdentity>()
+    vi.mocked(readVideoIdentity).mockReturnValueOnce(digest.promise)
+    let opening!: Promise<void>
+    act(() => {
+      opening = result.current.setVideoFile(
+        new File(['old'], 'cached.mp4'),
+        null,
+      )
+    })
+    expect(result.current.isReading).toBe(true)
+    act(() => {
+      useAppStore.setState({ media: emptyMedia(3) })
+    })
+    digest.resolve({
+      fileName: 'cached.mp4',
+      fileHash: 'cached.mp4',
+      fileSize: 3,
+    })
+    await act(() => opening)
+    expect(result.current.videoUrl).toBeNull()
+    expect(result.current.fileIdentity).toBeNull()
   })
 
   it('系统选择器返回空列表时保留已缓存的文件，不误报读取失败', async () => {

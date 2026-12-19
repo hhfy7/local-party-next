@@ -8,25 +8,24 @@ import { playableCount } from './memberPlayback'
 import { usePlaybackAttention } from './usePlaybackAttention'
 import { AttentionButton } from './AttentionButton'
 import { UserList } from './UserList'
-import { NameEditor } from './NameEditor'
 import { ClearChatButton } from './ClearChatDialog'
 
 export type PanelTab = 'chat' | 'users'
 
 export function RoomPanel({
+  queued = 0,
   tab,
   onTabChange,
   open,
 }: {
+  queued?: number
   tab: PanelTab
   onTabChange: (tab: PanelTab) => void
   open: boolean
 }) {
-  const [editing, setEditing] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const expandButton = useRef<HTMLButtonElement>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
-  const user = useAppStore(s => s.currentUser)
   const count = useAppStore(s => s.users.length)
   const ready = useAppStore(playableCount)
   const attention = usePlaybackAttention()
@@ -170,17 +169,15 @@ export function RoomPanel({
       </div>
       <div className="panel-users" ref={members}>
         <UserList
+          queued={queued}
           attention={attention}
           onLocate={focusMember}
+          onInteract={() => switchTab('users')}
           ready={ready}
-          editName={() => setEditing(true)}
         />
         <SessionInfo />
       </div>
       <ChatPanel />
-      {user && editing && (
-        <NameEditor nickname={user.username} close={() => setEditing(false)} />
-      )}
     </aside>
   )
 }

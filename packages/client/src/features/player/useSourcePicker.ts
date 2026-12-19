@@ -55,13 +55,14 @@ export function useSourcePicker(
   )
   const close = useCallback(() => setDraft(null), [])
   if (draft && !active) setDraft(null)
-  useVideoPaste(!!hostId && !active, open)
+  const starting = useAppStore(s => !!s.quickStart)
+  useVideoPaste(!!hostId && !active && !starting, open)
   return { active, open, close }
 }
 
 export function useVideoPaste(
   enabled: boolean,
-  onPaste: (url: string) => void,
+  onPaste: (url: string) => void | false,
 ) {
   const accept = useEffectEvent(onPaste)
   useEffect(() => {
@@ -79,13 +80,14 @@ export function useVideoPaste(
       if (
         el instanceof HTMLElement &&
         (el.isContentEditable ||
-          el.closest('input,textarea,select,[role="textbox"]'))
+          el.closest(
+            'input,textarea,select,[role="textbox"],[contenteditable]',
+          ))
       )
         return
       const value = event.clipboardData?.getData('text/plain').trim()
       if (!value || (!/^https?:\/\//i.test(value) && !videoShare(value))) return
-      event.preventDefault()
-      accept(value)
+      if (accept(value) !== false) event.preventDefault()
     }
     document.addEventListener('paste', paste)
     return () => document.removeEventListener('paste', paste)

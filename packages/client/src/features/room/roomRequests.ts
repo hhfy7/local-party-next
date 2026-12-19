@@ -37,7 +37,7 @@ const cancelled: Failure = {
 export function createRoomRequests(
   get: () => AppState,
   set: (changes: Partial<AppState>) => void,
-  reset: () => void,
+  reset: (preservePlayback?: boolean) => void,
   commit: (
     data: Extract<RoomReply, { success: true }>,
     user: NonNullable<AppState['currentUser']>,
@@ -67,13 +67,15 @@ export function createRoomRequests(
     request.resolve(cancelled)
   }
 
-  function leaveRoom() {
+  function leaveRoom(reason?: 'back') {
     visit = undefined
     cancelRoomRequest()
     const { currentUser, requestId, socket } = get()
-    if (requestId && socket?.connected && currentUser?.id === socket.id)
-      socket.emit('leave_room', requestId)
-    reset()
+    if (requestId && socket?.connected && currentUser?.id === socket.id) {
+      if (reason === 'back') socket.emit('leave_room', requestId, reason)
+      else socket.emit('leave_room', requestId)
+    }
+    reset(reason === 'back')
   }
 
   async function requestRoom(request: Request): Promise<RoomReply> {

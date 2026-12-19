@@ -2,7 +2,7 @@ import { observeLocalFile, type Publication } from './localMedia'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import type { PlaybackIdentity } from './videoIdentity'
+import { handoverSession, type PlaybackIdentity } from './videoIdentity'
 import { PlaybackController } from './playback/PlaybackController'
 import type { StreamStatus } from './playback/StreamRecovery'
 
@@ -17,6 +17,7 @@ export function useVideoSync(
     key: string
     status: StreamStatus
   } | null>(null)
+  const mutedSession = useRef<string | null>(null)
   const pausedSeries = useRef<number | undefined>(undefined)
   const current = useRef<PlaybackController | null>(null)
 
@@ -32,6 +33,9 @@ export function useVideoSync(
   useEffect(() => {
     const video = videoRef.current
     if (!video || !identity || !socket) return
+    const { hostId } = useAppStore.getState()
+    if (identity.kind === 'online' && mutedSession.current === identity.key)
+      video.muted = true
     const controller = new PlaybackController(
       video,
       identity,
@@ -46,6 +50,10 @@ export function useVideoSync(
     controller.start(series !== undefined && pausedSeries.current === series)
     return () => {
       pausedSeries.current = controller.temporarilyPaused ? series : undefined
+      mutedSession.current =
+        identity.kind === 'online' && (video.muted || video.volume === 0)
+          ? handoverSession(hostId, identity.key, useAppStore.getState())
+          : null
       controller.dispose()
       current.current = null
     }

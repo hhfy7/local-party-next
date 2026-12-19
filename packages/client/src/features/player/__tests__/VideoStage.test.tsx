@@ -23,6 +23,8 @@ function mount(overrides: Partial<ComponentProps<typeof VideoStage>> = {}) {
     verificationText: '',
     verificationFraction: 0,
     onCancelVerification: vi.fn(),
+    onReopen: vi.fn(),
+    onChange: vi.fn(),
     onPick: vi.fn(),
     onRestore: vi.fn(),
     onLink: vi.fn(),
@@ -85,6 +87,62 @@ afterEach(() => {
   vi.unstubAllGlobals()
   tracks.length = 0
   localStorage.removeItem('lp_subtitles_visible')
+})
+
+it('房主回到原舞台看见保留的房间进度，匹配原片和换片是两个操作', () => {
+  const { renderState, props } = mount()
+  act(() =>
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(2),
+        source: {
+          kind: 'file',
+          file: {
+            fileName: '山间来信.mp4',
+            fileSize: 1,
+            fileHash: 'a'.repeat(64),
+          },
+        },
+        playback: {
+          revision: 2,
+          sequence: 3,
+          lastSeek: null,
+          kind: 'waiting',
+          state: 'waiting',
+          timestamp: 2912,
+          rate: 1.5,
+          sampledAt: 0,
+        },
+      },
+    }),
+  )
+  renderState({ videoUrl: null, requiredVideo: '山间来信.mp4' })
+  expect(
+    screen.getByRole('heading', { name: '继续看《山间来信》' }),
+  ).toBeVisible()
+  expect(screen.getByText(/已保留进度.*48:32/)).toBeVisible()
+  fireEvent.click(button('重新打开原文件'))
+  expect(props.onReopen).toHaveBeenCalledOnce()
+  expect(props.onPick).not.toHaveBeenCalled()
+  expect(props.onChange).not.toHaveBeenCalled()
+  fireEvent.click(button('更换影片'))
+  expect(props.onChange).toHaveBeenCalledOnce()
+})
+
+it('原片校验失败后重选仍然只匹配，不隐式切到换片', () => {
+  useAppStore.setState({
+    media: {
+      ...emptyMedia(2),
+      source: {
+        kind: 'file',
+        file: { fileName: '原片.mp4', fileSize: 1, fileHash: 'a'.repeat(64) },
+      },
+    },
+  })
+  const { props } = mount({ verificationFailed: true })
+  fireEvent.click(button('重新选择'))
+  expect(props.onReopen).toHaveBeenCalledOnce()
+  expect(props.onPick).not.toHaveBeenCalled()
 })
 
 it('本地文件可播放音轨但未解码出画面时提示兼容性，尺寸迟到后自动撤下', () => {

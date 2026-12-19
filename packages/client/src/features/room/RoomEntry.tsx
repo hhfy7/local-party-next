@@ -1,5 +1,9 @@
-import { MAX_USERNAME_LEN, normalizeNickname } from '@local-party/shared'
-import { useEffect, useState, type FormEvent } from 'react'
+import {
+  MAX_USERNAME_LEN,
+  normalizeNickname,
+  type RoomReply,
+} from '@local-party/shared'
+import { useEffect, useState, type DragEvent, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { BackIcon, EyeIcon, EyeOffIcon, RejoinIcon } from '@/components/icons'
 import { ControlIcon } from '@/components/icons/ControlIcon'
@@ -11,10 +15,18 @@ import {
   getNickname,
   getRoomSession,
 } from '@/utils/storage'
+import { EntryArt, QuickStartFields } from './QuickStart'
+import { useQuickStart, type QuickStart } from './useQuickStart'
 import { RoomAppearance } from './RoomAppearance'
-import { useScene } from './screeningScenes'
 import { DiagnosticNoticeButton } from './DiagnosticNotice'
 import { parseRoomLink, roomPath } from './roomLink'
+
+export type { QuickStart } from './useQuickStart'
+
+// A file dropped just outside the artwork must not navigate away from the form.
+function preventFileNavigation(event: DragEvent) {
+  if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+}
 
 interface Invitation {
   roomId: string
@@ -24,11 +36,18 @@ interface Invitation {
   error: string
 }
 
-export function RoomEntry({ invitation }: { invitation?: Invitation }) {
+interface Props {
+  invitation?: Invitation
+  onQuickStart?: (
+    candidate: QuickStart,
+    room: Extract<RoomReply, { success: true }>,
+  ) => void
+}
+
+export function RoomEntry({ invitation, onQuickStart }: Props) {
   const navigate = useNavigate()
   const requestRoom = useAppStore(s => s.requestRoom)
   const connected = useAppStore(s => s.connected)
-  const scene = useScene(s => s.scene)
   const [creating, setCreating] = useState(!invitation)
   const [name, setName] = useState(() => getNickname() || '')
   const [roomName, setRoomName] = useState('')
@@ -41,6 +60,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
   const [busy, setBusy] = useState(false)
   const target = creating ? null : parseRoomLink(address)
   const pending = invitation?.pending ?? busy
+  const quick = useQuickStart(creating, pending)
   const token =
     !manual &&
     (invitation ? invitation.inviteStatus === 'pending' : !!target?.token)
@@ -50,6 +70,13 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     invitation?.error ||
     (invalid ? '免密邀请已失效，请输入房间密码' : '')
   const username = normalizeNickname(name)
+  const canSubmit = connected && !pending && !!username && !quick.reading
+  const createLabel =
+    quick.candidate?.kind === 'online'
+      ? '创建并放入影片'
+      : quick.candidate?.kind === 'file'
+        ? '创建并打开影片'
+        : '创建并进入'
 
   useEffect(() => {
     if (invitation) return
@@ -60,6 +87,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
 
   function switchMode(create: boolean) {
     if (create === creating) return
+    quick.choose()
     setCreating(create)
     setPassword('')
     setExtra(false)
@@ -69,7 +97,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!connected || pending || !username) return
+    if (!canSubmit) return
     if (!token && password && password.length !== 4) {
       setExtra(true)
       setError('请输入 4 位数字密码')
@@ -101,11 +129,12 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
           }
         : { kind: 'create', input: { username, roomName, password } },
     )
-    setBusy(false)
     if (reply.success) {
+      if (creating && quick.candidate) onQuickStart?.(quick.candidate, reply)
       await navigate(roomPath(reply))
       return
     }
+    setBusy(false)
     if (reply.code === 'session_ended' || reply.code === 'room_missing')
       setLast(getLastRoom())
     if (reply.code === 'invalid_invite') setManual(true)
@@ -119,7 +148,11 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
   }
 
   return (
-    <main className="cinema-home">
+    <main
+      className="cinema-home"
+      onDragOver={preventFileNavigation}
+      onDrop={preventFileNavigation}
+    >
       <header className="cinema-topbar">
         <Brand />
         <div className="flex items-center gap-2">
@@ -149,15 +182,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
         </div>
       </header>
       <div className="home-split">
-        <section className="entry-art">
-          <img src={scene.image} alt="" className="lobby-still" />
-          <div>
-            <h1>
-              和朋友一起看<span>。</span>
-            </h1>
-            <p>粘贴视频链接或打开本地视频，同步观看。</p>
-          </div>
-        </section>
+        <EntryArt picker={quick} />
         <section className="home-content">
           <form
             className="home-form"
@@ -242,6 +267,7 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 onChange={e => setName(e.target.value)}
               />
             </label>
+            {creating && <QuickStartFields picker={quick} />}
             {token ? (
               <div className="text-ready flex items-center justify-between">
                 使用免密邀请
@@ -310,17 +336,13 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
                 {feedback}
               </div>
             )}
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={!connected || pending || !username}
-            >
+            <Button type="submit" variant="primary" disabled={!canSubmit}>
               {pending
                 ? '正在进入…'
                 : !connected
                   ? '正在连接…'
                   : creating
-                    ? '创建并进入'
+                    ? createLabel
                     : '进入房间'}
               <ControlIcon name="arrow" />
             </Button>

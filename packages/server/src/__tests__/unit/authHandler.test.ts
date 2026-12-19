@@ -100,6 +100,20 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
       handler('kick_user')({ targetUserId }, ack)
       return itemAt(ack.mock.calls, 0)[0]
     },
+    handover: (
+      targetUserId: string,
+      { instanceId, revision }: { instanceId: string; revision: number },
+      targetName = targetUserId,
+      targetClientId = 'client-' + targetName,
+    ) => {
+      const ack = vi.fn<(reply: Reply) => void>()
+      handler('transfer_host')(
+        { instanceId, revision, targetUserId, targetName, targetClientId },
+        ack,
+      )
+      expect(ack).toHaveBeenCalledOnce()
+      return itemAt(ack.mock.calls, 0)[0]
+    },
     disconnect: handler('disconnect'),
     leave: handler('leave_room'),
   }
@@ -239,12 +253,16 @@ describe('创建与进入', () => {
     })
   })
   it('公开房间允许直接进入，按规范化房号广播一次公开成员', () => {
-    const { guest, room } = fixture()
+    const { guest, room, io } = fixture()
     const reply = success(guest.join(room.id.toLowerCase()))
     expect(guest.socket.join).toHaveBeenCalledWith(room.id)
     expect(guest.socket.to).toHaveBeenCalledWith(room.id)
-    expect(guest.socket.to(room.id).emit).toHaveBeenCalledWith(
-      'user_joined',
+    expect(guest.socket.to(room.id).emit).toHaveBeenCalledWith('user_joined', {
+      ...reply.users[1],
+      awaitingReceipt: true,
+    })
+    expect(io.to(room.id).emit).toHaveBeenCalledWith(
+      'user_updated',
       reply.users[1],
     )
     expect(reply.users).toEqual(room.users)
@@ -276,7 +294,7 @@ describe('创建与进入', () => {
     expect(guest.join(room.id).success).toBe(true)
     host.disconnect()
     guest.disconnect()
-    vi.advanceTimersByTime(5000)
+    vi.advanceTimersByTime(60_000)
     expect(browser(io, 'another').join(room.id)).toMatchObject({
       code: 'maintenance',
     })
@@ -602,7 +620,7 @@ describe('恢复、替换、移交和清理', () => {
     })
     const { revision } = room.media
     host.disconnect()
-    vi.advanceTimersByTime(5000)
+    vi.advanceTimersByTime(60_000)
     expect(room.media.source).toEqual({ kind: 'file', file: film })
     const joined = success(guest.join(room.id))
     expect(joined.hostId).toBe('guest')
@@ -675,7 +693,7 @@ describe('恢复、替换、移交和清理', () => {
     ).toMatchObject({ code: 'identity_conflict' })
     expect(room.hostId).toBe(host.socket.id)
   })
-  it('五秒保护期内只有本人可以恢复，未归则按顺序移交', () => {
+  it('六十秒保护期内只有本人可以恢复，未归则按顺序移交', () => {
     const { room, io, host, guest } = fixture()
     host.disconnect()
     expect(hostTransferTimers.has(room.id)).toBe(true)
@@ -684,8 +702,8 @@ describe('恢复、替换、移交和清理', () => {
     expect(browser(io, 'full').join(room.id)).toMatchObject({
       code: 'room_full',
     })
-    vi.advanceTimersByTime(4999)
-    expect(room.hostId).toBe(host.socket.id)
+    vi.advanceTimersByTime(59_999)
+    expect(room.users.some(user => user.id === room.hostId)).toBe(false)
     vi.advanceTimersByTime(1)
     expect(room.hostId).toBe('guest')
     expect(hostTransferTimers.has(room.id)).toBe(false)
@@ -694,12 +712,12 @@ describe('恢复、替换、移交和清理', () => {
     const { room, io, host, guest, created } = fixture()
     success(guest.join(room.id))
     host.disconnect()
-    vi.advanceTimersByTime(4999)
+    vi.advanceTimersByTime(59_999)
     const restored = success(
       browser(io, 'new').join(room.id, { ...host.user, session: created }),
     )
     expect(hostTransferTimers.has(room.id)).toBe(false)
-    vi.advanceTimersByTime(5001)
+    vi.advanceTimersByTime(60_001)
     expect(room.hostId).toBe('new')
     expect(restored.hostId).toBe('new')
   })
@@ -709,7 +727,7 @@ describe('恢复、替换、移交和清理', () => {
     expect(room.users).toHaveLength(1)
     host.disconnect()
     expect(room.users).toHaveLength(0)
-    vi.advanceTimersByTime(5000 + 300_000 - 1)
+    vi.advanceTimersByTime(60_000 + 300_000 - 1)
     expect(roomStore.getRoom(room.id)).toBe(room)
     vi.advanceTimersByTime(1)
     expect(roomStore.getRoom(room.id)).toBeUndefined()
@@ -721,8 +739,237 @@ describe('恢复、替换、移交和清理', () => {
     expect(room.users.map(user => user.id)).toEqual(['host'])
     expect(io.to(room.id).emit).toHaveBeenCalledWith('user_left', 'guest')
     host.disconnect()
-    vi.advanceTimersByTime(305_000)
+    vi.advanceTimersByTime(360_000)
     expect(roomStore.getRoom(room.id)).toBeUndefined()
+  })
+})
+
+describe('回房保护和手动移交', () => {
+  it.each([2, 7])(
+    '%i 人房第 59 秒回房，无人可越权，新连接不受旧退出影响',
+    size => {
+      const { room, host, created, io, guest } = fixture()
+      success(guest.join(room.id))
+      for (let i = 2; i < size; i++) success(browser(io, 'p' + i).join(room.id))
+      host.disconnect()
+      vi.advanceTimersByTime(59_000)
+      expect(
+        guest.handover('guest', { instanceId: room.instanceId, revision: 0 }),
+      ).toMatchObject({ code: 'forbidden' })
+      expect(browser(io, 'spoof').join(room.id, host.user)).toMatchObject({
+        code: 'identity_conflict',
+      })
+      const restored = success(
+        browser(io, 'restored').join(room.id, {
+          ...host.user,
+          session: created,
+        }),
+      )
+      expect(restored.hostId).toBe('restored')
+      host.disconnect()
+      vi.advanceTimersByTime(60_000)
+      expect(room.hostId).toBe('restored')
+      expect(room.users).toHaveLength(size)
+    },
+  )
+  it('第 60 秒回执迟到，先前未确认的恢复不延长保护期', () => {
+    const { room, host, created, io, guest } = fixture()
+    success(guest.join(room.id))
+    host.disconnect()
+    vi.advanceTimersByTime(59_999)
+    const late = browser(io, 'late')
+    const pending = success(
+      late.join(room.id, { ...host.user, session: created }, false),
+    )
+    vi.advanceTimersByTime(1)
+    late.handler('room_received')(pending.requestId, true)
+    expect(room.hostId).toBe('guest')
+    expect(room.users).toHaveLength(2)
+  })
+  it('旧连接尚未断开时刷新，凭据替换也需最终确认才能行使权限', () => {
+    const { room, host, created, guest, io } = fixture()
+    success(guest.join(room.id))
+    const refresh = browser(io, 'refresh')
+    const pending = success(
+      refresh.join(room.id, { ...host.user, session: created }, false),
+    )
+    refresh.handler('publish_file')({
+      revision: 0,
+      requestId: pending.requestId,
+      file: film,
+    })
+    expect(room.media.source).toBeNull()
+    refresh.disconnect()
+    vi.advanceTimersByTime(59_999)
+    expect(hostTransferTimers.has(room.id)).toBe(true)
+    const returned = browser(io, 'returned')
+    success(returned.join(room.id, { ...host.user, session: pending }))
+    expect(room.hostId).toBe('returned')
+    vi.advanceTimersByTime(1)
+    expect(room.hostId).toBe('returned')
+  })
+  it('临界时刻仅原房主正在回房，回执过期后没有其他确认成员仍按空房恢复', () => {
+    const { room, host, created, io } = fixture()
+    host.handler('publish_file')({
+      requestId: created.requestId,
+      revision: 0,
+      file: film,
+    })
+    host.disconnect()
+    vi.advanceTimersByTime(59_999)
+    const back = browser(io, 'back')
+    const pending = success(
+      back.join(room.id, { ...host.user, session: created }, false),
+    )
+    vi.advanceTimersByTime(1)
+    back.handler('room_received')(pending.requestId, true)
+    expect(room.hostId).toBe('back')
+    expect(room.media.source).toMatchObject({ file: film })
+    expect(room.media.revision).toBe(1)
+  })
+  it('站内后退保护原房主，回房后旧请求不能移交，切到另一间立即移交', () => {
+    const { room, host, created, guest } = fixture()
+    success(guest.join(room.id))
+    host.leave(created.requestId, 'back')
+    vi.advanceTimersByTime(59_000)
+    expect(hostTransferTimers.has(room.id)).toBe(true)
+    const restored = success(host.join(room.id, { session: created }))
+    expect(restored.hostId).toBe('host')
+    host.leave(created.requestId)
+    expect(room.hostId).toBe('host')
+    host.leave(restored.requestId, 'back')
+    success(host.create())
+    expect(room.hostId).toBe('guest')
+    expect(hostTransferTimers.has(room.id)).toBe(false)
+  })
+  it('站内后退的旧连接不能取消另一连接重新获得的保护', () => {
+    const { room, host, guest, created, io } = fixture()
+    success(guest.join(room.id))
+    host.leave(created.requestId, 'back')
+    const returned = browser(io, 'new')
+    success(returned.join(room.id, { ...host.user, session: created }))
+    returned.disconnect()
+    success(host.create())
+    expect(hostTransferTimers.has(room.id)).toBe(true)
+    vi.advanceTimersByTime(60_000)
+    expect(room.hostId).toBe('guest')
+  })
+  it('同一连接换身份后同名重入，旧移交确认失效', () => {
+    const { room, host, guest } = fixture()
+    const first = success(guest.join(room.id))
+    guest.leave(first.requestId)
+    success(guest.join(room.id, { clientId: 'new' }))
+    const request = { instanceId: room.instanceId, revision: 0 }
+    expect(host.handover('guest', request).success).toBe(false)
+    success(host.handover('guest', request, 'guest', 'new'))
+  })
+  it('无片时只能移交给已确认的其他成员，归还后旧请求失效', () => {
+    const { room, host, guest } = fixture()
+    const request = { instanceId: room.instanceId, revision: 0 }
+    const joining = success(guest.join(room.id, {}, false))
+    expect(host.handover('guest', request).success).toBe(false)
+    guest.handler('room_received')(joining.requestId, true)
+    expect(host.handover('host', request).success).toBe(false)
+    expect(
+      host.handover('guest', { ...request, instanceId: 'old' }).success,
+    ).toBe(false)
+    success(host.handover('guest', request))
+    expect(room.hostId).toBe('guest')
+    expect(host.handover('guest', request).success).toBe(false)
+    success(guest.handover('host', { ...request, revision: 1 }))
+    expect(host.handover('guest', request).success).toBe(false)
+    expect(room.hostId).toBe('host')
+    expect(room.media.revision).toBe(2)
+    expect(room.messages).toHaveLength(2)
+  })
+  it('核对可播和连接，移交按共同进度暂停，保留字幕与倍速，仅结束旧分享', () => {
+    const { room, host, guest, created, io } = fixture()
+    const joined = success(guest.join(room.id))
+    success(browser(io, 'other').join(room.id))
+    host.handler('publish_file')({
+      requestId: created.requestId,
+      revision: 0,
+      file: film,
+    })
+    const request = { instanceId: room.instanceId, revision: 1 }
+    const ready = {
+      matched: true,
+      revision: 1,
+      status: 'ready',
+      duration: 100,
+    } as const
+    host.handler('report_file_match')(ready)
+    expect(host.handover('guest', request).success).toBe(false)
+    guest.handler('report_file_match')({
+      matched: true,
+      revision: 1,
+      status: 'failed',
+    })
+    expect(host.handover('guest', request).success).toBe(false)
+    guest.handler('report_file_match')(ready)
+    const other = browser(io, 'changed')
+    success(other.join(room.id, { ...guest.user, session: joined }))
+    other.handler('report_file_match')(ready)
+    expect(host.handover('guest', request).success).toBe(false)
+    host.handler('send_transfer_offer')(
+      {
+        name: film.fileName,
+        size: film.fileSize,
+        sha256: film.fileHash,
+        type: 'video/mp4',
+      },
+      1,
+      [{ receiverId: 'other', id: 'old' }],
+      vi.fn(),
+    )
+    expect(activeTransfers.has('old')).toBe(true)
+    room.media.subtitle = {
+      name: 'track.vtt',
+      size: 7,
+      version: 'abc',
+      gzip: false,
+    }
+    host.handler('playback_command')({
+      revision: 1,
+      kind: 'play',
+      state: 'playing',
+      timestamp: 10,
+      rate: 1.5,
+    })
+    room.playbackAt = performance.now() - 2000
+    expect(
+      host.handover('changed', request, '旧昵称', 'client-guest').success,
+    ).toBe(false)
+    for (const status of [
+      'offline',
+      'blocked',
+      'unsupportedRate',
+      'unmatched',
+      'waiting',
+    ] as const) {
+      other.handler('update_follow_state')({ revision: 1, status })
+      expect(host.handover('changed', request, 'guest').success).toBe(false)
+    }
+    other.handler('update_follow_state')({ revision: 1, status: 'paused' })
+    success(host.handover('changed', request, 'guest'))
+    expect(room.hostId).toBe('changed')
+    expect(room.media.revision).toBe(2)
+    expect(room.media.subtitle?.version).toBe('abc')
+    expect(room.media.playback).toMatchObject({
+      rate: 1.5,
+      state: 'paused',
+      kind: 'restore',
+      timestamp: 13,
+    })
+    expect(activeTransfers.size).toBe(0)
+    host.handler('playback_command')({
+      revision: 2,
+      kind: 'play',
+      state: 'playing',
+      timestamp: 4,
+      rate: 1,
+    })
+    expect(room.media.playback?.timestamp).toBe(13)
   })
 })
 

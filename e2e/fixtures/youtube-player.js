@@ -36,6 +36,15 @@ window.YT = {
       )
       video.src = location.origin + '/youtube-fixture.mp4'
     }
+    isMuted() {
+      return this.video.muted
+    }
+    mute() {
+      this.video.muted = true
+    }
+    getVolume() {
+      return this.video.volume * 100
+    }
     getCurrentTime() {
       return this.video.currentTime
     }

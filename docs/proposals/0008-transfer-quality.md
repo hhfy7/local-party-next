@@ -1,6 +1,6 @@
 # 0008 本地视频直传诊断、屏幕常亮与原通道恢复
 
-2026-12-19 · V3 · 未开发，独立于 V4 · 基准 `master` / `c8ef7f6`
+2026-12-19 · V3 · 已合入，真机待验，独立于 V4 · 基准 `master` / `c8ef7f6`
 
 房主分享影片后，朋友手机上只看到约 1 MB/s。回微信或锁屏回来，两个人不知道还在传、能否继续，或者要谁重新操作。希望正常传输时不增加步骤，回来后尽快接着传或跟上播放。
 
@@ -12,7 +12,7 @@
 
 **用户体验**　朋友看到 1 MB/s 但字节一直增加时，分享卡照常显示速度、进度和剩余时间。没有弹窗、额外测速步骤或新的聊天消息。已有的 [15 秒停滞提示](../COMMUNICATION_PROTOCOL.md#webrtc-文件)和失败详情保留。只在有依据且用户能处理时给下一步，恢复进展后撤下过期提示。
 
-**目前缺什么**　[0007](0007-admin-diagnostics.md) 已能看接收速度、首次到达、停滞和缺报。[现有等待点](../../packages/client/src/features/transfer/transferDiagnostics.ts)主要描述某一刻在等什么。要解释持续慢，需要知道一段时间内，最常在哪一步等。
+**实施前的缺口**　[0007](0007-admin-diagnostics.md) 已能看接收速度、首次到达、停滞和缺报。[现有等待点](../../packages/client/src/features/transfer/transferDiagnostics.ts)主要描述某一刻在等什么。要解释持续慢，需要知道一段时间内，最常在哪一步等。
 
 ### 最小改动
 
@@ -66,3 +66,18 @@
 **与 0005 的分工**　目标体验包括将来能看到已保留的大小并选择「继续接收」。只有 0005 确认可复用数据、身份和授权后才能提供这个入口。V3 不引入跨连接残片保留，完整文件的跨刷新暂存归 V4.1，残片续传归 V4.2。用户已保存的完整文件保持不变。
 
 **真机验收**　电脑和手机互换角色，依次试切应用、锁屏、刷新和切网。按[复测方法](../research/reviews/2026-12-19-p2p-playback.md)记原页是否保留、回房结果、首个新增写入和重新跟随时间。另验收正在校验、文件已保存但房间未确认、期间房主换片和主动暂停。失败后只向有权限的一方提供可执行操作。
+
+## 本地验证
+
+2026-12-19 在 Linux Chromium 两端用同一份样片完成真实房间邀请、直传、校验和播放。原卡默认收起详情，以下截图展开各自的本机记录。结束时双方展示的数值可以不同。接收端已经写完，房主收到的最后一条分片确认可能早于整片交付。
+
+- [常亮回归](../../packages/client/src/features/transfer/__tests__/transferWakeLock.test.ts)覆盖拒绝、系统释放、后台、双路与迟到授权。[区间回归](../../packages/client/src/features/transfer/__tests__/transferSamples.test.ts)覆盖低速、恢复与缺报。参见[本机区间和常亮](../architecture/transfer.md#本机区间和常亮)。
+- [交错实验](../research/reviews/2026-12-19-transfer-bench.md)覆盖 60 轮、72 份接收，全部通过校验。慢写时扩大窗口使积压翻倍，保留 4 MiB。实测范围不含自动调节算法。
+- [双端浏览器用例](../../e2e/specs/p2p.spec.ts)核对原页面在房间连接或 ICE 短断后保留同一张卡。原通道已经关闭时需要重新分享。另有[写入器关闭与重入竞态回归](../../packages/client/src/features/transfer/__tests__/useP2PManager.test.ts)，确保让对端及时结束任务且不会丢失本机的保存结果。[真机与跨网验收](../testing/transfer.md)仍待执行，桌面授权结果不证明手机能实际保持亮屏。
+
+集成验证 `pnpm verify` 通过，含 123 项常规 Chromium 测试、构建、生产冒烟与 40 项 P2P 测试。加入写入收尾竞态用例后再次独立执行 `pnpm lint` 和 `pnpm test:unit`，服务端 288 项、客户端 563 项均通过。[三个版本的界面对照](../assets/versions/index.html)
+
+| Chromium 界面 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 发送端完成后 | [前](../assets/versions/v3-send-before.png) | [后](../assets/versions/v3-send-after.png) |
+| 接收端完成后 | [前](../assets/versions/v3-receive-before.png) | [后](../assets/versions/v3-receive-after.png) |

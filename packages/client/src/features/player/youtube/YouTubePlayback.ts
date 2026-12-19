@@ -149,27 +149,30 @@ export class YouTubePlayback {
       this.published = undefined
       this.clock.start(socket)
       this.policy.resetCursor()
-      if (first) {
-        if (!host && !this.consent.current) {
-          this.policy.block()
-          this.notice = 'permission'
-        }
-        if (host) {
-          if (snapshot.timestamp > 0)
-            this.player.cueVideoById(this.videoId, snapshot.timestamp)
-          if (snapshot.rate !== 1) this.player.setPlaybackRate(snapshot.rate)
-          if (snapshot.state !== 'paused')
-            socket.emit('playback_command', {
-              revision: snapshot.revision,
-              kind: 'restore',
-              state: 'paused',
-              timestamp: snapshot.timestamp,
-              rate: snapshot.rate,
-            })
-        }
+      if (!host && first && !this.consent.current) {
+        if (snapshot.state !== 'playing' && snapshot.timestamp > 0)
+          this.player.cueVideoById(this.videoId, snapshot.timestamp)
+        this.policy.block()
+        this.notice = 'permission'
+      }
+      if (host) {
+        this.previous = undefined
+        this.bufferingSince = undefined
+        this.waiting = false
+        if (!first || snapshot.timestamp > 0 || snapshot.state === 'waiting')
+          this.player.cueVideoById(this.videoId, snapshot.timestamp)
+        if (this.player.getPlaybackRate() !== snapshot.rate)
+          this.player.setPlaybackRate(snapshot.rate)
+        if (snapshot.state !== 'paused')
+          socket.emit('playback_command', {
+            revision: snapshot.revision,
+            kind: 'restore',
+            state: 'paused',
+            timestamp: snapshot.timestamp,
+            rate: snapshot.rate,
+          })
       }
       this.display(this.notice ?? this.policy.state)
-      if (host && !first) this.previous = undefined
     }
     // host_updated precedes the new revision on promotion. The new component
     // will adopt the position, never let a former follower publish its clock.

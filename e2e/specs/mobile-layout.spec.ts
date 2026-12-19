@@ -19,6 +19,13 @@ test('手机清聊确认标题可见，取消保留消息，确定后保留草�
   await expect(
     dialog.getByRole('heading', { name: '清空聊天记录？' }),
   ).toBeInViewport()
+  await expect
+    .poll(async () =>
+      dialog.evaluate(el =>
+        Math.round(el.getBoundingClientRect().bottom - window.innerHeight),
+      ),
+    )
+    .toBe(0)
   await expect(dialog).toHaveAccessibleDescription(/所有成员.*无法恢复/)
   await dialog.getByRole('button', { name: '取消' }).tap()
   await expect(dialog).toBeHidden()
@@ -89,6 +96,34 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
   await expect(page.getByRole('button', { name: '修改昵称' })).toBeInViewport()
 })
 
+test('手机点昵称原位改名，点移交直接在对方行确认', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('小林')
+  const guest = await RoomHelper.open(browser)
+  try {
+    await guest.joinRoom(url, '小安', true)
+    await page.getByRole('button', { name: /^成员 · 2/ }).tap()
+    const me = page.getByRole('article', { name: '小林' })
+    await me.getByText('小林', { exact: true }).tap()
+    await expect(me.getByRole('textbox', { name: '昵称' })).toBeFocused()
+    await me.getByRole('button', { name: '取消' }).tap()
+    const row = page.getByRole('article', { name: '小安' })
+    const open = row.getByRole('button', { name: '移交房主给小安' })
+    await open.tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(row.getByRole('button', { name: '确认移交' })).toBeInViewport({
+      ratio: 1,
+    })
+    await row.getByRole('button', { name: '取消' }).tap()
+    await expect(open).toBeFocused()
+    await expect(me).toContainText('房主')
+  } finally {
+    await guest.page.close()
+  }
+})
+
 test('P2-04 短屏减少动效，品牌、人数和换片可读，键盘关闭后焦点返回', async ({
   page,
 }) => {
@@ -105,7 +140,12 @@ test('P2-04 短屏减少动效，品牌、人数和换片可读，键盘关闭�
   await users.press('Enter')
   const edit = page.getByRole('button', { name: '修改昵称' })
   await edit.press('Enter')
-  await expect(page.getByRole('dialog', { name: '修改昵称' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('article', { name: '放映员' })
+      .getByRole('textbox', { name: '昵称' }),
+  ).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(edit).toBeFocused()
   await page

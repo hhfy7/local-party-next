@@ -47,8 +47,7 @@ export async function verifyDelayedOffer(browser, base) {
     await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(host.getByRole('article')).toHaveCount(2)
     await expect.poll(() => events).toContain('blocked RoomPage')
-    await host.getByRole('button', { name: '分享影片给成员' }).click()
-    await host.getByRole('button', { name: '邀请 1 位成员' }).click()
+    await host.getByRole('button', { name: /^分享给慢加载成员 · / }).click()
     await expect.poll(() => events).toContain('receive_transfer_offer')
     await host.getByRole('button', { name: '清空聊天记录' }).click()
     await host

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { onlineSessionKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { handoverSession } from '../videoIdentity'
 import { usePlayerFullscreen } from '../usePlayerFullscreen'
 import { Button } from '@/components/ui/CinemaUI'
 import { loadPlayer, playerError, type Player } from './api'
@@ -12,6 +13,7 @@ interface Props {
   aspectRatio?: number | undefined
   sessionKey: string
   consent: { current: boolean }
+  mutedSession: { current: string | null }
 }
 
 export default function YouTubePlayer(props: Props) {
@@ -39,6 +41,7 @@ function Embed({
   aspectRatio,
   sessionKey,
   consent,
+  mutedSession,
   retry,
 }: Props & { retry: () => void }) {
   const stage = useRef<HTMLDivElement>(null)
@@ -53,10 +56,12 @@ function Embed({
   const [error, setError] = useState('')
   const [delay, setDelay] = useState<'slow' | 'timeout'>()
   const host = useAppStore(s => s.hostId === s.currentUser?.id)
+  const offlineHost = useAppStore(s => s.hostId === '')
   const playing = useAppStore(s => s.media.playback?.state === 'playing')
 
   useEffect(() => {
     const container = root.current!
+    const { hostId } = useAppStore.getState()
     let active = true
     let player: Player | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -72,6 +77,11 @@ function Embed({
       active = false
       clearTimeout(timer)
       observer.disconnect()
+      if (controller.current && player)
+        mutedSession.current =
+          player.isMuted() || player.getVolume() === 0
+            ? handoverSession(hostId, sessionKey, useAppStore.getState())
+            : null
       controller.current?.dispose()
       controller.current = null
       player?.destroy()
@@ -120,6 +130,7 @@ function Embed({
               if (!active || controller.current) return
               clearTimeout(timer)
               setDelay(undefined)
+              if (mutedSession.current === sessionKey) target.mute()
               controller.current = new YouTubePlayback(
                 target,
                 sessionKey,
@@ -142,7 +153,7 @@ function Embed({
       })
       .catch(() => fail('无法加载 YouTube 播放器，请检查网络或浏览器设置'))
     return close
-  }, [videoId, sessionKey, consent, portrait])
+  }, [videoId, sessionKey, consent, portrait, mutedSession])
 
   const externalLink = (
     <a
@@ -171,7 +182,9 @@ function Embed({
     )
   const { message, followAction } = playbackNotice(status, host, playing)
   const showNotice =
-    !portrait || delay || (status !== 'following' && status !== 'unmatched')
+    delay ||
+    (!(offlineHost && status === 'waiting') &&
+      (!portrait || (status !== 'following' && status !== 'unmatched')))
   return (
     <div
       ref={stage}

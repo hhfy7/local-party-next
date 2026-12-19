@@ -1,5 +1,5 @@
 import { screening } from '../sessions/screening'
-import type { RoomState } from './RoomState'
+import { discardCandidate, type RoomMember, type RoomState } from './RoomState'
 import { publicUser } from './publicUser'
 import { canPlay, isMatched } from '@local-party/shared'
 import type { DisconnectReason, Server, Socket } from 'socket.io'
@@ -10,14 +10,15 @@ import type {
 import { roomStore, hostTransferTimers } from './roomStore'
 import { resetMedia, snapshotMedia } from './media'
 import { appendMessage } from './chat'
-import { endTransferOnLeave } from './transferState'
+import { endTransferOnLeave, invalidateTransfers } from './transferState'
 import { log, roomFields } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
-const HOST_RECOVERY_MS = 5000
+const HOST_RECOVERY_MS = 60_000
 
-export type LeaveReason = DisconnectReason | 'leave' | 'switch' | 'timeout'
+export type LeaveReason =
+  DisconnectReason | 'leave' | 'switch' | 'timeout' | 'back'
 
 export function leaveRoom(
   io: RoomServer,
@@ -35,7 +36,10 @@ export function leaveRoom(
     : reason === 'leave' || reason === 'switch' || reason === 'timeout'
       ? reason
       : 'disconnect'
-  const recoveryMs = departure === 'disconnect' ? HOST_RECOVERY_MS : 0
+  const recoveryMs =
+    host && departure === 'disconnect' && !member.awaitingReceipt
+      ? HOST_RECOVERY_MS
+      : 0
   screening(room).leave(member, departure, reason, recoveryMs)
   const credential = room.resumeTokens.get(member.clientId)
   const transient = [
@@ -61,7 +65,40 @@ export function leaveRoom(
       roomStore.scheduleCleanup(room.id)
     return
   }
-  roomStore.cancelHostProtection(room.id)
+  if (recoveryMs) return protectHost(io, room, member, previousMedia)
+  room.hostId = ''
+  freezeHostPlayback(io, room, previousMedia)
+  if (!room.users.length) roomStore.scheduleCleanup(room.id)
+  else promoteHost(io, room)
+  return undefined
+}
+
+export function protectHost(
+  io: RoomServer,
+  room: RoomState,
+  member: RoomMember,
+  media = snapshotMedia(room),
+) {
+  room.hostId = ''
+  freezeHostPlayback(io, room, media)
+  io.to(room.id).emit('host_updated', '')
+  const timer = setTimeout(
+    () => finishProtection(io, room.id, timer),
+    HOST_RECOVERY_MS,
+  )
+  hostTransferTimers.set(room.id, {
+    timer,
+    expectedHostClientId: member.clientId,
+    deadline: performance.now() + HOST_RECOVERY_MS,
+  })
+  return { roomId: room.id, timer }
+}
+
+function freezeHostPlayback(
+  io: RoomServer,
+  room: RoomState,
+  previousMedia: RoomState['media'],
+) {
   // A new connection cannot inherit permission to auto-publish more videos.
   if (
     room.stream?.playlist &&
@@ -86,49 +123,66 @@ export function leaveRoom(
     }
     io.to(room.id).emit('playback_updated', room.media.playback!)
   }
-  const promote = () => {
-    const current = roomStore.getRoom(room.id)
-    if (!current || hostTransferTimers.get(room.id)?.timer !== timer) return
-    hostTransferTimers.delete(room.id)
-    if (!current.users.length) {
-      roomStore.scheduleCleanup(room.id)
-      return
-    }
-    promoteHost(io, current)
-  }
-  const timer = setTimeout(promote, recoveryMs)
-  hostTransferTimers.set(room.id, {
-    timer,
-    expectedHostClientId: member.clientId,
-  })
 }
 
-export function promoteHost(io: RoomServer, current: RoomState) {
-  const confirmed = current.users.filter(member => !member.awaitingReceipt)
-  const first = confirmed[0]
-  if (!first) {
-    // Only provisional seats remain. Receipt commits resume the transfer,
-    // while expiring the last provisional seat schedules normal cleanup.
-    current.hostId = ''
-    return
+// A delayed timeout from a previous page must not end a later protection.
+export function finishProtection(
+  io: RoomServer,
+  id: string,
+  timer: NodeJS.Timeout,
+) {
+  const room = roomStore.getRoom(id)
+  if (!room || hostTransferTimers.get(id)?.timer !== timer) return
+  roomStore.cancelHostProtection(id)
+  if (!room.users.length) roomStore.scheduleCleanup(id)
+  else promoteHost(io, room)
+}
+
+export function activeProtection(io: RoomServer, room: RoomState) {
+  const protection = hostTransferTimers.get(room.id)
+  if (protection && performance.now() >= protection.deadline) {
+    finishProtection(io, room.id, protection.timer)
+    return undefined
   }
-  const matching = confirmed.find(user => canPlay(user, current.media))
-  const host = matching ?? first
+  return protection
+}
+
+export function promoteHost(
+  io: RoomServer,
+  current: RoomState,
+  selected?: RoomMember,
+) {
+  const confirmed = current.users.filter(member => !member.awaitingReceipt)
+  const host =
+    selected ??
+    confirmed.find(user => canPlay(user, current.media)) ??
+    confirmed[0]
+  // With only provisional seats, the first receipt resumes election.
+  if (!host) return
+  const media = snapshotMedia(current)
+  const needsSource = media.source && !canPlay(host, media)
+  invalidateTransfers(io, current.id)
   current.hostId = host.id
   current.hostMemberId = host.clientId
-  if (matching && current.media.playback) {
-    const revision = current.media.revision + 1
+  if (!needsSource && media.playback) {
+    const revision = media.revision + 1
     for (const user of current.users) {
-      if (isMatched(user, current.media)) user.matchedRevision = revision
+      discardCandidate(user)
+      delete user.subtitleUpload
+      if (isMatched(user, media)) user.matchedRevision = revision
     }
-    if (current.stream) delete current.stream.pending
-    if (current.media.source?.kind === 'online')
-      delete current.media.source.series
+    delete host.followState
+    if (current.stream) {
+      delete current.stream.pending
+      delete current.stream.playlist
+      delete current.stream.failedIndex
+    }
+    if (media.source?.kind === 'online') delete media.source.series
     current.media = {
-      ...current.media,
+      ...media,
       revision,
       playback: {
-        ...current.media.playback,
+        ...media.playback,
         revision,
         sequence: 0,
         lastSeek: null,
@@ -152,6 +206,6 @@ export function promoteHost(io: RoomServer, current: RoomState) {
   appendMessage(io, current, {
     type: 'system',
     kind: 'host',
-    content: `房主已移交给 ${host.username}`,
+    content: `房主已移交给 ${host.username}${needsSource ? '，请新房主重新选片' : ''}`,
   })
 }

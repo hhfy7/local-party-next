@@ -1,20 +1,26 @@
+import { useState } from 'react'
 import { ROOM_CAPACITY } from '@local-party/shared'
 import type { usePlaybackAttention } from './usePlaybackAttention'
 import { AttentionButton } from './AttentionButton'
+import { MemberActions, type MemberAction } from './MemberActions'
 import { UserItem } from '@/features/room/UserItem'
 import { useAppStore } from '@/stores/useAppStore'
 
 export function UserList({
+  queued = 0,
   attention,
   onLocate,
-  editName,
+  onInteract,
   ready,
 }: {
-  editName?: () => void
+  queued?: number
+  onInteract: () => void
   ready: number | null
   attention: ReturnType<typeof usePlaybackAttention>
   onLocate: () => void
 }) {
+  const [target, setTarget] = useState<{ id: string; action: MemberAction }>()
+  const [pending, setPending] = useState(false)
   const users = useAppStore(s => s.users)
   const currentUserId = useAppStore(s => s.currentUser?.id)
   const hostId = useAppStore(s => s.hostId)
@@ -44,9 +50,24 @@ export function UserList({
           attention={attention.affected.includes(user)}
           isHost={user.id === hostId}
           isMe={user.id === currentUserId}
-          amIHost={currentUserId === hostId}
-          editName={editName}
-        />
+          onInteract={onInteract}
+        >
+          {currentUserId === hostId && currentUserId !== user.id && (
+            <MemberActions
+              key={user.id}
+              user={user}
+              queued={queued}
+              action={target?.id === user.id ? target.action : undefined}
+              open={action => {
+                onInteract()
+                setTarget({ id: user.id, action })
+              }}
+              close={() => setTarget(undefined)}
+              pending={pending}
+              setPending={setPending}
+            />
+          )}
+        </UserItem>
       ))}
     </div>
   )

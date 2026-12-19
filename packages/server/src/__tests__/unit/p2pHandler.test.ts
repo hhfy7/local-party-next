@@ -123,6 +123,40 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('双人快捷分享在抵达服务端前若成员变化或仍待入房确认，拒绝整批且不产生邀请', () => {
+  const { host, room, sent } = setup(['guest', 'third'])
+  const guest = itemAt(room.users, 1)
+  const target = {
+    id: 'direct',
+    receiverId: guest.id,
+    quick: { username: guest.username, clientId: guest.clientId },
+  }
+  const reply = vi.fn()
+  const invite = () => host('send_transfer_offer', file, 1, [target], reply)
+  invite()
+  roomStore.removeMember(room, 'third')
+  guest.awaitingReceipt = true
+  invite()
+  delete guest.awaitingReceipt
+  guest.username = '刚改名'
+  invite()
+  guest.username = target.quick.username
+  guest.clientId = '另一个人'
+  invite()
+  expect(reply.mock.calls.map(([result]) => result.success)).toEqual([
+    false,
+    false,
+    false,
+    false,
+  ])
+  expect(sent).not.toHaveBeenCalled()
+  expect(activeTransfers.size).toBe(0)
+  guest.clientId = target.quick.clientId
+  invite()
+  expect(reply).toHaveBeenLastCalledWith({ success: true })
+  expect(activeTransfers.size).toBe(1)
+})
+
 function negotiated() {
   const r = setup(['guest', 'other'])
   r.room.resumeTokens.set('client-guest', {
@@ -455,6 +489,19 @@ it('保留原分享至已确认的接收页返回，信令和结束权限随连�
   returned('end_transfer', 't-guest', { status: 'completed' })
   expect(activeTransfers.size).toBe(0)
   expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
+})
+
+it('房主保护期间仍接受接收端已在途的完成结果，原通道等待独立到期', () => {
+  vi.useFakeTimers()
+  const { room, leave, guest } = negotiated()
+  room.resumeTokens.set('client-host', { requestId: 'owner', token: 'token2' })
+  leave('host')
+  vi.advanceTimersByTime(4999)
+  guest('end_transfer', 't-guest', { status: 'completed' })
+  expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
+  vi.advanceTimersByTime(1)
+  expect(activeTransfers.size).toBe(0)
+  expect(room.hostId).toBe('')
 })
 
 it('两端先后断线共用一个期限，只有一方重入不能恢复或延长期限', () => {

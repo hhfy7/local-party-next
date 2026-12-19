@@ -56,6 +56,18 @@ for (const scenario of [
       await (scenario.touch ? kick.tap() : kick.click())
       const dialog = host.getByRole('dialog', { name: '移除成员' })
       await expect(dialog).toBeInViewport({ ratio: 1 })
+      await expect
+        .poll(async () =>
+          dialog.evaluate(el => {
+            const { top, bottom } = el.getBoundingClientRect()
+            return Math.round(
+              window.innerWidth < 768
+                ? bottom - window.innerHeight
+                : top + bottom - window.innerHeight,
+            )
+          }),
+        )
+        .toBe(0)
       await dialog.press('Escape')
       await expect(dialog).toBeHidden()
       await expect(kick).toBeFocused()

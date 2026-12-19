@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useId, useRef, type ReactNode } from 'react'
 
 export function Dialog({
   title,
@@ -17,13 +17,15 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = ref.current
     const opener = document.activeElement
-    element?.showModal()
+    if (!element) return
+    element.showModal()
     return () => {
-      element?.close()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+      element.close()
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true })
     }
   }, [])
   return (
@@ -35,7 +37,18 @@ export function Dialog({
         event.preventDefault()
         onCancel()
       }}
-      className={`bg-panel text-body max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 p-5 shadow-xl backdrop:bg-black/50 ${
+      onClick={event => {
+        if (!sheet || event.target !== event.currentTarget) return
+        const box = event.currentTarget.getBoundingClientRect()
+        if (
+          event.clientX < box.left ||
+          event.clientX > box.right ||
+          event.clientY < box.top ||
+          event.clientY > box.bottom
+        )
+          onCancel()
+      }}
+      className={`bg-panel text-body max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 p-5 shadow-xl ${anchored ? 'backdrop:bg-black/10' : 'backdrop:bg-black/50'} ${
         anchored
           ? 'queue-panel fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] md:right-auto md:bottom-5 md:left-5 md:max-w-md md:rounded-2xl'
           : sheet
