@@ -107,7 +107,7 @@
 | 4 | 补通道、首片、写入等里程碑和停滞日志 | 两人并发接收时一人成功、一人卡住，排队、断线恢复、收齐未确认和迟到终态互不干扰。检查消息量和日志量不随分片数增长 |
 | 5 | 跟随者近似进度、偏差与恢复 | 本地文件、哔哩哔哩、YouTube 分别验证，跳转、等待房主、临时暂停和过期不显示旧偏差。个人位置只在实时管理可见 |
 
-先补[服务器管理](../../packages/server/src/__tests__/unit/admin.test.ts)、[日志](../../packages/server/src/__tests__/unit/logger.test.ts)、[历史](../../packages/server/src/__tests__/unit/history.test.ts)、[P2P](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)和[后台端到端](../../e2e/specs/admin.spec.ts)回归。验证与维护见[项目指南](../../AGENTS.md)。[管理接口](../COMMUNICATION_PROTOCOL.md#管理-http) · [后台架构](../architecture/admin.md) · [部署与日志](../DEPLOYMENT_GUIDE.md#服务端日志) · [界面规范](../../DESIGN.md) · [讨论历史](../history/admin.md)。原 Wi-Fi 与手机热点组合仍按[提案 0006](0006-watching-together.md)实测。这里不调整传输超时、重试次数或直连方式。
+先补[服务器管理](../../packages/server/src/__tests__/unit/admin.test.ts)、[日志](../../packages/server/src/__tests__/unit/logger.test.ts)、[历史](../../packages/server/src/__tests__/unit/history.test.ts)、[P2P](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)和[后台端到端](../../e2e/specs/admin.spec.ts)回归。验证与维护见[项目指南](../../AGENTS.md)。[管理接口](../COMMUNICATION_PROTOCOL.md#管理-http) · [后台架构](../architecture/admin.md) · [部署与日志](../DEPLOYMENT_GUIDE.md#服务端日志) · [界面规范](../DESIGN.md) · [讨论历史](../history/admin.md)。原 Wi-Fi 与手机热点组合仍按[提案 0006](0006-watching-together.md)实测。这里不调整传输超时、重试次数或直连方式。
 
 ## 用哪些术语表达需求
 

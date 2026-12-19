@@ -15,7 +15,7 @@
 
 [服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。`pnpm test online-video` 从正常选片入口运行[浏览器回归](../../e2e/specs/online-video.spec.ts)。Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。双端用例还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。`pnpm test online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后可按昵称查询且不含媒体标识的历史。
 
-B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普通单片、合集与分 P、片尾续播、末集停止、平板网页全屏、手机暂停、播放权限拒绝与首帧连续 403。首两条地址返回 403 时双端应合并取址，第三条正常时自动播放，第三条仍失败时显示手动重试。服务端[片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录校验、失败处理和过期请求。外网与真机需按[验收案例](../../research/2026-12-13-bilibili-autoplay.md#从用户入口验收)另测。
+B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普通单片、合集与分 P、片尾续播、末集停止、平板网页全屏、手机暂停、播放权限拒绝与首帧连续 403。首两条地址返回 403 时双端应合并取址，第三条正常时自动播放，第三条仍失败时显示手动重试。服务端[片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录校验、失败处理和过期请求。外网与真机需按[验收案例](../research/multi-video-sources/bilibili/2026-12-13-bilibili-autoplay.md#从用户入口验收)另测。
 
 运行 `pnpm test --grep '手机成员刷新并重选同一文件|哔哩哔哩成员刷新后|手机成员待授权时'`。在[触屏模拟](../../e2e/specs/mobile-safe-area.spec.ts)中分别刷新静音跟随、静音且临时暂停的成员页面。重选同片后检查首次播放调用即为静音，临时暂停时等本人点击才播放。原页授权提示出现和消失时检查草稿、焦点、阅读位置与视频尺寸。[哔哩哔哩](../../e2e/specs/online-video.spec.ts)使用离线样片。另用 iOS Safari、Android Chrome 验证锁屏、系统回收、实际声音与软键盘，手动刷新只模拟页面重建。
 
@@ -37,7 +37,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 2026-12-13 用生产构建从「粘贴选片」输入调研两条 BV 详情页。两个 Chromium 会话都能解码 1280 × 720 视频与音频，同步暂停后拖到约 82%，均收到新的 206 分段响应并恢复播放。`BV1wLyTzHEHN` 首次未在 60 秒内双端就绪，复测通过，恢复后取样约 972 秒。`BV1Uqga6eEDk` 恢复后取样约 693 秒。首次失败未捕获明确的外部响应原因。上述播放结果与[真实短域跳转和详情验证](../proposals/0004-video-sharing.md#平台实测与边界)分开记录。
 
-2026-12-12 在同一云环境使用生产构建复测，两个 Chromium 会话均通过房间界面选片或跟随。默认样本 `BV1B7411m7LV` 第 1 P 解码为 1080p，跳至约 484 秒。`BV1PnnK61E6r` 返回单段 `mp4720`，首次未在 20 秒内双端就绪，复测两端均解码为 720p，跳至约 4514 秒。两条样本跳转时均收到新的 206 响应并恢复音视频播放。换用自动识别入口后再次验证 `BV1PnnK61E6r`，预览时房主浏览器成功解码封面，成员尚未加载影片。确认后两端均解码 720p 并通过同步暂停、跳转和恢复播放。这些结果无法推断跨公网、真机或整片播放的稳定性。平台限制和故障样本见[前期调研](../../research/multi-video-sources/bilibili/README.md)。
+2026-12-12 在同一云环境使用生产构建复测，两个 Chromium 会话均通过房间界面选片或跟随。默认样本 `BV1B7411m7LV` 第 1 P 解码为 1080p，跳至约 484 秒。`BV1PnnK61E6r` 返回单段 `mp4720`，首次未在 20 秒内双端就绪，复测两端均解码为 720p，跳至约 4514 秒。两条样本跳转时均收到新的 206 响应并恢复音视频播放。换用自动识别入口后再次验证 `BV1PnnK61E6r`，预览时房主浏览器成功解码封面，成员尚未加载影片。确认后两端均解码 720p 并通过同步暂停、跳转和恢复播放。这些结果无法推断跨公网、真机或整片播放的稳定性。平台限制和故障样本见[前期调研](../research/multi-video-sources/bilibili/README.md)。
 
 ## 竖屏影片
 

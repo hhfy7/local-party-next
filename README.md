@@ -62,5 +62,5 @@ pnpm dev
 
 开发时可以[按任务找规则、实现和测试](docs/README.md)。
 - **部署与维护** [管理后台](docs/DEPLOYMENT_GUIDE.md#管理入口与口令) · [场次记录与备份](docs/DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复) · [服务端日志](docs/DEPLOYMENT_GUIDE.md#服务端日志)
-- **工程与设计** [架构](docs/CURRENT_ARCHITECTURE.md) · [通信协议](docs/COMMUNICATION_PROTOCOL.md) · [界面设计](DESIGN.md) · [性能规范](docs/PERFORMANCE.md)
-- **项目演进** [需求看板](docs/proposals/README.md) · [项目决定](docs/decisions/README.md) · [调研](research/README.md) · [设计原型](docs/QUALITY_UPGRADE_PLAN.md) · [讨论历史](docs/history/README.md)
+- **工程与设计** [架构](docs/CURRENT_ARCHITECTURE.md) · [通信协议](docs/COMMUNICATION_PROTOCOL.md) · [界面设计](docs/DESIGN.md) · [性能规范](docs/PERFORMANCE.md)
+- **项目演进** [需求看板](docs/proposals/README.md) · [项目决定](docs/decisions/README.md) · [调研](docs/research/README.md) · [设计原型](docs/history/quality-upgrade.md) · [讨论历史](docs/history/README.md)

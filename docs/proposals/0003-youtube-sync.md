@@ -10,7 +10,7 @@
 
 | 阶段       | 当时的问题和决定                                                                                                                                                   | 依据                                                                                                                                                                                     |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 调研       | 以哔哩哔哩双端跳转为基准，对照 YouTube 和抖音。判断标准是房间能读到进度，也能控制播放、暂停和定位。                                                                | [调研报告](../../research/multi-video-sources/youtube-douyin/README.md) · [双端记录](../../research/multi-video-sources/youtube-douyin/logs/2026-12-12.jsonl)                  |
+| 调研       | 以哔哩哔哩双端跳转为基准，对照 YouTube 和抖音。判断标准是房间能读到进度，也能控制播放、暂停和定位。                                                                | [调研报告](../research/multi-video-sources/youtube-douyin/README.md) · [双端记录](../research/multi-video-sources/youtube-douyin/logs/2026-12-12.jsonl)                  |
 | 选定平台   | 用户确认需要来回跳转，先做 YouTube。官方 IFrame API 能读取当前进度，也能执行播放、暂停和跳转。抖音样本能在框内播放，尚未找到可验证的外部控制和进度接口，暂缓接入。 | [播放器实现](../../packages/client/src/features/player/youtube/YouTubePlayer.tsx)                                                                        |
 | 讨论鉴权   | 用户提出能否在客户端粘贴 Cookie。Cookie 含个人登录凭据，无法替代 Data API 的项目密钥。部署者可选配服务端密钥，选片时查一次元数据，成员加入时无需重复查询。         | [配置说明](../DEPLOYMENT_GUIDE.md#youtube-点播) · [元数据校验](../../packages/server/src/sources/youtube.ts)                                                                             |
 | 合并主分支 | 用户要求保留现有粘贴入口。密钥缺失、无效或配额耗尽只提示房主，其他来源继续使用。识别与确认按平台独立限流，避免反复尝试 YouTube 耗尽哔哩哔哩的次数。                | [分平台限流测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) · [选片处理](../../packages/server/src/socket/handlers/sourceHandler.ts) |
@@ -22,7 +22,7 @@
 - **YouTube 只支持单条公开点播。** 接受 `watch`、`youtu.be`、`shorts`、`embed` 链接。查验时长、公开性、可嵌入性、直播状态、年龄限制和儿童向标记。仅获取标题或封面不足以完成这些检查。密钥只留在服务端，项目不收集用户的 YouTube Cookie。
 - **识别失败时保留原片。** 未配置密钥时不向 Google 发请求。缺少密钥、密钥无效或配额耗尽时，房主的选片卡会显示「暂不支持 YouTube 播放，请换用哔哩哔哩或本地视频」。确认前不加载官方播放器，不清除字幕或中止正在进行的分享。
 
-现行细节见[播放器与会话身份](../architecture/playback.md)、[在线点播协议](../COMMUNICATION_PROTOCOL.md#在线点播)和[放映室设计](../../DESIGN.md)。
+现行细节见[播放器与会话身份](../architecture/playback.md)、[在线点播协议](../COMMUNICATION_PROTOCOL.md#在线点播)和[放映室设计](../DESIGN.md)。
 
 ## 验收与未决事项
 

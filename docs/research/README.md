@@ -1,0 +1,49 @@
+# 调研目录
+
+原始报告记录当时的样本、实验和建议。沿[项目决定](../decisions/README.md)查看采用理由，沿[需求看板](../proposals/README.md)查看实施与验收。新增研究见[留档规则](../AGENTS.md)。
+
+[聊天和待播](#聊天和待播) · [平台与原型](#多视频源同屏) · [产品和工程](#产品和工程复核) · [直传与其他专题](#其他专题的记录位置)
+
+## 聊天和待播
+
+| 研究问题 | 调研和原型 | 后续进展 |
+| --- | --- | --- |
+| 短链如何变成全房可见的推荐？ | [三条样本与公开实现](chat/2026-12-13-video-sharing.md) · [聊天原型](chat/2026-12-13-chat-demo.html) · [房主私下选片](chat/2026-12-13-chat-demo.html#preview) · [多端布局](chat/2026-12-13-chat-layouts.jpg) | [提案 0004 已实施，真机待验](../proposals/0004-video-sharing.md#验收与留档) |
+| 长链接为什么从 P2 变成 P1？ | [截断原因与双端复测](chat/2026-12-13-chat-link-length.md) | 已修复，见[发送与预览](../USAGE.md#聊天与待播)。 |
+| 待播如何去重，能否提前传下一片？ | [视频身份与请求次数](chat/2026-12-13-up-next.md#同一视频怎样去重) · [提前分享方案](chat/2026-12-13-up-next.md#第二阶段--看-a-时提前分享-b) | [加入待播](chat/2026-12-13-up-next.md#第一阶段--从哪里进入待播)已实现。提前分享仍在讨论。 |
+
+## 多视频源同屏
+
+2026-12-12 的[讨论回顾](../history/2026-12-12-video-sources.md)说明哪些设想被采用、哪些已被取代，以及合并 YouTube 后原有用户能看到什么变化。[分项调研](multi-video-sources/README.md)保留接入前的证据。
+
+| 研究问题 | 原始材料 | 后续决定与状态 |
+| --- | --- | --- |
+| 一个入口怎样选片、换片？ | [初稿](multi-video-sources/source-picker-v1.md) · [第一版原型](multi-video-sources/source-picker-v1.html) · [第二版选片稿](multi-video-sources/source-picker-v2.md) · [第二版原型](multi-video-sources/source-picker-v2.html) | 已采用统一入口。裸 BV 号和手动识别属于早期方案。现行操作是粘贴完整链接、自动识别、房主确认。[交互规则](../DESIGN.md) |
+| 哔哩哔哩能否直接播放，遇到 403 怎么办？ | [星靛同屏对照、音视频与跳转复测](multi-video-sources/bilibili/README.md) · [双端原始记录](multi-video-sources/bilibili/logs/) | 已接入符合条件的单段 MP4。健康端保留当前地址，故障端尝试换址。[真实房间验收](../testing/online.md#哔哩哔哩点播) |
+| B 站单片、分 P 和合集如何连播？ | [交互取舍、双端实验与设备验收步骤](multi-video-sources/bilibili/2026-12-13-bilibili-autoplay.md) | [连播操作](../USAGE.md#哔哩哔哩) · [回归与实测](../testing/online.md#哔哩哔哩点播) |
+| YouTube 能否跟随房主前后跳转？ | [官方能力与 GitHub 实现对照](multi-video-sources/youtube-douyin/README.md) · [复测脚本](multi-video-sources/youtube-douyin/probe.mjs) | [提案 0003](../proposals/0003-youtube-sync.md)已合并。密钥可选，真实平台双端验收待完成。 |
+| 抖音能嵌入，能否由房间控制？ | [开放平台接口与双端实验](multi-video-sources/youtube-douyin/README.md) · [浏览器记录](multi-video-sources/youtube-douyin/logs/2026-12-12.jsonl) | 暂缓接入。现有证据不足以让外层页面读取进度并同步跳转。[重新评估条件](../proposals/0003-youtube-sync.md#验收与未决事项) |
+
+## 产品和工程复核
+
+### 2026-12-13 · 主分支全流程复核
+
+[六个场景的对照复测](reviews/2026-12-13-master-review.md)说明何时会影响一起观影、怎样恢复，以及哪些是现行规则。另附[测试范围和待验证条件](reviews/2026-12-13-master-review.md#验证范围)。
+
+### 2026-12-13 · 竞品与工程质量复核
+
+[竞品、功能机会与工程实测](reviews/2026-12-13-product-and-quality.md)记录竞品取舍、三次旧缺陷对照、测试覆盖边界和 20 个提交的文档抽样。[主分支复测](reviews/2026-12-13-product-and-quality.md#归档时复核)保留调研当时的结果。换片面板与成员警告修复、聊天预览、传输恢复入口和待播进展见[片源讨论](../history/sources.md)和[直传讨论](../history/transfer.md)。
+
+### 2026-12-12 · 项目深度调研
+
+1. [工程执行稿](reviews/2026-12-12-project-review/01-engineering.md)　按五个阶段完成六项架构调整和 15 项缺陷修复，独立验证性能与自动化测试。当时采用的依赖冻结随后解除，见[工程记录](../history/engineering.md)。
+2. [产品讨论备忘](reviews/2026-12-12-project-review/02-product.md)　保留聊天选片等早期候选，当前做法见[使用说明](../USAGE.md#聊天与待播)。
+3. [工程复测记录](reviews/2026-12-12-project-review/03-acceptance.md)　逐项列出修复提交、回归、环境限制和[原始测量](reviews/2026-12-12-project-review/03-measurements.json)。
+
+## 其他专题的记录位置
+
+| 专题 | 决定与证据 |
+| --- | --- |
+| 手机控房、本地文件匹配、跨设备传片 | [2026-12-11 讨论与调查](../history/2026-12-11-room-transfer.md)记录分享卡、站点配额、完整哈希和直接写入文件的取舍。后续[跨网受控对照](../testing/transfer.md#受控对照记录)单独保留。早期手机布局已由[现行设计](../DESIGN.md)更新。 |
+| 房间交互、深浅主题与性能 | [品质升级计划](../history/quality-upgrade.md)和[设计原型](../assets/product-design/)保留目标。[性能实测](../PERFORMANCE.md)记录首帧、组合负载和多 GiB 接收，测试条件与结果一并保留。 |
+| 本地管理后台、SQLite 和播放诊断 | [播放诊断原型](../assets/admin-playback.html) · [提案 0001 和 0002](../proposals/README.md) · [现行部署与备份](../DEPLOYMENT_GUIDE.md#管理入口与口令) |

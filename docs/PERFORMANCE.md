@@ -71,11 +71,11 @@ PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/matrix.json" p
 - [组合](../e2e/benchmarks/combined-load.mjs)常规四组包含 1080p/132 MiB、4K/516 MiB 和两个 4K 受限组。独立矩阵的 normal、cpu、network、dual 均为 1080p/132 MiB。可用逗号组合，1 表示全部。dual 为两位接收者同时接收，吞吐为合计。完成断言等待 420 秒，产品无进展判定仍为 60 秒。存储只统计完整交付后 OPFS 的文件字节，JS heap 仅是采样值。
 - [Worker](../packages/client/src/features/player/videoIdentity.worker.ts)对照在独立源码副本更改 chunkSize 时保持通知字节间隔不变，再单独调通知间隔。直传确认对照只改 [FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 的 ACK_BYTES，重新构建，窗口、发送队列及计时上限不变。实验配置不进入产品开关。
 
-重做同机旧版对照时，先在单独目录安装当时的锁文件、构建原应用，再复用本次探针。下面的命令只向新建的临时目录写入旧版文件，不切换工作区分支。以[工程执行稿](../research/2026-12-12-project-review/01-engineering.md)首次入库时的代码为重构前基线，需要包含当时记录的 Git 历史。Linux 可将临时目录建在相应的系统临时路径下。
+重做同机旧版对照时，先在单独目录安装当时的锁文件、构建原应用，再复用本次探针。下面的命令只向新建的临时目录写入旧版文件，不切换工作区分支。以[工程执行稿](research/reviews/2026-12-12-project-review/01-engineering.md)首次入库时的代码为重构前基线，需要包含当时记录的 Git 历史。Linux 可将临时目录建在相应的系统临时路径下。
 
 ```bash
-BASELINE=$(git log -1 --format=%H --diff-filter=A -- research/2026-12-12-project-review/01-engineering.md)
-: "${BASELINE:?当前 Git 历史中未找到工程执行稿的初始版本}"
+BASELINE=5320eda628e0bbe9bf5d03007cd159284d348b49
+git cat-file -e "$BASELINE^{commit}"
 mkdir "$WORK/before"
 git archive "$BASELINE" | tar -x -C "$WORK/before"
 cp e2e/benchmarks/{sync,room-performance,opening,combined-load}.mjs "$WORK/before/e2e/benchmarks/"
@@ -103,7 +103,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ## 2026-12-12 工程复测结果
 
-同一台 Apple M1 Pro，10 个逻辑核心，32 GiB 内存，macOS 27.2.1，Node 24.22.3，pnpm 10.34.9，Chromium 159.0.8154.6，FFmpeg 6.1.6。重构前的测量基线与最初调研时的代码只差文档。两版均在本地生产包上串行测量，直传采用 `P2P_ALL_INTERFACES=1`。见[原始结果](../research/2026-12-12-project-review/03-measurements.json)和[验收清单](../research/2026-12-12-project-review/03-acceptance.md)。
+同一台 Apple M1 Pro，10 个逻辑核心，32 GiB 内存，macOS 27.2.1，Node 24.22.3，pnpm 10.34.9，Chromium 159.0.8154.6，FFmpeg 6.1.6。重构前的测量基线与最初调研时的代码只差文档。两版均在本地生产包上串行测量，直传采用 `P2P_ALL_INTERFACES=1`。见[原始结果](research/reviews/2026-12-12-project-review/03-measurements.json)和[验收清单](research/reviews/2026-12-12-project-review/03-acceptance.md)。
 
 各表使用“旧版 → 改后”。成对分位数按“中位数 / P95”列出，中位数取中间值或两个中间值的平均，P95 用最近秩。除标注外时间均以毫秒计。三轮或五轮的 P95 就是最大值，不代表长期分布。
 
@@ -237,7 +237,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ## 早期实测
 
-生产探针升级前后均采样 5 次。对比[五阶段品质升级](QUALITY_UPGRADE_PLAN.md)前后的性能。环境：Linux，AMD EPYC 9V74（环境可见 5 个逻辑 CPU、18 GiB RAM），Node 24.22.3，Chromium 156.0.8078.79，1440×900，CPU 模拟 4 倍降速。表为每种条件的五次中位数，保留原始一轮历史性能约束，不把峰值误当作稳定帧率。
+生产探针升级前后均采样 5 次。对比[五阶段品质升级](history/quality-upgrade.md)前后的性能。环境：Linux，AMD EPYC 9V74（环境可见 5 个逻辑 CPU、18 GiB RAM），Node 24.22.3，Chromium 156.0.8078.79，1440×900，CPU 模拟 4 倍降速。表为每种条件的五次中位数，保留原始一轮历史性能约束，不把峰值误当作稳定帧率。
 
 | 场景                             |         升级前 |          升级后 |
 | -------------------------------- | -------------: | --------------: |

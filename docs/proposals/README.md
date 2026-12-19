@@ -1,6 +1,6 @@
 # 需求看板
 
-[项目决定](../decisions/README.md) · [已交付行为](../README.md) · [调研和原型](../../research/README.md)
+[项目决定](../decisions/README.md) · [已交付行为](../README.md) · [调研和原型](../research/README.md)
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
