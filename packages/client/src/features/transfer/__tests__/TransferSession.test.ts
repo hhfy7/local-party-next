@@ -442,6 +442,87 @@ describe('TransferSession', () => {
     vi.advanceTimersByTime(60_000)
     expect(socket.emit).toHaveBeenCalledTimes(2)
   })
+  it('后台仍在写入不算断线。回前台后最后一片恢复写入，只交付一次，事件仅留在本端', async () => {
+    vi.useFakeTimers()
+    const { session, peer, socket, received } = await startReceiver()
+    selectReceiver(peer)
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    try {
+      document.dispatchEvent(new Event('visibilitychange'))
+      for (const byte of [49, 50]) {
+        peer.channel.onmessage?.({ data: Uint8Array.of(byte).buffer })
+        await vi.advanceTimersByTimeAsync(5000)
+      }
+      expect(session.view.localDetails).toContain('切到后台')
+      expect(session.view.localDetails).toContain('写入 2 B')
+      expect(session.view.delay).toBeUndefined()
+      expect(session.view.recovery).toBeUndefined()
+      expect(session.view.localDetails).not.toContain('中断')
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(session.view.bytesPerSecond).toBeUndefined()
+      vi.advanceTimersByTime(250)
+      peer.channel.onmessage?.({ data: Uint8Array.of(51).buffer })
+      await vi.advanceTimersByTimeAsync(0)
+      session.settle({ status: 'completed' })
+      session.settle({ status: 'completed' })
+      expect(received).toHaveBeenCalledOnce()
+      const details = session.view.localDetails
+      expect(details).toMatch(/回到前台[\s\S]*恢复写入/)
+      expect(details).not.toContain(session.view.file.name)
+      expect(details).not.toContain(session.view.file.sha256)
+      expect(JSON.stringify(socket.emit.mock.calls)).not.toContain('写入耗时')
+      expect(JSON.stringify(vi.mocked(report).mock.calls)).not.toContain(
+        '写入耗时',
+      )
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(10000)
+      expect(session.view.localDetails).toBe(details)
+    } finally {
+      hidden.mockRestore()
+      session.settle({ status: 'cancelled' })
+    }
+  })
+
+  it.each(['room', 'ice', 'visibility'] as const)(
+    '%s 恢复时保留已确认字节，新进度前不复用旧速度，随后从新基线估算',
+    async reason => {
+      vi.useFakeTimers()
+      vi.advanceTimersByTime(1)
+      const { session, peer } = await startReceiver()
+      peer.iceConnectionState = 'connected'
+      selectReceiver(peer)
+      const send = async (byte: number) => {
+        peer.channel.onmessage?.({ data: Uint8Array.of(byte).buffer })
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      vi.advanceTimersByTime(1000)
+      await send(49)
+      expect(session.view.bytesPerSecond).toBe(1)
+      if (reason === 'room') session.interruptRoom(false)
+      if (reason === 'ice') {
+        peer.iceConnectionState = 'disconnected'
+        peer.oniceconnectionstatechange?.()
+      }
+      vi.advanceTimersByTime(2000)
+      if (reason === 'room') session.rejoinRoom('new-host')
+      if (reason === 'ice') {
+        peer.iceConnectionState = 'connected'
+        peer.oniceconnectionstatechange?.()
+      }
+      if (reason === 'visibility')
+        document.dispatchEvent(new Event('visibilitychange'))
+      expect(session.view.bytes).toBe(1)
+      expect(session.view.recovery).toBeUndefined()
+      expect(session.view.bytesPerSecond).toBeUndefined()
+      vi.advanceTimersByTime(500)
+      await send(50)
+      expect(session.view.bytesPerSecond).toBe(2)
+      expect(peer.channel.send.mock.calls).toEqual([['1'], ['2']])
+      session.settle({ status: 'cancelled' })
+    },
+  )
+
   it('房间中断时只等服务端确认重入，超时后清理且不重放断线事件', async () => {
     vi.useFakeTimers()
     const { session, socket, peer, end } = await startReceiver()

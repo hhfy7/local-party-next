@@ -412,3 +412,37 @@ it('明确的配额错误优先于等待步骤，旁观者只能查看详情', (
   fireEvent.click(screen.getByRole('button', { name: '传输详情' }))
   expect(screen.getByText('接收端版本')).toBeVisible()
 })
+
+it('低速进展不报故障，常亮结果和区间留在本端折叠详情', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  setup([
+    {
+      ...view,
+      bytesPerSecond: 0.25,
+      localDetails: '接收端 · 到达 1 B · 写入 1 B',
+      wakeLock: '系统未允许',
+    },
+  ])
+  expect(screen.getByText(/小于 1 B\/s/)).toBeVisible()
+  expect(screen.queryByText(/系统未允许/)).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByText('传输详情'))
+  expect(screen.getByText(/屏幕常亮 · 系统未允许/)).toBeVisible()
+  fireEvent.click(screen.getByText('复制详情'))
+  expect(await screen.findByText('已复制')).toBeVisible()
+  expect(writeText).toHaveBeenCalledWith(
+    '屏幕常亮 · 系统未允许\n接收端 · 到达 1 B · 写入 1 B',
+  )
+})
+
+it('同页重入时原通道已丢失且没有阶段报告，明确要从头传输', () => {
+  const { update } = setup([])
+  update({
+    status: 'failed',
+    failure: 'disconnected',
+    reason: '原传输已中断，请重新分享',
+  })
+  expect(screen.getByText(/从头传输/)).toBeVisible()
+  expect(screen.queryByText('继续接收')).toBeNull()
+})

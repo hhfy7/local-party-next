@@ -1,5 +1,12 @@
 import './share-card.css'
-import { memo, useContext, useEffect, useState } from 'react'
+import {
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useStore } from 'zustand'
 import {
   activeShareFor,
@@ -42,12 +49,19 @@ function StorageHint({ size }: { size: number }) {
 function TransferDetails({
   report,
   details,
+  failed,
 }: {
+  failed: boolean
   report: string
   details: string
 }) {
   const [open, setOpen] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'copied' | 'manual'>()
+
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (open) panel.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [open])
 
   async function copy() {
     try {
@@ -60,7 +74,7 @@ function TransferDetails({
   }
 
   return (
-    <div className="share-details">
+    <div ref={panel} className="share-details">
       <div className="flex items-center justify-between">
         <button
           aria-expanded={open}
@@ -71,7 +85,7 @@ function TransferDetails({
         >
           传输详情
         </button>
-        <button onClick={copy}>复制详情</button>
+        {(failed || open) && <button onClick={copy}>复制详情</button>}
       </div>
       {copyStatus && (
         <p role="status">
@@ -195,9 +209,18 @@ export const ShareCard = memo(function ShareCard({
     ? Math.min(99, Math.floor((100 * view.bytes) / message.size))
     : undefined
   const failure = message.state.status === 'failed' ? message.state : undefined
-  const { reason, details } = failure ?? view ?? {}
+  const { reason, details: remoteDetails } = failure ?? view ?? {}
+  // These observations belong to this tab, never to the room message.
+  const details = [
+    phase === 'failed' && remoteDetails,
+    view?.wakeLock && '屏幕常亮 · ' + view.wakeLock,
+    view?.localDetails,
+  ]
+    .filter(Boolean)
+    .join('\n')
   const checkpoint = failure?.checkpoint
-  const interrupted = failure?.step === 'transferring'
+  const interrupted =
+    failure?.step === 'transferring' || failure?.failure === 'disconnected'
   // The room report includes general troubleshooting advice. Only a pending
   // write is evidence to suggest checking storage on the receiving device.
   let summary = reason
@@ -356,7 +379,10 @@ export const ShareCard = memo(function ShareCard({
                 formatFileSize(message.size)
               }
             >
-              {formatFileSize(view.bytesPerSecond)}/s · 余{' '}
+              {view.bytesPerSecond < 1
+                ? '小于 1 B'
+                : formatFileSize(view.bytesPerSecond)}
+              /s · 余{' '}
               {formatDuration(
                 Math.ceil((message.size - view.bytes) / view.bytesPerSecond),
               )}
@@ -387,12 +413,13 @@ export const ShareCard = memo(function ShareCard({
           打开同一文件
         </button>
       )}
-      {phase === 'failed' && details && report && (
+      {details && report ? (
         <TransferDetails
+          failed={phase === 'failed'}
           report={report}
           details={summary === reason ? details : report}
         />
-      )}
+      ) : null}
     </section>
   )
 })

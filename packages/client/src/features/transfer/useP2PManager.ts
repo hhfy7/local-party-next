@@ -20,6 +20,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { createRandomId } from '@/utils/randomId'
 import { pendingOffer, type TransferOffer } from './transferInbox'
 import { TransferSession, type TransferView } from './TransferSession'
+import { needsScreen, TransferWakeLock } from './transferWakeLock'
 
 export const useP2PManager = (
   onFileReceived: (video: ReceivedVideo) => void,
@@ -32,8 +33,19 @@ export const useP2PManager = (
   const [viewStore] = useState(() =>
     createStore<{ views: TransferView[] }>(() => ({ views: [] })),
   )
+  const [screen] = useState(
+    () =>
+      new TransferWakeLock(wakeLock => {
+        viewStore.setState(({ views }) => ({
+          views: views.map(view =>
+            needsScreen(view) ? { ...view, wakeLock } : view,
+          ),
+        }))
+      }),
+  )
   const setView = useCallback(
     (view: TransferView) => {
+      const wakeLock = screen.update(view, viewStore.getState().views)
       // Room history cannot tell whether this browser retained its verified file.
       const terminal = [
         'completed',
@@ -52,7 +64,7 @@ export const useP2PManager = (
           )
         if (!card && view.direction === 'send' && view.reason)
           toast.error(view.reason)
-        if (!card || (terminal && !isActiveShare(card))) {
+        if (!card || (terminal && !view.localDetails && !isActiveShare(card))) {
           viewStore.setState(({ views }) => ({
             views: views.filter(item => item.id !== view.id),
           }))
@@ -60,14 +72,18 @@ export const useP2PManager = (
         }
       }
       viewStore.setState(({ views }) => ({
-        views: [...views.filter(item => item.id !== view.id), view],
+        views: [
+          ...views.filter(item => item.id !== view.id),
+          wakeLock ? { ...view, wakeLock } : view,
+        ],
       }))
     },
-    [viewStore],
+    [viewStore, screen],
   )
   useEffect(() => {
     void cleanTemporaryTransfers()
-  }, [])
+    return () => screen.dispose()
+  }, [screen])
   const active = useRef(new Map<string, TransferSession>())
   const receivedCallback = useRef(onFileReceived)
   const previous = useRef({ videoUrl, revision })
@@ -196,8 +212,25 @@ export const useP2PManager = (
       peerId,
     ) => {
       const session = sessions.get(id)
-      if (session) session.rejoinRoom(peerId)
-      else socket.emit('end_transfer', id, { status: 'cancelled' })
+      if (session && !session.awaitingLocalCommit)
+        return session.rejoinRoom(peerId)
+      // The file channel may have closed while signaling was offline. Keep
+      // an explicit cancellation distinct from losing the original stream.
+      const view = viewStore.getState().views.find(item => item.id === id)
+      socket.emit(
+        'end_transfer',
+        id,
+        view?.phase === 'cancelled'
+          ? { status: 'cancelled' }
+          : {
+              status: 'failed',
+              failure: 'disconnected',
+              reason: '原传输已中断，请重新分享',
+              ...(session?.awaitingLocalCommit
+                ? { step: 'confirming' as const }
+                : view?.bytes && { step: 'transferring' as const }),
+            },
+      )
     }
     const disconnected = () => {
       for (const session of sessions.values()) session.interruptRoom(true)
@@ -221,7 +254,8 @@ export const useP2PManager = (
             item =>
               item.type === 'share' &&
               item.transferId === view.id &&
-              (view.phase === 'saved' ||
+              (view.localDetails ||
+                view.phase === 'saved' ||
                 view.phase === 'discarded' ||
                 isActiveShare(item)),
           ),

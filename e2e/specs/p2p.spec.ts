@@ -582,6 +582,22 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
               .getByRole('region', { name: '文件传输' })
               .getByRole('status'),
           ).toHaveText('视频传输完成')
+          if (!mobile) {
+            for (const [participant, metric] of [
+              [host, '新增确认'],
+              [guest, '写入耗时'],
+            ] as const) {
+              const card = participant.page.getByRole('region', {
+                name: '文件传输',
+              })
+              const details = card.getByRole('button', { name: '传输详情' })
+              await expect(details).toHaveAttribute('aria-expanded', 'false')
+              await details.click()
+              await expect(card).toContainText('屏幕常亮 · ')
+              await expect(card).toContainText(metric)
+              await details.click()
+            }
+          }
           if (!mobile)
             await hostVideo.evaluate((element: HTMLVideoElement) =>
               element.play(),

@@ -226,26 +226,106 @@ it('两分钟无人接受时邀请失效，迟到的接受、排队和建连事�
   hook.unmount()
 })
 
+function fakePeer() {
+  class Channel {
+    readyState = 'open'
+    close = vi.fn()
+    send = vi.fn()
+    onclose?: () => void
+    onmessage?: (event: { data: ArrayBuffer | string }) => void
+  }
+  class Peer {
+    close = vi.fn()
+    ondatachannel?: (event: { channel: Channel }) => void
+  }
+  const peer = new Peer()
+  vi.stubGlobal(
+    'RTCPeerConnection',
+    vi.fn(function () {
+      return peer
+    }),
+  )
+  return { peer, channel: new Channel() }
+}
+
+it('接收者选择通道后申请常亮，原卡记录状态，换片释放', async () => {
+  const release = vi.fn()
+  const request = vi.fn(async () =>
+    Object.assign(new EventTarget(), { release, released: false }),
+  )
+  vi.stubGlobal('navigator', { wakeLock: { request } })
+  const { peer, channel } = fakePeer()
+  const hook = mount()
+  const { actions, viewStore } = hook.result.current
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  await actions.acceptTransfer('t1')
+  event('transfer_queued', 't1')
+  event('transfer_accepted', 't1')
+  peer.ondatachannel?.({ channel })
+  expect(request).not.toHaveBeenCalled()
+  channel.onmessage?.({ data: 'select' })
+  await vi.waitFor(() =>
+    expect(viewStore.getState().views[0]?.wakeLock).toBe('已生效'),
+  )
+  expect(request).toHaveBeenCalledExactlyOnceWith('screen')
+  event('media_updated', emptyMedia(4))
+  await vi.waitFor(() => expect(release).toHaveBeenCalledOnce())
+  expect(viewStore.getState().views[0]?.wakeLock).toBe('传输期间曾生效')
+  expect(JSON.stringify(socket.emit.mock.calls)).not.toContain('wakeLock')
+  hook.unmount()
+})
+
+it.each(['通道关闭', '主动取消'])(
+  '断线期间%s，重入后不重建通道，并将真实结果告知对方',
+  async action => {
+    const { peer, channel } = fakePeer()
+    const hook = mount()
+    const { actions, viewStore } = hook.result.current
+    event('receive_message', message)
+    event('receive_transfer_offer', 't1', file, 3)
+    await actions.acceptTransfer('t1')
+    event('transfer_queued', 't1')
+    event('transfer_accepted', 't1')
+    peer.ondatachannel?.({ channel })
+    channel.onmessage?.({ data: 'select' })
+    channel.onmessage?.({ data: Uint8Array.of(49).buffer })
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledWith('1'))
+    socket.emit.mockClear()
+    act(() => {
+      for (const fn of listeners.get('disconnect') ?? []) fn()
+    })
+    if (action === '主动取消') actions.cancelTransfer('t1')
+    else {
+      channel.readyState = 'closed'
+      channel.onclose?.()
+      expect(viewStore.getState().views[0]?.localDetails).toContain(
+        '文件通道关闭',
+      )
+    }
+    expect(actions.hasActive()).toBe(false)
+    expect(socket.emit).not.toHaveBeenCalled()
+    event('transfer_rejoined', 't1', 'new-host')
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      action === '主动取消'
+        ? { status: 'cancelled' }
+        : expect.objectContaining({
+            status: 'failed',
+            failure: 'disconnected',
+            reason: expect.stringContaining('重新分享'),
+          }),
+    )
+    expect(JSON.stringify(socket.emit.mock.calls)).not.toContain('写入耗时')
+    hook.unmount()
+  },
+)
+
 it.each(['原片', '已换片'])(
   '房间确认时本地为%s，仅当前播放器接管文件，失效结果立即释放',
   async source => {
-    class Channel {
-      readyState = 'open'
-      close = vi.fn()
-      send = vi.fn()
-      onmessage?: (event: { data: ArrayBuffer | string }) => void
-    }
-    class Peer {
-      close = vi.fn()
-      ondatachannel?: (event: { channel: Channel }) => void
-    }
-    const peer = new Peer()
-    vi.stubGlobal(
-      'RTCPeerConnection',
-      vi.fn(function () {
-        return peer
-      }),
-    )
+    const { peer, channel } = fakePeer()
     const append = vi.spyOn(FileReceiver.prototype, 'append')
     let generation = 1
     const received = vi.fn()
@@ -256,7 +336,6 @@ it.each(['原片', '已换片'])(
     await actions.acceptTransfer('t1')
     event('transfer_queued', 't1')
     event('transfer_accepted', 't1')
-    const channel = new Channel()
     peer.ondatachannel?.({ channel })
     channel.onmessage?.({ data: 'select' })
     channel.onmessage?.({ data: Uint8Array.of(49, 50, 51, 52, 53).buffer })
@@ -282,6 +361,12 @@ it.each(['原片', '已换片'])(
       expect(release).not.toHaveBeenCalled()
       await video.release()
     }
+    event('receive_message', { ...message, state: { status: 'completed' } })
+    const { viewStore } = hook.result.current
+    expect(viewStore.getState().views[0]?.localDetails).toContain('接收端')
+    expect(JSON.stringify(socket.emit.mock.calls)).not.toContain('写入耗时')
+    event('chat_cleared')
+    expect(viewStore.getState().views).toEqual([])
     hook.unmount()
   },
 )
@@ -414,5 +499,62 @@ it('P1-03 迟到的其他接收者或旧版通知不能替换尚未挂载的有�
   expect(hook.result.current.viewStore.getState().views).toMatchObject([
     { id: 't1', phase: 'invited' },
   ])
+  hook.unmount()
+})
+
+it('写入器关闭期间断线，重入先结束服务端任务，迟到的本机保存仍单独结算', async () => {
+  let finishClose!: () => void
+  const closing = vi.fn(
+    () =>
+      new Promise<void>(resolve => {
+        finishClose = resolve
+      }),
+  )
+  vi.stubGlobal('showSaveFilePicker', async () => ({
+    createWritable: async () => ({
+      write: vi.fn(),
+      truncate: vi.fn(),
+      abort: vi.fn(),
+      close: closing,
+    }),
+    getFile: async () => new File(['12345'], 'saved.mp4'),
+  }))
+  const { peer, channel } = fakePeer()
+  const received = vi.fn()
+  const hook = mount(received)
+  const { actions, viewStore } = hook.result.current
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  await actions.acceptTransfer('t1', true)
+  event('transfer_queued', 't1')
+  event('transfer_accepted', 't1')
+  peer.ondatachannel?.({ channel })
+  channel.onmessage?.({ data: 'select' })
+  channel.onmessage?.({ data: Uint8Array.of(49, 50, 51, 52, 53).buffer })
+  await vi.waitFor(() => expect(closing).toHaveBeenCalledOnce())
+  act(() => {
+    for (const fn of listeners.get('disconnect') ?? []) fn()
+  })
+  socket.emit.mockClear()
+  event('transfer_rejoined', 't1', 'new-host')
+  try {
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        failure: 'disconnected',
+        step: 'confirming',
+      }),
+    )
+    event('transfer_ended', 't1', { status: 'failed', reason: '接收端已断开' })
+  } finally {
+    finishClose()
+  }
+  await vi.waitFor(() =>
+    expect(viewStore.getState().views[0]?.phase).toBe('saved'),
+  )
+  expect(received).not.toHaveBeenCalled()
+  expect(actions.hasActive()).toBe(false)
   hook.unmount()
 })

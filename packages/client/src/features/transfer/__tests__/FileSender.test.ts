@@ -151,3 +151,34 @@ it('通道拒绝长度时从相同偏移缩小重读，最后一字节只发一�
   expect(failed).not.toHaveBeenCalled()
   expect(Uint8Array.from(accepted)).toEqual(source)
 })
+
+it('窗口满且队列积压时只记双满，队列排空后只记等确认，暂停时停止计时', async () => {
+  const { sender, channel } = makeSender(RECEIVE_WINDOW + 1, 256 * 1024)
+  let queued = 0
+  channel.send.mockImplementation((chunk: ArrayBuffer) => {
+    queued += chunk.byteLength
+    if (queued === RECEIVE_WINDOW) channel.bufferedAmount = 512 * 1024
+  })
+  sender.start()
+  await vi.waitFor(() => expect(queued).toBe(RECEIVE_WINDOW), { timeout: 5000 })
+  const clock = vi.spyOn(performance, 'now')
+  try {
+    const at = Math.ceil(performance.now())
+    sender.activity.take(at)
+    clock.mockReturnValue(at + 1000)
+    channel.bufferedAmount = 0
+    channel.onbufferedamountlow?.()
+    clock.mockReturnValue(at + 4000)
+    sender.setPaused(true)
+    expect(sender.activity.take(at + 5000)).toEqual({
+      read: 0,
+      queue: 0,
+      both: 1000,
+      ack: 3000,
+      write: 0,
+    })
+  } finally {
+    clock.mockRestore()
+    sender.stop()
+  }
+})

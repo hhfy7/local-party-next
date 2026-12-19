@@ -61,12 +61,12 @@ vi.mock('socket.io-client', () => ({
 }))
 
 vi.mock('react-hot-toast', () => ({
-  default: {
+  default: Object.assign(vi.fn(), {
     success: vi.fn(),
     error: vi.fn(),
     loading: vi.fn(),
     promise: vi.fn(),
-  },
+  }),
   toast: {
     success: vi.fn(),
     error: vi.fn(),

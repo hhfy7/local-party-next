@@ -1,3 +1,4 @@
+import { TransferActivity } from './transferSamples'
 import { cleanIndexedTransfers, indexedSink } from './indexedSink'
 import { createSHA256, type IHasher } from 'hash-wasm'
 import type { FileIdentity, TransferFileInfo } from '@local-party/shared'
@@ -184,11 +185,13 @@ async function temporarySink(info: TransferFileInfo, id: string) {
 }
 
 export class FileReceiver {
+  readonly activity = new TransferActivity()
   private processed = 0
   private received = 0
   private handedOff = false
   private cleanup?: Promise<void>
   private queued = 0
+  private peakBacklog = 0
   private writing = Promise.resolve()
   private progressTimer: ReturnType<typeof setTimeout> | undefined
   private lastAckAt = 0
@@ -234,6 +237,12 @@ export class FileReceiver {
     return this.queued
   }
 
+  takePeakBacklog() {
+    const peak = this.peakBacklog
+    this.peakBacklog = this.queued - this.received
+    return peak
+  }
+
   get whenIdle() {
     return this.writing
   }
@@ -256,6 +265,7 @@ export class FileReceiver {
     if (this.queued + length > this.info.size)
       return onFailure('收到的字节超过声明的文件大小，请重新分享')
     this.queued += length
+    this.peakBacklog = Math.max(this.peakBacklog, this.queued - this.received)
     this.writing = this.writing.then(async () => {
       try {
         if (this.signal?.aborted) return
@@ -307,10 +317,13 @@ export class FileReceiver {
       throw new Error(
         `收到的字节超过声明的文件大小（${this.info.size} B），请重新分享`,
       )
+    this.activity.set('write')
     try {
       this.received += await this.sink.append(chunk)
     } catch (error) {
       throw storageError(error)
+    } finally {
+      this.activity.set()
     }
     this.signal?.throwIfAborted()
     this.hash.update(new Uint8Array(chunk))

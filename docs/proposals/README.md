@@ -1,6 +1,6 @@
 # 需求看板
 
-[项目决定](../decisions/README.md) · [已交付行为](../README.md) · [调研和原型](../research/README.md)
+[项目决定](../decisions/README.md) · [已交付行为](../README.md) · [调研和原型](../research/README.md) · [V1–V3 界面前后对照](../assets/versions/index.html)
 
 ## 版本安排
 
@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | 0010 | [首页选片与双人快捷分享](0010-quick-start.md) | V2，已实现，真机待验 | [桌面和手机验收](0010-quick-start.md#验收) |
 | 0009 | [回房、房主移交与原片恢复](0009-room-recovery.md) | V1，已实现，真机待验 | [身份、权限与恢复验收](0009-room-recovery.md#验收) |
-| 0008 | [本地视频直传诊断、屏幕常亮与原通道恢复](0008-transfer-quality.md) | V3，未开发 | [发送窗口实验](../research/reviews/2026-12-19-p2p-playback.md#发送窗口对照)，持续低速与手机返回待验 |
+| 0008 | [本地视频直传诊断、屏幕常亮与原通道恢复](0008-transfer-quality.md) | V3，已实现，保留 4 MiB | [双端实验](../research/reviews/2026-12-19-transfer-bench.md)，跨网、真机常亮和切回待验 |
 | 0007 | [房间管理、成员进度与 P2P 故障排查](0007-admin-diagnostics.md) | 已合入 | [管理与日志回归](../TESTING.md#管理与存储回归)，原网络的后台诊断待核对 |
 | 0006 | [一起看的观影体验](0006-watching-together.md) | 分批合入 | [任务进展](0006-watching-together.md#领任务) · 电脑到手机小视频已通过，反向传输、手机后台返回和分项体验待测 |
 | 0005 | [完整影片刷新复用与大文件断点续传](0005-transfer-resume.md) | V4，暂缓开发 | [整片复用](0005-transfer-resume.md#v41完整影片刷新复用)与[残片续传](0005-transfer-resume.md#v42未完成文件断点续传)分开验收 |

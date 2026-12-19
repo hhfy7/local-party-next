@@ -45,7 +45,7 @@
 
 | 专题 | 决定与证据 |
 | --- | --- |
-| 本地影片直传慢，手机切后台后中断 | [分享卡速度、手机续传与提前开播估算](reviews/2026-12-19-p2p-playback.md) · [两轮发送窗口实验](reviews/2026-12-19-p2p-playback.md#发送窗口对照) · [收完后刷新](reviews/2026-12-19-p2p-playback.md#接收完成后刷新) · [复测脚本](reviews/2026-12-19-window.cjs) |
+| 本地影片直传慢，手机切后台后中断 | [双端区间、慢写与确认延迟实测](reviews/2026-12-19-transfer-bench.md) · [分享卡速度、手机续传与提前开播估算](reviews/2026-12-19-p2p-playback.md) · [两轮发送窗口实验](reviews/2026-12-19-p2p-playback.md#发送窗口对照) · [收完后刷新](reviews/2026-12-19-p2p-playback.md#接收完成后刷新) · [复测脚本](reviews/2026-12-19-window.cjs) |
 | 手机控房、本地文件匹配、跨设备传片 | [2026-12-11 讨论与调查](../history/2026-12-11-room-transfer.md)记录分享卡、站点配额、完整哈希和直接写入文件的取舍。后续[跨网受控对照](../testing/transfer.md#受控对照记录)单独保留。早期手机布局已由[现行设计](../DESIGN.md)更新。 |
 | 房间交互、深浅主题与性能 | [品质升级计划](../history/quality-upgrade.md)保留早期目标，新版见[四版原型](../assets/party-roadmap.html)。[性能实测](../PERFORMANCE.md)记录首帧、组合负载和多 GiB 接收，测试条件与结果一并保留。 |
 | 直传回归为什么拖慢发布 | [GitHub Actions 计时与收集结束标记对照](../PERFORMANCE.md#流水线分组与耗时) · [分组与复测](../TESTING.md) |
