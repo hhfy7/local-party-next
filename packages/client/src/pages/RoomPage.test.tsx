@@ -134,10 +134,6 @@ async function openFilm() {
   enter()
   await drop(film.fileName)
   expect(sent('publish_file')).toHaveLength(0)
-  expect(document.querySelector('video')).toBeNull()
-  await act(async () => {
-    fireEvent.click(button('确认打开'))
-  })
 }
 
 function browserFeature(target: object, key: string, value: unknown) {
@@ -362,15 +358,10 @@ it('拖入后房间已换片，旧确认不能撤回新片，首帧就绪也不�
       },
     }),
   )
-  emit.mockClear()
-  await confirmReplacement()
-  showFrame()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.querySelector('video')).toBeNull()
   expect(sent('publish_file')).toHaveLength(0)
-  expect(toast.error).toHaveBeenCalledWith('房间已变化，请重新选片')
-  expect(document.querySelector('video')).toHaveAttribute(
-    'src',
-    'blob:movie.mp4',
-  )
+  expect(button('重新打开原文件')).toBeVisible()
 })
 
 it('取消拖入或在本地选择器选错影片时，确认前不公开文件信息并保留原片', async () => {
@@ -573,11 +564,7 @@ it('成员打开同片选择器后接任房主，迟到的文件选择不能自�
     }),
   )
   await select('late.mp4')
-  showFrame()
-  expect(document.querySelector('video')).toHaveAttribute(
-    'src',
-    'blob:late.mp4',
-  )
+  expect(document.querySelector('video')).toBeNull()
   expect(sent('publish_file')).toHaveLength(0)
 })
 

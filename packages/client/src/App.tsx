@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import { Toaster } from 'react-hot-toast'
+import { useAppStore } from '@/stores/useAppStore'
 import { LandingPage } from '@/pages/LandingPage'
 import { AppErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { ClientUpdateNotice } from '@/components/ui/ClientUpdateNotice'
@@ -14,6 +15,7 @@ const RoomPage = lazy(() =>
 )
 
 export function App() {
+  const inRoom = useAppStore(s => !!s.currentUser)
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Toaster
@@ -31,7 +33,7 @@ export function App() {
       />
       <GlobalConnectionAlert />
       <AppErrorBoundary>
-        <ClientUpdateNotice />
+        {!inRoom && <ClientUpdateNotice />}
         <Suspense fallback={<LoadingScreen />}>
           <Routes>
             <Route path="/" element={<LandingPage />} />

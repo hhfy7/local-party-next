@@ -51,7 +51,7 @@ export interface AppState {
   media: RoomMedia
   playbackReceivedAt: number
   connect: () => void
-  leaveRoom: () => void
+  leaveRoom: ReturnType<typeof createRoomRequests>['leaveRoom']
 }
 
 // Refreshes are private to a failed player. A subtitle update or reconnect
@@ -94,8 +94,8 @@ export const useAppStore = create<AppState>((set, get) => {
   const { bind, ...requests } = createRoomRequests(
     get,
     set,
-    () => {
-      clearTabPlayback()
+    preservePlayback => {
+      if (!preservePlayback) clearTabPlayback()
       set(emptyRoom)
     },
     (data, currentUser) => {

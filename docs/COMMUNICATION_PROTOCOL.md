@@ -11,7 +11,9 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 ## 房间会话
 
 - `create_room` 和 `join_room` 都带唯一的 `requestId` 和稳定 `clientId`。5 位房号不区分大小写。服务端在原连接发 `confirm_room(requestId, reply)`，只有当前进入意图回答 true 才核验身份、容量和场次并分配席位。普通及免密邀请将场次放入 `?session=`，加入时以 `instanceId` 核验，场次不符返回 `session_ended`。建房须先提交 SQLite，失败返回 `storage_unavailable`。成功回执直接携带房号、本人代号 `alias`、场次 `instanceId`、请求 ID、房名、房主、成员、历史、影片和恢复凭据。失败回执给出 code 和错误文字。客户端只提交一次当前连接的当前请求。
-- 客户端在写入后发 `room_received(requestId, persisted)`。若原凭据有效但无法持久化新凭据，双方沿用原凭据，旧请求不再拥有连接。客户端总等待 8 秒，放弃时以 `leave_room(requestId)` 撤销当前请求或离开该次入房。服务端预确认期间不占座，已分配但未收到最终确认的席位最多保留 10 秒，随后释放席位并恢复已确认的凭据。明确取消会使本次凭据失效。若最终确认在断线或超时中丢失，浏览器可能已落盘，服务端只在该成员没有在线席位时接受这一次中断的凭据。下一次入房确认、移除成员或房间销毁会使它失效。主动离房立即移交，意外短断保留房主 5 秒，空房保留 5 分钟。
+- 客户端在写入后发 `room_received(requestId, persisted)`。若原凭据有效但无法持久化新凭据，双方沿用原凭据，旧请求不再拥有连接。客户端总等待 8 秒，放弃时以 `leave_room(requestId)` 撤销当前请求或离开该次入房。服务端预确认期间不占座，已分配但未收到最终确认的席位最多保留 10 秒，随后释放席位并恢复已确认的凭据。明确取消会使本次凭据失效。若最终确认在断线或超时中丢失，浏览器可能已落盘，服务端只在该成员没有在线席位时接受这一次中断的凭据。下一次入房确认、移除成员或房间销毁会使它失效。主动离房立即移交。
+- 房主返回首页发送 `leave_room(requestId, 'back')`，移除连接，和意外断线一样冻结进度，广播 `host_updated('')`，保留一个席位和控制权 60 秒。原场次本人凭据通过且在期限内收到最终确认才撤销保护。临时席位对其他人标为 `awaitingReceipt: true`，确认后广播更新。切到其他房间立即结束本连接的保护。到期优先移交已确认的可播成员，否则交给首位已确认成员并提示重选。无人时开始 5 分钟空房回收。原直传任务仍按独立的 5 秒窗口处理。
+- `transfer_host({instanceId, targetUserId, targetClientId, targetName, revision})` 只允许已确认的现房主发起。核对场次、目标连接与昵称、最终确认和影片版本，有片时还要匹配并可播放，故障时拒绝。成功后结束分享和连播，收回私有候选，递增媒体版本，保留影片、字幕、位置和倍速，暂停等新房主开播。重复请求不能再次移交。
 - `kicked(reason, cause)` 通知房主移除（`removed`）、同一身份的连接替换（`replaced`）或入房确认超时（`timeout`），终止本次恢复。重连以原场次、稳定身份、本人凭据和 `previousRequestId` 校验，每个新连接只自动尝试一次。普通新标签有当前凭据才可替换连接。
 - `generate_invite_token` 仅允许房内成员请求。无密码房返回普通链接；密码房邀请绑定场次，3 分钟有效，放在 URL 的 `#token=` 片段中。入房后先清除片段再挂载播放器。失效返回 `invalid_invite`，原页面可改用 4 位密码。返回成员提交同一客户端标识与本人恢复凭据。
 - `update_nickname` 后由 `user_updated` 广播确认后的数据，客户端更新自己的昵称缓存。加入/离开/房主变更分别使用 `user_joined`、`user_left`、`host_updated`。
@@ -35,7 +37,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 流程：
 
 1. 房主在本机确认所选文件名和大小后打开预览，取消不影响原片。只有选片时和首帧、完整 SHA-256 就绪时都是同场次、同一房主连接，且版本有效，才发送 `publish_file({requestId, revision, file})`。服务端独立核对房主、当前入房请求和版本，仅提取发布文件的名称、大小和摘要。确认打开替换文件时以 file 为 null 撤销当前片，随后使用撤销后的 revision。取消文件选择器不会撤片，重连、接任及接收完成均不主动发布。
-2. 换片或撤销通过 `media_updated` 广播新版本，换片归零暂停并清除字幕。各端按大小和完整 SHA-256 本机比较，发送 `report_file_match`。不匹配只报 revision 和 matched=false，匹配后附 loading、ready 或 failed，ready 时提交时长供服务端限幅。本地文件的首帧还须有非零视频宽高。已有可播放数据但始终没有画面时按 failed 报告，尺寸就绪后可重新报告 ready。此事件无权改片。公开成员统一只含 id、username、clientId、roomId 和可选 followState、matchedRevision、playbackStatus。实时 `user_updated` 和快照都不携带成员本机文件字段或时长。
+2. 换片或撤销通过 `media_updated` 广播新版本，换片归零暂停并清除字幕。各端按大小和完整 SHA-256 本机比较，发送 `report_file_match`。不匹配只报 revision 和 matched=false，匹配后附 loading、ready 或 failed，ready 时提交时长供服务端限幅。本地文件的首帧还须有非零视频宽高。已有可播放数据但始终没有画面时按 failed 报告，尺寸就绪后可重新报告 ready。此事件无权改片。公开成员统一只含 id、username、clientId、roomId 和可选 awaitingReceipt、followState、matchedRevision、playbackStatus。实时 `user_updated` 和快照都不携带成员本机文件字段或时长。
 3. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。服务端在 `lastSeek` 中记录当前版本最近一次房主跳转的序号和目标秒数 `{sequence, timestamp}`，初始、换片或移交时为 null。目标按片长限幅，不计传输延迟，不随心跳推进。临时暂停的成员看到新跳转后只更新暂停画面，恢复时再按最新快照同步。
 4. `measure_latency` 回执带服务端毫秒时间。两种播放器将本地单调时钟与服务端时间对齐，每 10 秒取一次往返中点，优先使用近 20 秒内往返较短的样本。探测超时、断线、切换身份及页面可见性变化会撤销旧估计。播放中可带非负有限毫秒数 `capturedAt`，服务端只对 0–1000 ms 内的有效样本按倍速推进，再按单调时钟外推。接收端按 `sampledAt` 估算下行。暂停、等待或结束不外推。heartbeat 必须带 `afterSequence`，其他指令可省略。提供时必须与当前序号一致。成员用 `update_follow_state({revision, status})` 上报跟随状态，旧版本不能覆盖当前意图。临时暂停报告 `paused`，恢复跟随报告 `following`。服务端通过 `user_updated` 通知全房，不记录个人暂停位置，不生成聊天消息，也不改变房间进度或可播放人数。
 5. 仅本地和原生在线片支持外部字幕。YouTube 会话拒绝字幕写入。字幕传输遵守下列规则。

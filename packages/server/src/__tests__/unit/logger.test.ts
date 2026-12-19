@@ -127,7 +127,7 @@ it('建房、拒绝加入、短断恢复、交接和回收使用同一房间编�
   const restored = connect()
   restored.send('join_room', resume, vi.fn())
   restored.send('room_received', resume.requestId, true)
-  vi.advanceTimersByTime(5000)
+  vi.advanceTimersByTime(60_000)
   expect(records()).toMatchObject([
     { event: 'room.created', room, member: 1 },
     { event: 'room.joined', room, member: 2, members: 2 },
@@ -136,7 +136,7 @@ it('建房、拒绝加入、短断恢复、交接和回收使用同一房间编�
       room,
       member: 1,
       reason: 'ping timeout',
-      recoveryMs: 5000,
+      recoveryMs: 60_000,
     },
     { event: 'room.resumed', room, member: 1, host: true },
   ])

@@ -8,7 +8,7 @@ export function LandingPage() {
   const leaveRoom = useAppStore(s => s.leaveRoom)
   useEffect(() => {
     connect()
-    leaveRoom()
+    leaveRoom('back')
     return cancelRoomRequest
   }, [connect, leaveRoom, cancelRoomRequest])
   return <RoomEntry />

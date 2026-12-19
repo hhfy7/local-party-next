@@ -11,7 +11,11 @@ export function EditNameButton({ onClick }: { onClick: () => void }) {
       className="tool-icon"
       title="修改昵称"
       aria-label="修改昵称"
-      onClick={onClick}
+      aria-haspopup="dialog"
+      onClick={event => {
+        event.currentTarget.focus({ preventScroll: true })
+        onClick()
+      }}
     >
       <ControlIcon name="pencil" />
     </button>
@@ -66,6 +70,7 @@ export function NameEditor({
 
   return (
     <Dialog
+      nearby
       title="修改昵称"
       onCancel={() => {
         if (!pending) close()

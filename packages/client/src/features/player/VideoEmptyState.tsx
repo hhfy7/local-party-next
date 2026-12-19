@@ -1,4 +1,4 @@
-import { activeShareFor } from '@local-party/shared'
+import { activeShareFor, formatDuration } from '@local-party/shared'
 import { useContext } from 'react'
 import { Button } from '@/components/ui/CinemaUI'
 import { ShareContext } from '@/features/transfer/shareContext'
@@ -9,6 +9,8 @@ import { SourceChoices } from './SourceChoices'
 interface Props {
   cachedFileHandle: FileSystemFileHandle | null
   onRestore: () => void
+  onReopen: () => void
+  onChange: () => void
   onPick: () => void
   onLink: () => void
   requiredVideo?: string | undefined
@@ -17,6 +19,8 @@ interface Props {
 export function VideoEmptyState({
   cachedFileHandle,
   onRestore,
+  onReopen,
+  onChange,
   onPick,
   onLink,
   requiredVideo,
@@ -28,12 +32,45 @@ export function VideoEmptyState({
       ? activeShareFor(s.messages, s.currentUser.clientId)
       : undefined,
   )
+  const received = useAppStore(
+    s =>
+      !host &&
+      s.messages.some(
+        message =>
+          message.type === 'share' &&
+          message.recipientClientId === s.currentUser?.clientId &&
+          message.revision === s.media.revision &&
+          message.state.status === 'completed',
+      ),
+  )
+  const position = useAppStore(s => s.media.playback?.timestamp ?? 0)
   const scene = useScene(s => s.scene)
   return (
     <section className="empty-cinema">
       <img className="lobby-still" src={scene.image} alt="" />
-      <div className="lobby-content">
-        {host ? (
+      <div className="lobby-content" data-recovery={host && !!requiredVideo}>
+        {host && requiredVideo ? (
+          <>
+            <h2 className="truncate" title={requiredVideo}>
+              继续看《{requiredVideo.replace(/\.[^.]+$/, '') || requiredVideo}》
+            </h2>
+            <p className="flex items-baseline gap-3">
+              <span className="shrink-0 tabular-nums">
+                已保留进度　{formatDuration(position)}
+              </span>
+              <span
+                className="truncate text-sm opacity-85"
+                title={requiredVideo}
+              >
+                {requiredVideo}
+              </span>
+            </p>
+            <div className="source-choices">
+              <Button onClick={onReopen}>重新打开原文件</Button>
+              <Button onClick={onChange}>更换影片</Button>
+            </div>
+          </>
+        ) : host ? (
           <>
             <h2>今晚看什么？</h2>
             <SourceChoices onLink={onLink} onPick={onPick} />
@@ -45,7 +82,11 @@ export function VideoEmptyState({
             <p>
               {requiredVideo
                 ? requiredVideo +
-                  (invite ? '' : ' · 本地文件需手动打开，或等房主分享。')
+                  (invite
+                    ? ''
+                    : received
+                      ? ' · 打开已保存的原件。没有另存时，请房主重新分享。'
+                      : ' · 本地文件需手动打开，或等房主分享。')
                 : '房主确认在线影片后，这里会自动加载。'}
             </p>
             <div className="source-choices">
@@ -68,7 +109,8 @@ export function VideoEmptyState({
             onClick={onRestore}
             title={cachedFileHandle.name}
           >
-            继续播放 · {cachedFileHandle.name}
+            {requiredVideo ? '打开上次的文件' : '继续播放'} ·{' '}
+            {cachedFileHandle.name}
           </button>
         )}
       </div>

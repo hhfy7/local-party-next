@@ -141,7 +141,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 运行 `pnpm test --grep '首片发布晚到|待播|P1-07 目标文件' --workers=1` 可集中复测选片和恢复入口。[手机回归](../e2e/specs/mobile-layout.spec.ts)先拦住首片发布，打开换片面板并输入后再放行，核对输入和焦点。[待播回归](../e2e/specs/online-video.spec.ts)覆盖推荐和加入待播不申请房主候选、双端分享与字幕保留、置顶和分集重识别、片尾稍后再说、本地换片及在线失败保留列表。[直传回归](../e2e/specs/p2p.spec.ts)在指定文件写入后切断完成确认，重连后从卡片打开已校验的文件，检查双方恢复可播放。
 
-- 房间：总数含房主，第七人可加入，第八人被拒，空位可重入。建房、邀请失效后改密、从首页/链接加入、修改昵称、手动离开、短断后恢复、5 秒后房主移交。刷新后已有聊天仍显示正确归属。[邀请与回房](../e2e/specs/auth-security.spec.ts)从首页粘贴同号旧场链接，核对普通与免密邀请均被拒，手机按新邀请入房再回房仍显示同一场次编号与昵称。[迟到的确认](../packages/client/src/features/room/__tests__/roomRequests.test.ts)不得影响同号新场。
+- 房间：总数含房主，第七人可加入，第八人被拒，空位可重入。建房、邀请失效后改密、从首页/链接加入、修改昵称、手动离开、短断后恢复、60 秒到期移交和手动移交归还。刷新后已有聊天仍显示正确归属。[邀请与回房](../e2e/specs/auth-security.spec.ts)从首页粘贴同号旧场链接，核对普通与免密邀请均被拒，手机按新邀请入房再回房仍显示同一场次编号与昵称。[迟到的确认](../packages/client/src/features/room/__tests__/roomRequests.test.ts)不得影响同号新场。
 - [聊天确认与去重](../packages/server/src/__tests__/unit/syncHandler.test.ts)覆盖消息滚出可见历史后重试。浏览器[百条聊天回归](../e2e/specs/performance.spec.ts)逐条等待服务端确认、输入框清空，再提交下一条，最后核对消息总数和输入时的渲染开销。
 - 选片见 [链接与换片](../e2e/specs/online-video.spec.ts)、[过时回复](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx) 和 [本地拖放](../e2e/specs/room-interaction.spec.ts)。验证粘贴到房间会识别，粘贴到聊天只保留草稿，取消预览或拒绝替换不会中断原片。常规回归使用受控的平台响应、封面和 MP4。
 - 用 `pnpm test --grep '长分 P|合集连播从|管理页窄屏筛选|管理员确认关房' --workers=1` 复测选择控件。[选集与倍速](../e2e/specs/online-video.spec.ts)覆盖 164 个分 P 的当前项定位、键盘选择、筛选后切换屏幕尺寸、清空与取消、从指定 P 连播、平板全屏以及片尾打开倍速菜单时继续切集。[管理页](../e2e/specs/admin.spec.ts)覆盖即时筛选、提交和重置查询、关房前必选原因与 Esc 只收起当前菜单。

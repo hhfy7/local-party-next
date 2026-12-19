@@ -5,11 +5,13 @@ import { UserItem } from '@/features/room/UserItem'
 import { useAppStore } from '@/stores/useAppStore'
 
 export function UserList({
+  queued = 0,
   attention,
   onLocate,
   editName,
   ready,
 }: {
+  queued?: number
   editName?: () => void
   ready: number | null
   attention: ReturnType<typeof usePlaybackAttention>
@@ -39,6 +41,7 @@ export function UserList({
       </div>
       {users.map(user => (
         <UserItem
+          queued={queued}
           key={user.clientId}
           user={user}
           attention={attention.affected.includes(user)}

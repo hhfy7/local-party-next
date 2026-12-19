@@ -145,10 +145,11 @@ export function allocateSeat(room: RoomState, member: User, resuming = false) {
   const restoringHost =
     resuming && protection?.expectedHostClientId === member.clientId
   const duplicate = room.users.find(user => user.clientId === member.clientId)
-  if (
-    !duplicate &&
-    room.users.length >= ROOM_CAPACITY - (protection && !restoringHost ? 1 : 0)
-  )
+  const reserved =
+    protection &&
+    !restoringHost &&
+    !room.users.some(user => user.clientId === protection.expectedHostClientId)
+  if (!duplicate && room.users.length >= ROOM_CAPACITY - (reserved ? 1 : 0))
     return {
       success: false,
       code: 'room_full',
@@ -171,6 +172,7 @@ export function allocateSeat(room: RoomState, member: User, resuming = false) {
     success: true,
     duplicate,
     host,
+    restoringHost,
     reset:
       host &&
       !replacingHost &&
@@ -184,6 +186,7 @@ export function roomSnapshot(
   requestId: string,
   resumeToken: string,
   clientId: string,
+  hostId = room.hostId,
 ): RoomReply {
   return {
     success: true,
@@ -192,8 +195,13 @@ export function roomSnapshot(
     instanceId: room.instanceId,
     alias: screening(room).alias(clientId),
     roomName: room.name,
-    hostId: room.hostId,
-    users: room.users.map(publicUser),
+    hostId,
+    users: room.users.map(user => {
+      const peer = publicUser(user)
+      // The requester commits this snapshot when sending its own receipt.
+      if (user.clientId === clientId) delete peer.awaitingReceipt
+      return peer
+    }),
     history: room.messages,
     media: snapshotMedia(room),
     resumeToken,

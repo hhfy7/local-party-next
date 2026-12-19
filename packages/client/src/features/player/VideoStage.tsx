@@ -1,3 +1,4 @@
+import { useAppStore } from '@/stores/useAppStore'
 import { report } from '@/features/room/diagnostics'
 import type { StreamStatus } from './playback/StreamRecovery'
 import {
@@ -33,6 +34,8 @@ interface VideoStageProps {
   triggerResync: () => void
   cachedFileHandle: FileSystemFileHandle | null
   onRestore: () => void
+  onReopen: () => void
+  onChange: () => void
   onPick: () => void
   onLink: () => void
   subtitle: Subtitle | null
@@ -55,12 +58,17 @@ export const VideoStage = memo(function VideoStage({
   triggerResync,
   cachedFileHandle,
   onRestore,
+  onReopen,
+  onChange,
   onPick,
   onLink,
   subtitle,
   ref,
 }: VideoStageProps) {
   const consent = useRef(false)
+  const mutedSession = useRef<string | null>(null)
+  const offlineHost = useAppStore(s => s.hostId === '')
+  const hasRoomFile = useAppStore(s => s.media.source?.kind === 'file')
   const showVideo = videoUrl && !requiredVideo
 
   const [mediaError, setMediaError] = useState<{
@@ -108,6 +116,7 @@ export const VideoStage = memo(function VideoStage({
           videoId={youtube.videoId}
           aspectRatio={youtube.part.aspectRatio}
           consent={consent}
+          mutedSession={mutedSession}
         />
       </Suspense>
     )
@@ -119,7 +128,8 @@ export const VideoStage = memo(function VideoStage({
       <div className="relative flex h-full w-full items-center justify-center">
         {showVideo &&
           !streamStatus &&
-          (followState === 'waiting' || followState === 'offline') && (
+          ((followState === 'waiting' && !offlineHost) ||
+            followState === 'offline') && (
             <span role="status" className="playback-notice">
               {followState === 'offline' ? '连接中断' : '缓冲等待'}
             </span>
@@ -128,6 +138,8 @@ export const VideoStage = memo(function VideoStage({
           <VideoEmptyState
             cachedFileHandle={cachedFileHandle}
             onRestore={onRestore}
+            onReopen={onReopen}
+            onChange={onChange}
             onPick={onPick}
             requiredVideo={requiredVideo}
             onLink={onLink}
@@ -170,7 +182,10 @@ export const VideoStage = memo(function VideoStage({
                   </>
                 )}
                 {(verificationFailed || mediaError?.url === videoUrl) && (
-                  <button onClick={onPick} className="ml-2 underline">
+                  <button
+                    onClick={hasRoomFile ? onReopen : onPick}
+                    className="ml-2 underline"
+                  >
                     重新选择
                   </button>
                 )}

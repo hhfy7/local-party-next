@@ -14,6 +14,7 @@ export function KickConfirmModal({
 }) {
   return (
     <Dialog
+      nearby
       title="移除成员"
       onCancel={() => {
         if (!pending) onCancel()

@@ -397,3 +397,108 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
     await Promise.all(peers.map(peer => peer.page.close()))
   }
 })
+
+test('误后退、刷新与主动离开分别处理，原片校验后可暂停移交和归还', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60000)
+  const host = new RoomHelper(page)
+  const guest = await RoomHelper.open(browser)
+  const peer = guest.page
+  try {
+    const { url } = await host.createRoom('小林')
+    await host.injectVideoFile(file)
+    await guest.joinRoom(url, '小安', true)
+    const actions = page.getByRole('button', { name: '小安的成员操作' })
+    await actions.click()
+    await expect(page.getByRole('button', { name: '移交房主' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await guest.injectVideoFile(file)
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await page
+      .getByLabel('选择字幕文件')
+      .setInputFiles('e2e/test-assets/test.srt')
+    await page
+      .locator('video:not([hidden])')
+      .evaluate((v: HTMLVideoElement) => {
+        v.playbackRate = 1.5
+        v.currentTime = 8
+      })
+    const atEight = async () => {
+      await expect
+        .poll(() =>
+          peer
+            .locator('video:not([hidden])')
+            .evaluate((v: HTMLVideoElement) => v.currentTime),
+        )
+        .toBeCloseTo(8, 1)
+      await expect(peer.locator('video:not([hidden])')).toHaveJSProperty(
+        'playbackRate',
+        1.5,
+      )
+      await expect(peer.locator('video:not([hidden]) track')).toHaveAttribute(
+        'src',
+        /^blob:/,
+      )
+    }
+    await atEight()
+    await page.goBack()
+    await expect(peer.getByText(/房主暂时离线/)).toBeVisible()
+    await expect(peer.getByText(/已暂停在 00:08/)).toBeVisible()
+    await page.getByRole('button', { name: /回到房间/ }).click()
+    const resume = page.getByRole('button', { name: '重新打开原文件' })
+    await expect(resume).toBeVisible()
+    await expect(peer.getByText(/房主暂时离线/)).toHaveCount(0)
+    await page.reload()
+    await expect(resume).toBeVisible()
+    await page.evaluate(() =>
+      Reflect.deleteProperty(Window.prototype, 'showOpenFilePicker'),
+    )
+    await page.evaluate(() =>
+      Reflect.deleteProperty(window, 'showOpenFilePicker'),
+    )
+    const reopen = async (path: string) => {
+      const chooser = page.waitForEvent('filechooser')
+      await resume.click()
+      await (await chooser).setFiles(path)
+    }
+    await reopen('e2e/test-assets/portrait.mp4')
+    await expect(page.getByText(/文件与房间影片不匹配/)).toBeVisible()
+    await atEight()
+    await reopen(file)
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await expect(page.locator('video:not([hidden])')).toHaveJSProperty(
+      'paused',
+      true,
+    )
+    await expect
+      .poll(() =>
+        page
+          .locator('video:not([hidden])')
+          .evaluate((v: HTMLVideoElement) => v.currentTime),
+      )
+      .toBeCloseTo(8, 1)
+    for (const [sender, name] of [
+      [page, '小安'],
+      [peer, '小林'],
+    ] as const) {
+      await sender.getByRole('button', { name: name + '的成员操作' }).click()
+      await sender.getByRole('button', { name: '移交房主' }).click()
+      await sender.getByRole('button', { name: '确认移交' }).click()
+      await expect(sender.getByRole('article', { name })).toContainText('房主')
+      await expect(sender.getByText('2/2 可播放')).toBeVisible()
+      await atEight()
+    }
+    await page.getByRole('button', { name: '离开房间' }).click()
+    await expect(peer.getByRole('article', { name: '小安' })).toContainText(
+      '房主',
+    )
+    await page.getByRole('button', { name: /回到房间/ }).click()
+    await expect(page.getByRole('article', { name: '小安' })).toContainText(
+      '房主',
+    )
+  } finally {
+    await peer.close()
+  }
+})

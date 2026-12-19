@@ -8,6 +8,7 @@ const ACK_BYTES = 1 * 1024 ** 2
 const ACK_INTERVAL = 150
 
 export interface ReceivedVideo {
+  savedToDevice?: boolean
   file: File
   identity: FileIdentity
   release: () => Promise<void>
@@ -341,6 +342,7 @@ export class FileReceiver {
     this.handedOff = true
     return {
       file,
+      savedToDevice: this.savedToDevice,
       identity: { fileName: file.name, fileSize: file.size, fileHash: sha256 },
       release: this.release,
     }

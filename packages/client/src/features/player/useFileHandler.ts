@@ -67,6 +67,7 @@ interface Source {
   file: File
   url: string
   received: boolean
+  temporary: boolean
   publication: Publication
   verification:
     | { status: 'reading' }
@@ -76,7 +77,7 @@ interface Source {
 
 interface Resource {
   file: File
-  receivedIdentity: FileIdentity | undefined
+  matchTarget: FileIdentity | null
   url: string
   controller: AbortController
   release: (() => Promise<void>) | undefined
@@ -115,7 +116,10 @@ export function useFileHandler(instanceId?: string) {
   const resource = useRef<Resource | null>(null)
   const mounted = useRef(false)
   const intent = useRef(0)
-  const inputSelection = useRef<{ publication: Publication } | null>(null)
+  const inputSelection = useRef<{
+    publication: Publication
+    selection: number
+  } | null>(null)
   const generation = useRef(0)
   const getGeneration = useCallback(() => generation.current, [])
   const invalidateSource = useCallback(() => {
@@ -169,21 +173,28 @@ export function useFileHandler(instanceId?: string) {
       const previous = resource.current
       const controller = new AbortController()
       const url = URL.createObjectURL(file)
-      resource.current = {
+      // A host reopening the original has exactly the same authority as a
+      // member matching a copy. Only a confirmed replacement may publish.
+      const matchTarget =
+        received?.identity ??
+        (!selection ? roomFile(useAppStore.getState().media) : null)
+      const current: Resource = {
         file,
         url,
         controller,
-        receivedIdentity: received?.identity,
+        matchTarget,
         release: received?.release,
         saves: 0,
         retired: false,
       }
+      resource.current = current
       setVerifiedBytes(0)
       if (previous) retire(previous)
       const preview: Source = {
         file,
         url,
         received: !!received,
+        temporary: !!received && !received.savedToDevice,
         publication: beginReplacement(selection, !!previous),
         verification: { status: 'reading' },
       }
@@ -195,8 +206,21 @@ export function useFileHandler(instanceId?: string) {
             if (!controller.signal.aborted) setVerifiedBytes(bytes)
           }))
         if (controller.signal.aborted) return false
-        setSource({ ...preview, verification: { status: 'ready', identity } })
-        return true
+        const { currentUser, hostId } = useAppStore.getState()
+        const host = currentUser?.id === hostId
+        // A member's verified local copy can stay mounted and paused.
+        // Received videos and host recovery belong to this film only.
+        if (!received && !host) current.matchTarget = null
+        const matches = !matchTarget || sameFile(identity, matchTarget)
+        if (!matches) toast.error('文件与房间影片不匹配，请重新打开原文件')
+        if (!matches && host) {
+          retire(current)
+          resource.current = null
+          setSource(null)
+        } else {
+          setSource({ ...preview, verification: { status: 'ready', identity } })
+        }
+        return matches
       } catch {
         if (!controller.signal.aborted) {
           setSource({ ...preview, verification: { status: 'failed' } })
@@ -222,6 +246,12 @@ export function useFileHandler(instanceId?: string) {
         return
       }
       const result = load(file, publication)
+      // Leave the cached original intact when a different copy was picked.
+      if (
+        resource.current?.matchTarget &&
+        (!(await result) || !isCurrent(selection))
+      )
+        return
       if (file.size && !restore) {
         if (!handle) clearCachedHandle(selection)
         else {
@@ -295,41 +325,53 @@ export function useFileHandler(instanceId?: string) {
     [load, clearCachedHandle, isCurrent],
   )
 
-  const pickFile = useCallback(async () => {
-    const publication = publicationIntent(useAppStore.getState())
-    if (!('showOpenFilePicker' in window)) {
-      inputSelection.current = { publication }
-      document.getElementById('hidden-file-input')?.click()
-      return
-    }
-    const selection = ++intent.current
-    try {
-      const [handle] = await window.showOpenFilePicker({
-        types: [{ description: '视频文件', accept: videoPickerAccept() }],
-        excludeAcceptAllOption: true,
-        multiple: false,
-      })
-      if (!handle) return
-      const file = await handle.getFile()
-      if (!isCurrent(selection)) return
-      await select(file, publication, selection, handle)
-    } catch (error) {
-      if (isCurrent(selection) && !isAbortError(error))
-        toast.error('无法打开所选文件')
-    }
-  }, [isCurrent, select])
+  const chooseFile = useCallback(
+    async (publication: Publication) => {
+      const selection = ++intent.current
+      if (!('showOpenFilePicker' in window)) {
+        inputSelection.current = { publication, selection }
+        document.getElementById('hidden-file-input')?.click()
+        return
+      }
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          types: [{ description: '视频文件', accept: videoPickerAccept() }],
+          excludeAcceptAllOption: true,
+          multiple: false,
+        })
+        if (!handle || !isCurrent(selection)) return
+        const file = await handle.getFile()
+        if (!isCurrent(selection)) return
+        await select(file, publication, selection, handle)
+      } catch (error) {
+        if (isCurrent(selection) && !isAbortError(error))
+          toast.error('无法打开所选文件')
+      }
+    },
+    [isCurrent, select],
+  )
+
+  const pickFile = useCallback(
+    () => chooseFile(publicationIntent(useAppStore.getState())),
+    [chooseFile],
+  )
+  const reopenFile = useCallback(() => chooseFile(null), [chooseFile])
 
   const restoreCachedVideo = useCallback(async () => {
     if (!cachedFileHandle) return
-    const publication = publicationIntent(useAppStore.getState())
+    const state = useAppStore.getState()
+    const publication = roomFile(state.media) ? null : publicationIntent(state)
     const selection = ++intent.current
     try {
       const options = { mode: 'read' as const }
+      const permission = await cachedFileHandle.queryPermission(options)
+      if (!isCurrent(selection)) return
       if (
-        (await cachedFileHandle.queryPermission(options)) !== 'granted' &&
+        permission !== 'granted' &&
         (await cachedFileHandle.requestPermission(options)) !== 'granted'
       )
         throw new Error('Permission denied')
+      if (!isCurrent(selection)) return
       const file = await cachedFileHandle.getFile()
       if (isCurrent(selection))
         await select(file, publication, selection, cachedFileHandle, true)
@@ -344,7 +386,11 @@ export function useFileHandler(instanceId?: string) {
     const file = event.currentTarget.files?.[0]
     const selection = inputSelection.current
     inputSelection.current = null
-    if (file) void setVideoFile(file, selection?.publication)
+    if (file) {
+      if (!selection) void setVideoFile(file)
+      else if (isCurrent(selection.selection))
+        void select(file, selection.publication, selection.selection)
+    }
     event.currentTarget.value = ''
   }
 
@@ -358,16 +404,24 @@ export function useFileHandler(instanceId?: string) {
   useEffect(
     () =>
       useAppStore.subscribe((state, previous) => {
+        const mediaChanged =
+          state.media.revision !== previous.media.revision ||
+          state.instanceId !== previous.instanceId
         if (
-          state.media.revision === previous.media.revision &&
-          state.instanceId === previous.instanceId
-        )
-          return
-        const received = resource.current?.receivedIdentity
+          mediaChanged ||
+          state.currentUser?.id !== previous.currentUser?.id ||
+          state.hostId !== previous.hostId ||
+          (!state.connected && previous.connected)
+        ) {
+          intent.current++
+          setPending(null)
+        }
+        if (!mediaChanged) return
+        const target = resource.current?.matchTarget
         if (
           state.instanceId !== previous.instanceId ||
           state.media.source?.kind === 'online' ||
-          (received && !sameFile(received, roomFile(state.media)))
+          (target && !sameFile(target, roomFile(state.media)))
         )
           cancelVerification()
       }),
@@ -385,8 +439,10 @@ export function useFileHandler(instanceId?: string) {
         file.size > MEMORY_TRANSFER_LIMIT &&
         !window.showSaveFilePicker,
       )
-      retained =
-        (await showSaveFilePicker(file, retain)) === 'download' && retain
+      const result = await showSaveFilePicker(file, retain)
+      retained = result === 'download' && retain
+      if (result === 'saved' && resource.current === current)
+        setSource(previous => previous && { ...previous, temporary: false })
     } finally {
       if (!retained) {
         current.saves--
@@ -413,7 +469,9 @@ export function useFileHandler(instanceId?: string) {
     isReading: source?.verification.status === 'reading',
     verificationFailed: source?.verification.status === 'failed',
     isP2PVideo: source?.received ?? false,
+    temporary: source?.temporary ?? false,
     pickFile,
+    reopenFile,
     restoreCachedVideo,
     handleInputSelect,
     receiveFile,

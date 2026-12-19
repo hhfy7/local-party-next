@@ -236,7 +236,7 @@ export class PlaybackController {
     const saved = this.resume
     if (saved && media.playback) {
       this.resume = null
-      if (this.isHost && change !== 'promotion') return this.host.restore(saved)
+      if (this.isHost && !change) return this.host.restore(saved)
     }
     const target = media.playback ? this.target(media.playback) : 0
     if (this.isHost) this.host.sync(media, matches, target, change)

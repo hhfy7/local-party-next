@@ -456,3 +456,10 @@
   white-space: normal;
   padding-bottom: 0;
 }
+
+@container room (max-height: 560px) and (max-width: 599px) {
+  .empty-cinema [data-recovery='true'] p {
+    display: flex;
+    margin: 0 0 4px;
+  }
+}

@@ -67,6 +67,7 @@ beforeEach(() => {
     socket: socket as unknown as AppState['socket'],
     currentUser: me,
     hostId: me.id,
+    instanceId: 'one',
     users: [me, guest],
     connected: true,
     messages: [message],
@@ -301,11 +302,14 @@ it('移除只针对当前目标，必须确认，拒绝时仍保留成员', asyn
     error: '权限不足',
   })
   panel()
-  const kick = screen.getByRole('button', { name: '移除成员 来宾' })
-  fireEvent.click(kick)
+  const kick = () => {
+    fireEvent.click(screen.getByRole('button', { name: '来宾的成员操作' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除成员' }))
+  }
+  kick()
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(socket.emitWithAck).not.toHaveBeenCalled()
-  fireEvent.click(kick)
+  kick()
   fireEvent.click(screen.getByRole('button', { name: '确认移除' }))
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('权限不足'))
   expect(socket.emitWithAck).toHaveBeenCalledWith('kick_user', {
@@ -600,4 +604,21 @@ it('长昵称退回人数，七人混合异常保留成员区可播放人数', (
   expect(mobile.getByText('2 人需关注')).toBeVisible()
   expect(list.getByText('2 人需关注')).toBeVisible()
   expect(list.getByText('6/7 可播放')).toBeVisible()
+})
+
+it('打开移交确认后换片，旧确认不可用于新片，重连的目标需重新选择', () => {
+  useAppStore.setState({ instanceId: 'one' })
+  panel()
+  fireEvent.click(screen.getByRole('button', { name: '来宾的成员操作' }))
+  fireEvent.click(screen.getByRole('button', { name: '移交房主' }))
+  const submit = screen.getByRole('button', { name: '确认移交' })
+  expect(submit).toBeEnabled()
+  act(() => useAppStore.setState({ media: emptyMedia(5) }))
+  expect(submit).toBeDisabled()
+  fireEvent.click(submit)
+  act(() =>
+    useAppStore.setState({ users: [me, { ...guest, id: 'replacement' }] }),
+  )
+  expect(screen.queryByRole('button', { name: '确认移交' })).toBeNull()
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
 })

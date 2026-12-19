@@ -13,6 +13,7 @@ export interface User {
   username: string
   clientId: string // 浏览器唯一ID
   roomId: string
+  awaitingReceipt?: true
   followState?: FollowState
   matchedRevision?: number
   playbackStatus?: 'loading' | 'ready' | 'failed'
@@ -207,6 +208,19 @@ export function canPlay(user: User, media: RoomMedia) {
   return isMatched(user, media) && user.playbackStatus === 'ready'
 }
 
+export function canTransferHostTo(user: User, media: RoomMedia) {
+  if (user.awaitingReceipt) return false
+  if (!media.source) return true
+  if (!canPlay(user, media)) return false
+  // Members can also wait because the host paused or is buffering.
+  return (
+    !user.followState ||
+    user.followState === 'following' ||
+    user.followState === 'paused' ||
+    (user.followState === 'waiting' && media.playback?.state !== 'playing')
+  )
+}
+
 export type FileMatch = { revision: number } & (
   | { matched: false }
   | { matched: true; status: 'loading' | 'failed' }
@@ -396,7 +410,17 @@ export interface ClientToServerEvents {
     callback: (res: RoomReply) => void,
   ) => void
   room_received: (requestId: string, persisted: boolean) => void
-  leave_room: (requestId: string) => void
+  leave_room: (requestId: string, reason?: 'back') => void
+  transfer_host: (
+    data: {
+      instanceId: string
+      targetUserId: string
+      targetName: string
+      targetClientId: string
+      revision: number
+    },
+    callback: (res: Reply) => void,
+  ) => void
   update_nickname: (nickname: string, callback: (res: Reply) => void) => void
   send_message: (
     data: {

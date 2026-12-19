@@ -5,6 +5,12 @@ import { useAppStore } from '@/stores/useAppStore'
 
 export const id = 'M7lc1UVf-VE'
 export class Frame implements Player {
+  silent = false
+  isMuted = () => this.silent
+  mute = () => {
+    this.silent = true
+  }
+  getVolume = () => 100
   time = 0
   duration = 100
   rate = 1

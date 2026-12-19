@@ -457,6 +457,19 @@ it('保留原分享至已确认的接收页返回，信令和结束权限随连�
   expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
 })
 
+it('房主保护期间仍接受接收端已在途的完成结果，原通道等待独立到期', () => {
+  vi.useFakeTimers()
+  const { room, leave, guest } = negotiated()
+  room.resumeTokens.set('client-host', { requestId: 'owner', token: 'token2' })
+  leave('host')
+  vi.advanceTimersByTime(4999)
+  guest('end_transfer', 't-guest', { status: 'completed' })
+  expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
+  vi.advanceTimersByTime(1)
+  expect(activeTransfers.size).toBe(0)
+  expect(room.hostId).toBe('')
+})
+
 it('两端先后断线共用一个期限，只有一方重入不能恢复或延长期限', () => {
   vi.useFakeTimers()
   const { room, io, leave, sent } = negotiated()

@@ -41,10 +41,16 @@ export const registerP2PHandlers = (
     if (
       !transfer ||
       transfer.roomId !== room.id ||
-      transfer.revision !== room.media.revision ||
-      transfer.senderId !== room.hostId
+      transfer.revision !== room.media.revision
     )
       return
+    // During the independent five-second socket grace period a receiver
+    // can still commit a result sent just before learning of the break.
+    const waitingForHost =
+      !room.hostId &&
+      socket.id === transfer.receiverId &&
+      transfer.waiting?.senderId?.clientId === room.hostMemberId
+    if (transfer.senderId !== room.hostId && !waitingForHost) return
     const peerId =
       socket.id === transfer.senderId ? transfer.receiverId : transfer.senderId
     if (socket.id !== transfer.senderId && socket.id !== transfer.receiverId)

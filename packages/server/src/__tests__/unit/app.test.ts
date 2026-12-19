@@ -28,7 +28,7 @@ afterEach(() => {
     roomStore.deleteRoom(id)
 })
 
-it('单人房间断线后，5 秒保护期内仍计入活动房间，期满仅保留空房', () => {
+it('单人房间断线后，60 秒保护期内仍计入活动房间，期满仅保留空房', () => {
   vi.useFakeTimers()
   const room = createRoom()
   leaveRoom(
@@ -38,7 +38,7 @@ it('单人房间断线后，5 秒保护期内仍计入活动房间，期满仅�
     >[1],
   )
   expect(room.users).toHaveLength(0)
-  vi.advanceTimersByTime(4999)
+  vi.advanceTimersByTime(59_999)
   expect(roomStore.activeRoomCount()).toBe(1)
   vi.advanceTimersByTime(1)
   expect(roomStore.activeRoomCount()).toBe(0)

@@ -1,11 +1,8 @@
-import { useState } from 'react'
-import { KickConfirmModal } from '@/features/room/KickConfirmModal'
+import { MemberActions } from './MemberActions'
 import type { User } from '@local-party/shared'
 import { memberPlayback } from './memberPlayback'
 import { useAppStore } from '@/stores/useAppStore'
-import toast from 'react-hot-toast'
 import { EditNameButton } from './NameEditor'
-import { KickIcon } from '@/components/icons'
 
 const display = {
   choosing: { color: 'bg-disabled', text: '正在选片' },
@@ -30,6 +27,7 @@ const display = {
 }
 
 interface Props {
+  queued: number
   editName?: (() => void) | undefined
   attention: boolean
   user: User
@@ -39,6 +37,7 @@ interface Props {
 }
 
 export function UserItem({
+  queued,
   attention,
   user,
   isHost,
@@ -46,27 +45,8 @@ export function UserItem({
   amIHost,
   editName,
 }: Props) {
-  const socket = useAppStore(s => s.socket)
-  const [confirm, setConfirm] = useState(false)
-  const [pending, setPending] = useState(false)
   const status = useAppStore(s => memberPlayback(user, s))
   const { text: info, color } = display[status]
-  const kick = async () => {
-    if (!socket?.connected || pending) return
-    setPending(true)
-    try {
-      const reply = await socket
-        .timeout(5000)
-        .emitWithAck('kick_user', { targetUserId: user.id })
-      if (!reply.success) toast.error(reply.error || '移除失败')
-      else toast.success('已移除')
-    } catch {
-      toast.error('无法确认移除，请检查连接后重试')
-    } finally {
-      setPending(false)
-      setConfirm(false)
-    }
-  }
   return (
     <article
       data-attention={attention}
@@ -98,23 +78,7 @@ export function UserItem({
       </div>
       {isMe && editName && <EditNameButton onClick={editName} />}
       {amIHost && !isMe && (
-        <button
-          type="button"
-          aria-label={`移除成员 ${user.username}`}
-          title="移出房间"
-          onClick={() => setConfirm(true)}
-          className="text-muted hover:text-danger hover:bg-danger-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors md:h-7 md:w-7"
-        >
-          <KickIcon className="h-4 w-4" />
-        </button>
-      )}
-      {confirm && (
-        <KickConfirmModal
-          user={user}
-          onConfirm={kick}
-          onCancel={() => setConfirm(false)}
-          pending={pending}
-        />
+        <MemberActions key={user.id} user={user} queued={queued} />
       )}
     </article>
   )

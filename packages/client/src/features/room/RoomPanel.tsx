@@ -14,10 +14,12 @@ import { ClearChatButton } from './ClearChatDialog'
 export type PanelTab = 'chat' | 'users'
 
 export function RoomPanel({
+  queued = 0,
   tab,
   onTabChange,
   open,
 }: {
+  queued?: number
   tab: PanelTab
   onTabChange: (tab: PanelTab) => void
   open: boolean
@@ -170,6 +172,7 @@ export function RoomPanel({
       </div>
       <div className="panel-users" ref={members}>
         <UserList
+          queued={queued}
           attention={attention}
           onLocate={focusMember}
           ready={ready}
