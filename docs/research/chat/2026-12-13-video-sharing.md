@@ -122,7 +122,7 @@
 - 成员发推荐时，房主另一张私有卡仍可确认。用七人同时阅读、重复发送、切换设备和回房验证服务端请求数，图片请求单独计数。
 - 用空白剪贴板、嵌套标题、尾随标点、多链接、无效跳转、超时、封面加载失败和已失效候选测试失败路径。保留原片，重试不重复发消息。
 - 让两个人在真机上互换身份，观察他们能否区分公开与私下粘贴，记录误公开、误换片、输入法遮挡、长标题、字号放大和横竖屏切换。重点检查 iOS Safari、Android Chrome、iPad 分屏和外接键盘。
-- 正式开发可扩展[聊天与选片回归](../../../e2e/specs/online-video.spec.ts)、[选片卡测试](../../../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)和[服务端来源测试](../../../packages/server/src/__tests__/unit/sourceHandler.test.ts)。平台在不同地区的跳转、接口额度、外部封面的授权体验仍需验证。
+- 正式开发可扩展[聊天与选片回归](../../../e2e/specs/online-video.chat.spec.ts)、[选片卡测试](../../../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)和[服务端来源测试](../../../packages/server/src/__tests__/unit/sourceHandler.test.ts)。平台在不同地区的跳转、接口额度、外部封面的授权体验仍需验证。
 
 ## 示意稿验证范围
 

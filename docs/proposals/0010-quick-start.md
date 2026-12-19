@@ -39,11 +39,11 @@
 - 覆盖 B 站指定 P、短链和分享文本，YouTube 单片及未配置情况，普通文字、多链接、无效来源、加入页邀请、输入框粘贴、删除候选、反复提交与网络失败。验证只建一个房间、只发布一次、原房间可重试。
 - 本地文件覆盖拖放、移除、空文件、无法解码、校验失败和分享超限。确认前不公开文件信息，确认后仍需接收方同意才传输。
 - 两人房对照旧流程，房主从两次点击降为一次。模拟第三人加入、成员替换、对方已匹配、重复点击、移交和换片，不能误发或重复发。七人房权限与人数上限不变。
-- 对比桌面、手机、窄屏和夜场，检查键盘与触摸、长昵称和标题、焦点、回房入口。补[首页单测](../../packages/client/src/features/room/__tests__/RoomEntry.test.tsx)、[在线选片](../../e2e/specs/online-video.spec.ts)和[分享回归](../../e2e/specs/p2p.spec.ts)。
+- 对比桌面、手机、窄屏和夜场，检查键盘与触摸、长昵称和标题、焦点、回房入口。补[首页单测](../../packages/client/src/features/room/__tests__/RoomEntry.test.tsx)、[在线选片](../../e2e/specs/online-video.home.spec.ts)和[分享回归](../../e2e/specs/p2p.spec.ts)。
 
 桌面大图、有效粘贴后表单变化、手机入口和双人简化方向已确认。桌面按钮放在大图说明旁，旧局部稿不作为桌面布局。完整稿中的手机输入方式、拖放提示和错误文案是待评审细节。
 
-2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.spec.ts)、[原片断线重试](../../packages/client/src/pages/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。真实平台授权、手机剪贴板权限和跨网仍需设备复验。
+2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.home.spec.ts)、[原片断线重试](../../packages/client/src/pages/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。真实平台授权、手机剪贴板权限和跨网仍需设备复验。
 
 | Chromium 界面 | 改动前 | 改动后 |
 | --- | --- | --- |

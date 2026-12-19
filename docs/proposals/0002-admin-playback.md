@@ -54,4 +54,4 @@
 
 - [选片和地址刷新](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖权限变化、迟到请求、取址失败、并发换址、首帧恢复和恢复同步的区别。
 - [场次记录](../../packages/server/src/__tests__/unit/admin.test.ts)核对房主进度、反馈过期、历史数据升级及隐私边界。
-- [双端浏览器测试](../../e2e/specs/online-video.spec.ts)通过可控的平台和 CDN 样本复测单端重试、换片失败、窄屏与关房后历史。[后台浏览器测试](../../e2e/specs/admin.spec.ts)覆盖四人房单端缓冲与多笔分享。
+- [双端浏览器测试](../../e2e/specs/online-video.admin.spec.ts)通过可控的平台和 CDN 样本复测单端重试、换片失败、窄屏与关房后历史。[后台浏览器测试](../../e2e/specs/admin.spec.ts)覆盖四人房单端缓冲与多笔分享。

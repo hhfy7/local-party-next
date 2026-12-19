@@ -96,7 +96,7 @@
 | P2-01 换址卡住   | 取得新地址后只收到 `stalled`，无元数据或错误，推进虚拟时钟 120 秒仍在等待                                                          | 取址和媒体加载分别计时。故障端在有限等待后可重试，健康端不换址，旧请求不能覆盖新片                                                             |
 | P2-02 字幕丢句   | SRT 两句，第二句时间箭头两边各两个空格，对照单空格                                                                                 | 两句均能显示。损坏混合样本不得静默部分导入，保留旧轨并指出错误行号。核对 BOM、换行和 UTF-8 字节上限                                            |
 
-**代码与回归**　[原生控制器](../../../../packages/client/src/features/player/playback/PlaybackController.ts) · [时间策略](../../../../packages/client/src/features/player/playback/syncPolicy.ts) · [服务端时间](../../../../packages/server/src/state/media.ts) · [媒体单测](../../../../packages/server/src/__tests__/unit/media.test.ts) · [YouTube 测试](../../../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts) · [换址](../../../../e2e/specs/online-video.spec.ts) · [字幕解析](../../../../packages/client/src/features/subtitle/__tests__/subtitle.test.ts) · [双端字幕](../../../../e2e/specs/subtitle.spec.ts)。
+**代码与回归**　[原生控制器](../../../../packages/client/src/features/player/playback/PlaybackController.ts) · [时间策略](../../../../packages/client/src/features/player/playback/syncPolicy.ts) · [服务端时间](../../../../packages/server/src/state/media.ts) · [媒体单测](../../../../packages/server/src/__tests__/unit/media.test.ts) · [YouTube 测试](../../../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts) · [换址](../../../../e2e/specs/online-video.bilibili.spec.ts) · [字幕解析](../../../../packages/client/src/features/subtitle/__tests__/subtitle.test.ts) · [双端字幕](../../../../e2e/specs/subtitle.spec.ts)。
 
 ### 阶段四 · P2P 传输、存储与交付
 

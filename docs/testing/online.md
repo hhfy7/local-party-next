@@ -2,6 +2,12 @@
 
 [测试入口](../TESTING.md) · [哔哩哔哩](#哔哩哔哩点播) · [竖屏](#竖屏影片) · [YouTube](#youtube-点播)
 
+`pnpm test online-video` 运行全部离线浏览器回归。按场景单跑时可指定文件名，例如 `pnpm test online-video.series`。各组在每条用例开始前设置[离线拦截](../../e2e/fixtures/online.ts)，新开页面用同一文件的 `peerPage`，避免向真实平台发请求。
+
+[首页建房](../../e2e/specs/online-video.home.spec.ts) · [选片和待播](../../e2e/specs/online-video.picker.spec.ts) · [聊天推荐](../../e2e/specs/online-video.chat.spec.ts) · [原生播放和换址](../../e2e/specs/online-video.bilibili.spec.ts) · [选集和连播](../../e2e/specs/online-video.series.spec.ts) · [嵌入播放和全屏](../../e2e/specs/online-video.embed.spec.ts) · [管理诊断](../../e2e/specs/online-video.admin.spec.ts)
+
+文件名也参与标题筛选。移动用例时，分别用 `pnpm test online-video --list`、`pnpm test online-video --grep-invert YouTube --list` 和 `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败' --list` 核对改动前后的完整标题和重复次数。
+
 ## 哔哩哔哩点播
 
 ### 离线网络专项
@@ -9,15 +15,15 @@
 - `pnpm test:bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，`pnpm verify` 和 CI 已经分别通过单测和非 P2P 浏览器测试执行，无需重复调用专项命令。
 - `pnpm test:bilibili:stress` 在独立房间重复三轮首个请求挂起、单端手动重试、双端 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
 - [片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)对识别、取址和换址注入 429、503、无效 JSON 和超时，核对失败保留原片、允许重试，七人同时换址只产生一次模拟上游调用。[控制器测试](../../packages/client/src/features/player/playback/PlaybackController.test.ts)以可控时钟验证跳转后停滞、慢速下载、离线恢复、重复错误、暂停和片尾。重复 100 次相同错误不会重复上报本次故障。
-- [浏览器回归](../../e2e/specs/online-video.spec.ts)挂起房主首个 CDN 请求，检查换址一次、健康成员保留原地址、两端真实解码且进度差小于 0.5 秒。管理页验证自动与手动恢复分类、平均用时及历史不含媒体标识或播放位置。
+- [浏览器回归](../../e2e/specs/online-video.bilibili.spec.ts)挂起房主首个 CDN 请求，检查换址一次、健康成员保留原地址、两端真实解码且进度差小于 0.5 秒。管理页验证自动与手动恢复分类、平均用时及历史不含媒体标识或播放位置。
 
 ### 覆盖范围
 
-[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。`pnpm test online-video` 从正常选片入口运行[浏览器回归](../../e2e/specs/online-video.spec.ts)。Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。双端用例还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。`pnpm test online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后可按昵称查询且不含媒体标识的历史。
+[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。[选片回归](../../e2e/specs/online-video.picker.spec.ts)从正常选片入口操作。Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。[双端用例](../../e2e/specs/online-video.admin.spec.ts)还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。`pnpm test online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后可按昵称查询且不含媒体标识的历史。
 
 B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普通单片、合集与分 P、片尾续播、末集停止、平板网页全屏、手机暂停、播放权限拒绝与首帧连续 403。首两条地址返回 403 时双端应合并取址，第三条正常时自动播放，第三条仍失败时显示手动重试。服务端[片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录校验、失败处理和过期请求。外网与真机需按[验收案例](../research/multi-video-sources/bilibili/2026-12-13-bilibili-autoplay.md#从用户入口验收)另测。
 
-运行 `pnpm test --grep '手机成员刷新并重选同一文件|哔哩哔哩成员刷新后|手机成员待授权时'`。在[触屏模拟](../../e2e/specs/mobile-safe-area.spec.ts)中分别刷新静音跟随、静音且临时暂停的成员页面。重选同片后检查首次播放调用即为静音，临时暂停时等本人点击才播放。原页授权提示出现和消失时检查草稿、焦点、阅读位置与视频尺寸。[哔哩哔哩](../../e2e/specs/online-video.spec.ts)使用离线样片。另用 iOS Safari、Android Chrome 验证锁屏、系统回收、实际声音与软键盘，手动刷新只模拟页面重建。
+运行 `pnpm test --grep '手机成员刷新并重选同一文件|哔哩哔哩成员刷新后|手机成员待授权时'`。在[触屏模拟](../../e2e/specs/mobile-safe-area.spec.ts)中分别刷新静音跟随、静音且临时暂停的成员页面。重选同片后检查首次播放调用即为静音，临时暂停时等本人点击才播放。原页授权提示出现和消失时检查草稿、焦点、阅读位置与视频尺寸。[哔哩哔哩](../../e2e/specs/online-video.bilibili.spec.ts)使用离线样片。另用 iOS Safari、Android Chrome 验证锁屏、系统回收、实际声音与软键盘，手动刷新只模拟页面重建。
 
 手机回归模拟首帧时长为 0、缺失 `loadeddata` 和有声播放受限，检查补报、只读进度条、静音跟随及开启声音。成员临时暂停后房主快进只更新画面。房间暂停期间成员点播放，应回到跟随状态并等待房主开播。[本地文件回归](../../e2e/specs/multiplayer.spec.ts)检查房主拖动前后暂停画面、普通成员的操作权限、三端成员列表和聊天记录。控制器单测还覆盖连续跳转、换址和重连错过跳转、元数据延迟与静音播放也被拒绝。
 
@@ -45,7 +51,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 2026-12-15 模拟 390 × 844 手机，原生竖片在空输入框显示首次引导时，旧布局的消息列表高 69 像素，调整后高 131 像素，上拉后高 389 像素。另在 390 × 651 手机模拟 YouTube 竖片，嵌入区已达到最小可用高度。放大聊天会暂时收起画面，消息列表从 177 增至 470 像素，还原后仍是原播放器。用同一段竖片对照，测试环境 Chromium 加载 H.265 版时就绪状态为 4，画面却为 0 × 0。新页面提示无法读取画面，转为 H.264 后正确显示竖片。浏览器对 H.265 的支持因设备而异。这项检查与网络直连分开。
 
-运行 `pnpm test online-video --grep '竖屏推荐|竖屏全屏'`。[浏览器回归](../../e2e/specs/online-video.spec.ts)在原生播放器和 YouTube 替身中解码带 440 Hz 测试音的 [270 × 480 色条](../../e2e/test-assets/portrait.mp4)。检查聊天推荐与普通短链、全屏图标与 iframe 不相交、手机和平板竖持时不调用系统全屏、桌面系统全屏、请求被拒绝时网页展开。成员在全屏内开启跟随，Web Audio 采样检查退出前后均有非静音信号，保留原 iframe 与音量。再换回横片检查布局和聊天草稿。
+运行 `pnpm test online-video --grep '竖屏推荐|竖屏全屏'`。[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)在原生播放器和 YouTube 替身中解码带 440 Hz 测试音的 [270 × 480 色条](../../e2e/test-assets/portrait.mp4)。检查聊天推荐与普通短链、全屏图标与 iframe 不相交、手机和平板竖持时不调用系统全屏、桌面系统全屏、请求被拒绝时网页展开。成员在全屏内开启跟随，Web Audio 采样检查退出前后均有非静音信号，保留原 iframe 与音量。再换回横片检查布局和聊天草稿。
 
 [服务端回归](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查宽高来自同一次查询、正方形和无效数据。[原生播放器回归](../../packages/client/src/features/player/__tests__/VideoStage.test.tsx)覆盖仅支持视频接管的浏览器、解码尺寸变化、竖持时绕开系统旋转、模拟返回手势退出和横持后系统全屏。
 
@@ -74,7 +80,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 2026-12-13 在本机 Chrome 的两个独立上下文中使用真实 Data API。390 × 844 成员从聊天发送同一视频的短链、带时间和列表参数的 watch、Shorts 和 embed 形式，电脑房主收到同一标题和 22:24 时长，待播只加入一次。开启封面后成功解码 320 像素宽的缩略图。放入房间后两端均成功请求官方脚本及嵌入页，但未在 20 秒内就绪，重试仍超时。另用单独页面加载官方嵌入页，超过两分钟没有出现可播放画面。更换为另一条 1 分 46 秒的公开样本，在仅本次测试禁用 QUIC 和 HTTP/2 的独立 Chrome 进程中重试，已解码 640 像素宽的画面并播放超过两秒。未修改网站的网络协议或系统代理。下述常规测试使用受控播放器。
 
-`pnpm test --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。[控制器单测](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../../e2e/smoke/production.mjs)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
+`pnpm test --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。[控制器单测](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../../e2e/smoke/production.mjs)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
 
 真实平台验收需[配置服务端密钥](../DEPLOYMENT_GUIDE.md#youtube-点播)，用 `pnpm dev` 或目标 HTTPS 部署打开两个独立浏览器会话。此项会调用平台并消耗配额，未纳入 `pnpm verify`。
 

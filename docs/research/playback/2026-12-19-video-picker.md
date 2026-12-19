@@ -50,7 +50,7 @@ PC 支持时关闭“所有文件”。安卓保留文件句柄入口，增加 E
 
 真机复测时，在同一目录放 PNG、MP3、可播 MP4、WebM、MKV 和改名为 MP4 的 PNG。记录设备、系统、浏览器、文件管家、图库或下载目录、能否搜索、能否点选、网页收到的类型、是否能恢复上次文件。iPad Safari 和缺少句柄接口的浏览器只测 D。测试房主首选、换片、加入待播和成员选同片。无需上传样本或记录私人文件名。
 
-改动前[选片与恢复单测](../../../packages/client/src/features/player/__tests__/useFileHandler.test.ts)和[画面与发布单测](../../../packages/client/src/features/player/__tests__/localMedia.test.ts)共 37 项通过。[待播回归](../../../e2e/specs/online-video.spec.ts)覆盖有效影片。本次[选片回归](../../../e2e/specs/room-interaction.spec.ts)检验 PNG 不能进入换片确认及待播，随后仍可选择影片。自动返回文件无法验证原生弹窗。
+改动前[选片与恢复单测](../../../packages/client/src/features/player/__tests__/useFileHandler.test.ts)和[画面与发布单测](../../../packages/client/src/features/player/__tests__/localMedia.test.ts)共 37 项通过。[待播回归](../../../e2e/specs/online-video.picker.spec.ts)覆盖有效影片。本次[选片回归](../../../e2e/specs/room-interaction.spec.ts)检验 PNG 不能进入换片确认及待播，随后仍可选择影片。自动返回文件无法验证原生弹窗。
 
 ## 用什么词描述需求
 

@@ -26,5 +26,5 @@ const url = 'https://www.bilibili.com/video/BV1PnnK61E6r/?spm_id_from=333.999.0.
 保留 200 个 UTF-16 码元的消息上限。草稿允许完整输入，去首尾空白后未超限的原文照发。超限时，前后端都先检查是否是完整、单独、最长 2048 个码元的受支持链接。符合条件的只发送标准地址，去除时间和来源等参数，发送前展示结果。无效、含说明文字、多链接或更长的内容不能静默截成看似有效的消息。发送失败可编辑重试，原草稿保留。
 
 - [共享判断](../../../packages/shared/src/videoLinks.ts)沿用选片与待播使用的视频 ID 和分 P，聊天不需要调用平台。详情见[协议](../../COMMUNICATION_PROTOCOL.md)。
-- [浏览器回归](../../../e2e/specs/online-video.spec.ts)搜索「聊天粘贴长链接」。在修复前先复现失败，修复后检查剪贴板粘贴、发送前提示、P2 选中、YouTube 末尾 ID、200 与 201 字边界，以及混合文字和多个链接。可运行 `pnpm test online-video --grep '聊天粘贴长链接'`。
+- [浏览器回归](../../../e2e/specs/online-video.chat.spec.ts)搜索「聊天粘贴长链接」。在修复前先复现失败，修复后检查剪贴板粘贴、发送前提示、P2 选中、YouTube 末尾 ID、200 与 201 字边界，以及混合文字和多个链接。可运行 `pnpm test online-video --grep '聊天粘贴长链接'`。
 - [服务端回归](../../../packages/server/src/__tests__/unit/syncHandler.test.ts)覆盖 2048 与 2049 边界、无效分 P、拒绝后同 ID 重试和广播次数。[输入回归](../../../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)覆盖中文输入法、确认超时和后续草稿。
