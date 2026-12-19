@@ -15,6 +15,7 @@
 | `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
 | `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                                      |
+| `pnpm test:p2p-network`            | [本地 UDP 网络回归](testing/transfer.md#本地-udp-网络回归)，原生与房间对照，真实 ICE、双向和单向丢包、迟到映射、恢复与文件校验 |
 | `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放                 |
 | `pnpm test`                        | 全部 E2E                                                                                               |
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |

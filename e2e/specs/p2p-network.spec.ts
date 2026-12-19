@@ -1,0 +1,246 @@
+import { test, expect, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { controlIce, observations } from '../fixtures/controlled-ice'
+import { UdpNetwork } from '../fixtures/udp-network'
+import { RoomHelper } from '../fixtures/room-helper'
+import { rtcBrowserArgs } from '../fixtures/rtc-browser'
+
+// This topology requires a single loopback source per ICE generation.
+// The opt-in media flags bind sockets to physical interfaces instead.
+if (rtcBrowserArgs.length)
+  test.use({
+    launchOptions: async ({ launchOptions }, run) => {
+      await run({ ...launchOptions, args: [] })
+    },
+  })
+
+const videoPath = fileURLToPath(
+  new URL('../test-assets/small-video.mp4', import.meta.url),
+)
+const expected = createHash('sha256')
+  .update(readFileSync(videoPath))
+  .digest('hex')
+
+// The native pair has no room, Socket.IO, application sender or retry logic.
+async function nativePair(page: Page, net: UdpNetwork) {
+  await page.goto('/')
+  await page.setContent('<input type="file">')
+  await page.locator('input').setInputFiles(videoPath)
+  await controlIce(page, await net.config('host'), await net.config('guest'))
+  return page.evaluate(async open => {
+    const bytes = await document
+      .querySelector('input')!
+      .files![0]!.arrayBuffer()
+    const a = new RTCPeerConnection()
+    const b = new RTCPeerConnection()
+    const channel = a.createDataChannel('native')
+    const complete = Promise.withResolvers<ArrayBuffer>()
+    b.ondatachannel = ({ channel }) => {
+      const parts: ArrayBuffer[] = []
+      let length = 0
+      channel.binaryType = 'arraybuffer'
+      channel.onmessage = ({ data }) => {
+        parts.push(data)
+        length += data.byteLength
+        if (length >= bytes.byteLength)
+          complete.resolve(new Blob(parts).arrayBuffer())
+      }
+    }
+    channel.onopen = () => {
+      for (let i = 0; i < bytes.byteLength; i += 16384)
+        channel.send(bytes.slice(i, i + 16384))
+    }
+    async function exchange(pc: RTCPeerConnection, peer: RTCPeerConnection) {
+      const gathered = Promise.withResolvers<void>()
+      pc.onicecandidate = e => {
+        if (!e.candidate) gathered.resolve()
+      }
+      await pc.setLocalDescription()
+      await gathered.promise
+      await peer.setRemoteDescription(pc.localDescription!)
+    }
+    try {
+      await exchange(a, b)
+      await exchange(b, a)
+      const result = await Promise.race([
+        complete.promise,
+        new Promise<null>(resolve =>
+          setTimeout(() => resolve(null), open ? 10000 : 2000),
+        ),
+      ])
+      if (!result) return channel.readyState
+      return [...new Uint8Array(await crypto.subtle.digest('SHA-256', result))]
+        .map(n => n.toString(16).padStart(2, '0'))
+        .join('')
+    } finally {
+      a.close()
+      b.close()
+    }
+  }, net.policy === 'open')
+}
+
+for (const policy of ['open', 'blocked', 'one-way'] as const) {
+  test('P2P 原生 DataChannel UDP ' + policy, async ({ page }) => {
+    const net = new UdpNetwork(policy)
+    try {
+      const result = await nativePair(page, net)
+      const [host, guest] = await observations(page)
+      console.log(policy, JSON.stringify({ host, guest }))
+      expect(result).toBe(policy === 'open' ? expected : 'connecting')
+      for (const round of [host![0]!, guest![0]!]) {
+        expect(round.remote).toContain('srflx')
+        if (policy === 'open') expect(round.selected).toBe('srflx')
+        else {
+          expect(round.sent).toBeGreaterThan(0)
+          expect(round.responses).toBe(0)
+        }
+      }
+      if (policy !== 'open') {
+        expect(host![0]!.incoming).toBe(0)
+        expect(guest![0]!.incoming > 0).toBe(policy === 'one-way')
+      }
+    } finally {
+      net.close()
+    }
+  })
+}
+
+async function verifyFile(host: RoomHelper, guest: RoomHelper) {
+  await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+    timeout: 40000,
+  })
+  const video = guest.page.locator('video')
+  await expect(video).toHaveAttribute('src', /^blob:/)
+  const hash = await video.evaluate(async (element: HTMLVideoElement) => {
+    const bytes = await (await fetch(element.src)).arrayBuffer()
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    return [...new Uint8Array(digest)]
+      .map(byte => byte.toString(16).padStart(2, '0'))
+      .join('')
+  })
+  expect(hash).toBe(expected)
+}
+
+for (const policy of [
+  'open',
+  'recover',
+  'slow',
+  'blocked',
+  'one-way',
+] as const) {
+  test('P2P 房间 UDP ' + policy, async ({ browser }) => {
+    test.setTimeout(95000)
+    const net = new UdpNetwork(policy)
+    const host = await RoomHelper.open(browser)
+    const guest = await RoomHelper.open(browser)
+    const pages = [host.page, guest.page]
+    try {
+      const { url } = await host.createRoom('房主用户')
+      await host.injectVideoFile(videoPath)
+      await guest.joinRoom(url, '成员')
+      await controlIce(host.page, await net.config('host', policy === 'open'))
+      await controlIce(guest.page, await net.config('guest', policy === 'open'))
+      await host.shareVideo()
+      const start = Date.now()
+      await guest.acceptTransfer()
+      const fail = policy === 'blocked' || policy === 'one-way'
+      if (fail) {
+        const cards = pages.map(p =>
+          p.getByRole('region', { name: '文件传输' }).first(),
+        )
+        for (const card of cards)
+          await expect(card).toContainText('已等待至少 15 秒', {
+            timeout: 25000,
+          })
+        for (const card of cards) {
+          await expect(card).toContainText('两台设备暂时无法直连', {
+            timeout: 40000,
+          })
+          await card.getByText('传输详情').click()
+          await expect(card).toContainText('双方都发出了直连探测')
+          await expect(card).toContainText('已确认 0 /')
+          await expect(card).toContainText('服务端转发 offer 是 / answer 是')
+          await expect(card).toContainText('重试 2 次（末轮重叠连接）')
+          await expect(card).toContainText(
+            '发送端 第 2 次重试 / 接收端 第 2 次重试',
+          )
+          await expect(card).toContainText(
+            /发送端 · 第 2 次重试 · ICE \w+\s+探测 [1-9]\d* 组，收到应答 0 组，连通 0 组\s+收到对端探测 0 组/,
+          )
+          await expect(card).toContainText(
+            new RegExp(
+              '接收端 · 第 2 次重试 · ICE \\w+\\s+探测 [1-9]\\d* 组，收到应答 0 组，连通 0 组\\s+收到对端探测 ' +
+                (policy === 'blocked' ? '0' : '[1-9]\\d*') +
+                ' 组',
+            ),
+          )
+          await expect(
+            card.getByRole('button', { name: '复制详情' }),
+          ).toBeVisible()
+        }
+        expect(Date.now() - start).toBeGreaterThanOrEqual(44000)
+        await expect(guest.page.locator('video')).toHaveCount(0)
+        net.policy = 'open'
+        await cards[0]!
+          .getByRole('button', { name: '重新分享当前视频' })
+          .click()
+        await guest.acceptTransfer()
+      }
+      await verifyFile(host, guest)
+      for (const side of ['host', 'guest'] as const) {
+        const peers = await observations(
+          side === 'host' ? host.page : guest.page,
+        )
+        expect(peers.map(p => p.length)).toEqual(
+          fail ? [2, 1, 1] : policy === 'recover' ? [2] : [1],
+        )
+        const first = (fail ? peers.slice(0, -1) : peers).flat()
+        const retry = fail ? peers.at(-1) : undefined
+        if (policy === 'open') expect(net.lost[side]).toBeGreaterThan(0)
+        const packets = net.stats(side)
+        console.log(policy, side, JSON.stringify({ first, retry, packets }))
+        expect(packets).toHaveLength(first.length + Number(fail))
+        for (const [i, round] of first.entries()) {
+          expect(round.local).toContain('srflx')
+          if (fail || (policy === 'recover' && i === 0)) {
+            expect(round.local).toContain('host')
+            expect(round.remote).toEqual(
+              expect.arrayContaining(['host', 'srflx']),
+            )
+            expect(round.connectedMs).toBeUndefined()
+            expect(round.sent).toBeGreaterThan(0)
+            expect(round.responses).toBe(0)
+            expect(round.incoming > 0).toBe(
+              policy === 'one-way' && side === 'guest',
+            )
+            expect(packets[i]!.checks).toBeGreaterThan(0)
+            expect(packets[i]!.delivered > 0).toBe(
+              policy === 'one-way' && side === 'host',
+            )
+            expect(packets[i]!.data).toBe(0)
+          }
+        }
+        if (policy === 'slow') {
+          expect(first[0]!.connectedMs).toBeGreaterThanOrEqual(18500)
+          expect(
+            (side === 'host' ? first[0]!.remote : first[0]!.local).filter(
+              t => t === 'srflx',
+            ),
+          ).toHaveLength(2)
+        }
+        // A check reaching the peer before its trickled address is applied
+        // can select prflx on this same UDP mapping.
+        const success = (fail ? retry : first)!.at(-1)!
+        expect(success.selected).toMatch(/^(srflx|prflx)$/)
+        expect(success.connectedMs).toBeDefined()
+        expect(packets.at(-1)!.replies).toBeGreaterThan(0)
+        expect(packets.at(-1)!.data).toBeGreaterThan(0)
+      }
+    } finally {
+      net.close()
+      await Promise.all(pages.map(page => page.close()))
+    }
+  })
+}

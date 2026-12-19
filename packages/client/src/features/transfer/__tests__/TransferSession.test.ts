@@ -35,8 +35,8 @@ class Peer {
     | null = null
   onconnectionstatechange: (() => void) | null = null
   channel = new Channel()
-  onicecandidate: ((event: { candidate: RTCIceCandidateInit }) => void) | null =
-    null
+  onicecandidate:
+    ((event: { candidate: RTCIceCandidateInit | null }) => void) | null = null
   ondatachannel: ((event: { channel: Channel }) => void) | null = null
   createDataChannel = vi.fn(() => this.channel)
   createOffer = vi.fn(async () => ({ type: 'offer', sdp: 'offer' }))
@@ -156,7 +156,11 @@ describe('TransferSession', () => {
     session.queue()
     await session.startSending()
     const first = Peer.last
-    await session.applyDescription({ type: 'answer', round: 0, sdp: 'old' })
+    await session.applyDescription({
+      type: 'answer',
+      round: 0,
+      sdp: 'a=end-of-candidates\r\n',
+    })
     await vi.advanceTimersByTimeAsync(15_000)
     await session.applyDescription({ type: 'answer', round: 1, sdp: 'primary' })
     await vi.advanceTimersByTimeAsync(11_999)
@@ -364,6 +368,7 @@ describe('TransferSession', () => {
       peer.iceConnectionState = ice
       peer.oniceconnectionstatechange?.()
     }
+    change('connected')
     change('disconnected')
     expect(session.view.recovery).toBe('ice')
     vi.advanceTimersByTime(2999)
@@ -405,7 +410,11 @@ describe('TransferSession', () => {
   it('接收端先观察到 ICE 失败时只请求一次，收到重启 offer 后回复同轮 answer', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()
-    const offer = { round: 0, type: 'offer', sdp: 'v=0' } as const
+    const offer = {
+      round: 0,
+      type: 'offer',
+      sdp: 'v=0\r\na=end-of-candidates\r\n',
+    } as const
     await session.applyDescription(offer)
     socket.emit.mockClear()
     peer.iceConnectionState = 'failed'
@@ -544,6 +553,54 @@ describe('TransferSession', () => {
     expect(JSON.stringify(socket.emit.mock.lastCall)).not.toMatch(
       /private|192\.0\.2/,
     )
+    session.settle({ status: 'cancelled' })
+  })
+  it('首轮应答仍在收集时，已有映射也不抢先重启。收到结束标记后再检查', async () => {
+    vi.useFakeTimers()
+    const { session } = setup('send')
+    session.queue()
+    await session.startSending()
+    const peer = Peer.last
+    peer.localDescription = {
+      type: 'offer',
+      sdp: 'a=candidate:1 1 udp 10 192.0.2.2 2000 typ srflx\r\n',
+    }
+    await session.applyDescription({
+      round: 0,
+      type: 'answer',
+      sdp: 'a=ice-ufrag:u\r\na=candidate:1 1 udp 10 192.0.2.1 2000 typ srflx\r\n',
+    })
+    await session.addCandidate({
+      ...candidate,
+      usernameFragment: 'old',
+      candidate: '',
+    })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(peer.createOffer).toHaveBeenCalledOnce()
+    peer.connectionState = 'failed'
+    peer.onconnectionstatechange?.()
+    await session.addCandidate({ ...candidate, candidate: '' })
+    peer.oniceconnectionstatechange?.()
+    expect(peer.createOffer).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(peer.createOffer).toHaveBeenLastCalledWith({ iceRestart: true })
+    session.settle({ status: 'cancelled' })
+  })
+  it('接收端把首轮收集完成通知发送端，后续重启不再补发', async () => {
+    const { session, socket, peer } = await startReceiver()
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'v=0' })
+    peer.onicecandidate?.({ candidate: null })
+    expect(socket.emit).toHaveBeenLastCalledWith('send_ice_candidate', 't1', {
+      round: 0,
+      candidate: '',
+      sdpMid: null,
+      sdpMLineIndex: null,
+      usernameFragment: null,
+    })
+    await session.applyDescription({ round: 1, type: 'offer', sdp: 'restart' })
+    socket.emit.mockClear()
+    peer.onicecandidate?.({ candidate: null })
+    expect(socket.emit).not.toHaveBeenCalled()
     session.settle({ status: 'cancelled' })
   })
   it.each(['', 'host'])(

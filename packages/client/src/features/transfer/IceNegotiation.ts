@@ -16,6 +16,9 @@ export class IceNegotiation {
   private rejected = 0
   private localRound = -1
   private remoteRound = -1
+  private remoteGathered = false
+  private wasConnected = false
+  private deferredFailure = false
   private applying = -1
   private pending: TransferIceCandidate[] = []
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -42,8 +45,20 @@ export class IceNegotiation {
     pc.oniceconnectionstatechange = pc.onconnectionstatechange = () =>
       this.checkPath()
     pc.onicecandidate = ({ candidate }) => {
-      if (!candidate || !this.available || this.localRound !== this.round)
+      if (!this.available || this.localRound !== this.round) return
+      // Chromium signals the end of gathering with a null event. Tell the
+      // peer when the first description has no more candidates in flight.
+      if (!candidate) {
+        if (this.round === 0 && pc.iceGatheringState === 'complete')
+          this.socket.emit('send_ice_candidate', id, {
+            round: 0,
+            candidate: '',
+            sdpMid: null,
+            sdpMLineIndex: null,
+            usernameFragment: null,
+          })
         return
+      }
       const {
         candidate: address,
         sdpMid = null,
@@ -100,10 +115,19 @@ export class IceNegotiation {
     this.timer = undefined
   }
 
+  private get gatheringFirstPath() {
+    return (
+      this.round === 0 &&
+      !this.wasConnected &&
+      (this.pc.iceGatheringState === 'gathering' || !this.remoteGathered)
+    )
+  }
+
   private checkPath() {
     if (!this.available) return
     const { iceConnectionState: ice, connectionState: state } = this.pc
     if (this.connected && state !== 'failed' && state !== 'disconnected') {
+      this.wasConnected = true
       // An old path can still be connected while we await a new answer.
       if (this.offerer && this.recovering && this.remoteRound < this.round)
         return
@@ -117,8 +141,16 @@ export class IceNegotiation {
       return
     }
     if (this.recovering) return
-    if (ice === 'failed' || state === 'failed') this.restart(this.round)
-    else if (ice === 'disconnected' || state === 'disconnected') {
+    const failed = ice === 'failed' || state === 'failed'
+    if (!failed && ice !== 'disconnected' && state !== 'disconnected') return
+    // Chromium can exhaust its pairs mid-gathering, then still report a
+    // failed transport while checking the new candidate. In that case let
+    // retryInitialCheck decide when to replace the first credentials.
+    if (this.descriptionsReady && this.gatheringFirstPath)
+      this.deferredFailure = true
+    if (this.deferredFailure && this.round === 0 && !this.wasConnected) return
+    if (failed) this.restart(this.round)
+    else {
       this.onRecovery(true)
       this.timer ??= setTimeout(
         () => this.restart(this.round),
@@ -153,11 +185,7 @@ export class IceNegotiation {
       if (bothMapped && previous === false) return
       // Once both mappings persist across checks, a slow STUN server should
       // not consume the time available for the final attempt.
-      if (
-        this.pc.iceGatheringState === 'gathering' &&
-        !(previous && bothMapped)
-      )
-        return
+      if (this.gatheringFirstPath && !(previous && bothMapped)) return
     }
     this.restart(0)
   }
@@ -169,6 +197,7 @@ export class IceNegotiation {
   }
 
   channelReady() {
+    this.wasConnected = true
     this.clearTimer()
     this.recovering = false
   }
@@ -247,6 +276,7 @@ export class IceNegotiation {
       await this.pc.setRemoteDescription({ type, sdp })
       if (!this.available || this.round !== round) return
       this.remoteRound = round
+      if (round === 0) this.remoteGathered = /^a=end-of-candidates$/m.test(sdp)
       const early = this.pending.filter(item => item.round === round)
       this.pending = this.pending.filter(item => item.round > round)
       for (const candidate of early) await this.addCandidate(candidate)
@@ -269,6 +299,10 @@ export class IceNegotiation {
     }
     if (!this.matches(this.pc.remoteDescription, candidate.usernameFragment))
       return
+    if (round === 0 && candidate.candidate === '') {
+      this.remoteGathered = true
+      return
+    }
     try {
       await this.pc.addIceCandidate(candidate)
     } catch {
