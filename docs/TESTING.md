@@ -20,9 +20,13 @@
 | `pnpm test`                        | 全部 E2E                                                                                               |
 | `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |
 
-日常改动先跑相关 Vitest 文件，再用 `pnpm test:quick` 检查[断线只恢复一个席位](../e2e/specs/room-session.spec.ts)、[双端跟播和暂停](../e2e/specs/lifecycle.spec.ts)、[桌面端直传字节一致](../e2e/specs/p2p.spec.ts)和[管理关房回执丢失](../e2e/specs/admin.spec.ts)。只重跑这四条可用 `pnpm test --grep @quick --workers=1`。完整验收仍执行 `pnpm verify`。
+按改动范围选择验证。只改文档可运行 `node scripts/check-doc-links.mjs` 并核对相关内容。局部改动可运行相关 Vitest 文件，需要快速回归时用 `pnpm test:quick` 检查[断线只恢复一个席位](../e2e/specs/room-session.spec.ts)、[双端跟播和暂停](../e2e/specs/lifecycle.spec.ts)、[桌面端直传字节一致](../e2e/specs/p2p.spec.ts)和[管理关房回执丢失](../e2e/specs/admin.spec.ts)。只重跑这四条可用 `pnpm test --grep @quick --workers=1`。完整验收仍执行 `pnpm verify`。
 
-[GitHub Actions](../.github/workflows/deploy.yml) 对 `work`、`master` 和面向这两个分支的 PR 并行运行三组检查，最多使用八台运行机。每台只运行一个 Playwright worker，避免争用端口和干扰播放采样。本地 `pnpm verify` 仍按顺序执行。
+## GitHub Actions
+
+[主分支计数](../.github/workflows/verify-master.yml)只监听 `master` 的 push。每次推送计一次，同一次推送含多个提交也只计一次。工作流运行序号能被 3 整除时执行[完整测试](../.github/workflows/verify.yml)。重跑沿用原序号。`work` 推送、面向 `master` 或 `work` 的 PR 和手动运行 Verify 都执行完整测试，不参与计数。
+
+完整测试并行运行三组检查，最多使用八台运行机。每台只运行一个 Playwright worker，避免争用端口和干扰播放采样。本地 `pnpm verify` 仍按顺序执行。
 
 - `verify` 执行 lint、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单元测试、生产构建与冒烟、容器构建与冒烟。
 - `e2e` 把常规浏览器测试分成四片。分母取自矩阵大小。例如 `pnpm test:no-p2p --workers=1 --shard=3/4` 只跑第三片。
@@ -36,7 +40,7 @@
 
 新增直传用例保留标题中的 `P2P`。在用例或所属组标题末尾用 `@ice` 或 `@files` 标明场景。没有标签的归入 network，误用双标签时只进 ice。调整分组时给各命令追加 `--list`，按文件和完整标题检查三份清单互不重复且合起来与 `pnpm test --grep P2P --list` 一致。[分组实测](PERFORMANCE.md#流水线分组与耗时)
 
-单个任务失败时其余任务继续，按任务名、分片编号或场景名上传失败现场。只有三组全部通过的 `master` 才可[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
+单个任务失败时其余任务继续，按任务名、分片编号或场景名上传失败现场。[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)独立执行，测试失败不会触发回滚。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
 
 ## 依赖维护
 

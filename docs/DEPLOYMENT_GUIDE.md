@@ -126,9 +126,9 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 
 ## 从推送到上线
 
-1. [GitHub Actions](../.github/workflows/deploy.yml) 对 `work` 和 `master` 并行运行 [三组检查](TESTING.md)。`verify` 完成常规验证后，用完整提交哈希标记镜像并执行[单容器冒烟](../e2e/smoke/container.sh)。`e2e` 分四片执行常规浏览器测试，`p2p` 按网络、连接恢复和文件传输三组验证真实 WebRTC 直传。PR 只验证。
-2. `master` 的三组检查全部通过后，Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定通过验证的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。提交与通过检查的哈希不一致就跳过。
-3. **服务器在本地重新构建镜像**。CI 和服务器分别构建同一提交，镜像不在两者之间传输，构建时间和镜像 ID 可以不同。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
+1. 每次推送到 `master` 都触发 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。也可在 Actions 中选择 `master` 手动运行 Deploy。每三次推送并行跑一次[完整测试](TESTING.md#github-actions)，部署不等待测试结果。PR 只验证。
+2. Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定触发部署的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。如果已有更新的提交，就跳过旧版本，避免旧任务覆盖新版本。
+3. **服务器在本地重新构建镜像**，不依赖 CI 产物。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
 4. 手动发布、Actions 发布和回滚默认都允许在有人观影时替换容器。替换会断开当前连接，内存中的房间和聊天记录随之清空。需要保护会话时运行 `ALLOW_ACTIVE_ROOMS=0 ./deploy.sh`，脚本会暂停建房并检查当前服务，有活动房间或无法确认空闲时取消切换并请求恢复接入。
 5. [Compose](../docker-compose.yml) 用本机镜像替换单个容器，同时检查 `/health` 和 `/local-party/`。失败时尝试恢复上一个单容器标签，保留有标签的历史镜像。切换期间连接会短暂中断。
 

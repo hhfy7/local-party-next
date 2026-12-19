@@ -33,7 +33,7 @@ build() {
     commit=$(git rev-parse --verify HEAD)
     [[ "$commit" == "$fetched" ]] || { echo "本地提交与 origin/master 不一致，拒绝部署" >&2; exit 1; }
     if [[ -n "${DEPLOY_COMMIT:-}" && "$commit" != "$DEPLOY_COMMIT" ]]; then
-        echo "master 已更新，跳过本次部署，等待新提交完成质量检查。"
+        echo "master 已更新，跳过本次部署，由新提交的部署任务处理。"
         exit 0
     fi
     require_clean_tree

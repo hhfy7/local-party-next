@@ -13,5 +13,5 @@
 
 ## 验证改动
 
+- 根据改动范围和回归风险自主选择必要的验证，优先运行相关测试，必要时执行 `pnpm verify`。具体方法见[测试与验收](docs/TESTING.md)。
 - 修改时间同步、P2P 状态机、权限或复杂状态逻辑时补单测。修复边界问题时先用回归测试复现。
-- 改代码后运行 `pnpm verify`。直连超时先做 [P2P 快速检查](docs/TESTING.md#p2p-快速检查)。只改文档时运行 `node scripts/check-doc-links.mjs` 并核对命令和行为。

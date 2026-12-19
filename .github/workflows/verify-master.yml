@@ -1,0 +1,25 @@
+name: Verify every third master push
+
+# Keep this workflow push-only so PRs and manual runs never advance the count.
+on:
+  push:
+    branches: [master]
+
+jobs:
+  cadence:
+    runs-on: ubuntu-latest
+    outputs:
+      verify: ${{ steps.decide.outputs.verify }}
+    steps:
+      - id: decide
+        run: |
+          if (( GITHUB_RUN_NUMBER % 3 == 0 )); then
+            echo "verify=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "verify=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  tests:
+    needs: cadence
+    if: needs.cadence.outputs.verify == 'true'
+    uses: ./.github/workflows/verify.yml
