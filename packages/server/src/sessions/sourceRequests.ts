@@ -1,12 +1,11 @@
 import type {
-  Failure,
   RoomEvent,
   SourceAttempt,
   SourcePhase,
   SourceResult,
 } from '@local-party/shared'
 import { log, roomFields } from '../logger'
-import { SourceError } from '../sources/types'
+import { SourceError, sourceFailure } from '../sources/types'
 import type { RoomState } from '../state/RoomState'
 import { platform } from './sourceQuality'
 
@@ -18,13 +17,7 @@ const actions = {
 
 function failure(error: unknown) {
   const known = error instanceof SourceError
-  const reply: Failure = known
-    ? { success: false, code: error.code, error: error.message }
-    : {
-        success: false,
-        code: 'source_unavailable',
-        error: '暂时无法获取视频信息，请稍后重试',
-      }
+  const reply = sourceFailure(error)
   const timeout = error instanceof Error && error.name === 'TimeoutError'
   const result: SourceResult = timeout
     ? 'timeout'

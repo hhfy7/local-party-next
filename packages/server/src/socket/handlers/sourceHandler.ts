@@ -13,7 +13,8 @@ import {
   parseVideoInput,
   type VideoSiteId,
 } from '@local-party/shared/videoLinks'
-import { expandShortLink } from '../../sources/sharing'
+import { sourceFailure } from '../../sources/types'
+import { expandShortLink, recommendationSummary } from '../../sources/sharing'
 import { identifyVideo } from '../../sources/registry'
 import { roomStore } from '../../state/roomStore'
 import { loadEpisode } from '../../sources/bilibili'
@@ -42,19 +43,24 @@ const busy: Failure = {
   error: '操作频繁，请稍后重试',
 }
 
-function allow(attempts: number[]) {
+function allow(attempts: number[], limit = 12) {
   const now = Date.now()
   while (attempts[0] !== undefined && attempts[0] <= now - 60_000)
     attempts.shift()
-  if (attempts.length >= 12) return false
+  if (attempts.length >= limit) return false
   attempts.push(now)
   return true
 }
 
 const CANDIDATE_TTL = 5 * 60_000
 
+type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
+// Anonymous previews share a server cap even across reconnects. They never
+// spend any of the host's identify/select allowance or create candidates.
+const previews = new WeakMap<RoomServer, number[]>()
+
 export function registerSourceHandlers(
-  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  io: RoomServer,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) {
   const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
@@ -67,6 +73,39 @@ export function registerSourceHandlers(
     attempts.set(id, recent)
     return allow(recent)
   }
+
+  const previewAttempts: number[] = []
+  let preview = 0
+  socket.on('preview_video', async (input, reply) => {
+    if (typeof reply !== 'function') return
+    if (currentRoom())
+      return reply({
+        success: false,
+        code: 'forbidden',
+        error: '仅可在入房前预览',
+      })
+    const link = parseVideoInput(input)
+    if (!link.success) return reply(link)
+    const total = previews.get(io) ?? []
+    previews.set(io, total)
+    if (!allow(previewAttempts, 8) || !allow(total, 36)) return reply(busy)
+    const generation = ++preview
+    const current = () =>
+      generation === preview && !socket.disconnected && !currentRoom()
+    const cancelled: Failure = {
+      success: false,
+      code: 'cancelled',
+      error: '预览已取消',
+    }
+    try {
+      const resolved = 'code' in link ? await expandShortLink(null, link) : link
+      if (!current()) return reply(cancelled)
+      const summary = await recommendationSummary(null, resolved)
+      reply(current() ? { success: true, summary } : cancelled)
+    } catch (error) {
+      reply(current() ? sourceFailure(error) : cancelled)
+    }
+  })
 
   socket.on('identify_video', async (input, reply) => {
     if (typeof reply !== 'function') return

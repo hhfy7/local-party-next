@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LandingPage } from '@/pages/LandingPage'
-import { useAppStore } from '@/stores/useAppStore'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
 import {
   getLastRoom,
   saveLastRoom,
@@ -273,6 +273,64 @@ function clipboard() {
   })
   return readText
 }
+
+it('预览仅发送规范链接，换片和移除后忽略旧回复，坏图不阻塞建房', async () => {
+  const first = deferred<unknown>()
+  const last = deferred<unknown>()
+  const result = (title: string) => ({
+    success: true,
+    summary: {
+      title,
+      coverUrl: 'https://i0.hdslb.com/cover.jpg',
+      multiPart: true,
+      part: { label: 'P2 · 第二集', durationSeconds: 32 },
+    },
+  })
+  const emitWithAck = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(result('新影片'))
+    .mockReturnValueOnce(last.promise)
+  const socket = {
+    connected: true,
+    timeout: vi.fn().mockReturnThis(),
+    emitWithAck,
+  }
+  useAppStore.setState({ socket: socket as unknown as AppState['socket'] })
+  quickHome()
+  vi.useFakeTimers()
+  const lookup = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+  try {
+    paste('【分享】https://b23.tv/sample1?share=private')
+    await lookup()
+    expect(emitWithAck).toHaveBeenCalledExactlyOnceWith(
+      'preview_video',
+      'https://b23.tv/sample1',
+    )
+    paste(video + '&spm_id_from=private')
+    await lookup()
+    expect(emitWithAck).toHaveBeenLastCalledWith('preview_video', video)
+    await act(async () => first.resolve(result('旧影片')))
+    const preview = screen.getByRole('group', { name: '影片预览' })
+    expect(preview).toHaveTextContent('新影片')
+    expect(preview).toHaveTextContent('P2 · 第二集')
+    fireEvent.error(preview.querySelector('img')!)
+    expect(preview.querySelector('img')).toBeNull()
+    expect(screen.getByRole('button', { name: '创建并放入影片' })).toBeEnabled()
+    paste('https://b23.tv/sample2')
+    expect(preview).not.toHaveTextContent('新影片')
+    await lookup()
+    click('移除')
+    await act(async () => last.resolve(result('迟到')))
+    expect(screen.queryByRole('group', { name: '影片预览' })).toBeNull()
+    expect(requestRoom).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('全局粘贴只接管支持的单条链接，保留分 P，创建成功前不交出候选', async () => {
   const start = quickHome()

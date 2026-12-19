@@ -438,6 +438,10 @@ export interface ClientToServerEvents {
     file: FileIdentity | null
   }) => void
   report_file_match: (data: FileMatch) => void
+  preview_video: (
+    input: string,
+    reply: (result: Reply<{ summary: VideoSummary }>) => void,
+  ) => void
   identify_video: (
     input: string,
     reply: (result: Reply<{ candidate: VideoCandidate }>) => void,

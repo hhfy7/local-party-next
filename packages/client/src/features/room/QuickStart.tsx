@@ -1,4 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { formatDuration, type VideoSummary } from '@local-party/shared'
+import { VideoCover } from '@/features/player/VideoCover'
+import { useAppStore } from '@/stores/useAppStore'
 import { pickerLink } from '@local-party/shared/videoLinks'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
@@ -60,6 +63,66 @@ export function EntryArt({ picker }: { picker: Picker }) {
         )}
       </div>
     </section>
+  )
+}
+
+function OnlinePreview({
+  url,
+  provider,
+  link,
+}: {
+  url: string
+  provider: string
+  link: string
+}) {
+  const socket = useAppStore(s => (s.connected ? s.socket : null))
+  const [summary, setSummary] = useState<VideoSummary | null>()
+  useEffect(() => {
+    if (!socket) return
+    let active = true
+    // A valid link may still be changing while the user types the part number.
+    const timer = setTimeout(async () => {
+      if (!socket.connected) return
+      try {
+        const reply = await socket
+          .timeout(15000)
+          .emitWithAck('preview_video', url)
+        if (active) setSummary(reply.success ? reply.summary : null)
+      } catch {
+        if (active) setSummary(null)
+      }
+    }, 300)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [socket, url])
+
+  const part = summary?.multiPart ? summary.part.label : ''
+  const detail = summary ? [provider, part].filter(Boolean).join(' · ') : link
+  return (
+    <>
+      <VideoCover
+        key={summary?.coverUrl}
+        src={summary?.coverUrl}
+        duration={
+          summary && summary.part.durationSeconds > 0
+            ? formatDuration(summary.part.durationSeconds)
+            : ''
+        }
+      />
+      <div className="min-w-0 flex-1">
+        <strong
+          className="line-clamp-2 text-sm leading-5 wrap-anywhere"
+          title={summary?.title ?? link}
+        >
+          {summary?.title ?? provider}
+        </strong>
+        <p className="text-muted mt-1 truncate text-xs" title={detail}>
+          {detail}
+        </p>
+      </div>
+    </>
   )
 }
 
@@ -129,30 +192,53 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
           />
         </div>
       )}
-      {info && (
+      {info && picker.candidate?.kind === 'online' ? (
         <div
-          className="border-line bg-panel rounded-xl border px-3 pb-3 wrap-anywhere"
+          role="group"
+          aria-label="影片预览"
           aria-live="polite"
+          className="border-line bg-panel flex items-center gap-2.5 rounded-xl border py-2.5 pr-1 pl-2.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <strong className="py-2">{info.title}</strong>
-            <button
-              type="button"
-              className="text-action text-muted min-h-11 min-w-11 shrink-0"
-              disabled={pending}
-              onClick={() => dismiss(true)}
-            >
-              移除
-            </button>
-          </div>
-          <p className="text-muted flex flex-wrap gap-x-2 text-[13px]">
-            <span>{info.detail}</span>
-            {info.caption && <span>{info.caption}</span>}
-          </p>
-          {info.warning && (
-            <p className="text-attention text-[13px]">{info.warning}</p>
-          )}
+          <OnlinePreview
+            key={picker.candidate.url}
+            url={picker.candidate.url}
+            provider={info.title}
+            link={info.detail}
+          />
+          <button
+            type="button"
+            aria-label="移除"
+            title="移除"
+            disabled={pending}
+            onClick={() => dismiss(true)}
+            className="text-muted hover:bg-raised hover:text-body grid size-11 shrink-0 place-items-center rounded-full"
+          >
+            <ControlIcon name="close" />
+          </button>
         </div>
+      ) : (
+        info && (
+          <div
+            className="border-line bg-panel rounded-xl border px-3 pb-3 wrap-anywhere"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <strong className="py-2">{info.title}</strong>
+              <button
+                type="button"
+                className="text-action text-muted min-h-11 min-w-11 shrink-0"
+                disabled={pending}
+                onClick={() => dismiss(true)}
+              >
+                移除
+              </button>
+            </div>
+            <p className="text-muted text-[13px]">{info.detail}</p>
+            {info.warning && (
+              <p className="text-attention text-[13px]">{info.warning}</p>
+            )}
+          </div>
+        )
       )}
       {warning && (
         <p role="alert" className="text-danger">

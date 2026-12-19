@@ -13,6 +13,16 @@ export class SourceError extends Error {
   }
 }
 
+export function sourceFailure(error: unknown): Failure {
+  return error instanceof SourceError
+    ? { success: false, code: error.code, error: error.message }
+    : {
+        success: false,
+        code: 'source_unavailable',
+        error: '暂时无法获取视频信息，请稍后重试',
+      }
+}
+
 // Only native streams need a server-side address (and renewal).
 type SourcePart = { part: VideoPart } & (
   | { player: 'native'; cid: number; resolve: () => Promise<string> }

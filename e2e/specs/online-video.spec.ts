@@ -2324,9 +2324,12 @@ test('哔哩哔哩成员刷新后本机仍静音暂停，恢复跟随前不尝�
   }
 })
 
-async function startFromHome(page: Page, text: string) {
+async function startFromHome(page: Page, text: string, title?: RegExp) {
   const sent: string[] = []
+  const previews: string[] = []
   const record = (data: string | Buffer | null) => {
+    if (typeof data === 'string' && data.includes('"preview_video"'))
+      previews.push(data)
     if (
       typeof data === 'string' &&
       /"(create_room|identify_video|select_video)"/.test(data)
@@ -2347,22 +2350,44 @@ async function startFromHome(page: Page, text: string) {
   await page.keyboard.press('ControlOrMeta+v')
   const create = page.getByRole('button', { name: '创建并放入影片' })
   await expect(create).toBeEnabled()
+  const preview = page.getByRole('group', { name: '影片预览' })
+  if (title) {
+    await expect(preview).toContainText(title)
+    if (text.includes('?p=2'))
+      await expect(preview).toContainText('P2 · 第二集')
+    const cover = preview.locator('img')
+    await expect(cover).toHaveAttribute('referrerpolicy', 'no-referrer')
+    await expect
+      .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0)
+  } else {
+    await expect.poll(() => previews.length).toBe(1)
+    await expect(preview).toContainText('youtu.be/OverQuota01')
+  }
+  expect(previews).toHaveLength(1)
+  expect(previews[0]).not.toMatch(/分享视频|discard|share_source|[?&]t=/)
+  await expect(page.locator('video,iframe')).toHaveCount(0)
   expect(sent).toHaveLength(0)
   await create.click()
   await expect(page).toHaveURL(/\/room\//)
   return (event: string) => sent.join('').split('"' + event + '"').length - 1
 }
 
-for (const [label, url] of [
-  ['指定分 P', link + '/?p=2'],
-  ['短链分享', '【分享视频】 https://bili2233.cn/sample2'],
-  ['YouTube', ytLink],
+for (const [label, url, title] of [
+  ['指定分 P', link + '/?p=2', /放映室测试短片/],
+  [
+    '短链分享',
+    '【分享视频】 https://bili2233.cn/sample2?share_source=discard',
+    /你听狼人杀/,
+  ],
+  ['b23', 'https://b23.tv/sample1', /觉醒守卫/],
+  ['YouTube', ytLink, /同步测试/],
 ] as const) {
   test('首页快捷建房只发布一次，停在开头 · ' + label, async ({ page }) => {
     await serveVideo(page)
     const yt = label === 'YouTube'
     if (yt) await youtube(page)
-    const count = await startFromHome(page, url)
+    const count = await startFromHome(page, url, title)
     if (yt) await expect(page.getByText(/房主控制 ·/)).toBeVisible()
     else {
       const video = page.locator('video')

@@ -31,7 +31,6 @@ function describe(item: File | VideoInput) {
   return {
     title: item.provider.name,
     detail: url,
-    caption: '入房后加载，停在开头',
   }
 }
 

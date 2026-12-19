@@ -28,11 +28,23 @@ class Lookups<T> {
   }
 }
 
+// A home-page preview has no screening and retains neither a short code
+// nor a catalogue. Normal in-room requests still share one pending lookup.
+function lookup<T>(
+  rooms: WeakMap<RoomState, Lookups<T>>,
+  room: RoomState | null,
+  key: string,
+  load: () => Promise<T>,
+) {
+  if (!room) return load()
+  let cache = rooms.get(room)
+  if (!cache) rooms.set(room, (cache = new Lookups()))
+  return cache.read(key, load)
+}
+
 const mappings = new WeakMap<RoomState, Lookups<VideoLink>>()
-export function expandShortLink(room: RoomState, link: ShortLink) {
-  let cache = mappings.get(room)
-  if (!cache) mappings.set(room, (cache = new Lookups()))
-  return cache.read(link.host + '/' + link.code, async () => {
+export function expandShortLink(room: RoomState | null, link: ShortLink) {
+  return lookup(mappings, room, link.host + '/' + link.code, async () => {
     const response = await fetch('https://' + link.host + '/' + link.code, {
       method: 'HEAD',
       redirect: 'manual',
@@ -82,12 +94,12 @@ const catalogues = new WeakMap<
   Lookups<Awaited<ReturnType<typeof catalogue>>>
 >()
 export async function recommendationSummary(
-  room: RoomState,
+  room: RoomState | null,
   link: VideoLink,
 ): Promise<VideoSummary> {
-  let cache = catalogues.get(room)
-  if (!cache) catalogues.set(room, (cache = new Lookups()))
-  const { parts, ...summary } = await cache.read(
+  const { parts, ...summary } = await lookup(
+    catalogues,
+    room,
     link.provider.id + '/' + link.videoId,
     () => catalogue(link),
   )

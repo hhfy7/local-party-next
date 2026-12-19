@@ -198,6 +198,123 @@ describe('哔哩哔哩输入边界', () => {
   })
 })
 
+describe('首页选片摘要', () => {
+  it.each([
+    link + '/?p=2&vd_source=secret',
+    'https://b23.tv/code?x=secret',
+    'https://bili2233.cn/code',
+  ])('仅返回所选分 P 的展示字段，首页不取播放地址、不广播 %s', async input => {
+    const { client, fetch, emit, room } = setup()
+    const visitor = client('home')
+    const short = !input.startsWith(link)
+    if (short)
+      fetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: link + '/?p=2&x=secret' },
+        }),
+      )
+    const coverUrl = 'https://i1.hdslb.com/cover.jpg'
+    fetch.mockResolvedValueOnce(json({ ...view, pic: coverUrl }))
+    expect(await visitor.request('preview_video', input)).toEqual({
+      success: true,
+      summary: {
+        videoId: id,
+        title: view.title,
+        coverUrl,
+        multiple: true,
+        multiPart: true,
+        part: { id: 'p2', label: 'P2 · 结束', durationSeconds: 21 },
+      },
+    })
+    expect(fetch).toHaveBeenCalledTimes(short ? 2 : 1)
+    expect(JSON.stringify(fetch.mock.calls)).not.toMatch(/secret|playurl/)
+    expect(emit).not.toHaveBeenCalled()
+    expect(screening(room).live(false).attempt).toBeUndefined()
+    expect(await visitor.request('identify_video', link)).toMatchObject({
+      code: 'forbidden',
+    })
+  })
+  it('非法来源、非字符串、缺少回执和已入房均不请求，拒绝危险短链跳转', async () => {
+    const { owner, member, client, fetch } = setup()
+    const visitor = client('home')
+    visitor.send('preview_video', link)
+    for (const input of [null, {}, link + ' ' + link, 'https://evil.org/' + id])
+      expect(await visitor.request('preview_video', input)).toMatchObject({
+        success: false,
+      })
+    for (const user of [owner, member])
+      expect(await user.request('preview_video', link)).toMatchObject({
+        code: 'forbidden',
+      })
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://evil.org' },
+      }),
+    )
+    expect(
+      await visitor.request('preview_video', 'https://b23.tv/code'),
+    ).toMatchObject({ code: 'unsupported_source' })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+  it('预览不消耗房主识别额度，入房后迟到的短链不能继续访问平台或替换候选', async () => {
+    const { room, host, owner, identify, fetch } = setup()
+    roomStore.removeMember(room, host.id)
+    for (let i = 1; i < 8; i++)
+      expect((await owner.request('preview_video', link)).success).toBe(true)
+    const response = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const late = owner.request('preview_video', 'https://b23.tv/code')
+    expect(await owner.request('preview_video', link)).toMatchObject({
+      code: 'busy',
+    })
+    roomStore.addMember(room, host)
+    const choice = await identify()
+    response.resolve(
+      new Response(null, { status: 302, headers: { location: link } }),
+    )
+    expect(await late).toMatchObject({ code: 'cancelled' })
+    expect(fetch).toHaveBeenCalledTimes(9)
+    expect(await owner.request('select_video', choice)).toEqual({
+      success: true,
+    })
+    for (let i = 2; i < 12; i++) await identify()
+  })
+  it('连贴时只回最新摘要，未找到指定分 P 不改取首集', async () => {
+    const { client, fetch } = setup()
+    const home = client('home')
+    const earlier = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(earlier.promise)
+    const late = home.request('preview_video', link)
+    expect(await home.request('preview_video', link + '?p=3')).toMatchObject({
+      code: 'part_missing',
+    })
+    earlier.resolve(json(view))
+    expect(await late).toMatchObject({ code: 'cancelled' })
+  })
+  it('换连接仍有总额度，满一分钟后恢复。平台异常不回传原文或诊断', async () => {
+    vi.useFakeTimers()
+    const { client, fetch } = setup()
+    fetch.mockRejectedValue(new Error('secret'))
+    for (let i = 0; i < 36; i++) {
+      const result = await client('home' + i).request('preview_video', link)
+      expect(result).toMatchObject({ code: 'source_unavailable' })
+      expect(JSON.stringify(result)).not.toContain('secret')
+    }
+    const last = client('last')
+    expect(await last.request('preview_video', link)).toMatchObject({
+      code: 'busy',
+    })
+    expect(fetch).toHaveBeenCalledTimes(36)
+    vi.advanceTimersByTime(60_000)
+    expect(await last.request('preview_video', link)).toMatchObject({
+      code: 'source_unavailable',
+    })
+  })
+})
+
 describe('在线选片权限与版本', () => {
   it('较早的识别最后才返回时，房主仍能提交最新候选', async () => {
     const { owner, identify, fetch, emit, room } = setup()
@@ -638,6 +755,43 @@ describe('YouTube 官方播放器', () => {
     status: { privacyStatus: 'public', embeddable: true, madeForKids: false },
     contentDetails: { duration: 'P1DT1H2M3S' },
   }
+  it('首页仅返回 YouTube 单集摘要，未配置密钥不泄露诊断或访问上游', async () => {
+    const { client, fetch } = setup()
+    const home = client('home')
+    vi.stubEnv('YOUTUBE_API_KEY', '')
+    expect(await home.request('preview_video', url)).toEqual({
+      success: false,
+      code: 'source_unavailable',
+      error: expect.stringContaining('暂不支持 YouTube'),
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    vi.stubEnv('YOUTUBE_API_KEY', 'fixture')
+    const coverUrl = 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg'
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        items: [
+          {
+            ...item,
+            snippet: {
+              ...item.snippet,
+              thumbnails: { medium: { url: coverUrl } },
+            },
+          },
+        ],
+      }),
+    )
+    expect(await home.request('preview_video', url)).toEqual({
+      success: true,
+      summary: {
+        videoId,
+        title: '点播',
+        coverUrl,
+        multiple: false,
+        multiPart: false,
+        part: { id: 'main', label: '点播', durationSeconds: 90123 },
+      },
+    })
+  })
   it.each([
     url + '&t=3&list=abc#hello',
     'https://m.youtube.com/watch?v=' + videoId,

@@ -30,7 +30,7 @@
 
 - 浏览器 localStorage 保存昵称（7 天）、最近访问房间、稳定客户端标识与各场次恢复凭据。存储受限时提示限制并保留本标签会话，旧标签不能清除较新凭据。
 - 支持且获授权的本地文件句柄在 IndexedDB 按场次缓存 24 小时，无法判断场次的旧记录隔离保留。取消选片或授权保留上次的句柄。清除本场恢复凭据时尝试删除对应句柄。即使浏览器拒绝打开数据库或事务失败，退房仍会完成，句柄可能留在缓存中。换片后，旧选择的读取和缓存写入、清除错误不再弹出提示。普通文件输入没有持久句柄，刷新后需要重新选择。视频内容不写入句柄缓存。
-- [首页选片](../../packages/client/src/features/room/useQuickStart.ts)只在创建模式截取单个合法候选。建房成功才把文件或规范链接与请求号、媒体版本交给内存中的 [InitialSelection](../../packages/client/src/features/player/InitialSelection.tsx)。空房原房主经身份核对后复用房内识别和单集选择，或交由本地预览校验。断线重入须主动重试，退出、移交、版本改变使发布意图失效。候选不写入网址、会话凭据或聊天。
+- [首页选片](../../packages/client/src/features/room/useQuickStart.ts)只在创建模式截取单个合法候选。[在线预览](../../packages/client/src/features/room/QuickStart.tsx)按规范链接隔离请求和画面，切换、移除时丢弃过期结果，失败保留原地址。预览共用[封面组件](../../packages/client/src/features/player/VideoCover.tsx)和[摘要解析](../COMMUNICATION_PROTOCOL.md#在线点播)，不创建房内候选。建房成功才把文件或规范链接与请求号、媒体版本交给内存中的 [InitialSelection](../../packages/client/src/features/player/InitialSelection.tsx)。空房原房主经身份核对后复用房内识别和单集选择，或交由本地预览校验。断线重入须主动重试，退出、移交、版本改变使发布意图失效。候选不写入网址、会话凭据或聊天。
 - [RoomEntry](../../packages/client/src/features/room/RoomEntry.tsx) 提供首页和邀请页表单，首页接受五位房间号或同源、同部署路径的邀请链接。邀请页由 `useRoomLogic` 展示恢复结果并提交手动操作。
 - 桌面侧栏、平板双栏和手机标签共用一个房间面板。竖屏可在[面板](../../packages/client/src/features/room/RoomPanel.tsx)上拉放大聊天，切换布局不重新创建聊天或播放器。媒体操作归属画面下方，[分享面板](transfer.md#邀请和排队)按成员匹配情况选择一至两位接收者，由房主确认名单，面板按当前有效人数乘以文件大小估算本批发送量。邀请、接受、拒绝、取消和完成状态都保存在同一张聊天卡片上。两端的圆环读取各自已写入或已确认的字节数，完整校验并得到房间确认后显示勾。当前影片上的分享标记可展开聊天并聚焦卡片。交互采用短时间 transform/opacity、具体属性过渡和原生对话框，并尊重减少动态效果偏好。
 
