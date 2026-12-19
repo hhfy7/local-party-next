@@ -210,7 +210,7 @@
 2. **再试首屏到开播的连续变化。** 拿当前山林、原图减淡遮罩、蓝白晴海做相同任务的对照。两人保持语音，一人建房，另一人凭链接进入。看双方能否说清「谁到了、等什么、下一步谁能做」，还要记录误点、取消、首帧时间和动画中掉帧。
 3. **最后决定装饰性细节。** 只保留用户注意到且不打断操作的回应。背景跟随、封面过渡和房内邀请卡可各自关闭或撤回，微信没有卡片也能完成进房。
 
-复用现有的[手机布局](../../../../e2e/specs/mobile-layout.spec.ts)、[拖放与字幕](../../../../e2e/specs/room-interaction.spec.ts)、[在线选片与连播](../../../../e2e/specs/online-video.spec.ts)、[直传排队和重连](../../../../e2e/specs/p2p.spec.ts)和[减少动效](../../../../e2e/specs/cinema.spec.ts)回归场景。它们是后续加断言的位置，本次没有运行全部正式端到端套件。
+复用现有的[手机布局](../../../../e2e/specs/mobile-layout.spec.ts)、[拖放与字幕](../../../../e2e/specs/room-interaction.spec.ts)、[在线选片](../../../../e2e/specs/online-video.picker.spec.ts)、[连播](../../../../e2e/specs/online-video.series.spec.ts)、[直传排队和重连](../../../../e2e/specs/p2p.spec.ts)和[减少动效](../../../../e2e/specs/cinema.spec.ts)回归场景。它们是后续加断言的位置，本次没有运行全部正式端到端套件。
 
 ## 邀请试验与部署
 
