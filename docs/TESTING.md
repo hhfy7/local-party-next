@@ -112,7 +112,9 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 - [暂存边界](../e2e/specs/transfer-limits.spec.ts)在 Chromium 里中止真实 IndexedDB 事务，确认接收端只回报已提交字节。另模拟缺少数据库枚举接口的环境，重新进房后只回收遗留接收库及其标记，保留名称相近的其他数据库。
 - [字幕](../e2e/specs/subtitle.spec.ts)从房主上传入口验证 WebVTT 首句误入文件头时能提示行号。房主、在场成员、晚加入者的原生轨道都应保留原文件名、两句对白和时间。
 - [会话](../e2e/specs/room-session.spec.ts) 在 WebSocket 升级后分别推迟预确认、最终回执 8.45 秒，核对首页缓存、重试和对端人数。另在落盘后截断最终确认，检查恢复后只保留一个席位。还覆盖两轮主动离开、存储不可读／不可写／不可删除、配额耗尽。密码房邀请只在 fragment 携带凭据。
-- [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。四档倍速的稳态偏差 P95 超过 250 毫秒、出现额外定位或定位计数丢失时，在该用例的 `test-results` 目录保留 `playback-drift.json`。按采集顺序核对两端的读取时刻、影片时间、实际倍速、就绪与定位状态，再看[同步复测](PERFORMANCE.md#两人开播和跟随)。
+- [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。
+  - 四档倍速都等两端播放、就绪、定位结束且偏差不超过 250 ms 后开始采样。每 500 ms 采一次，1.75× 取 20 点，其他各取 5 点。偏差 P95 超过 250 ms、出现额外定位或定位计数丢失时，检查该用例 `test-results` 里的 `playback-drift.json`。
+  - 房主播放中触发 `waiting` 且未定位、就绪度低于 3 时，将中断前的样本、两端状态、首次等待和成员首次定位时间写入 `buffering-*.json`。中断前偏差超限或成员提前定位仍报错。只有两端在 12 秒内恢复播放并回到 250 ms 内，才从第 2 秒重新采完整一轮。同档重采时再次缓冲即失败。详见[同步复测](PERFORMANCE.md#两人开播和跟随)。
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
 - 隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
@@ -197,7 +199,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 - `pnpm smoke:production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
 - `TAG=local docker compose build && pnpm smoke:container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
-- `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf:room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf:combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。
+- `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf:room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf:combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。加 `PERF_STRESS_ALL=1` 才包含 4K / 516 MiB 受限组。超时时检查输出 JSON 的 `failure` 和 `progress`，对照[计时方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
 - 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试；质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。
 
 `pnpm review:cinema` 从生产包创建真实四人房间、加载本地影片并拍摄双主题入口、候场、观影、分享、沉浸、手机及极短屏。可通过 `CINEMA_SCREENSHOTS` 指定输出目录、`CINEMA_VIDEO` 指定本地演示视频（默认工程的测试 MP4）。截图是实际浏览器结果，不作为跨系统像素比对门禁。

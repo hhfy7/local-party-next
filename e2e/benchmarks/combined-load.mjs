@@ -107,6 +107,8 @@ try {
         browser.newContext({ viewport: { width: 390, height: 844 } }),
       ),
     )
+    let sampling = true
+    const progress = []
     try {
       const host = await hostContext.newPage(),
         guests = await Promise.all(
@@ -224,18 +226,56 @@ try {
           ? cards
           : cards.filter({ hasText: '性能成员' + (i + 1) })
       }
-      const transferStart = performance.now()
+      const exerciseRoom = async () => {
+        await Promise.all(
+          guests.map((page, i) =>
+            invite(page, i)
+              .getByRole('button', { name: '接受', exact: true })
+              .click(),
+          ),
+        )
+        const chat = []
+        for (let i = 0; i < 10; i++) {
+          const message = '负载测试 ' + i,
+            start = performance.now()
+          await host.getByRole('textbox', { name: '聊天消息' }).fill(message)
+          await host.getByRole('button', { name: '发送消息' }).click()
+          await Promise.all(
+            guests.map(page =>
+              expect(page.getByText(message, { exact: true })).toBeVisible({
+                timeout: 15_000,
+              }),
+            ),
+          )
+          chat.push(Math.round(performance.now() - start))
+          if (i === 2 || i === 6) {
+            await host.getByRole('button', { name: '外观' }).click()
+            await host
+              .getByRole('button', { name: i === 2 ? '夜场' : '日场' })
+              .click()
+            await host.keyboard.press('Escape')
+            await host.getByRole('button', { name: '收起房间侧栏' }).click()
+            await host.keyboard.press('Escape')
+          }
+        }
+        return chat
+      }
+      const waitForDelivery = async () => {
+        await Promise.all(
+          guests.map((page, i) =>
+            expect(invite(page, i).getByRole('status')).toHaveText(
+              '视频传输完成',
+              { timeout: 420_000 },
+            ),
+          ),
+        )
+        return Math.round(performance.now() - transferStart)
+      }
+
       console.log('verified', verifiedMs, 'ms; awaiting transfer')
-      await Promise.all(
-        guests.map((page, i) =>
-          invite(page, i)
-            .getByRole('button', { name: '接受', exact: true })
-            .click(),
-        ),
-      )
+      const transferStart = performance.now()
       const heaps = []
       let progressLoggedAt = performance.now()
-      let sampling = true
       const sample = (async () => {
         while (sampling) {
           try {
@@ -243,12 +283,14 @@ try {
               sessions.map(cdp => cdp.send('Performance.getMetrics')),
             )
             if (performance.now() - progressLoggedAt > 30000) {
-              console.log(
-                'progress',
-                await Promise.all(
+              const snapshot = {
+                elapsedMs: Math.round(performance.now() - transferStart),
+                receivers: await Promise.all(
                   guests.map((page, i) => invite(page, i).innerText()),
                 ),
-              )
+              }
+              progress.push(snapshot)
+              console.log('progress', snapshot)
               progressLoggedAt = performance.now()
             }
             heaps.push(
@@ -267,39 +309,12 @@ try {
           await new Promise(resolve => setTimeout(resolve, 1000))
         }
       })()
-      const chat = []
-      for (let i = 0; i < 10; i++) {
-        const message = '负载测试 ' + i,
-          start = performance.now()
-        await host.getByRole('textbox', { name: '聊天消息' }).fill(message)
-        await host.getByRole('button', { name: '发送消息' }).click()
-        await Promise.all(
-          guests.map(page =>
-            expect(page.getByText(message, { exact: true })).toBeVisible({
-              timeout: 15_000,
-            }),
-          ),
-        )
-        chat.push(Math.round(performance.now() - start))
-        if (i === 2 || i === 6) {
-          await host.getByRole('button', { name: '外观' }).click()
-          await host
-            .getByRole('button', { name: i === 2 ? '夜场' : '日场' })
-            .click()
-          await host.keyboard.press('Escape')
-          await host.getByRole('button', { name: '收起房间侧栏' }).click()
-          await host.keyboard.press('Escape')
-        }
-      }
-      await Promise.all(
-        guests.map((page, i) =>
-          expect(invite(page, i).getByRole('status')).toHaveText(
-            '视频传输完成',
-            { timeout: 420_000 },
-          ),
-        ),
-      )
-      const transferMs = Math.round(performance.now() - transferStart)
+      // Start the deadline before accepting. Slow chat or theme changes
+      // must not extend the deadline or inflate the measured transfer time.
+      const [transferMs, chat] = await Promise.all([
+        waitForDelivery(),
+        exerciseRoom(),
+      ])
       sampling = false
       await sample
       const storage = page =>
@@ -385,10 +400,11 @@ try {
       results.push(result)
       console.log(JSON.stringify(result, null, 2))
     } catch (error) {
-      results.push({ ...config, failure: error.message })
+      results.push({ ...config, failure: error.message, progress })
       console.error(error)
       process.exitCode = 1
     } finally {
+      sampling = false
       await Promise.all(
         [hostContext, ...guestContexts].map(context => context.close()),
       )

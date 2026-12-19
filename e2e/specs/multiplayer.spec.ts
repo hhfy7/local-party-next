@@ -125,8 +125,33 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
       paused: v.paused,
       seeking: v.seeking,
       seeks: v.dataset.seeks,
+      firstSeekAt: Number(v.dataset.firstSeekAt ?? 0),
+      waitingAt: Number(v.dataset.waitingAt ?? 0),
     })
-    for (const rate of [1, 1.25, 1.75, 2]) {
+    const readPair = async () => {
+      const [host, guest] = await Promise.all([
+        hv.evaluate(readFrame),
+        gv.evaluate(readFrame),
+      ])
+      return { host, guest, drift: Math.abs(host.time - guest.time) }
+    }
+    const expectAligned = (timeout = 5000) =>
+      expect
+        .poll(
+          async () => {
+            const { host, guest, drift } = await readPair()
+            const playing = [host, guest].every(
+              v => !v.paused && !v.seeking && v.readyState >= 3,
+            )
+            return playing ? drift : Infinity
+          },
+          { timeout },
+        )
+        .toBeLessThanOrEqual(maxDrift)
+    const measure = async (
+      rate: number,
+      afterBuffering = false,
+    ): Promise<void> => {
       await hv.evaluate((v: HTMLVideoElement, rate) => {
         v.pause()
         v.currentTime = 2
@@ -142,30 +167,52 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
         )
         .toBe(true)
       await hv.evaluate((v: HTMLVideoElement) => v.play())
-      await expect(gv).toHaveJSProperty('paused', false)
-      await expect
-        .poll(async () => {
-          const [a, b] = await Promise.all([
-            hv.evaluate((v: HTMLVideoElement) => v.currentTime),
-            gv.evaluate((v: HTMLVideoElement) => v.currentTime),
-          ])
-          return Math.abs(a - b)
-        })
-        .toBeLessThanOrEqual(maxDrift)
+      await expectAligned()
+      // A brief host stall can start and end between two 500 ms readings.
+      await hv.evaluate((v: HTMLVideoElement) => {
+        delete v.dataset.waitingAt
+        v.onwaiting = () => {
+          if (!v.paused && !v.seeking && v.readyState < 3)
+            v.dataset.waitingAt ??= String(Date.now())
+        }
+      })
       await gv.evaluate((v: HTMLVideoElement) => {
         v.dataset.seeks = '0'
+        delete v.dataset.firstSeekAt
         v.onseeking = () => {
           v.dataset.seeks = String(Number(v.dataset.seeks) + 1)
+          v.dataset.firstSeekAt ??= String(Date.now())
         }
       })
       const samples = []
       for (let i = 0; i < (rate === 1.75 ? 20 : 5); i++) {
         await host.page.waitForTimeout(500)
-        const [a, b] = await Promise.all([
-          hv.evaluate(readFrame),
-          gv.evaluate(readFrame),
-        ])
-        samples.push({ host: a, guest: b, drift: Math.abs(a.time - b.time) })
+        const pair = await readPair()
+        const { waitingAt } = pair.host
+        if (waitingAt) {
+          await writeFile(
+            test
+              .info()
+              .outputPath(`buffering-${rate}-${Number(afterBuffering)}.json`),
+            JSON.stringify({ rate, samples, interrupted: pair }, null, 2),
+          )
+          // Only the recovery seek is allowed. Keep all earlier failures.
+          expect(samples.every(s => s.drift <= maxDrift)).toBe(true)
+          expect(pair.guest.seeks).toBeDefined()
+          if (pair.guest.seeks !== '0')
+            expect(pair.guest.firstSeekAt).toBeGreaterThanOrEqual(waitingAt)
+          expect(afterBuffering, '房主再次缓冲，无法取得连续稳态样本').toBe(
+            false,
+          )
+          // Recovery can correct a one-second offset at up to 4% of base rate.
+          // At 2x, closing 750 ms to reach the 250 ms limit takes ~9.4 s.
+          await expectAligned(12_000)
+          console.log(
+            `rate ${rate}: host buffered, recovered, restarting steady sample`,
+          )
+          return measure(rate, true)
+        }
+        samples.push(pair)
       }
       const sorted = samples.map(s => s.drift).sort((a, b) => a - b)
       const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1]
@@ -182,6 +229,7 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
       await hv.evaluate((v: HTMLVideoElement) => v.pause())
       await expect(gv).toHaveJSProperty('paused', true)
     }
+    for (const rate of [1, 1.25, 1.75, 2]) await measure(rate)
     await hv.evaluate((v: HTMLVideoElement) => v.play())
     await expect(gv).toHaveJSProperty('paused', false)
     await guest.page.getByRole('button', { name: '暂停', exact: true }).click()
