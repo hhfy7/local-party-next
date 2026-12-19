@@ -1,4 +1,8 @@
-import { formatIceStatus } from './iceStatus'
+import {
+  formatIceStatus,
+  pathEvidence,
+  type TransferEvidence,
+} from './iceStatus'
 import { screening } from '../sessions/screening'
 import {
   MAX_PARALLEL_TRANSFERS,
@@ -7,7 +11,6 @@ import {
   type ClientToServerEvents,
   type ServerToClientEvents,
   type TransferResult,
-  type IceStatus,
   type User,
   type ShareMessage,
 } from '@local-party/shared'
@@ -15,15 +18,14 @@ import type { Server } from 'socket.io'
 
 import { roomStore } from './roomStore'
 import type { RoomState } from './RoomState'
-import { log, logRef, memberNumber } from '../logger'
+import { log, logRef, roomFields } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 interface Rejoining {
   clientId: string
   requestId: string
 }
-interface Transfer {
-  id: string
+interface Transfer extends TransferEvidence {
   roomId: string
   revision: number
   senderId: string
@@ -34,28 +36,17 @@ interface Transfer {
     senderId?: Rejoining
     receiverId?: Rejoining
   }
-  overlapUntil?: number
-  senderIce?: IceStatus
-  receiverIce?: IceStatus
-  signals?: {
-    iceRestarts: number
-    offerForwarded: boolean
-    answeredRound?: number
-    senderCandidates: number
-    receiverCandidates: number
-    senderMappedRound?: number
-    receiverMappedRound?: number
-  }
   queueOrder?: number
   invitationTimer?: ReturnType<typeof setTimeout>
 }
 export const activeTransfers = new Map<string, Transfer>()
 let queueSequence = 0
 
-function transferContext(transfer: Transfer) {
+export function transferContext(transfer: Transfer) {
   const room = roomStore.getRoom(transfer.roomId)
   return {
-    room: room && logRef(room),
+    ...(room && roomFields(room)),
+    ...(room && screening(room).transfers.people(transfer.id)),
     transfer: logRef(transfer),
     revision: transfer.revision,
   }
@@ -93,10 +84,7 @@ export function inviteTransfer(
     phase: 'invited',
   }
   screening(room).transfers.invite(transfer, sender, receiver, size)
-  log('transfer.offered', {
-    ...transferContext(transfer),
-    receiver: memberNumber(room, receiver.clientId),
-  })
+  log('transfer.offered', transferContext(transfer))
   activeTransfers.set(transfer.id, transfer)
   transfer.invitationTimer = setTimeout(() => {
     finishTransfer(
@@ -172,10 +160,21 @@ function finishTask(
       : trigger === 'receiver' || trigger === 'receiver_left'
         ? 'receiver'
         : null
+  const context = transferContext(transfer)
   const task =
     room && screening(room).transfers.finish(transfer.id, result, side)
   log(result.status === 'failed' ? 'transfer.failed' : 'transfer.ended', {
-    ...transferContext(transfer),
+    ...context,
+    percent: task?.diagnosis?.percent,
+    connectMs:
+      task?.diagnosis?.connectingAt !== undefined &&
+      (task.diagnosis.readyAt !== undefined || task.step === 'connecting')
+        ? Math.max(
+            0,
+            (task.diagnosis.readyAt ?? task.updated) -
+              task.diagnosis.connectingAt,
+          )
+        : undefined,
     phase: transfer.phase,
     status: result.status,
     trigger,
@@ -185,6 +184,18 @@ function finishTask(
     iceRestarts: transfer.signals?.iceRestarts,
     ...(result.status === 'failed' && {
       ...transfer.signals,
+      ...(result.checkpoint === 'ice' && pathEvidence(transfer)),
+      overlap: !!transfer.overlapUntil,
+      senderRound: transfer.senderIce?.round,
+      receiverRound: transfer.receiverIce?.round,
+      senderTested: transfer.senderIce?.checks?.tested,
+      senderResponded: transfer.senderIce?.checks?.responded,
+      senderIncoming: transfer.senderIce?.checks?.incoming,
+      senderSucceeded: transfer.senderIce?.checks?.succeeded,
+      receiverTested: transfer.receiverIce?.checks?.tested,
+      receiverResponded: transfer.receiverIce?.checks?.responded,
+      receiverIncoming: transfer.receiverIce?.checks?.incoming,
+      receiverSucceeded: transfer.receiverIce?.checks?.succeeded,
       answerForwarded: transfer.signals?.answeredRound !== undefined,
       checkpoint: result.checkpoint,
     }),
@@ -220,23 +231,9 @@ export function finishTransfer(
         result.failure === 'connection' ||
         result.checkpoint === 'ice' ||
         result.checkpoint === 'interrupted')
-    const noResponse =
-      result.checkpoint === 'ice' &&
-      [senderIce, receiverIce].every(
-        status =>
-          status &&
-          status.round === signals?.iceRestarts &&
-          status.ice !== 'connected' &&
-          status.ice !== 'completed' &&
-          status.checks &&
-          status.checks.tested > 0 &&
-          !status.checks.responded &&
-          !status.checks.succeeded,
-      )
-    const bothMapped =
-      signals &&
-      signals.senderMappedRound === signals.iceRestarts &&
-      signals.receiverMappedRound === signals.iceRestarts
+    const facts = pathEvidence(transfer)
+    const noResponse = result.checkpoint === 'ice' && facts.noResponse
+    const bothMapped = facts.bothMapped
     const reason =
       bothMapped && noResponse && result.failure === 'timeout'
         ? '两台设备暂时无法直连，视频还没开始传。可先连同一个非访客 Wi-Fi 再试，或各自打开同一文件。'
@@ -350,8 +347,7 @@ export function rejoinTransfers(
     }
     transfer[key] = user.id
     delete waiting[key]
-    if (key === 'receiverId')
-      screening(room).transfers.rebind(transfer.id, user.id)
+    screening(room).transfers.rebind(transfer.id, user.id, key)
     if (waiting.senderId || waiting.receiverId) continue
     clearTimeout(waiting.timer)
     delete transfer.waiting

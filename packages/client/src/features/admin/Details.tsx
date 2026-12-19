@@ -2,7 +2,8 @@ import { ChoiceMenu } from '@/components/ui/Choices'
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import toast from 'react-hot-toast'
-import { ROOM_CAPACITY } from '@local-party/shared'
+import { TransferEvidence } from './TransferEvidence'
+import { ROOM_CAPACITY, formatDuration } from '@local-party/shared'
 import {
   historyPageSize,
   closeReasons,
@@ -111,7 +112,12 @@ function Timeline({
                     : ''
               }
             >
-              {e.member && <b>{e.member} · </b>}
+              {e.member && (
+                <b>
+                  {e.previousName && e.previousName + ' → '}
+                  {e.memberName ?? e.member + '（当时未记录昵称）'} ·{' '}
+                </b>
+              )}
               {e.phase
                 ? labels[e.phase] + (e.result === 'ok' ? '成功' : '失败')
                 : labels[e.kind]}
@@ -140,11 +146,28 @@ function Timeline({
   )
 }
 
-function TaskLine({ task }: { task: LiveTask | TaskRecord }) {
+function joinOrder(alias: string) {
+  return (
+    '（第 ' +
+    (/^[A-Z]$/.test(alias) ? alias.charCodeAt(0) - 64 : alias) +
+    ' 位加入）'
+  )
+}
+
+function TaskLine({ task, at }: { task: LiveTask | TaskRecord; at?: number }) {
+  const same = task.senderName && task.receiverName === task.senderName
+  const percent = 'percent' in task ? task.percent : task.diagnosis?.percent
   return (
     <div className="adm-transfer">
       <span>
-        {task.sender} → {task.receiver} {labels[task.status]}
+        <strong>
+          {task.senderName ?? task.sender}
+          {same && joinOrder(task.sender)} →{' '}
+          {task.receiverName ?? task.receiver}
+          {same && joinOrder(task.receiver)}
+        </strong>{' '}
+        · {labels[task.status]}
+        {at !== undefined && ' · 已持续 ' + readableTime(at - task.updated)}
       </span>
       <LogReference id={task.transferLogRef} task />
       {task.failure && (
@@ -154,14 +177,16 @@ function TaskLine({ task }: { task: LiveTask | TaskRecord }) {
           {task.failure === 'unknown' ? '原因未知' : labels[task.failure]}
         </span>
       )}
-      {'percent' in task && task.percent !== undefined && (
+      {percent !== undefined && (
         <>
-          <progress value={task.percent} max={100} />
-          {task.percent}%
+          <progress value={percent} aria-label="已写入" max={100} />
+          {percent}%
         </>
       )}
       {'speed' in task &&
         task.speed !== undefined &&
+        !task.stale &&
+        !task.stalled &&
         task.status === 'transferring' && (
           <span>{formatFileSize(task.speed)}/s</span>
         )}
@@ -169,10 +194,21 @@ function TaskLine({ task }: { task: LiveTask | TaskRecord }) {
         <span className="text-attention">反馈已过期</span>
       )}
       {'stalled' in task && task.stalled && (
-        <span className="text-attention">传输停滞</span>
+        <span className="text-attention">
+          传输停滞
+          {at !== undefined &&
+            task.diagnosis?.stalledSince !== undefined &&
+            ' · ' + readableTime(at - task.diagnosis.stalledSince) + '无新写入'}
+        </span>
       )}
       {'feedback' in task && task.feedback && (
-        <time>反馈 {clock(task.feedback)}</time>
+        <time>
+          反馈 {clock(task.feedback)}
+          {at !== undefined && ' · ' + readableTime(at - task.feedback) + '前'}
+        </time>
+      )}
+      {task.diagnosis && (
+        <TransferEvidence task={task} now={at ?? task.updated} />
       )}
     </div>
   )
@@ -337,16 +373,58 @@ export function RoomDetails({
         </h3>
         {room.members.map(m => (
           <div key={m.alias} className="adm-member">
-            <span className="adm-avatar">{m.alias}</span>
+            <span className="adm-avatar" aria-hidden="true">
+              {Array.from(m.name)[0]}
+            </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <strong className="break-all">{m.name}</strong>
+                <strong className="break-all">
+                  {m.name}
+                  {room.members.some(
+                    other => other.alias !== m.alias && other.name === m.name,
+                  ) && joinOrder(m.alias)}
+                </strong>
                 {m.host && <StatusBadge>房主</StatusBadge>}
               </div>
+              {m.sample && (
+                <small className="block">
+                  约 {formatDuration(m.sample.position)} ·{' '}
+                  {m.sample.offset === 0
+                    ? '相差不到 1 秒'
+                    : (m.sample.offset > 0 ? '领先' : '落后') +
+                      (Math.abs(m.sample.offset) === 1
+                        ? ' 1 至不足 3 秒'
+                        : '至少 3 秒')}
+                </small>
+              )}
+              {m.buffers && (
+                <small className="block">
+                  本片缓冲 {m.buffers.count} 次 · 已恢复的等待共{' '}
+                  {readableTime(m.buffers.ms)}
+                </small>
+              )}
               {room.tasks
                 .filter(t => t.receiver === m.alias || t.sender === m.alias)
                 .map(t => (
-                  <TaskLine key={t.taskId} task={t} />
+                  <button
+                    key={t.taskId}
+                    type="button"
+                    className="text-action text-accent block py-2 text-xs"
+                    onClick={() =>
+                      document.getElementById('task-' + t.taskId)?.focus()
+                    }
+                  >
+                    {t.receiver === m.alias
+                      ? '来自 ' + t.senderName
+                      : '发给 ' + t.receiverName}{' '}
+                    ·{' '}
+                    {t.stale
+                      ? '反馈过期'
+                      : t.stalled
+                        ? '写入停滞'
+                        : labels[t.status]}{' '}
+                    {t.percent !== undefined && t.percent + '%'} ↓
+                  </button>
                 ))}
             </div>
             <div className="text-right">
@@ -360,6 +438,32 @@ export function RoomDetails({
           </div>
         ))}
       </section>
+      {room.tasks.length > 0 && (
+        <section className="adm-section">
+          <h3>进行中的分享</h3>
+          {room.tasks.map(t => (
+            <div
+              className="adm-history-task"
+              key={t.taskId}
+              id={'task-' + t.taskId}
+              tabIndex={-1}
+            >
+              <TaskLine task={t} at={at} />
+            </div>
+          ))}
+        </section>
+      )}
+      {!!room.recentTasks?.length && (
+        <section className="adm-section">
+          <h3>最近分享结果</h3>
+          {room.recentTasks.map(t => (
+            <div className="adm-history-task" key={t.taskId}>
+              <time>{clock(t.updated)}</time>
+              <TaskLine task={t} />
+            </div>
+          ))}
+        </section>
+      )}
       <Timeline events={room.events} />
       <div className="adm-section flex justify-end">
         <Button
@@ -435,7 +539,9 @@ export function HistoryDetails({
       {s ? (
         <section className="adm-section">
           <div className="adm-between">
-            <h2>场次记录</h2>
+            <h2>
+              场次记录{s.roomName && ' · ' + s.roomName + ' · ' + s.roomCode}
+            </h2>
             <StatusBadge>{s.reason && labels[s.reason]}</StatusBadge>
           </div>
           <div className="adm-between">

@@ -510,6 +510,7 @@ export const iceStates = [
   'closed',
 ] as const
 export interface IceStatus {
+  sampleAgeMs?: number
   round: number
   ice: (typeof iceStates)[number]
   rejected: number
@@ -603,6 +604,11 @@ export const failureKinds = [
   'unknown',
 ] as const
 export type FailureKind = (typeof failureKinds)[number]
+export interface PlaybackSample {
+  position: number
+  offset: -2 | -1 | 0 | 1 | 2
+  sequence: number
+}
 export type Diagnostic = {
   sessionId: string
   revision: number
@@ -613,9 +619,23 @@ export type Diagnostic = {
       state: 'refreshing' | 'decoding' | 'retry'
       error?: StreamError
     }
-  | { kind: 'player'; playing: boolean; issue: PlaybackIssue | null }
+  | {
+      kind: 'player'
+      playing: boolean
+      issue: PlaybackIssue | null
+      sample?: PlaybackSample
+    }
+  | {
+      kind: 'send'
+      transferId: string
+      mark: 'selectedAt' | 'readyAt' | 'submittedAt' | 'acknowledgedAt'
+    }
   | {
       kind: 'receive'
+      noWriteMs?: number
+      arrived?: boolean
+      committed?: boolean
+      checkpoint?: TransferCheckpoint
       transferId: string
       step: TransferStep
       bytes: number

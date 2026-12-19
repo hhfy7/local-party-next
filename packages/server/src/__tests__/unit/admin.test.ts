@@ -212,9 +212,22 @@ it('只认同场同版本递增的本人反馈，房主等待只算一次，缺�
   input({ ...report, seq: 2, revision: 0 })
   input(report)
   expect(session.summary.together).toBeNull()
-  input({ ...report, seq: 2 })
+  input({
+    ...report,
+    seq: 2,
+    sample: {
+      position: 15,
+      offset: -1,
+      sequence: room.media.playback!.sequence,
+    },
+  })
+  expect(session.live(false).members[1]?.sample).toMatchObject({
+    position: 15,
+    offset: -1,
+  })
   expect(session.summary.together).toBe(Date.now())
   playback('waiting')
+  expect(session.live(false).members[1]?.sample).toBeUndefined()
   input({ ...report, seq: 3, playing: false, issue: 'buffering' })
   vi.advanceTimersByTime(2001)
   session.tick(Date.now())
@@ -365,6 +378,7 @@ it('接收反馈满 30 秒过期，不能把停滞记成恢复，收到新进度
     missing: false,
     tasks: [{ percent: 4, stale: false }],
   })
+  expect(session.live(false).tasks[0]?.speed).toBeUndefined()
   expect(
     session.events
       .filter(e => e.kind === 'stalled' || e.kind === 'missing')
@@ -426,7 +440,10 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
     'cancelled',
     'cancelled',
   ])
-  expect(JSON.stringify(page)).not.toContain(room.name)
+  expect(page.selected).toMatchObject({
+    roomName: room.name,
+    roomCode: room.id,
+  })
 })
 
 it('意图落盘后即使人数未变，换人也需重新确认，同一人重新分享亦然', async () => {
@@ -643,7 +660,7 @@ it('空房保留五分钟，保留期不延长最后一次有人在场的时间'
   })
 })
 
-it.each([1, 2])(
+it.each([1, 2, 3])(
   '升级结构 %i 保留旧事件和分享，补写探测不会降级或伪造日志引用',
   version => {
     const file = tempFile()
@@ -662,7 +679,7 @@ it.each([1, 2])(
     old.exec(
       "INSERT INTO tasks VALUES('previous','old','A','B',1,2,'completed','confirming',NULL,NULL)",
     )
-    if (version === 2)
+    if (version >= 2)
       old.exec(`
     ALTER TABLE events ADD COLUMN source TEXT;
     ALTER TABLE events ADD COLUMN phase TEXT;
@@ -672,6 +689,12 @@ it.each([1, 2])(
     UPDATE events SET source='youtube';
     PRAGMA user_version=2;
   `)
+    if (version === 3)
+      old.exec(`
+      ALTER TABLE sessions ADD COLUMN roomLogRef TEXT;
+      ALTER TABLE tasks ADD COLUMN transferLogRef TEXT;
+      ALTER TABLE events ADD COLUMN departure TEXT;
+      PRAGMA user_version=3;`)
     old.close()
     const run = database(file)
     run({ kind: 'start' })
@@ -682,14 +705,14 @@ it.each([1, 2])(
     })
     expect(page).toMatchObject({
       rows: [
-        { sources: version === 2 ? ['youtube'] : [], selections: 1, peak: 3 },
+        { sources: version >= 2 ? ['youtube'] : [], selections: 1, peak: 3 },
       ],
-      selected: { roomLogRef: null },
+      selected: { roomLogRef: null, roomName: null, roomCode: null },
       events: [
         {
           kind: 'media',
           member: 'A',
-          source: version === 2 ? 'youtube' : null,
+          source: version >= 2 ? 'youtube' : null,
           departure: null,
         },
       ],
@@ -699,7 +722,7 @@ it.each([1, 2])(
     })
     run({ kind: 'stop' })
     const migrated = new DatabaseSync(file)
-    expect(migrated.prepare('PRAGMA user_version').get()?.user_version).toBe(3)
+    expect(migrated.prepare('PRAGMA user_version').get()?.user_version).toBe(4)
     migrated.close()
   },
 )
@@ -901,4 +924,126 @@ it('无分享的关房、重复操作、实时页和历史使用同一个匿名�
   ])
   expect(JSON.stringify(entries)).not.toContain(req.sessionId)
   expect(JSON.stringify(entries)).not.toContain(req.operation)
+})
+
+it('历史按房号、房名、曾用昵称查同一场，姓名按事件保留，重名不合并', async () => {
+  journal = await openJournal(':memory:')
+  const {
+    room,
+    session,
+    users: [host, guest],
+  } = setup()
+  host.username = '小林'
+  guest.username = '小林'
+  await session.create()
+  session.confirmed(guest, 'joined', false)
+  guest.username = '阿%云'
+  session.renamed(guest, '小林')
+  session.transfers.invite({ id: 'send' }, host, guest, 100)
+  session.transfers.step('send', 'connecting')
+  session.transfers.finish(
+    'send',
+    {
+      status: 'failed',
+      failure: 'timeout',
+      step: 'connecting',
+      reason: '私密错误',
+      checkpoint: 'description',
+    },
+    'receiver',
+  )
+  expect(session.live(false)).toMatchObject({
+    tasks: [],
+    recentTasks: [
+      {
+        senderName: '小林',
+        receiverName: '阿%云',
+        diagnosis: { checkpoint: 'description' },
+      },
+    ],
+  })
+  await session.end('empty')
+  for (const query of [room.id, room.name, '小林', '%云']) {
+    const page = await journal.history({
+      ...filters,
+      query,
+      selected: session.id,
+    })
+    expect(page.rows).toHaveLength(1)
+    expect(page.tasks[0]).toMatchObject({
+      senderName: '小林',
+      receiverName: '阿%云',
+      diagnosis: { checkpoint: 'description' },
+    })
+    expect(page.events.slice(0, 3)).toMatchObject([
+      { member: 'A', memberName: '小林' },
+      { member: 'B', memberName: '小林' },
+      { kind: 'renamed', memberName: '阿%云', previousName: '小林' },
+    ])
+    expect(JSON.stringify(page)).not.toContain('私密错误')
+  }
+  expect(
+    (await journal.history({ ...filters, query: '%不存在' })).rows,
+  ).toHaveLength(0)
+})
+
+it('同一连接并发两笔分享，里程碑只认本人首次反馈，最近结果独立于活动任务和关房影响', () => {
+  const {
+    session,
+    room,
+    users: [host, guest, other],
+  } = setup()
+  const input = receiveDiagnostic(host.id)
+  const base = {
+    kind: 'send' as const,
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId: 'one',
+    mark: 'selectedAt' as const,
+    seq: 1,
+  }
+  const original = session.live(false).impact
+  for (const [id, receiver] of [
+    ['one', guest],
+    ['two', other],
+  ] as const) {
+    session.transfers.invite({ id }, host, receiver, 100)
+    session.transfers.step(id, 'connecting')
+  }
+  session.report(guest, base)
+  expect(session.live(false).tasks[0]?.diagnosis?.selectedAt).toBeUndefined()
+  const selected = Date.now()
+  input(base)
+  vi.advanceTimersByTime(10)
+  input({ ...base, seq: 2 })
+  input({ ...base, seq: 3, mark: 'readyAt' })
+  input({ ...base, seq: 4, transferId: 'two', mark: 'selectedAt' })
+  expect(session.live(false).tasks.map(t => t.diagnosis?.selectedAt)).toEqual([
+    selected,
+    selected + 10,
+  ])
+  session.report(guest, {
+    ...base,
+    kind: 'receive',
+    bytes: 40,
+    step: 'transferring',
+    stalled: true,
+    checkpoint: 'write',
+    noWriteMs: 16000,
+  })
+  expect(session.live(false).tasks[0]).toMatchObject({
+    percent: 40,
+    diagnosis: { checkpoint: 'write', stalledSince: Date.now() - 16000 },
+  })
+  session.transfers.finish('one', { status: 'cancelled' })
+  session.transfers.finish('two', { status: 'completed' })
+  input({ ...base, seq: 5, mark: 'acknowledgedAt' })
+  const current = session.live(false)
+  expect(current.impact).toBe(original)
+  expect(current.recentTasks?.[1]?.diagnosis?.acknowledgedAt).toBeUndefined()
+  for (let index = 0; index < 6; index++) {
+    session.transfers.invite({ id: 'new' }, host, other, 100)
+    session.transfers.finish('new', { status: 'rejected' })
+  }
+  expect(session.live(false).recentTasks).toHaveLength(5)
 })

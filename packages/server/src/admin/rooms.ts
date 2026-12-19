@@ -1,4 +1,4 @@
-import { log, logRef } from '../logger'
+import { log, roomFields } from '../logger'
 import type { Server } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -113,7 +113,7 @@ function reportClose(room: RoomState, record: CloseRecord, recorded: boolean) {
   log(
     record.result === 'closed' ? 'admin.room_closed' : 'admin.close_changed',
     {
-      room: logRef(room),
+      ...roomFields(room),
       reason: record.reason,
       members: record.people,
       tasks: record.tasks,

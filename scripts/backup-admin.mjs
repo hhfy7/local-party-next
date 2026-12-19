@@ -9,7 +9,7 @@ const db = new DatabaseSync(source, { readOnly: true })
 let created = false
 try {
   const version = db.prepare('PRAGMA user_version').get().user_version
-  if (![1, 2, 3].includes(version))
+  if (![1, 2, 3, 4].includes(version))
     throw Error('请使用匹配数据库版本的备份工具')
   const file = await open(target, 'wx', 0o600)
   created = true

@@ -122,7 +122,31 @@ export function RoomEntry({ invitation }: { invitation?: Invitation }) {
     <main className="cinema-home">
       <header className="cinema-topbar">
         <Brand />
-        <RoomAppearance />
+        <div className="flex items-center gap-2">
+          {!invitation && (
+            <a
+              className="text-action text-muted flex min-h-11 items-center gap-1 text-sm"
+              title="需站点管理口令"
+              href={import.meta.env.BASE_URL + 'admin'}
+            >
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              >
+                <path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z" />
+                <path d="m8 11 3 3 5-5" />
+              </svg>
+              房间管理
+            </a>
+          )}
+          <RoomAppearance />
+        </div>
       </header>
       <div className="home-split">
         <section className="entry-art">

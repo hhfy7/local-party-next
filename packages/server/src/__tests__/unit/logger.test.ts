@@ -87,7 +87,7 @@ function setup() {
 it('级别过滤只留下达到门槛的单行 JSON，未知设置回退到 info', () => {
   vi.stubEnv('LOG_LEVEL', ' WARN ')
   log('server.stopped')
-  log('transfer.queued')
+  log('media.playback')
   const context = { code: 'room_full', token: 'private', message: 'private' }
   log('request.rejected', context)
   log('server.stop_timeout')
@@ -105,12 +105,12 @@ it('级别过滤只留下达到门槛的单行 JSON，未知设置回退到 info
   expect(records('error')[0].level).toBe('error')
   vi.stubEnv('LOG_LEVEL', 'invalid')
   log('server.stopped')
-  log('transfer.queued')
+  log('media.playback')
   expect(records()).toHaveLength(1)
   expect(records('debug')).toEqual([])
 })
 
-it('建房、拒绝加入、短断恢复、交接和回收使用同一匿名房间编号', () => {
+it('建房、拒绝加入、短断恢复、交接和回收使用同一房间编号并保留房号与昵称', () => {
   const { host, guest, connect, member, resume } = setup()
   const { room } = records()[0]
   expect(room).toMatch(/^[a-f0-9]{12}$/)
@@ -148,14 +148,23 @@ it('建房、拒绝加入、短断恢复、交接和回收使用同一匿名房�
   guest.send('leave_room', member.requestId)
   vi.advanceTimersByTime(300_000)
   expect(records().pop()).toMatchObject({ room, event: 'room.expired' })
+  expect(records()[0]).toMatchObject({
+    roomCode: resume.roomId,
+    roomName: 'private-room',
+    memberName: 'private-name',
+  })
   const output = JSON.stringify([...records(), ...records('warn')])
   for (const secret of [
-    'private-',
+    'private-owner',
+    'private-member',
+    'private-request',
+    'private-invite',
+    'private-wrong',
     '"8371"',
     '127.0.0.1',
     resume.session.resumeToken,
     resume.session.instanceId,
-    JSON.stringify(resume.roomId),
+
     host.socket.id,
   ])
     expect(output).not.toContain(secret)
@@ -257,19 +266,24 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     'room.joined',
     'media.changed',
     'transfer.offered',
+    'transfer.queued',
     'transfer.started',
   ])
   expect(records('debug')).toMatchObject([
     { event: 'media.playback', action: 'play', sequence: 1, room },
     { event: 'media.follow', state: 'paused', member: 2, room },
-    { event: 'transfer.queued', room, transfer },
   ])
   expect(records('warn')).toMatchObject([
     {
       event: 'transfer.failed',
+      message: '直连超时，双方未完成连接协商',
       room,
       transfer,
       phase: 'active',
+      senderName: 'private-name',
+      receiverName: 'private-user',
+      sender: 1,
+      receiver: 2,
       trigger: 'receiver',
       checkpoint: 'description',
       offerForwarded: true,
@@ -284,7 +298,25 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     ...records('debug'),
     ...records('warn'),
   ])
-  expect(output).not.toContain('private')
+  expect(output).not.toMatch(/private(?!-room|-name|-user)/)
   expect(output).not.toContain(file.fileHash)
   expect(output).not.toContain('"fileSize"')
+})
+
+it('改名只记一次，换行与引号保留在同一行 JSON，后续离开使用新昵称', () => {
+  const { host } = setup()
+  const name = '星"\n星'
+  host.send('update_nickname', name, vi.fn())
+  host.send('update_nickname', name, vi.fn())
+  host.send('disconnect', 'ping timeout')
+  expect(records().filter(e => e.event === 'room.renamed')).toMatchObject([
+    { previousName: 'private-name', memberName: name, member: 1 },
+  ])
+  expect(records().at(-1)).toMatchObject({
+    event: 'room.left',
+    memberName: name,
+  })
+  expect(
+    vi.mocked(console.info).mock.calls.every(([line]) => !line.includes('\n')),
+  ).toBe(true)
 })

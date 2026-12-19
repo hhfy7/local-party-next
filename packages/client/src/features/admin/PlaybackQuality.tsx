@@ -233,7 +233,7 @@ export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
         .filter(t => t.stalled || t.stale)
         .map(t => (
           <p className="adm-notice" key={t.taskId}>
-            {t.sender} → {t.receiver} ·{' '}
+            {t.senderName ?? t.sender} → {t.receiverName ?? t.receiver} ·{' '}
             {t.stale
               ? '接收反馈已过期，请检查接收端连接。'
               : '传输停滞，请检查接收端存储与连接。'}

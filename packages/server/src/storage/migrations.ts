@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-export const schemaVersion = 3
+export const schemaVersion = 4
 export class UnsupportedSchema extends Error {}
 
 // Called within the exclusive startup transaction. Unobserved historical
@@ -46,5 +46,15 @@ export function migrate(db: DatabaseSync) {
           ALTER TABLE tasks ADD COLUMN transferLogRef TEXT;
           ALTER TABLE events ADD COLUMN departure TEXT;
         `)
+  if (version < 4)
+    db.exec(`
+    ALTER TABLE sessions ADD COLUMN roomCode TEXT;
+    ALTER TABLE sessions ADD COLUMN roomName TEXT;
+    ALTER TABLE events ADD COLUMN memberName TEXT;
+    ALTER TABLE events ADD COLUMN previousName TEXT;
+    ALTER TABLE tasks ADD COLUMN senderName TEXT;
+    ALTER TABLE tasks ADD COLUMN receiverName TEXT;
+    ALTER TABLE tasks ADD COLUMN diagnosis TEXT;
+  `)
   if (version !== schemaVersion) db.exec(`PRAGMA user_version=${schemaVersion}`)
 }

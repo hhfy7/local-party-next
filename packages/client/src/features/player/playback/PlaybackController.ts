@@ -376,6 +376,9 @@ export class PlaybackController {
       follow,
       media.playback,
       this.waiting,
+      media.playback && follow === 'following' && this.hasMetadata()
+        ? this.target(media.playback)
+        : undefined,
     )
   }
 

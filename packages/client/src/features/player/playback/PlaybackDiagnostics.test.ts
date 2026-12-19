@@ -83,3 +83,26 @@ it('正常跟随每 30 秒补报，重复纠偏触发漂移，追赶清除判断
     1,
   )
 })
+
+it('跟随采样只发送取整位置与相对偏差档，临时暂停不带位置', () => {
+  const d = new PlaybackDiagnostics({
+    currentTime: 12.8,
+    paused: false,
+    readyState: 4,
+  } as HTMLVideoElement)
+  d.observe('r', 'following', snapshot, false, 16)
+  expect(report).toHaveBeenLastCalledWith(
+    {
+      kind: 'player',
+      playing: true,
+      issue: null,
+      sample: { position: 15, sequence: 1, offset: -2 },
+    },
+    1,
+  )
+  d.observe('r', 'paused', snapshot, false, 16)
+  expect(report).toHaveBeenLastCalledWith(
+    { kind: 'player', playing: false, issue: null },
+    1,
+  )
+})

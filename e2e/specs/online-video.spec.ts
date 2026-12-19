@@ -1413,15 +1413,17 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
     await loginAdmin(admin)
     await admin.getByRole('complementary').getByText(new RegExp(roomId)).click()
     const details = admin.getByRole('article')
-    await expect(details).toContainText('B · 播放失败 · 已恢复')
-    await expect(details).toContainText('B · 播放失败 · 已恢复 · 自动')
-    await expect(details).not.toContainText('A · 播放失败')
+    await expect(details).toContainText('成员丁 · 播放失败 · 已恢复')
+    await expect(details).toContainText('成员丁 · 播放失败 · 已恢复 · 自动')
+    await expect(details).not.toContainText('房主用户 · 播放失败')
     await expect(details).not.toContainText('首次共同开播')
     await page
       .locator('video')
       .evaluate((video: HTMLVideoElement) => video.play())
     await expect(guest.locator('video')).toHaveJSProperty('paused', false)
-    await expect(details).toContainText('B · 首次共同开播', { timeout: 12000 })
+    await expect(details).toContainText('成员丁 · 首次共同开播', {
+      timeout: 12000,
+    })
     expect(
       await (await admin.request.get('/api/admin/live')).text(),
     ).not.toMatch(/bilivideo|放映室测试短片|BV1PnnK61E6r/)
@@ -1431,7 +1433,7 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
   }
 })
 
-test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿名来源记录', async ({
+test('看板区分加载失败与换片失败，恢复和关闭后保留昵称与来源且不记录影片身份', async ({
   page,
   browser,
 }) => {
@@ -1495,7 +1497,7 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
     await expect(detail).toContainText('最近换片 · 哔哩哔哩 · 取址失败')
     await expect(detail).toContainText('当前影片未更换')
     await expect(detail).toContainText('哔哩哔哩 · P2')
-    await expect(detail).toContainText('B · 播放失败 · 已恢复')
+    await expect(detail).toContainText('小川 · 播放失败 · 已恢复')
     await expect(detail).toContainText('2/2 就绪')
     const live = await (await admin.request.get('/api/admin/live')).text()
     expect(live).not.toMatch(
@@ -1515,7 +1517,7 @@ test('看板区分加载失败与换片失败，恢复和关闭后仅保留匿�
       await admin.request.get('/api/admin/history?sessionId=' + id)
     ).text()
     expect(history).not.toMatch(
-      /小川|房主用户|第二集|分离音轨|放映室测试短片|coverUrl|hdslb|bilivideo|BV1PnnK61E6r|"position"|"part"|"duration"/,
+      /第二集|分离音轨|放映室测试短片|coverUrl|hdslb|bilivideo|BV1PnnK61E6r|"position"|"part"|"duration"/,
     )
     expect(JSON.parse(history).rows[0]).toMatchObject({
       sources: ['bilibili'],

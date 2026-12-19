@@ -88,7 +88,7 @@ test('管理页窄屏筛选可取消，影片来源立即生效，历史异常�
   await expect(page).not.toHaveURL(/problem=/)
 })
 
-test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次可恢复，历史只含代号', async ({
+test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次可恢复，保留场次名称', async ({
   page,
   browser,
 }) => {
@@ -159,8 +159,8 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     const history = await (
       await page.request.get('/api/admin/history?sessionId=' + sessionId)
     ).text()
-    expect(history).not.toContain('专场')
-    expect(history).not.toContain(roomId)
+    expect(history).toContain('专场访客')
+    expect(history).toContain(roomId)
     expect(JSON.parse(history)).toMatchObject({
       selected: { sessionId, roomLogRef, peak: 2, reason: 'admin' },
       operations: [{ result: 'closed', people: 2, reason: 'support' }],
@@ -168,6 +168,7 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     await expect(logRef).toHaveText(roomLogRef)
     await page.setViewportSize({ width: 375, height: 730 })
     await page.getByText('← 返回列表').click()
+    await page.getByLabel('搜索历史房间').fill('专场访客')
     await page.getByLabel('场次编号', { exact: true }).fill(sessionId)
     await page.getByRole('button', { name: '查询' }).click()
     await page
@@ -284,6 +285,8 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
       .getByRole('button', { name: '复制分享日志编号' })
     const liveRefs = new Set(await shareRefs.allInnerTexts())
     expect(liveRefs.size).toBe(3)
+    await expect(shareRefs).toHaveCount(3)
+    await expect(page.getByRole('article')).toContainText('房主用户 → 接收者1')
     await page.getByRole('button', { name: '强制关房' }).click()
     await expect(page.getByRole('dialog')).toContainText('3 笔分享将停止')
     await page.getByRole('button', { name: '关房原因' }).click()
@@ -390,4 +393,30 @@ test('窄屏长场次中事件与分享独立翻页，重载保留位置，概�
     '在线加载失败 1 次 · 涉及 1 人 · 首帧恢复 1 次',
   )
   expect(await detail.evaluate(e => e.scrollWidth - e.clientWidth)).toBe(0)
+})
+
+test('房间管理入口与本场深链接，登录保留场次，原房间不掉线', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: '房间管理' }).click()
+  await expect(page.getByLabel('管理口令')).toBeVisible()
+  const { url, roomId } = await new RoomHelper(page).createRoom('入口房主')
+  const id = new URL(url).searchParams.get('session')
+  const popup = page.waitForEvent('popup')
+  await page.getByRole('link', { name: '管理本场' }).click()
+  const admin = await popup
+  await expect(admin).toHaveURL('/admin?selected=' + id)
+  await admin.getByLabel('管理口令').fill('cinema-test-only')
+  await admin.getByRole('button', { name: '登录' }).click()
+  await expect(admin.getByRole('article')).toContainText('入口房主')
+  await expect(
+    admin.getByRole('heading', { name: '在线成员 1 / 7' }),
+  ).toBeVisible()
+  await admin.getByLabel('搜索实时房间').fill('没有此成员')
+  await expect(admin.getByText('暂无匹配房间')).toBeVisible()
+  await admin.getByLabel('搜索实时房间').fill('入口房主')
+  await expect(admin.getByRole('complementary')).toContainText(roomId)
+  await expect(page).toHaveURL(url)
+  await admin.close()
 })

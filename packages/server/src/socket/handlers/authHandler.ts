@@ -18,7 +18,7 @@ import { publicUser } from '../../state/publicUser'
 import { resetMedia } from '../../state/media'
 import { endTransferOnLeave, rejoinTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
-import { log, logRef, logRejections, memberNumber } from '../../logger'
+import { log, roomFields, logRejections } from '../../logger'
 import {
   leaveRoom,
   promoteHost,
@@ -360,7 +360,9 @@ export const registerAuthHandlers = (
       })
       return
     }
+    const previous = user.username
     user.username = name
+    if (name !== previous) screening(room).renamed(user, previous)
     io.to(room.id).emit('user_updated', publicUser(user))
     callback({ success: true })
   })
@@ -442,8 +444,7 @@ export const registerAuthHandlers = (
       }
 
       log('room.kicked', {
-        room: logRef(room),
-        member: memberNumber(room, targetUser.clientId),
+        ...roomFields(room, targetUser),
       })
       // 通知被踢用户
       targetSocket.emit('kicked', '您已被房主移出房间', 'removed')

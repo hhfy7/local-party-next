@@ -23,7 +23,7 @@ export function HistoryList({
   const selected = params.get('selected')
   const offset = Number(params.get('offset') || 0)
   const search = params.get('sessionId')
-  const key = ['from', 'to', 'sessionId', 'problem']
+  const key = ['from', 'to', 'sessionId', 'query', 'problem']
     .map(k => params.get(k))
     .join('/')
   const turn = (amount: number) => {
@@ -42,7 +42,15 @@ export function HistoryList({
           onClick={() => select(row.sessionId)}
         >
           <span className="adm-between">
-            <b>{date(row.started)}</b>
+            <b>
+              {row.roomName && (
+                <>
+                  {row.roomName} · {row.roomCode}
+                  <br />
+                </>
+              )}
+              {date(row.started)}
+            </b>
             <StatusBadge>{row.reason && labels[row.reason]}</StatusBadge>
           </span>
           <span className="adm-meta">
@@ -143,6 +151,15 @@ function HistoryFilters({
           defaultValue={params.get('to') ?? ''}
         />
       </label>
+      <input
+        name="query"
+        maxLength={64}
+        aria-label="搜索历史房间"
+        placeholder="房号、房间名或昵称"
+        defaultValue={params.get('query') ?? ''}
+        className="cinema-field col-span-2"
+        type="search"
+      />
       <input
         className="cinema-field col-span-2"
         name="sessionId"

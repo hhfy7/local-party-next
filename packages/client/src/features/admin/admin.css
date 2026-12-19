@@ -478,3 +478,31 @@
     max-width: 105px;
   }
 }
+.adm-evidence {
+  width: 100%;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.adm-evidence > p:first-child {
+  color: var(--body);
+}
+.adm-evidence summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding: 10px 0;
+  font-weight: 600;
+}
+.adm-evidence details[open] {
+  padding: 0 12px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.adm-evidence details p + p {
+  margin-top: 5px;
+}
+.adm-transfer strong,
+.adm-row,
+.adm-member,
+.adm-timeline li {
+  overflow-wrap: anywhere;
+}

@@ -102,7 +102,7 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 
 首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。原双容器沿用相同项目与卷时先停旧后端，避免同时持锁。
 
-启动先检查独占锁、文件权限和结构版本。结构版本 1 和 2 在[同一事务](../packages/server/src/storage/migrations.ts)内升级到 3，保留已有记录。新增日志引用和离场分类对旧记录留空。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。历史不存 IP、昵称、聊天、口令、片名、视频或播放链接。重启保留历史，在线房间会结束。
+启动先检查独占锁、文件权限和结构版本。结构版本 1、2 和 3 在[同一事务](../packages/server/src/storage/migrations.ts)内升级到 4，保留已有记录。旧记录没有采集的房号、名称、昵称和任务摘要留空。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。新场次记录房间号、房间名、昵称、分享阶段和双端诊断摘要。历史不存 IP、个人播放采样、聊天、口令、片名、视频或播放链接。重启保留历史，在线房间会结束。
 
 升级或迁移前确认房间空闲，记录镜像标签并停服。[备份脚本](../scripts/backup-admin.mjs)使用 SQLite 备份 API，检查结构版本、完整性和外键，拒绝覆盖已有备份。下面的 Compose 示例先从停稳的容器导出整个目录，再用 Node.js 24 校验。直接启动时传入实际库文件和新备份路径即可。
 
@@ -114,7 +114,7 @@ node scripts/backup-admin.mjs "$archive/source/local-party.sqlite" "$archive/bac
 docker compose start local-party
 ```
 
-把备份和标签移到受保护的持久目录，按需清理临时副本。恢复时停服并保留原卷，在新目录中将备份命名为 `local-party.sqlite`，设置属主与权限，再修改 `LP_DATA_DIR` 并用匹配镜像重建。验证健康状态与管理页历史。不要混用原库日志和备份。部署脚本回滚只切换镜像，不降级数据库。若回滚镜像无法读取结构 3，使用升级前的备份并保留新库。
+把备份和标签移到受保护的持久目录，按需清理临时副本。恢复时停服并保留原卷，在新目录中将备份命名为 `local-party.sqlite`，设置属主与权限，再修改 `LP_DATA_DIR` 并用匹配镜像重建。验证健康状态与管理页历史。不要混用原库日志和备份。部署脚本回滚只切换镜像，不降级数据库。若回滚镜像无法读取结构 4，使用升级前的备份并保留新库。
 
 ## 手动部署
 
@@ -191,6 +191,12 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 
 ## 服务端日志
 
+首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。用[按房号和昵称检索的 jq 示例](proposals/0007-admin-diagnostics.md#服务器日志怎么读)找到分享编号，再用下方命令追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
+
+- `room.renamed` 保留新旧昵称。`media.issue` 与 `media.recovered` 标记播放异常变化。
+- `transfer.queued`、`transfer.started`、`transfer.retry`、`transfer.first_write` 依次标记排队、分配槽位、重试与首次写入。`transfer.stalled` 和 `transfer.resumed` 对应写入停滞和恢复，`transfer.feedback_missing` 和 `transfer.feedback_received` 只说明是否收到反馈。
+- 终态的 `durationMs` 从邀请起算，`connectMs` 从槽位分配起算。失败时查看 `senderRound`、`receiverRound` 和各自的 `Tested`、`Incoming`、`Responded`、`Succeeded` 后缀字段，单位为路径组数，缺失不等于零。只有同轮证据完整才可判断双方都未收到应答。
+
 在项目根目录查看最近 100 条并持续跟踪，按 Ctrl+C 结束查看。
 
 ```sh
@@ -210,9 +216,9 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"tran
 | 服务是否更新、是否还在维护 | `server.listening` 的 `port` 和 `commit`（构建时提供完整哈希才有）。`server.maintenance` 的 `action` 为 `drain` 或 `resume`，`activeRooms` 含恢复期房间。                                                           |
 | 加入失败或房主变更         | `request.rejected` 的 `action` 和 `code` 区分密码错误、邀请过期、房满等。房间不存在时没有 `room`。房主断线后看 `room.left` 的 `reason`、`recoveryMs`，再找 `room.resumed` 或 `room.host_changed`。                  |
 | 在线选片和换址失败         | `source.failed` 给出平台 `source`、阶段 `action`、耗时 `durationMs` 和错误码。缺密钥时 `reason=missing_api_key`，平台 HTTP 错误附 `status`。设备播放失败看 `media.playback_failed`，换址成功看 `source.refreshed`。 |
-| 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房、换片或管理员关房）。`transfer.started` 只说明已分配槽位。浏览器之间的连接和写入细节在聊天分享卡里。            |
+| 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房、换片或管理员关房）。`transfer.started` 只说明已分配槽位。查看管理页双端诊断或聊天分享卡。            |
 
-`room` 和 `transfer` 是随机生成的日志编号，无法用来进房。`member` 是房内首次加入序号，同一身份恢复后保持不变。`revision` 区分房间的不同影片版本。应用日志不写入房号、昵称、IP、凭据、聊天和字幕内容、文件信息、视频链接或 WebRTC 信令。另有反向代理时，单独检查其访问日志是否保留邀请路径及查询参数。
+`room` 和 `transfer` 是随机生成的日志编号，无法用来进房。`member` 是房内首次加入序号，同一身份恢复后保持不变。`revision` 区分房间的不同影片版本。房间上下文含 `roomCode` 和 `roomName`，成员事件带 `memberName`，分享带 `senderName`、`receiverName` 和两端场内序号。日志按容量轮转，与场次的 7 天保留期独立。限制主机日志、备份和采集端权限，对外提供前删除昵称、房号和房名。应用日志不写入 IP、凭据、聊天和字幕内容、文件信息、视频链接或 WebRTC 信令。另有反向代理时，单独检查其访问日志是否保留邀请路径及查询参数。
 
 - 入房确认成功才发出 `room.created`、`room.joined` 或 `room.resumed`。未确认席位释放时 `room.left` 含 `confirmed=false` 和 `departure`，例如 `timeout`。
 - 请求的 `phase`、`result` 和 `durationMs` 对应历史中的阶段、结果和耗时。`upstream=false` 表示尚未发出平台请求。设备恢复首帧记录 `media.frame_recovered`，恢复同步播放记录 `media.resumed`，首次共同开播记录 `media.together`。

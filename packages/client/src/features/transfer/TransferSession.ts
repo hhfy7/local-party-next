@@ -13,6 +13,7 @@ import type {
   TransferFileInfo,
   TransferIceCandidate,
   TransferResult,
+  Diagnostic,
   FailureKind,
   TransferStep,
 } from '@local-party/shared'
@@ -89,7 +90,8 @@ export class TransferSession {
   private lastProgressAt = 0
   private lastWritten = 0
   private stunErrors: IceStatus['errors'] = []
-  private lastChecks: Pick<IceStatus, 'round' | 'checks'> | undefined
+  private lastChecks:
+    (Pick<IceStatus, 'round' | 'checks'> & { at: number }) | undefined
 
   private reportIce() {
     const { ice, pc, socket } = this
@@ -103,13 +105,17 @@ export class TransferSession {
     )
       return
     const round = ice.currentRound
-    const checks = this.lastChecks?.round === round && this.lastChecks.checks
+    const sample =
+      this.lastChecks?.round === round ? this.lastChecks : undefined
     socket.emit('report_ice_status', this.view.id, {
       round,
       ice: pc.iceConnectionState,
       rejected: this.connection?.rejectedCandidates ?? 0,
       errors: [...this.stunErrors],
-      ...(checks && { checks }),
+      ...(sample?.checks && {
+        checks: sample.checks,
+        sampleAgeMs: Math.round(performance.now() - sample.at),
+      }),
     })
   }
 
@@ -121,12 +127,16 @@ export class TransferSession {
     try {
       const checks = summarizeChecks(await pc.getStats())
       if (round !== ice.currentRound || this.stopped || this.pc !== pc) return
-      if (checks) this.lastChecks = { round, checks }
+      if (checks) this.lastChecks = { round, checks, at: performance.now() }
     } catch {
       // Some browsers do not provide WebRTC stats. Keep the ICE observations.
     }
     if (round === ice.currentRound && this.view.phase === 'connecting')
       this.reportIce()
+  }
+
+  private mark(mark: Extract<Diagnostic, { kind: 'send' }>['mark']) {
+    report({ kind: 'send', transferId: this.view.id, mark }, this.view.revision)
   }
 
   private observeStep() {
@@ -142,9 +152,17 @@ export class TransferSession {
       ].includes(phase)
     )
       return
+    const wait =
+      this.view.delay && phase === 'transferring' ? this.inspect() : undefined
     report(
       {
         kind: 'receive',
+        ...(this.receiver?.bytesQueued && { arrived: true }),
+        ...(this.receivedFile && { committed: true }),
+        ...(wait && {
+          noWriteMs: Math.round(performance.now() - this.lastProgressAt),
+          checkpoint: wait.checkpoint,
+        }),
         transferId: id,
         step: phase as TransferStep,
         bytes: this.receiver?.bytesReceived ?? 0,
@@ -330,6 +348,7 @@ export class TransferSession {
           this.stunErrors.push({ server, code })
           this.reportIce()
         },
+        onSelected: () => this.mark('selectedAt'),
         onReady: channel => this.connected(channel),
         onRecovery: recovering => {
           if (this.stopped || this.roomTimer) return
@@ -355,6 +374,7 @@ export class TransferSession {
       this.receiveOn(channel)
       return
     }
+    this.mark('readyAt')
     if (!this.sendSource) return this.fail('无法读取视频文件')
     channel.onmessage = ({ data }) => {
       if (this.stopped) return
@@ -368,6 +388,7 @@ export class TransferSession {
         this.fail('收到的文件进度无效，请重新分享')
         return
       }
+      if (this.view.bytes === 0) this.mark('acknowledgedAt')
       this.update({
         bytes,
         phase: bytes === this.view.file.size ? 'confirming' : 'transferring',
@@ -380,6 +401,7 @@ export class TransferSession {
       channel,
       this.pc?.sctp?.maxMessageSize,
       (reason, kind) => this.fail(reason, kind),
+      () => this.mark('submittedAt'),
     )
     this.sender.setPaused(!!this.view.recovery)
     this.sender.start()
@@ -393,6 +415,7 @@ export class TransferSession {
     }
     channel.onmessage = event => {
       if (this.stopped) return
+      const first = receiver.bytesQueued === 0
       receiver.enqueue(
         event.data,
         () => {
@@ -407,11 +430,13 @@ export class TransferSession {
         video => {
           // IndexedDB can buffer several chunks before committing a batch.
           if (!video && receiver.bytesReceived > this.lastWritten) {
+            if (!this.lastWritten) this.observeStep()
             this.lastWritten = receiver.bytesReceived
             this.watchProgress()
           }
           if (video) {
             this.receivedFile = video
+            this.observeStep()
             if (!this.roomTimer) this.requestEnd({ status: 'completed' })
           } else {
             receiver.acknowledge(bytes => {
@@ -427,6 +452,7 @@ export class TransferSession {
         },
         (reason, kind) => this.fail(reason, kind ?? 'protocol'),
       )
+      if (first && receiver.bytesQueued > 0) this.observeStep()
     }
   }
 

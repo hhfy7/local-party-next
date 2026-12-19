@@ -2,6 +2,9 @@ import { playbackIssues } from './types'
 import type { VideoSiteId } from './videoLinks'
 import type {
   FailureKind,
+  IceStatus,
+  TransferCheckpoint,
+  PlaybackSample,
   FollowState,
   PlaybackCommand,
   PlaybackIssue,
@@ -38,6 +41,8 @@ export interface CloseRecord {
 }
 export type Ending = 'empty' | 'admin' | 'interrupted'
 export interface SessionSummary {
+  roomCode?: string | null
+  roomName?: string | null
   roomLogRef: string | null
   sessionId: string
   started: number
@@ -49,7 +54,42 @@ export interface SessionSummary {
   gap: number
 }
 export type TaskStatus = TransferStep | TransferResult['status'] | 'interrupted'
+export type IceObservation = IceStatus & { at: number; sampledAt?: number }
+export interface TransferSignals {
+  iceRestarts: number
+  offerForwarded: boolean
+  answeredRound?: number
+  senderCandidates: number
+  receiverCandidates: number
+  senderMappedRound?: number
+  receiverMappedRound?: number
+}
+export interface TransferDiagnosis {
+  signals?: TransferSignals
+  overlap?: boolean
+  interrupted?: boolean
+  senderIce?: IceObservation
+  receiverIce?: IceObservation
+  noResponse?: boolean
+  bothMapped?: boolean
+  stalledSince?: number
+  connectingAt?: number
+  checkpoint?: TransferCheckpoint
+  percent?: number
+  selectedAt?: number
+  readyAt?: number
+  submittedAt?: number
+  arrivedAt?: number
+  writtenAt?: number
+  acknowledgedAt?: number
+  committedAt?: number
+  retryAt?: number[]
+  feedbackAt?: number
+}
 export interface TaskRecord {
+  senderName?: string | null
+  receiverName?: string | null
+  diagnosis?: TransferDiagnosis
   transferLogRef: string | null
   taskId: string
   sender: string
@@ -102,6 +142,7 @@ export interface PlatformHealth {
 export type Activity =
   | 'created'
   | 'joined'
+  | 'renamed'
   | 'unconfirmed'
   | 'returned'
   | 'left'
@@ -124,6 +165,8 @@ export type Activity =
 export type Departure =
   'leave' | 'switch' | 'timeout' | 'replaced' | 'removed' | 'disconnect'
 export interface RoomEvent {
+  memberName?: string | null
+  previousName?: string | null
   departure?: Departure
   at: number
   member: string | null
@@ -145,6 +188,8 @@ export interface LiveTask extends TaskRecord {
   stale?: boolean
 }
 export interface LiveMember {
+  sample?: PlaybackSample
+  buffers?: { count: number; ms: number }
   confirmed: boolean
   alias: string
   name: string
@@ -168,6 +213,7 @@ export interface LiveRoom extends SessionSummary {
   stage: PlaybackCommand['state'] | 'lobby' | 'reconnecting' | 'empty'
   members: LiveMember[]
   tasks: LiveTask[]
+  recentTasks?: TaskRecord[]
   attention: boolean
   missing: boolean
   impact: string

@@ -10,8 +10,8 @@ function DiagnosticNotice() {
       <section>
         <h3 className="text-body font-semibold">管理员能看到什么？</h3>
         <p>
-          后台实时显示房间号、房间名、成员昵称和状态。影片信息仅显示来源、分 P
-          序号、时长、房主的播放进度和倍速，不显示片名或链接。
+          管理员能看到房间号、房间名、昵称、播放和传输状态，包括分享双方、直连诊断、写入进度和故障。实时页显示来源、分
+          P、时长、房主进度、倍速及跟随播放时的近似位置和偏差，不显示片名或链接。
         </p>
       </section>
       <section>
@@ -32,8 +32,9 @@ function DiagnosticNotice() {
       <section>
         <h3 className="text-body font-semibold">记录保留多久？</h3>
         <p>
-          场次记录保留 7
-          天，用代号区分成员，不保存精确播放进度。管理员关房记录保留 30 天。
+          房号、房间名、昵称和关键事件会写入场次记录及服务器日志。场次记录保留 7
+          天，管理员关房操作保留 30
+          天。主机运维人员可查看日志，按部署配置轮转。个人播放位置不写入历史和日志。
         </p>
       </section>
     </div>
@@ -72,38 +73,56 @@ export function DiagnosticNoticeButton() {
 
 export function SessionInfo() {
   const sessionId = useAppStore(s => s.instanceId)
-  const alias = useAppStore(s => s.alias)
+  const nickname = useAppStore(s => s.currentUser?.username)
   const [copied, setCopied] = useState(false)
-  const value = `${sessionId} · ${alias}`
+  const value = sessionId ?? ''
   return (
-    <details className="border-line text-muted border-t px-4 py-2 text-xs">
-      <summary className="cursor-pointer py-1">场次与诊断说明</summary>
-      <DiagnosticNotice />
-      <label className="mt-2 block">
-        场次编号 · 本人代号
-        <input
-          aria-label="场次编号与代号"
-          readOnly
-          value={value}
-          className="text-body my-1 block w-full rounded font-mono select-all"
-          onFocus={e => e.target.select()}
-        />
-      </label>
-      <button
-        className="text-action text-accent py-2 font-semibold"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value)
-            setCopied(true)
-          } catch {
-            document
-              .querySelector<HTMLInputElement>('[aria-label="场次编号与代号"]')
-              ?.select()
+    <div className="border-line text-muted border-t px-4 text-xs">
+      {sessionId && (
+        <a
+          className="text-action flex min-h-11 items-center justify-between gap-2"
+          href={
+            import.meta.env.BASE_URL +
+            'admin?selected=' +
+            encodeURIComponent(sessionId)
           }
-        }}
-      >
-        {copied ? '已复制' : '复制场次与代号'}
-      </button>
-    </details>
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="管理本场"
+        >
+          <strong>管理本场 ↗</strong>
+          <span>需站点管理口令</span>
+        </a>
+      )}
+      <details className="pb-2">
+        <summary className="cursor-pointer py-1">场次与诊断说明</summary>
+        <DiagnosticNotice />
+        <label className="mt-2 block">
+          场次编号 · {nickname}
+          <input
+            aria-label="本场编号"
+            readOnly
+            value={value}
+            className="text-body my-1 block w-full rounded font-mono select-all"
+            onFocus={e => e.target.select()}
+          />
+        </label>
+        <button
+          className="text-action text-accent py-2 font-semibold"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value)
+              setCopied(true)
+            } catch {
+              document
+                .querySelector<HTMLInputElement>('[aria-label="本场编号"]')
+                ?.select()
+            }
+          }}
+        >
+          {copied ? '已复制' : '复制场次编号'}
+        </button>
+      </details>
+    </div>
   )
 }

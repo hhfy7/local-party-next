@@ -60,7 +60,9 @@ try {
     page.on('pageerror', error => errors.push(error.message))
   const adminStatus = (await fetch(new URL('/api/admin/live', base))).status
   assert.ok(adminStatus === 401 || adminStatus === 503)
-  await host.goto(new URL('admin', base).href)
+  await host.goto(base)
+  await host.getByRole('link', { name: '房间管理' }).click()
+  await expect(host).toHaveURL(new URL('admin', base).href)
   await host.reload()
   if (adminStatus === 401)
     await expect(host.getByLabel('管理口令')).toBeVisible()
@@ -78,6 +80,15 @@ try {
   await host.getByRole('button', { name: '创建并进入' }).click()
   await host.waitForURL('**/room/*')
   const roomURL = host.url()
+  const target = new URL('admin', base)
+  target.searchParams.set(
+    'selected',
+    new URL(roomURL).searchParams.get('session'),
+  )
+  await expect(host.getByRole('link', { name: '管理本场' })).toHaveAttribute(
+    'href',
+    target.pathname + target.search,
+  )
   const deepLink = await fetch(roomURL)
   assert.equal(deepLink.headers.get('cache-control'), 'no-cache')
   assert.equal(await deepLink.text(), html)

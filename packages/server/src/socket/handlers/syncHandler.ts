@@ -17,7 +17,7 @@ import {
   resetMedia,
   snapshotMedia,
 } from '../../state/media'
-import { log, logRef, logRejections, memberNumber } from '../../logger'
+import { log, roomFields, logRejections } from '../../logger'
 import {
   SUBTITLE_CHUNK_BYTES,
   roomFile,
@@ -142,10 +142,10 @@ export function registerSyncHandlers(
       user.followState === status
     )
       return
+    screening(room).playback.discardSample(user)
     user.followState = status
     log('media.follow', {
-      room: logRef(room),
-      member: memberNumber(room, user.clientId),
+      ...roomFields(room, user),
       revision: room.media.revision,
       state: status,
     })
@@ -161,7 +161,10 @@ export function registerSyncHandlers(
     io.to(room.id).emit('playback_updated', playback)
     if (playback.kind !== 'heartbeat')
       log('media.playback', {
-        room: logRef(room),
+        ...roomFields(
+          room,
+          room.users.find(u => u.id === room.hostId),
+        ),
         revision: playback.revision,
         sequence: playback.sequence,
         action: playback.kind,

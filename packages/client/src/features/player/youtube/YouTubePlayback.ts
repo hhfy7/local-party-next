@@ -313,7 +313,11 @@ export class YouTubePlayback {
     )
   }
 
-  private observe(snapshot: PlaybackSnapshot, state: number) {
+  private observe(
+    snapshot: PlaybackSnapshot,
+    state: number,
+    clock?: { time: number; target: number },
+  ) {
     if (this.host || !this.ready) return
     const mode = this.policy.state
     const expected = snapshot.state === 'playing' && mode !== 'paused'
@@ -325,7 +329,13 @@ export class YouTubePlayback {
         : this.waiting
           ? 'buffering'
           : null
-    this.feedback.observe(expected, playing, issue, snapshot.revision)
+    this.feedback.observe(
+      expected,
+      playing,
+      issue,
+      snapshot.revision,
+      clock && { ...clock, sequence: snapshot.sequence },
+    )
   }
 
   // Events cover play/pause/rate changes. The IFrame API exposes no seek
@@ -400,7 +410,12 @@ export class YouTubePlayback {
         this.send('heartbeat', current)
       return
     }
-    this.observe(snapshot, state)
+    const target = this.clock.target(
+      snapshot,
+      room.received,
+      duration || Infinity,
+    )
+    this.observe(snapshot, state, { time, target })
     if (this.policy.state === 'blocked') {
       if (state === PLAYING && prev?.state !== PLAYING) this.catchUp()
       return
@@ -411,11 +426,6 @@ export class YouTubePlayback {
       else this.hold(pausedAt, snapshot.rate)
       return
     }
-    const target = this.clock.target(
-      snapshot,
-      room.received,
-      duration || Infinity,
-    )
     const mismatch = (state === PLAYING) !== (snapshot.state === 'playing')
     if (wasWaiting)
       this.display(this.policy.status(snapshot.state === 'waiting'))

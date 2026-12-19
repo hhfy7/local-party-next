@@ -19,6 +19,7 @@ export class FileSender {
     private channel: RTCDataChannel,
     maxMessageSize: number | undefined,
     private onError: (message: string, kind: 'send' | 'read') => void,
+    private onFirstSend?: () => void,
   ) {
     this.chunkSize =
       maxMessageSize && maxMessageSize >= 1
@@ -72,6 +73,7 @@ export class FileSender {
         )
         return
       }
+      if (this.offset === 0) this.onFirstSend?.()
       this.offset += chunk.byteLength
       this.readNext()
     }

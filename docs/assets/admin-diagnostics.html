@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>房间管理 · 诊断交互草图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5f0;color:#242821;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1130px;margin:auto;padding:22px 4%}
+header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding-bottom:16px;border-bottom:1px solid #deddd6}
+small,.dim,time{font-size:13px;color:#646961}
+button,input{font:inherit;min-height:44px;border-radius:10px}
+button{padding:7px 13px;background:none;color:#346052;cursor:pointer;border:1px solid transparent;font-weight:550}
+button:hover{background:#e7ede6}
+button[aria-pressed=true],button.main{background:#214d42;color:white}
+nav{justify-content:flex-start;gap:3px;margin:15px 0}
+nav small{margin-right:12px}
+strong{font-size:18px}
+h1,h2,p{margin:0}
+h1{font-size:24px;letter-spacing:.02em}
+h2{font-size:16px;margin-bottom:9px}
+.grid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px;align-items:start}
+aside,article{border-radius:16px;background:#fffefa;border:1px solid #e0e0d9;overflow:hidden}
+aside{padding:17px}
+section{padding:18px 23px}
+section+section,details{border-top:1px solid #e6e5df}
+input{width:100%;border:1px solid #d3d6ce;background:transparent;padding:0 10px}
+.item{margin-top:14px;border-radius:11px;background:#e6eee7;border-left:3px solid #346052;padding:12px}
+.item b{display:block}
+.note{padding:12px 15px;border-radius:10px;background:#faf0dc;color:#874310;margin:12px 0}
+.ok{background:#e5f1e9;color:#215541}
+.note small{display:block;color:inherit;margin-top:3px}
+.row{display:grid;grid-template-columns:1fr 1.65fr auto;align-items:center;gap:8px;padding:6px 0}
+.tag{font-size:12px;background:#f0eee8;border-radius:6px;padding:4px 7px;font-weight:500}
+progress{width:100%;height:10px;accent-color:#36725f}
+summary{cursor:pointer;font-weight:600;line-height:44px}
+details{margin-top:12px}
+pre{padding:16px;background:#1e2a28;color:#e5eee4;border-radius:10px;font:13px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.path{padding:10px 0;color:#53594e;font-size:14px}
+time{margin-right:12px}
+footer{font-size:13px;color:#61655e;margin:18px 0}
+[hidden]{display:none}
+@media(max-width:760px){.grid{grid-template-columns:1fr;gap:12px}aside,section{padding:14px}main{padding:12px}nav small{width:100%}button{padding:6px 10px}h1{font-size:20px}.row{grid-template-columns:1fr 1.5fr}.row small{grid-column:2}.item{margin-top:10px}}
+</style>
+<main>
+<header><strong>放映室管理</strong><small>提案 0007　/　模拟数据 · 不连接服务器</small></header>
+<nav aria-label="选择示例"><small>切换场景</small>
+<button>直连无应答</button><button>正常接收</button><button>写入停滞</button><button>反馈过期</button><button>同步观看</button><button>房间记录</button>
+</nav>
+<div class="grid">
+<aside>
+<h2 id="view"></h2>
+<input type="search" aria-label="搜索房间或成员" placeholder="搜房号、房间名、昵称">
+<div class="item" role="button" tabindex="0" aria-label="查看周末放映室"><b>周末放映室　53821</b><small>阿星 · 小林</small><p id="brief"></p></div>
+<p id="empty" hidden>无匹配场次</p>
+</aside>
+<article id="detail">
+<section>
+<div class="line"><h1>周末放映室 <small>53821</small></h1><span class="tag" id="state"></span></div>
+<div class="dim" id="media"></div>
+<div class="row"><b>阿星 <span class="tag">房主</span></b><span id="host"></span><small id="hostAge"></small></div>
+<div class="row"><b>小林</b><span id="peer"></span><small id="peerAge"></small></div>
+</section>
+<section aria-live="polite">
+<div class="line"><strong>阿星 → 小林</strong><small>P2P · 分享 302cd176a8fe</small></div>
+<div class="note"><b id="title"></b><small id="hint"></small></div>
+<progress max="100" aria-label="接收端写入进度"></progress>
+<div class="path" id="path"></div>
+<div id="sides"></div>
+<details open><summary>关键事件</summary><div id="timeline"></div></details>
+<details><summary>对照服务器日志示例</summary><small>仅用于评审字段。上线后通过分享编号在服务器检索。</small><pre></pre></details>
+</section>
+</article>
+</div>
+<footer>
+<details><summary>试用两个管理入口</summary>
+<p>示例假定管理会话有效。首页入口打开房间列表，房内入口在新标签打开本场详情。</p>
+<article>
+<section class="line"><strong>首页 · 放映室</strong><button id="home">房间管理</button></section>
+<section class="line"><strong>房内 · 成员</strong><button id="room">管理本场 ↗</button></section>
+</article>
+</details>
+</footer>
+</main>
+<script>
+const $ = selector => document.querySelector(selector)
+const show = (id,value) => { $('#'+id).textContent = value }
+const entries = [
+  ['最近分享失败','未收到文件','直连超时，视频尚未开始传输','双方本轮都发出探测，均未收到应答。可先连同一非访客 Wi-Fi 对照。',null,
+  '已接受 → 已分配槽位 → 已转发双方描述 → 第 2 次重试超时',
+  ['阿星 · 探测 4 组，收到对端请求 0 组，应答 0 组','小林 · 探测 3 组，收到对端请求 1 组，应答 0 组'],
+  [['20:00:33','第 2 次重试，服务端已转发双方描述'],['20:00:44','两端最后一次路径统计，均未连通'],['20:00:45','建连超时，任务结束']],
+  'transfer.failed',{step:'connecting',failure:'timeout',checkpoint:'ice',iceRestarts:2,senderTested:4,senderIncoming:0,senderResponded:0,receiverTested:3,receiverIncoming:1,receiverResponded:0,connectMs:45000}],
+  ['接收中 · 42%','正在接收','已写入 42% · 8.2 MiB/s','接收端仍在写入，暂时无需操作。',42,
+  '已直连 → 已确认通道 → 首片已写入 → 接收中',
+  ['阿星 · 已收到首笔写入确认','小林 · 3 秒前报告写入进度'],
+  [['20:00:02','双方已确认文件通道'],['20:00:03','小林写入第一片'],['20:00:04','阿星收到首笔确认']],
+  'transfer.first_write',{step:'transferring',side:'receiver',firstWriteMs:3000}],
+  ['需关注 · 写入停滞','接收停滞','停在 42% · 小林已 16 秒没有新写入','小林报告仍有数据等待写入。先检查接收设备的存储状态。',42,
+  '已直连 → 首片已写入 → 等待本机写入',
+  ['阿星 · 等待写入确认','小林 · 已收到分片，1 秒前仍在等待写入'],
+  [['20:00:03','小林写入第一片'],['20:01:05','小林报告已连续 15 秒无新写入']],
+  'transfer.stalled',{step:'transferring',checkpoint:'write',side:'receiver',percent:42,noWriteMs:15000}],
+  ['缺报 · 32 秒','接收状态待确认','小林已 32 秒没有上报 · 上次写入 42%','当前速度未知。先确认页面是否还在运行，不能据此判断传输失败。',42,
+  '已直连 → 首片已写入 → 等待新反馈',
+  ['阿星 · 此前已收到首笔写入确认','小林 · 最后一次报告在 20:00:50'],
+  [['20:00:03','小林写入第一片'],['20:01:20','接收端反馈已过期']],
+  'transfer.feedback_missing',{step:'transferring',side:'receiver',percent:42,feedbackAgeMs:30000}],
+  ['共同播放 · 2 人','约 12:30 · 跟随播放','传输完成 · 已共同开播','小林已匹配同一文件，最近一次采样落后房主不到 1 秒。',100,
+  '已收齐 → 校验与提交成功 → 房间已确认 → 已匹配',
+  ['阿星 · 播放中','小林 · 本片缓冲 1 次，已恢复'],
+  [['20:02:00','房间确认传输完成'],['20:02:02','小林已匹配影片'],['20:02:05','首次共同开播']],
+  'transfer.ended',{status:'completed',durationMs:122000}],
+  ['已结束 · 1 笔失败','曾参与分享','分享失败 · 直连超时','两端最近同轮均未收到应答。未观察到首片写入。',null,
+  '邀请 → 接受 → 建连 → 失败',
+  ['最后一轮 · 阿星探测 4 组，小林探测 3 组','双方均为 0 组应答 · 重试 2 次'],
+  [['20:00:00','阿星向小林分享，已分配槽位'],['20:00:45','建连超时'],['20:10:00','场次结束']],
+  'transfer.failed',{step:'connecting',failure:'timeout',checkpoint:'ice',iceRestarts:2,senderTested:4,senderIncoming:0,senderResponded:0,receiverTested:3,receiverIncoming:1,receiverResponded:0,connectMs:45000}]
+]
+function render(i){
+  const [brief,peer,title,hint,progress,path,sides,events,event,fields]=entries[i]
+  $('#detail').hidden=$('.item').hidden
+  const history=i===5, playing=i===4
+  document.querySelectorAll('nav button').forEach((b,n)=>b.setAttribute('aria-pressed',n===i))
+  show('view',history?'房间记录':'实时看板')
+  show('brief',brief)
+  show('state',history?'20:10 结束':'2 人在线')
+  show('media',history?'本地文件 · 峰值 2 人':playing?'本地文件 · 已匹配 2/2 · 1×':'本地文件 · 已匹配 1/2 · 房主暂停')
+  show('host',history?'发起分享':playing?'12:31 · 播放中':'00:00 · 已暂停')
+  show('hostAge',history?'':'房主进度')
+  show('peer',peer)
+  show('peerAge',history?'':playing?'采样于 1 秒前':'未匹配影片')
+  show('title',title)
+  show('hint',hint)
+  $('.note').classList.toggle('ok',i===1||playing)
+  $('progress').hidden=progress===null
+  $('progress').value=progress??0
+  show('path',path)
+  $('#sides').innerHTML=sides.map(s=>'<p>'+s+'</p>').join('')
+  $('#timeline').innerHTML=events.map(([time,msg])=>'<p><time>'+time+'</time>'+msg+'</p>').join('')
+  $('pre').textContent=JSON.stringify({time:'2026-12-19T12:'+['00:45','00:03','01:05','01:20','02:00','00:45'][i]+'.000Z',level:[1,4].includes(i)?'info':'warn',event,message:['直连超时','接收端已写入首片','接收端写入停滞','接收反馈过期','房间已确认分享完成','直连超时'][i],roomCode:'53821',roomName:'周末放映室',room:'a4f3086d12bc',senderName:'阿星',receiverName:'小林',transfer:'302cd176a8fe',...fields})
+}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>render(i))
+$('input').oninput=()=>{
+  const found=['53821','周末放映室','阿星','小林'].some(s=>s.includes($('input').value.trim()))
+  $('.item').hidden=$('#detail').hidden=!found
+  $('#empty').hidden=found
+}
+function selectRoom(){
+  $('#detail').hidden=false
+  $('#detail').scrollIntoView()
+}
+$('.item').onclick=selectRoom
+$('.item').onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' '){ e.preventDefault();selectRoom() }
+}
+$('#home').onclick=()=>{
+  $('input').value=''
+  $('input').oninput()
+  render(0)
+  $('#detail').hidden=true
+  window.scrollTo(0,0)
+  $('input').focus()
+}
+$('#room').onclick=()=>window.open('#selected-demo','_blank','noopener')
+render(0)
+if(location.hash==='#selected-demo') selectRoom()
+</script>
+</html>

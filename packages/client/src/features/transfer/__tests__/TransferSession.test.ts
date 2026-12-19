@@ -210,6 +210,11 @@ describe('TransferSession', () => {
       expect(winner.channel.send).toHaveBeenLastCalledWith(
         expect.any(ArrayBuffer),
       )
+      winner.channel.onmessage?.({ data: '1' })
+      winner.channel.onmessage?.({ data: '2' })
+      expect(
+        vi.mocked(report).mock.calls.map(([d]) => d.kind === 'send' && d.mark),
+      ).toEqual(['selectedAt', 'readyAt', 'submittedAt', 'acknowledgedAt'])
       expect(winner.close).not.toHaveBeenCalled()
       session.settle({ status: 'completed' })
       expect(loser.close).toHaveBeenCalledOnce()
@@ -292,6 +297,14 @@ describe('TransferSession', () => {
       expect(socket.emit).toHaveBeenCalledWith('end_transfer', 't1', {
         status: 'completed',
       }),
+    )
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'receive', arrived: true, bytes: 0 }),
+      1,
+    )
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'receive', committed: true, bytes: 3 }),
+      1,
     )
     session.settle({ status: 'completed' })
     expect(received).toHaveBeenCalledOnce()
@@ -780,6 +793,7 @@ describe('TransferSession', () => {
         { server: 1, code: 701 },
         { server: -1, code: 701 },
       ],
+      sampleAgeMs: 0,
       checks: { tested: 2, responded: 1, succeeded: 1 },
     })
     expect(JSON.stringify(socket.emit.mock.calls)).not.toMatch(

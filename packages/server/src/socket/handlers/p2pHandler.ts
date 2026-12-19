@@ -19,6 +19,7 @@ import type {
 import { readIceStatus } from '../../state/iceStatus'
 import { roomStore } from '../../state/roomStore'
 import {
+  transferContext,
   activeTransfers,
   inviteTransfer,
   finishTransfer,
@@ -27,7 +28,7 @@ import {
 } from '../../state/transferState'
 import { snapshotMedia } from '../../state/media'
 import { appendMessage } from '../../state/chat'
-import { logRejections } from '../../logger'
+import { log, logRejections } from '../../logger'
 
 export const registerP2PHandlers = (
   io: Server<ClientToServerEvents, ServerToClientEvents>,
@@ -253,6 +254,15 @@ export const registerP2PHandlers = (
         return
       signals.iceRestarts = round
       signals.offerForwarded = true
+      if (round > 0) {
+        const retries = (session.transfer.retryAt ??= [])
+        retries.push(Date.now())
+        log('transfer.retry', {
+          ...transferContext(session.transfer),
+          iceRestarts: round,
+          overlap: !!description.overlap,
+        })
+      }
     } else {
       if (
         !signals.offerForwarded ||
@@ -333,9 +343,15 @@ export const registerP2PHandlers = (
     if (transfer?.phase !== 'active' || transfer.waiting || !transfer.signals)
       return
     const status = readIceStatus(value, transfer.signals.iceRestarts)
-    if (status)
+    if (status) {
+      const at = Date.now()
       transfer[socket.id === transfer.senderId ? 'senderIce' : 'receiverIce'] =
-        status
+        {
+          ...status,
+          at,
+          ...(status.checks && { sampledAt: at - (status.sampleAgeMs ?? 0) }),
+        }
+    }
   })
 
   const finish = (id: string, result: TransferResult) => {

@@ -153,7 +153,7 @@ test.describe('Authentication & Security', () => {
     }
   })
 
-  test('首页粘贴邀请核对场次，回房沿用同一场次和代号', async ({
+  test('首页粘贴邀请核对场次，回房沿用同一场次和昵称', async ({
     page,
     browser,
   }) => {
@@ -192,9 +192,8 @@ test.describe('Authentication & Security', () => {
         await guest.getByRole('button', { name: /^成员/ }).click()
         await guest.getByText('场次与诊断说明').click()
         await expect(guest.getByText('管理员能看到什么？')).toBeVisible()
-        await expect(guest.getByLabel('场次编号与代号')).toHaveValue(
-          sessionId + ' · B',
-        )
+        await expect(guest.getByLabel('本场编号')).toHaveValue(sessionId!)
+        await expect(guest.getByText('场次编号 · 来宾')).toBeVisible()
       }
       await verifySession()
       await guest.getByRole('button', { name: '离开房间' }).click()

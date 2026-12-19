@@ -88,7 +88,7 @@ export function adminRouter(
   })
   router.get('/live', (_req, res) => res.json(dashboard(journal)))
   router.get('/history', async (req, res) => {
-    const { sessionId, problem, selected } = req.query
+    const { sessionId, problem, selected, query } = req.query
     const from = Number(req.query.from ?? 0),
       to = Number(req.query.to ?? 8640000000000000),
       offset = Number(req.query.offset ?? 0),
@@ -96,6 +96,8 @@ export function adminRouter(
       taskOffset = Number(req.query.taskOffset ?? 0)
     const { summaryOnly } = req.query
     if (
+      (query !== undefined &&
+        (typeof query !== 'string' || query.length > 64)) ||
       (sessionId !== undefined && !isId(sessionId)) ||
       (selected !== undefined && !isId(selected)) ||
       (problem !== undefined && !isProblem(problem)) ||
@@ -109,6 +111,7 @@ export function adminRouter(
       return res.sendStatus(400)
     return res.json(
       await journal.history({
+        ...(query && { query }),
         ...(sessionId !== undefined && { sessionId }),
         ...(selected !== undefined && { selected }),
         from,

@@ -2,7 +2,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { historyPageSize, problems } from '@local-party/shared/admin'
 import type { Filters } from './messages'
 
-const columns = 'sessionId,started,lastActive,ended,reason,peak,together,gap'
+const columns =
+  'sessionId,started,lastActive,ended,reason,peak,together,gap,roomCode,roomName'
 const onlineError = "kind='playError' AND source IN ('bilibili','youtube')"
 
 // Aggregate across the complete session, even if the visible page is all
@@ -47,6 +48,8 @@ export function history(db: DatabaseSync, f: Filters) {
       `WITH page AS MATERIALIZED (
       SELECT ${columns},COALESCE(ended,discovered) AS recent
       FROM sessions s WHERE reason IS NOT NULL AND COALESCE(ended,discovered)>=? AND COALESCE(ended,discovered)<?
+      AND (? IS NULL OR roomCode=upper(?) OR instr(roomName,?)>0 OR EXISTS(
+        SELECT 1 FROM events WHERE sessionId=s.sessionId AND (instr(memberName,?)>0 OR instr(previousName,?)>0)))
       AND (? IS NULL OR sessionId=?)
       AND (? IS NULL OR EXISTS(SELECT 1 FROM events WHERE sessionId=s.sessionId AND kind=?))
       ORDER BY recent DESC,sessionId LIMIT ? OFFSET ?
@@ -65,6 +68,7 @@ export function history(db: DatabaseSync, f: Filters) {
     .all(
       f.from,
       f.to,
+      ...Array(5).fill(f.query ?? null),
       f.sessionId ?? null,
       f.sessionId ?? null,
       f.problem ?? null,
@@ -86,7 +90,7 @@ export function history(db: DatabaseSync, f: Filters) {
   const events = detail
     ? db
         .prepare(
-          `SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure
+          `SELECT at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure,memberName,previousName
       FROM events WHERE sessionId=? ORDER BY seq DESC LIMIT ? OFFSET ?`,
         )
         .all(id, historyPageSize.events + 1, f.eventOffset ?? 0)
@@ -94,7 +98,7 @@ export function history(db: DatabaseSync, f: Filters) {
   const tasks = detail
     ? db
         .prepare(
-          `SELECT taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef
+          `SELECT taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef,senderName,receiverName,diagnosis
       FROM tasks WHERE sessionId=? ORDER BY started DESC, taskId DESC LIMIT ? OFFSET ?`,
         )
         .all(id, historyPageSize.tasks + 1, f.taskOffset ?? 0)
@@ -112,7 +116,14 @@ export function history(db: DatabaseSync, f: Filters) {
     playback: detail ? playbackSummary(db, id) : undefined,
     events: events.slice(0, historyPageSize.events).reverse(),
     moreEvents: events.length > historyPageSize.events,
-    tasks: tasks.slice(0, historyPageSize.tasks).reverse(),
+    tasks: tasks
+      .slice(0, historyPageSize.tasks)
+      .reverse()
+      .map(({ diagnosis, ...task }) =>
+        diagnosis
+          ? { ...task, diagnosis: JSON.parse(String(diagnosis)) }
+          : task,
+      ),
     moreTasks: tasks.length > historyPageSize.tasks,
     operations: db
       .prepare('SELECT * FROM operations WHERE sessionId=? ORDER BY at')

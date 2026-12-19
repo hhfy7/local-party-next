@@ -66,7 +66,7 @@ try {
       ? await socket.emitWithAck('join_room', { ...input, roomId })
       : await socket.emitWithAck('create_room', {
           ...input,
-          roomName: 'private-room',
+          roomName: '测试专场',
         })
     assert.equal(reply.success, true)
     if (confirm) {
@@ -170,6 +170,12 @@ try {
   assert.equal(entries('transfer.ended').length, 0)
   const [logged] = entries('transfer.failed')
   assert.equal(logged.transfer, task.transferLogRef)
+  assert.equal(logged.roomName, '测试专场')
+  assert.equal(logged.roomCode, reply.roomId)
+  assert.equal(logged.senderName, '房主')
+  assert.equal(logged.receiverName, '观众')
+  assert.equal(stored.receiverName, logged.receiverName)
+  assert.equal(page.selected.roomCode, logged.roomCode)
   assert.equal(logged.side, 'receiver')
   assert.equal(stored.side, logged.side)
   for (const field of ['status', 'step', 'failure']) {
@@ -194,7 +200,6 @@ try {
     host.id,
     guest.id,
     pending.socket.id,
-    '临时观众',
   ])
     assert.ok(!JSON.stringify([logs, page]).includes(secret))
   for (const secret of [room.sessionId, task.taskId, command.operation])
@@ -205,4 +210,4 @@ try {
   mock.restoreAll()
   process.env = original
 }
-console.log('Socket, admin, SQLite and anonymized log correlation verified')
+console.log('Socket, admin, SQLite and named log correlation verified')

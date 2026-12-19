@@ -6,6 +6,7 @@ import type {
 } from '@local-party/shared'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { activeTransfers, rejoinTransfers } from '../../state/transferState'
+import { screening } from '../../sessions/screening'
 import { logRef } from '../../logger'
 import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
@@ -282,6 +283,7 @@ it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错�
     checks: { tested: 1, responded: 2, succeeded: 0 },
   })
   expect(sent).not.toHaveBeenCalled()
+  expect(screening(room).live(false).tasks[0]?.diagnosis?.noResponse).toBe(true)
   expect(JSON.stringify(activeTransfers.get('t-guest'))).not.toContain(
     'private',
   )
@@ -290,6 +292,15 @@ it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错�
     reason: '直连超时',
     checkpoint: 'ice',
   })
+  const ended = screening(room).live(false)
+  expect(ended.tasks).toHaveLength(0)
+  expect(ended.recentTasks?.[0]?.diagnosis).toMatchObject({
+    noResponse: true,
+    checkpoint: 'ice',
+    senderIce: { checks: { tested: 2 } },
+    receiverIce: { checks: { incoming: 1 } },
+  })
+  expect(JSON.stringify(ended.recentTasks)).not.toContain('private')
   const card = JSON.stringify(room.messages)
   expect(card).toContain('双方都发出了直连探测')
   expect(card).toMatch(/发送端 · 首轮 .*拒绝 1 个候选地址.*stun.qq.com 701/)

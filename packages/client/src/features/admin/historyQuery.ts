@@ -4,6 +4,7 @@ export function historyPath(params: URLSearchParams) {
     'from',
     'to',
     'sessionId',
+    'query',
     'problem',
     'offset',
     'selected',

@@ -86,12 +86,21 @@ function LiveList({
   select: Select
 }) {
   const [source, setSource] = useState('')
-  const active = rooms.filter(
+  const [query, setQuery] = useState('')
+  const q = query.trim()
+  const matching = rooms.filter(
+    r =>
+      !q ||
+      r.code === q.toUpperCase() ||
+      r.name.includes(q) ||
+      r.members.some(m => m.name.includes(q)),
+  )
+  const active = matching.filter(
     r =>
       r.stage !== 'empty' &&
       (!source || (r.playback?.source ?? 'lobby') === source),
   )
-  const empty = source ? [] : rooms.filter(r => r.stage === 'empty')
+  const empty = source ? [] : matching.filter(r => r.stage === 'empty')
   const render = (room: LiveRoom) => {
     const issue = attention(room)[0]
     return (
@@ -108,11 +117,18 @@ function LiveList({
           </StatusBadge>
         </span>
         <span className="adm-meta">
-          {room.code} · {presence(room)}
+          {room.code} · {presence(room)} · 房主{' '}
+          {room.members.find(m => m.host)?.name ?? '离线'}
           {room.playback && ' · ' + labels[room.playback.source]}
           {room.playback && room.online > 0 && ' · ' + readiness(room)}
           {room.tasks.length ? ' · ' + room.tasks.length + ' 笔分享' : ''}
         </span>
+        {room.missing && <span className="adm-meta">反馈已过期</span>}
+        {room.recentTasks?.[0]?.status === 'failed' && (
+          <span className="adm-meta">
+            最近分享失败 · {room.recentTasks[0].receiverName}
+          </span>
+        )}
         {issue && <span className="text-attention block text-sm">{issue}</span>}
       </button>
     )
@@ -138,8 +154,23 @@ function LiveList({
           }}
         />
       </div>
+      <div className="px-4 py-2">
+        <input
+          aria-label="搜索实时房间"
+          className="cinema-field w-full"
+          type="search"
+          placeholder="房号、房间名或昵称"
+          value={query}
+          onChange={e => {
+            setQuery(e.target.value)
+            if (selected) select('')
+          }}
+        />
+      </div>
       {!active.length && (
-        <p className="adm-empty">{source ? '暂无匹配房间' : '当前无人观影'}</p>
+        <p className="adm-empty">
+          {source || q ? '暂无匹配房间' : '当前无人观影'}
+        </p>
       )}
       {active.map(render)}
       {!!empty.length && (

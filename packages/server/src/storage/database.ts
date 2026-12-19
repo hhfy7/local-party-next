@@ -65,7 +65,7 @@ export function database(file: string) {
     if (result.changes) {
       if (e)
         db.prepare(
-          'INSERT INTO events(sessionId,at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO events(sessionId,at,member,kind,outcome,taskId,step,source,phase,result,elapsed,error,departure,memberName,previousName) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         ).run(
           s.sessionId,
           e.at,
@@ -80,12 +80,14 @@ export function database(file: string) {
           e.elapsed ?? null,
           e.error ?? null,
           e.departure ?? null,
+          e.memberName ?? null,
+          e.previousName ?? null,
         )
       if (t)
         db.prepare(
-          `INSERT INTO tasks(taskId,sessionId,sender,receiver,started,updated,status,step,side,failure,transferLogRef) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+          `INSERT INTO tasks(taskId,sessionId,sender,receiver,started,updated,status,step,side,failure,transferLogRef,senderName,receiverName,diagnosis) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(taskId) DO UPDATE SET updated=excluded.updated,status=excluded.status,step=excluded.step,
-        side=excluded.side,failure=excluded.failure WHERE tasks.status NOT IN ${terminal}`,
+        side=excluded.side,failure=excluded.failure,diagnosis=excluded.diagnosis WHERE tasks.status NOT IN ${terminal}`,
         ).run(
           t.taskId,
           s.sessionId,
@@ -98,6 +100,9 @@ export function database(file: string) {
           t.side,
           t.failure,
           t.transferLogRef,
+          t.senderName ?? null,
+          t.receiverName ?? null,
+          t.diagnosis ? JSON.stringify(t.diagnosis) : null,
         )
       if (s.reason)
         db.prepare(
@@ -130,8 +135,14 @@ export function database(file: string) {
         return transaction(() => {
           const s = request.change.session
           db.prepare(
-            'INSERT INTO sessions(sessionId,started,roomLogRef) VALUES(?,?,?)',
-          ).run(s.sessionId, s.started, s.roomLogRef ?? null)
+            'INSERT INTO sessions(sessionId,started,roomLogRef,roomCode,roomName) VALUES(?,?,?,?,?)',
+          ).run(
+            s.sessionId,
+            s.started,
+            s.roomLogRef ?? null,
+            s.roomCode ?? null,
+            s.roomName ?? null,
+          )
           write(request.change)
         })
       case 'save':

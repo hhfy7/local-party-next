@@ -1,19 +1,21 @@
 import { canPlay, playbackIssues } from '@local-party/shared'
 import type {
   Diagnostic,
+  PlaybackSample,
   LiveMember,
   PlaybackIssue,
   RoomEvent,
   User,
 } from '@local-party/shared'
 import type { RoomState } from '../state/RoomState'
-import { log, logRef, memberNumber } from '../logger'
+import { log, roomFields } from '../logger'
 import { platform } from './sourceQuality'
 
 const hostTimeout = 8000
 const memberTimeout = 90000
 
 interface Feedback {
+  sample?: PlaybackSample
   issueSince?: number | undefined
   recovery?: LiveMember['recovery']
   error?: LiveMember['error']
@@ -27,6 +29,11 @@ interface Feedback {
 
 export class PlaybackQuality {
   private feedback = new Map<string, Feedback>()
+  private lastChange = 0
+  discardSample(user: User) {
+    const f = this.feedback.get(user.id)
+    if (f) delete f.sample
+  }
   private waitingAt: number | undefined
   private playingSince: number | undefined
   constructor(
@@ -74,6 +81,7 @@ export class PlaybackQuality {
     this.feedback.delete(user.id)
   }
   reset() {
+    this.lastChange = 0
     for (const user of this.room.users) {
       // A host reconnect does not fix a viewer's failed stream.
       if (user.playbackStatus === 'failed') continue
@@ -113,8 +121,7 @@ export class PlaybackQuality {
         },
       )
     const context = {
-      room: logRef(this.room),
-      member: memberNumber(this.room, user.clientId),
+      ...roomFields(this.room, user),
       revision: this.room.media.revision,
       source,
     }
@@ -148,7 +155,12 @@ export class PlaybackQuality {
     })
   }
   hostUpdate() {
-    const state = this.room.media.playback?.state
+    const playback = this.room.media.playback
+    if (playback && playback.kind !== 'heartbeat') {
+      this.lastChange = playback.sequence
+      for (const feedback of this.feedback.values()) delete feedback.sample
+    }
+    const state = playback?.state
     const host = this.room.users.find(m => m.id === this.room.hostId)
     if (!host) return
     const now = Date.now()
@@ -216,6 +228,29 @@ export class PlaybackQuality {
       return
     const playing = matched && d.playing && user.followState === 'following'
     const now = Date.now()
+    const clock = d.sample
+    const playback = this.room.media.playback
+    let sample: PlaybackSample | undefined
+    if (
+      !host &&
+      playing &&
+      clock &&
+      playback &&
+      playback.state === 'playing' &&
+      Number.isSafeInteger(clock.position) &&
+      clock.position >= 0 &&
+      clock.position % 5 === 0 &&
+      Number.isSafeInteger(clock.sequence) &&
+      clock.sequence >= this.lastChange &&
+      clock.sequence <= playback.sequence &&
+      [-2, -1, 0, 1, 2].includes(clock.offset)
+    ) {
+      sample = {
+        position: clock.position,
+        sequence: clock.sequence,
+        offset: clock.offset,
+      }
+    }
     const synchronized = !host && playing && !d.issue && this.hostPlaying(now)
     const old = this.feedback.get(user.id)
     const issue = d.issue ?? undefined
@@ -249,6 +284,7 @@ export class PlaybackQuality {
     }
     this.feedback.set(user.id, {
       at: now,
+      ...(sample && { sample }),
       stale: host && old?.stale,
       playing,
       issue,
@@ -353,6 +389,13 @@ export class PlaybackQuality {
       const host = room.hostId === user.id
       const ready = canPlay(user, room.media)
       return {
+        ...(f?.sample &&
+          ready &&
+          user.followState === 'following' &&
+          !f.stale &&
+          this.hostPlaying(now) &&
+          f.at !== undefined &&
+          now - f.at < memberTimeout && { sample: f.sample }),
         alias: this.alias(user.clientId),
         confirmed: !user.awaitingReceipt,
         name: user.username,

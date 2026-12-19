@@ -2,6 +2,7 @@ import type { CloseRecord, Problem } from '@local-party/shared'
 import type { Change } from '../sessions/records'
 
 export interface Filters {
+  query?: string
   sessionId?: string
   selected?: string
   from: number

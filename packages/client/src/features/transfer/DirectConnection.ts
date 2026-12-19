@@ -14,6 +14,7 @@ interface Path {
 }
 
 interface Callbacks {
+  onSelected: () => void
   onReady: (channel: RTCDataChannel) => void
   onRecovery: (recovering: boolean) => void
   onFailure: (reason: string) => void
@@ -107,6 +108,7 @@ export class DirectConnection {
         try {
           channel.send('select')
           this.select(path)
+          this.callbacks.onSelected()
         } catch {
           this.failed(path, '无法确认文件通道，请重新分享')
         }

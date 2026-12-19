@@ -1,4 +1,10 @@
-import { iceStates, STUN_SERVERS, type IceStatus } from '@local-party/shared'
+import {
+  iceStates,
+  STUN_SERVERS,
+  type IceStatus,
+  type TransferSignals,
+  type IceObservation,
+} from '@local-party/shared'
 
 const count = (value: number) =>
   Number.isInteger(value) && value >= 0 && value <= 999
@@ -47,6 +53,15 @@ export function readIceStatus(
       !count(checks.succeeded)
     )
       return
+    if (value.sampleAgeMs !== undefined) {
+      if (
+        !Number.isSafeInteger(value.sampleAgeMs) ||
+        value.sampleAgeMs < 0 ||
+        value.sampleAgeMs > 86400000
+      )
+        return
+      status.sampleAgeMs = value.sampleAgeMs
+    }
     status.checks = {
       tested: checks.tested,
       responded: checks.responded,
@@ -80,4 +95,39 @@ export function formatIceStatus(side: string, status?: IceStatus) {
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+export interface TransferEvidence {
+  id: string
+  signals?: TransferSignals
+  senderIce?: IceObservation
+  receiverIce?: IceObservation
+  overlapUntil?: number
+  waiting?: unknown
+  retryAt?: number[]
+}
+export function pathEvidence({
+  signals,
+  senderIce,
+  receiverIce,
+}: TransferEvidence): { noResponse?: boolean; bothMapped?: boolean } {
+  if (!signals) return {}
+  const comparable = [senderIce, receiverIce].every(
+    status => status?.round === signals.iceRestarts && status.checks,
+  )
+  const noResponse = [senderIce, receiverIce].every(
+    status =>
+      status &&
+      status.round === signals.iceRestarts &&
+      status.ice !== 'connected' &&
+      status.ice !== 'completed' &&
+      status.checks &&
+      status.checks.tested > 0 &&
+      !status.checks.responded &&
+      !status.checks.succeeded,
+  )
+  const bothMapped =
+    signals.senderMappedRound === signals.iceRestarts &&
+    signals.receiverMappedRound === signals.iceRestarts
+  return { ...(comparable && { noResponse }), bothMapped }
 }

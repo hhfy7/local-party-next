@@ -1,5 +1,6 @@
 import {
   transferSteps,
+  type TransferDiagnosis,
   type LiveTask,
   type TaskRecord,
   type TransferResult,
@@ -8,10 +9,17 @@ import {
   type RoomEvent,
   type Diagnostic,
 } from '@local-party/shared'
-import { logRef } from '../logger'
+import type { RoomState } from '../state/RoomState'
+import { pathEvidence, type TransferEvidence } from '../state/iceStatus'
+import { logRef, log, roomFields, memberNumber } from '../logger'
 import { generateRecordId } from '../utils/idGenerator'
 
 interface Task {
+  transfer: TransferEvidence
+  marks: TransferDiagnosis
+  senderId: string
+  senderClient: string
+  receiverClient: string
   record: TaskRecord
   receiverId: string
   size: number
@@ -22,23 +30,50 @@ interface Task {
   stale: boolean
 }
 
-export class TransferQuality {
-  private tasks = new Map<string, Task>()
-  private readonly alias: (clientId: string) => string
-  private readonly save: (event: RoomEvent, task: TaskRecord) => void
+function snapshot(t: Task): TransferDiagnosis {
+  const { signals, senderIce, receiverIce, overlapUntil, waiting, retryAt } =
+    t.transfer
+  return {
+    ...t.marks,
+    ...(t.feedback !== undefined && { feedbackAt: t.feedback }),
 
-  constructor(
-    alias: (clientId: string) => string,
-    save: (event: RoomEvent, task: TaskRecord) => void,
-  ) {
-    this.alias = alias
-    this.save = save
+    ...(signals && {
+      signals: { ...signals },
+      overlap: !!overlapUntil,
+      interrupted: !!waiting,
+      ...pathEvidence(t.transfer),
+    }),
+    ...(retryAt && { retryAt: [...retryAt] }),
+    ...(senderIce && { senderIce }),
+    ...(receiverIce && { receiverIce }),
   }
+}
 
-  invite(transfer: { id: string }, sender: User, receiver: User, size: number) {
+export class TransferQuality {
+  readonly recent: TaskRecord[] = []
+  private tasks = new Map<string, Task>()
+  constructor(
+    private readonly room: RoomState,
+    private readonly name: (alias: string) => string | undefined,
+    private readonly alias: (clientId: string) => string,
+    private readonly save: (event: RoomEvent, task: TaskRecord) => void,
+  ) {}
+  invite(
+    transfer: TransferEvidence,
+    sender: User,
+    receiver: User,
+    size: number,
+  ) {
     const now = Date.now()
     const task: Task = {
+      transfer,
+      marks: {},
+      senderId: sender.id,
+      senderClient: sender.clientId,
+      receiverClient: receiver.clientId,
       record: {
+        senderName: sender.username,
+        receiverName: receiver.username,
         taskId: generateRecordId(),
         transferLogRef: logRef(transfer),
         started: now,
@@ -58,11 +93,55 @@ export class TransferQuality {
     this.tasks.set(transfer.id, task)
     this.taskEvent(task, 'task', null)
   }
+  people(id: string) {
+    const t = this.tasks.get(id)
+    if (!t) return
+    return {
+      sender: memberNumber(this.room, t.senderClient),
+      receiver: memberNumber(this.room, t.receiverClient),
+      senderName:
+        this.name(t.record.sender) ?? t.record.senderName ?? undefined,
+      receiverName:
+        this.name(t.record.receiver) ?? t.record.receiverName ?? undefined,
+    }
+  }
+  private context(t: Task) {
+    const room = this.room
+    return {
+      ...roomFields(room),
+      ...this.people(t.transfer.id),
+      revision: room.media.revision,
+      transfer: t.record.transferLogRef ?? undefined,
+      step: t.record.step,
+      percent: t.marks.percent,
+    }
+  }
   private taskEvent(
     t: Task,
     kind: RoomEvent['kind'],
     outcome: RoomEvent['outcome'],
   ) {
+    if (outcome && outcome !== 'unknown') {
+      if (kind === 'stalled')
+        log(outcome === 'started' ? 'transfer.stalled' : 'transfer.resumed', {
+          ...this.context(t),
+          checkpoint: t.marks.checkpoint,
+          noWriteMs:
+            t.marks.stalledSince !== undefined
+              ? Date.now() - t.marks.stalledSince
+              : undefined,
+        })
+      if (kind === 'missing')
+        log(
+          outcome === 'started'
+            ? 'transfer.feedback_missing'
+            : 'transfer.feedback_received',
+          {
+            ...this.context(t),
+            feedbackAgeMs: Date.now() - (t.feedback ?? t.record.updated),
+          },
+        )
+    }
     this.save(
       {
         at: Date.now(),
@@ -75,13 +154,14 @@ export class TransferQuality {
       t.record,
     )
   }
-  rebind(id: string, receiverId: string) {
+  rebind(id: string, connection: string, key: 'senderId' | 'receiverId') {
     const task = this.tasks.get(id)
-    if (task) task.receiverId = receiverId
+    if (task) task[key] = connection
   }
   step(id: string, step: TransferStep) {
     const t = this.tasks.get(id)
     if (!t || t.record.status === step) return
+    if (step === 'connecting') t.marks.connectingAt = Date.now()
     Object.assign(t.record, { status: step, step, updated: Date.now() })
     this.taskEvent(t, 'task', null)
   }
@@ -97,7 +177,10 @@ export class TransferQuality {
     const r = t.record
     r.status = result.status
     r.updated = Date.now()
+    r.diagnosis = snapshot(t)
+    if (result.status === 'completed') r.diagnosis.percent = 100
     if (result.status === 'failed') {
+      if (result.checkpoint) r.diagnosis.checkpoint = result.checkpoint
       // The Socket boundary already validated both enums. Keep raw player
       // messages strictly on the peer-to-peer reply path.
       r.side = side
@@ -105,16 +188,35 @@ export class TransferQuality {
       if (result.step) r.step = result.step
     }
     this.taskEvent(t, r.status === 'failed' ? 'failed' : 'task', null)
+    this.recent.unshift(r)
+    if (this.recent.length > 5) this.recent.pop()
     this.tasks.delete(id)
     return r
   }
-  report(user: User, d: Extract<Diagnostic, { kind: 'receive' }>) {
+  report(user: User, d: Extract<Diagnostic, { kind: 'receive' | 'send' }>) {
+    if (d.kind === 'send') {
+      const t = this.tasks.get(d.transferId)
+      if (
+        t &&
+        t.senderId === user.id &&
+        t.marks.connectingAt !== undefined &&
+        !t.transfer.waiting &&
+        ['selectedAt', 'readyAt', 'submittedAt', 'acknowledgedAt'].includes(
+          d.mark,
+        ) &&
+        t.marks[d.mark] === undefined
+      )
+        t.marks[d.mark] = Date.now()
+      return
+    }
     if (typeof d.transferId !== 'string' || !transferSteps.includes(d.step))
       return
     const t = this.tasks.get(d.transferId)
     if (
       !t ||
       user.id !== t.receiverId ||
+      t.transfer.waiting ||
+      (d.bytes !== 0 && d.step !== 'transferring' && d.step !== 'confirming') ||
       !Number.isSafeInteger(d.bytes) ||
       d.bytes < (t.bytes ?? 0) ||
       d.bytes > t.size ||
@@ -133,18 +235,56 @@ export class TransferQuality {
     if (t.stale) {
       this.taskEvent(t, 'missing', 'recovered')
       t.stale = false
-    }
-    if (t.feedback && now > t.feedback)
+      delete t.speed
+    } else if (
+      t.record.step === 'transferring' &&
+      d.step === 'transferring' &&
+      t.feedback &&
+      now > t.feedback
+    )
       t.speed = Math.round(
         ((d.bytes - (t.bytes ?? 0)) * 1000) / (now - t.feedback),
       )
     t.feedback = now
     t.bytes = d.bytes
+    if (d.bytes > 0)
+      t.marks.percent = Math.min(99, Math.floor((d.bytes * 100) / t.size))
     this.step(d.transferId, d.step)
+    if (d.step === 'transferring' || d.step === 'confirming') {
+      if (d.arrived === true) t.marks.arrivedAt ??= now
+      if (d.bytes > 0 && t.marks.writtenAt === undefined) {
+        t.marks.writtenAt = now
+        log('transfer.first_write', {
+          ...this.context(t),
+          firstWriteMs: now - (t.marks.connectingAt ?? now),
+        })
+      }
+      if (d.step === 'confirming' && d.committed === true && d.bytes === t.size)
+        t.marks.committedAt ??= now
+      if (
+        d.stalled &&
+        (d.checkpoint === 'write' ||
+          d.checkpoint === 'first_chunk' ||
+          d.checkpoint === 'next_chunk' ||
+          d.checkpoint === 'interrupted')
+      )
+        t.marks.checkpoint = d.checkpoint
+      else delete t.marks.checkpoint
+    }
     const stalled = d.step === 'transferring' && d.stalled
+    if (
+      stalled &&
+      t.marks.stalledSince === undefined &&
+      d.noWriteMs !== undefined &&
+      Number.isSafeInteger(d.noWriteMs) &&
+      d.noWriteMs >= 15000 &&
+      d.noWriteMs <= 86400000
+    )
+      t.marks.stalledSince = now - d.noWriteMs
     if (t.stalled !== stalled) {
       t.stalled = stalled
       this.taskEvent(t, 'stalled', stalled ? 'started' : 'recovered')
+      if (!stalled) delete t.marks.stalledSince
     }
   }
   tick(now: number) {
@@ -156,6 +296,7 @@ export class TransferQuality {
       ) {
         if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
         task.stalled = false
+        delete task.marks.stalledSince
         task.stale = true
         this.taskEvent(task, 'missing', 'started')
       }
@@ -164,9 +305,11 @@ export class TransferQuality {
   live(): LiveTask[] {
     return [...this.tasks.values()].map(t => ({
       ...t.record,
-      ...(t.bytes !== undefined && {
-        percent: Math.min(99, Math.floor((100 * t.bytes) / t.size)),
-      }),
+      senderName: this.name(t.record.sender) ?? t.record.senderName ?? null,
+      receiverName:
+        this.name(t.record.receiver) ?? t.record.receiverName ?? null,
+      diagnosis: snapshot(t),
+      ...(t.marks.percent !== undefined && { percent: t.marks.percent }),
       ...(!t.stale && t.speed !== undefined && { speed: t.speed }),
       ...(t.feedback !== undefined && { feedback: t.feedback }),
       stalled: t.stalled,

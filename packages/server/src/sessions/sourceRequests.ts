@@ -5,7 +5,7 @@ import type {
   SourcePhase,
   SourceResult,
 } from '@local-party/shared'
-import { log, logRef } from '../logger'
+import { log, roomFields } from '../logger'
 import { SourceError } from '../sources/types'
 import type { RoomState } from '../state/RoomState'
 import { platform } from './sourceQuality'
@@ -78,7 +78,7 @@ export class SourceRequests {
       const result: SourceResult = error?.result ?? 'ok'
       const facts = { phase, source, result, elapsed }
       const context = {
-        room: logRef(this.room),
+        ...roomFields(this.room),
         revision,
         source,
         phase,

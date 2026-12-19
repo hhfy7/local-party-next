@@ -13,7 +13,7 @@ import type {
   TaskRecord,
   User,
 } from '@local-party/shared'
-import { log, logRef, memberNumber } from '../logger'
+import { log, roomFields, logRef, memberNumber } from '../logger'
 import type { RoomState, RoomMember } from '../state/RoomState'
 import type { Change } from './records'
 import { livePlayback } from './sourceQuality'
@@ -30,12 +30,11 @@ export function screening(room: RoomState) {
 
 class Screening {
   readonly summary: SessionSummary
+  private buffers = new Map<string, { count: number; ms: number }>()
+  private names = new Map<string, string>()
   readonly events: RoomEvent[] = []
   readonly playback: PlaybackQuality
-  readonly transfers = new TransferQuality(
-    clientId => this.alias(clientId),
-    (event, task) => this.save(event, task),
-  )
+  readonly transfers: TransferQuality
   private staged?: Change[]
   readonly sources: SourceRequests
   private timings: { identifyMs: number; resolveMs: number } | undefined
@@ -44,6 +43,14 @@ class Screening {
 
   constructor(room: RoomState) {
     this.room = room
+    for (const user of room.users)
+      this.names.set(this.alias(user.clientId), user.username)
+    this.transfers = new TransferQuality(
+      room,
+      alias => this.names.get(alias),
+      clientId => this.alias(clientId),
+      (event, task) => this.save(event, task),
+    )
     this.playback = new PlaybackQuality(
       room,
       id => this.alias(id),
@@ -52,6 +59,8 @@ class Screening {
     this.sources = new SourceRequests(room, event => this.save(event))
     const now = Date.now()
     this.summary = {
+      roomCode: room.id,
+      roomName: room.name,
       sessionId: room.instanceId,
       roomLogRef: logRef(room),
       started: now,
@@ -80,6 +89,7 @@ class Screening {
     const event: RoomEvent = {
       at: this.summary.started,
       member: 'A',
+      memberName: this.room.users[0]?.username ?? null,
       kind: 'created',
       outcome: null,
     }
@@ -88,6 +98,7 @@ class Screening {
   }
   private save(event?: RoomEvent, task?: TaskRecord, operation?: CloseRecord) {
     if (event) {
+      if (event.member) event.memberName = this.names.get(event.member) ?? null
       this.events.push(event)
       if (this.events.length > 60) this.events.shift()
     }
@@ -117,14 +128,44 @@ class Screening {
   ) {
     if (this.summary.reason) return
     const at = Date.now()
+    if (kind === 'buffering' && clientId) {
+      const key = this.alias(clientId)
+      const totals = this.buffers.get(key) ?? { count: 0, ms: 0 }
+      if (outcome === 'started') totals.count++
+      if (outcome === 'recovered') totals.ms += detail?.elapsed ?? 0
+      this.buffers.set(key, totals)
+    }
+    if (
+      clientId &&
+      [
+        'missing',
+        'drift',
+        'buffering',
+        'blocked',
+        'previewError',
+        'playError',
+      ].includes(kind) &&
+      !detail?.source &&
+      (outcome === 'started' || outcome === 'recovered')
+    ) {
+      log(outcome === 'started' ? 'media.issue' : 'media.recovered', {
+        ...roomFields(this.room),
+        member: memberNumber(this.room, clientId),
+        memberName: this.names.get(this.alias(clientId)),
+        revision: this.room.media.revision,
+        reason: kind,
+        durationMs: detail?.elapsed,
+      })
+    }
     if (kind === 'together') {
       if (this.summary.together !== null) return
       this.summary.together = at
     }
     if (kind === 'together' || kind === 'resumed')
       log(kind === 'together' ? 'media.together' : 'media.resumed', {
-        room: logRef(this.room),
+        ...roomFields(this.room),
         revision: this.room.media.revision,
+        memberName: clientId ? this.names.get(this.alias(clientId)) : undefined,
         member: clientId ? memberNumber(this.room, clientId) : undefined,
         durationMs:
           kind === 'together'
@@ -139,11 +180,24 @@ class Screening {
       ...detail,
     })
   }
+  renamed(user: User, previousName: string) {
+    const member = this.alias(user.clientId)
+    this.names.set(member, user.username)
+    this.save({
+      at: Date.now(),
+      kind: 'renamed',
+      member,
+      previousName,
+      outcome: null,
+    })
+    log('room.renamed', { ...roomFields(this.room, user), previousName })
+  }
   confirmed(
     member: RoomMember,
     kind: 'created' | 'joined' | 'returned',
     replaced: boolean,
   ) {
+    this.names.set(this.alias(member.clientId), member.username)
     const members = this.online
     const host = member.id === this.room.hostId
     this.summary.peak = Math.max(this.summary.peak, members)
@@ -159,8 +213,7 @@ class Screening {
       returned: 'room.resumed',
     } as const
     log(admission[kind], {
-      room: logRef(this.room),
-      member: memberNumber(this.room, member.clientId),
+      ...roomFields(this.room, member),
       host,
       members,
       replaced,
@@ -172,6 +225,7 @@ class Screening {
     reason: string = departure,
     recoveryMs?: number,
   ) {
+    this.names.set(this.alias(user.clientId), user.username)
     this.playback.clear(user)
     this.summary.lastActive = Date.now()
     const host = this.room.hostId === user.id
@@ -183,8 +237,7 @@ class Screening {
         : 'left'
     this.event(kind, user.clientId, null, { departure })
     log('room.left', {
-      room: logRef(this.room),
-      member: memberNumber(this.room, user.clientId),
+      ...roomFields(this.room, user),
       host,
       reason,
       departure,
@@ -204,6 +257,7 @@ class Screening {
     timings?: { identifyMs: number; resolveMs: number },
   ) {
     if (changed) {
+      this.buffers.clear()
       this.resetPlayback()
       this.timings = timings
       const source = this.room.media.source
@@ -224,7 +278,8 @@ class Screening {
       d.revision !== this.room.media.revision
     )
       return
-    if (d.kind === 'receive') this.transfers.report(user, d)
+    if (d.kind === 'receive' || d.kind === 'send')
+      this.transfers.report(user, d)
     else this.playback.report(user, d)
   }
   tick(now: number) {
@@ -237,6 +292,10 @@ class Screening {
   live(protectedHost: boolean): LiveRoom {
     const room = this.room
     const members = this.playback.members()
+    for (const m of members) {
+      const buffers = this.buffers.get(m.alias)
+      if (buffers) m.buffers = { ...buffers }
+    }
     const tasks = this.transfers.live()
     const host = members.find(m => m.host)
     const attempt = this.sources.latest()
@@ -254,6 +313,7 @@ class Screening {
       name: room.name,
       members,
       tasks,
+      recentTasks: this.transfers.recent,
       stage: protectedHost
         ? 'reconnecting'
         : !members.length

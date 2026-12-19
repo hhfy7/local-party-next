@@ -19,6 +19,7 @@ export const labels = {
   manualRetry: '手动重试',
   decode: '视频解码失败',
   format: '浏览器无法加载此媒体',
+  renamed: '改名',
   created: '创建房间',
   joined: '加入房间',
   unconfirmed: '入房未确认',
@@ -161,8 +162,9 @@ export function attention(room: LiveRoom) {
       : [],
   )
   for (const task of room.tasks)
-    if (task.stalled) issues.push(task.receiver + ' · 传输停滞')
-  if (room.missing) issues.push(labels.missing)
+    if (task.stalled)
+      issues.push((task.receiverName ?? task.receiver) + ' · 传输停滞')
+
   const attempt = room.attempt
   if (attempt?.result && attempt.result !== 'ok') {
     issues.push(

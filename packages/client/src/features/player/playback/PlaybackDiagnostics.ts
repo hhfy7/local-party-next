@@ -2,6 +2,7 @@ import type {
   FollowState,
   PlaybackIssue,
   PlaybackSnapshot,
+  PlaybackSample,
 } from '@local-party/shared'
 import { report } from '@/features/room/diagnostics'
 
@@ -14,6 +15,7 @@ export class PlayerFeedback {
     playing: boolean,
     issue: PlaybackIssue | null,
     revision?: number,
+    clock?: { time: number; target: number; sequence: number },
   ) {
     const now = performance.now()
     const value = String(playing) + issue
@@ -21,7 +23,34 @@ export class PlayerFeedback {
     if (!this.last && !expected && !issue) return
     this.last = value
     this.sent = now
-    report({ kind: 'player', playing, issue }, revision)
+    let sample: PlaybackSample | undefined
+    if (
+      playing &&
+      clock &&
+      Number.isFinite(clock.time) &&
+      clock.time >= 0 &&
+      Number.isFinite(clock.target)
+    ) {
+      const delta = clock.time - clock.target
+      sample = {
+        sequence: clock.sequence,
+        position: Math.round(clock.time / 5) * 5,
+        offset:
+          delta <= -3
+            ? -2
+            : delta <= -1
+              ? -1
+              : delta >= 3
+                ? 2
+                : delta >= 1
+                  ? 1
+                  : 0,
+      }
+    }
+    report(
+      { kind: 'player', playing, issue, ...(sample && { sample }) },
+      revision,
+    )
   }
 }
 
@@ -61,6 +90,7 @@ export class PlaybackDiagnostics {
     mode: FollowState,
     snapshot: PlaybackSnapshot | null,
     localWait: boolean,
+    target?: number,
   ) {
     if (key !== this.key) {
       this.key = key
@@ -110,6 +140,14 @@ export class PlaybackDiagnostics {
           : this.corrections.length >= 3 && mode === 'following'
             ? 'drift'
             : null
-    this.feedback.observe(expected, playing, issue, snapshot?.revision)
+    this.feedback.observe(
+      expected,
+      playing,
+      issue,
+      snapshot?.revision,
+      snapshot && target !== undefined && !video.seeking
+        ? { time: video.currentTime, target, sequence: snapshot.sequence }
+        : undefined,
+    )
   }
 }

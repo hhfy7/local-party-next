@@ -45,7 +45,16 @@ const events = {
   'source.failed': ['warn', '在线片源请求失败'],
   'source.refreshed': ['info', '播放地址已刷新'],
   'transfer.offered': ['info', '已发送分享邀请'],
-  'transfer.queued': ['debug', '接收方已接受分享，等待发送槽位'],
+  'room.renamed': ['info', '成员已改名'],
+  'media.issue': ['warn', '播放反馈异常'],
+  'media.recovered': ['info', '播放反馈已恢复'],
+  'transfer.retry': ['info', '已转发新一轮直连请求'],
+  'transfer.first_write': ['info', '接收端已写入首片'],
+  'transfer.stalled': ['warn', '接收端写入停滞'],
+  'transfer.feedback_missing': ['warn', '接收反馈已过期'],
+  'transfer.feedback_received': ['info', '接收反馈已恢复'],
+  'transfer.resumed': ['info', '接收端已恢复写入'],
+  'transfer.queued': ['info', '接收方已接受分享，等待发送槽位'],
   'transfer.started': ['info', '已分配发送槽位，双方可建立连接'],
   'transfer.rejoined': ['info', '原页面已重新入房，恢复分享信令'],
   'transfer.ended': ['info', '分享已结束'],
@@ -55,6 +64,32 @@ const events = {
 // Keep the same allowlist at compile time and when serializing. An object
 // passed through a variable may contain more properties than its type shows.
 const contextKeys = [
+  'roomCode',
+  'roomName',
+  'memberName',
+  'previousName',
+  'senderName',
+  'receiverName',
+  'sender',
+  'percent',
+  'noWriteMs',
+  'connectMs',
+  'firstWriteMs',
+  'feedbackAgeMs',
+  'senderTested',
+  'senderIncoming',
+  'senderResponded',
+  'senderSucceeded',
+  'receiverTested',
+  'receiverIncoming',
+  'receiverResponded',
+  'receiverSucceeded',
+  'senderRound',
+  'receiverRound',
+  'answeredRound',
+  'noResponse',
+  'bothMapped',
+  'overlap',
   'room',
   'member',
   'host',
@@ -113,9 +148,33 @@ export function log(event: keyof typeof events, fields: Context = {}) {
   const configured = process.env.LOG_LEVEL?.trim().toLowerCase()
   const threshold = levels.find(value => value === configured) ?? 'info'
   if (levels.indexOf(level) < levels.indexOf(threshold)) return
+  let messageText: string = message
+  if (event === 'transfer.failed') {
+    if (fields.failure === 'timeout' && fields.checkpoint === 'ice') {
+      messageText = fields.noResponse
+        ? '直连超时，双方本轮均未收到探测应答'
+        : fields.noResponse === undefined
+          ? '直连超时，双端证据不完整'
+          : '直连超时，请核对双方路径统计'
+    } else if (
+      fields.failure === 'timeout' &&
+      fields.checkpoint === 'description'
+    )
+      messageText = '直连超时，双方未完成连接协商'
+    else if (fields.failure === 'quota') messageText = '接收设备存储空间不足'
+    else if (fields.failure === 'storage') messageText = '接收端写入失败'
+    else if (fields.failure === 'integrity') messageText = '文件校验失败'
+    else if (fields.failure === 'disconnected') messageText = '分享期间连接中断'
+  }
   console[level](
     JSON.stringify(
-      { ...fields, time: new Date().toISOString(), level, event, message },
+      {
+        ...fields,
+        time: new Date().toISOString(),
+        level,
+        event,
+        message: messageText,
+      },
       logKeys,
     ),
   )
@@ -132,6 +191,20 @@ export function logRef(value: object) {
   return ref
 }
 
+export function roomFields(
+  room: RoomState,
+  user?: { clientId: string; username: string },
+) {
+  return {
+    room: logRef(room),
+    roomName: room.name,
+    roomCode: room.id,
+    ...(user && {
+      member: memberNumber(room, user.clientId),
+      memberName: user.username,
+    }),
+  }
+}
 export function memberNumber(room: RoomState, clientId: string) {
   const index = room.memberOrder?.get(clientId)
   return index === undefined ? undefined : index + 1
@@ -147,7 +220,7 @@ export function logRejections<T extends Reply>(
     if (!result.success && result.code !== 'password_required')
       log('request.rejected', {
         action,
-        room: room && logRef(room),
+        ...(room && roomFields(room)),
         code: result.code,
       })
     reply(result)

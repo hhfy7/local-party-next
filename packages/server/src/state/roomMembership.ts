@@ -11,7 +11,7 @@ import { roomStore, hostTransferTimers } from './roomStore'
 import { resetMedia, snapshotMedia } from './media'
 import { appendMessage } from './chat'
 import { endTransferOnLeave } from './transferState'
-import { log, logRef, memberNumber } from '../logger'
+import { log, roomFields } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
@@ -141,8 +141,7 @@ export function promoteHost(io: RoomServer, current: RoomState) {
   screening(current).resetPlayback()
   screening(current).event('host', host.clientId)
   log('room.host_changed', {
-    room: logRef(current),
-    member: memberNumber(current, host.clientId),
+    ...roomFields(current, host),
     revision: current.media.revision,
     keptMedia: !!current.media.source,
   })
