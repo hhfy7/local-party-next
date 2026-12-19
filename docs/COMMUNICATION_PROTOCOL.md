@@ -74,7 +74,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 只允许已验证的本地文件。每个接收者使用独立传输 ID，绑定房间和媒体 revision；每房间至多两笔建立直连或进行中，已接受的邀请依序排队；服务端只保留信令会话，不接收视频字节。
 
-1. 房主发送 `send_transfer_offer`（文件信息、媒体 revision、含一至两项的目标列表、确认回调）；每项包含独立传输 ID 和接收连接 ID。服务端先核对整批成员与已发布的影片，再逐人创建邀请，通过 `receive_message` 发布一张带发送者、接收者、文件名、大小、媒体版本和房间播放位置的分享卡，再向目标成员发送 `receive_transfer_offer`（ID、文件信息、版本）。定向通知在连接建立时就由客户端保存，与当前连接、成员、传输 ID 和 revision 一起校验。卡片本身不授予接收权。120 秒未响应由服务端和两端收回，迟到或重复的状态不能复活终态。
+1. 房主发送 `send_transfer_offer`（文件信息、媒体 revision、含一至两项的目标列表、确认回调）；每项包含独立传输 ID 和接收连接 ID。双人快捷邀请还带目标快照 `quick: { clientId, username }`，只允许单目标。提交时若不再恰好两人、目标未确认入房、身份或昵称已变化、已有邀请或已匹配，拒绝本次操作。服务端先核对整批成员与已发布的影片，再逐人创建邀请，通过 `receive_message` 发布一张带发送者、接收者、文件名、大小、媒体版本和房间播放位置的分享卡，再向目标成员发送 `receive_transfer_offer`（ID、文件信息、版本）。定向通知在连接建立时就由客户端保存，与当前连接、成员、传输 ID 和 revision 一起校验。卡片本身不授予接收权。120 秒未响应由服务端和两端收回，迟到或重复的状态不能复活终态。
 2. 成员确认接收并成功准备内存、OPFS、IndexedDB 或用户选择的可写文件后，发送 `accept_transfer`；服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
 3. 双方收到 `transfer_accepted` 后才[开始建立直连](../packages/client/src/features/transfer/TransferSession.ts)，交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。[等待发送槽位](../packages/server/src/state/transferState.ts)的时间不计入[建连的 45 秒超时](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)。
 4. 有序 DataChannel 打开后先完成选择。发送端只在选中的通道发送文本 `select`，接收端在同一通道回复文本 `ready` 后等待分片。两端各自关闭未选中路径，发送端收到确认后才读取文件。控制消息不计入字节进度。随后发送二进制分片（协商支持时 256 KiB，未知上限时 16 KiB，同步拒绝消息长度后从同一偏移减半重试，最小重试分片为 1 KiB）；接收方在真实写入后回报十进制文本累计字节，首笔立即确认，随后每累计写入 1 MiB 或达到 150 ms 确认，卡片更新另行限频。发送队列最多 512 KiB，待确认字节最多 4 MiB。IndexedDB 暂存收到新片时，若累计满 1 MiB、距上次提交满 1 秒或已到尾片，就写入一批。事务提交后才确认字节。60 秒无进展时结束。

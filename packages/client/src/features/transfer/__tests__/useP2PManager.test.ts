@@ -286,6 +286,53 @@ it.each(['原片', '已换片'])(
   },
 )
 
+it('快捷操作在提交时复核目标、人数、邀请、版本与权限，连点只发一个邀请', () => {
+  const guest = { ...user, id: 'peer', clientId: 'other', username: '小林' }
+  const extra = { ...guest, id: 'third', clientId: '3' }
+  const members = [user, guest]
+  useAppStore.setState({ hostId: user.id, users: members })
+  const source = new File(['12345'], 'movie.mp4')
+  const hook = mount()
+  const { shareFile } = hook.result.current.actions
+  const quick = () => shareFile(source, guest)
+  for (const users of [
+    [user, guest, extra],
+    [user, extra],
+    [user, { ...guest, username: '改了名' }],
+    [user, { ...guest, awaitingReceipt: true as const }],
+    [user, { ...guest, matchedRevision: 3 }],
+  ]) {
+    act(() => useAppStore.setState({ users }))
+    quick()
+  }
+  act(() =>
+    useAppStore.setState({
+      users: members,
+      messages: [{ ...message, recipientClientId: guest.clientId }],
+    }),
+  )
+  quick()
+  act(() => useAppStore.setState({ messages: [], hostId: guest.id }))
+  quick()
+  const { media } = useAppStore.getState()
+  act(() =>
+    useAppStore.setState({ hostId: user.id, media: { ...media, revision: 4 } }),
+  )
+  quick()
+  expect(socket.emit).not.toHaveBeenCalled()
+  const send = hook.result.current.actions.shareFile
+  send(source, guest)
+  send(source, guest)
+  expect(socket.emit).toHaveBeenCalledOnce()
+  expect(socket.emit.mock.calls[0]?.[3]).toMatchObject([
+    {
+      receiverId: guest.id,
+      quick: { username: guest.username, clientId: guest.clientId },
+    },
+  ])
+  hook.unmount()
+})
+
 it('A4 房主按成员匹配状态独立分批，重复邀请和旧批次回执不影响其他会话', () => {
   const peers = ['a', 'b', 'c', 'd'].map(id => ({
     ...user,

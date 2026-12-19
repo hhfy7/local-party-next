@@ -27,9 +27,7 @@ export function SharePicker({
   const matched = (u: User) => isMatched(u, media)
   const messages = useAppStore(s => s.messages)
   const busy = (user: User) => !!activeShareFor(messages, user.clientId)
-  const [selected, setSelected] = useState<string[]>(() =>
-    users.length === 1 ? users.map(user => user.id) : [],
-  )
+  const [selected, setSelected] = useState<string[]>([])
   const targets = users
     .filter(u => selected.includes(u.id) && !matched(u) && !busy(u))
     .map(u => u.id)

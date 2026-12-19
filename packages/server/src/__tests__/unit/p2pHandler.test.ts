@@ -123,6 +123,40 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('双人快捷分享在抵达服务端前若成员变化或仍待入房确认，拒绝整批且不产生邀请', () => {
+  const { host, room, sent } = setup(['guest', 'third'])
+  const guest = itemAt(room.users, 1)
+  const target = {
+    id: 'direct',
+    receiverId: guest.id,
+    quick: { username: guest.username, clientId: guest.clientId },
+  }
+  const reply = vi.fn()
+  const invite = () => host('send_transfer_offer', file, 1, [target], reply)
+  invite()
+  roomStore.removeMember(room, 'third')
+  guest.awaitingReceipt = true
+  invite()
+  delete guest.awaitingReceipt
+  guest.username = '刚改名'
+  invite()
+  guest.username = target.quick.username
+  guest.clientId = '另一个人'
+  invite()
+  expect(reply.mock.calls.map(([result]) => result.success)).toEqual([
+    false,
+    false,
+    false,
+    false,
+  ])
+  expect(sent).not.toHaveBeenCalled()
+  expect(activeTransfers.size).toBe(0)
+  guest.clientId = target.quick.clientId
+  invite()
+  expect(reply).toHaveBeenLastCalledWith({ success: true })
+  expect(activeTransfers.size).toBe(1)
+})
+
 function negotiated() {
   const r = setup(['guest', 'other'])
   r.room.resumeTokens.set('client-guest', {

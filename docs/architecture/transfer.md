@@ -6,7 +6,7 @@
 
 [transferInbox](../../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。关闭写入器后若回读大小不符，保留用户文件并提示写入不完整。经确认交付后，[useFileHandler](../../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
 
-房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
+双人房的快捷邀请携带当前接收者的连接、稳定身份与昵称。点击和服务端收件时分别核对成员数、身份、是否已匹配及活动邀请，目标变化不改发。多人房保留选人确认。房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
 
 ## 协商与诊断
 

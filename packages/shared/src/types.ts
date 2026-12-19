@@ -485,7 +485,11 @@ export interface ClientToServerEvents {
   send_transfer_offer: (
     file: TransferFileInfo,
     revision: number,
-    targets: { id: string; receiverId: string }[],
+    targets: {
+      id: string
+      receiverId: string
+      quick?: Pick<User, 'clientId' | 'username'>
+    }[],
     callback: (result: Reply) => void,
   ) => void
   accept_transfer: (id: string) => void

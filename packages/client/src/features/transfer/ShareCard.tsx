@@ -114,6 +114,7 @@ export const ShareCard = memo(function ShareCard({
       return
     return s.users.find(
       user =>
+        !user.awaitingReceipt &&
         user.clientId === message.recipientClientId &&
         user.id !== s.hostId &&
         !isMatched(user, s.media),

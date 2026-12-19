@@ -11,11 +11,13 @@ import {
   onlineSessionKey,
   roomFile,
   sameFile,
+  type User,
 } from '@local-party/shared'
 import { useShallow } from 'zustand/react/shallow'
 import { playbackIdentity } from '@/features/player/videoIdentity'
 import { useRoomLogic } from '@/features/room/useRoomLogic'
-import { useFileHandler, isVideoFile } from '@/features/player/useFileHandler'
+import { useFileHandler } from '@/features/player/useFileHandler'
+import { isVideoFile } from '@/features/player/videoFiles'
 import { useVideoSync } from '@/features/player/useVideoSync'
 import { useRoomLayout } from '@/features/room/useRoomLayout'
 import { useP2PManager } from '@/features/transfer/useP2PManager'
@@ -30,6 +32,8 @@ import { ShareContext } from '@/features/transfer/shareContext'
 import { StageFrame } from '@/features/player/StageFrame'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
+import { InitialSelection } from '@/features/player/InitialSelection'
+import { publicationIntent } from '@/features/player/localMedia'
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { Recommendations } from '@/features/chat/Recommendation'
@@ -177,8 +181,34 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
+  const retryable = useAppStore(
+    s =>
+      !!publication &&
+      !s.media.source &&
+      s.instanceId === publication.instanceId &&
+      s.currentUser?.clientId === publication.clientId &&
+      s.media.revision === publication.revision &&
+      !!publicationIntent(s),
+  )
+  const interrupted = useAppStore(
+    s => retryable && publication?.requestId !== s.requestId,
+  )
+  const retryFile = () => {
+    const intent = publicationIntent(useAppStore.getState())
+    if (
+      retryable &&
+      fileObject &&
+      intent &&
+      publication &&
+      intent.revision === publication.revision &&
+      intent.instanceId === publication.instanceId &&
+      intent.clientId === publication.clientId
+    )
+      void openQueuedFile(fileObject, cachedFileHandle ?? undefined, intent)
+  }
   const privatePicker = picker?.messageId ? null : picker
-  const previewDisabled = !!picker || !!pending
+  const start = useAppStore(s => s.quickStart)
+  const previewDisabled = !!picker || !!pending || !!start
   const queue = useUpNext(isHost, canShare ? fileObject : null)
   const upNext =
     isHost && queue.items.length > 0 ? (
@@ -207,13 +237,15 @@ const ActiveRoom = memo(function ActiveRoom({
       pickFile,
     ],
   )
-  const share = useCallback(() => {
-    if (!canShare || !fileObject) return
-    const peers = users.filter(u => u.id !== useAppStore.getState().hostId)
-    if (!peers.length) return void toast.error('房间里还没有其他成员')
-    openChat()
-    setSharing(true)
-  }, [fileObject, canShare, users, openChat])
+  const share = useCallback(
+    (quick: User | null) => {
+      if (!canShare || !fileObject) return
+      openChat()
+      if (quick) p2p.actions.shareFile(fileObject, quick)
+      else setSharing(true)
+    },
+    [fileObject, canShare, p2p, openChat],
+  )
   const requestLeave = () => {
     if (p2p.actions.hasActive()) setLeaving(true)
     else {
@@ -223,6 +255,7 @@ const ActiveRoom = memo(function ActiveRoom({
   }
   const handleFileDrop = useCallback(
     (file: File) => {
+      if (useAppStore.getState().quickStart) return
       const name = file.name.toLowerCase()
       if (subtitleFormat(name)) {
         if (online?.player === 'youtube')
@@ -300,6 +333,8 @@ const ActiveRoom = memo(function ActiveRoom({
                 }
                 onCancelVerification={cancelVerification}
                 verificationFailed={verificationFailed}
+                onRetryFile={retryable ? retryFile : undefined}
+                interrupted={interrupted}
                 followState={followState}
                 triggerResync={triggerResync}
                 cachedFileHandle={cachedFileHandle}
@@ -323,6 +358,13 @@ const ActiveRoom = memo(function ActiveRoom({
                     '正在加载字幕…'
                   )}
                 </div>
+              )}
+              {start && (
+                <InitialSelection
+                  start={start}
+                  openFile={openQueuedFile}
+                  chooseAgain={openPicker}
+                />
               )}
               {privatePicker && (
                 <SourcePicker
@@ -440,7 +482,9 @@ const ActiveRoom = memo(function ActiveRoom({
           {sharing && hostFile && isHost && canShare && (
             <SharePicker
               users={users.filter(
-                user => user.id !== useAppStore.getState().hostId,
+                user =>
+                  user.id !== useAppStore.getState().hostId &&
+                  !user.awaitingReceipt,
               )}
               file={hostFile}
               onShare={targets => {

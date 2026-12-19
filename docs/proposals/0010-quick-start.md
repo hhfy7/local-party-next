@@ -1,6 +1,6 @@
 # 0010 首页选片与双人快捷分享
 
-2026-12-19 · V2 · 需求已确认，未开发。基准 `master` / `c8ef7f6`。
+2026-12-19 · V2 · 已实现，真机待验。基准 `master` / `c8ef7f6`。
 
 已挑好片的房主，打开首页就能用快捷键或点击粘贴一个受支持的链接，或将本地影片拖入左侧山林图。确认一次建房并加载影片，停在开头等朋友。双人房只有一个分享对象时，一次点击发出邀请。
 
@@ -29,7 +29,7 @@
 
 ## B　双人房一键邀请
 
-当前[分享面板](../../packages/client/src/features/transfer/SharePicker.tsx)已默认勾选唯一成员，但房主仍需点「分享影片」再点「邀请 1 位成员」。双人房改为在原位置显示「分享给小林 · 2.4 GB」，点一次发邀请。大小和昵称都要能核对。接收者自主接受、拒绝和选择保存位置。发送邀请不代表开始传输。
+原[分享面板](../../packages/client/src/features/transfer/SharePicker.tsx)已默认勾选唯一成员，但房主仍需点「分享影片」再点「邀请 1 位成员」。双人房改为在原位置显示「分享给小林 · 2.4 GB」，点一次发邀请。大小和昵称都要能核对。接收者自主接受、拒绝和选择保存位置。发送邀请不代表开始传输。
 
 只在房主有可分享的当前原片、房间恰好两人、对方在线且未匹配、无活动邀请或接收时显示。点击时核对用户、影片版本与分享资格，变更后撤下旧操作，不自动改发给新对象。沿用服务端授权、大小限制和[分享卡](../../packages/client/src/features/transfer/ShareCard.tsx)。三人及以上保留原选人和确认流程，即使只有一名可接收者。
 
@@ -42,3 +42,12 @@
 - 对比桌面、手机、窄屏和夜场，检查键盘与触摸、长昵称和标题、焦点、回房入口。补[首页单测](../../packages/client/src/features/room/__tests__/RoomEntry.test.tsx)、[在线选片](../../e2e/specs/online-video.spec.ts)和[分享回归](../../e2e/specs/p2p.spec.ts)。
 
 桌面大图、有效粘贴后表单变化、手机入口和双人简化方向已确认。桌面按钮放在大图说明旁，旧局部稿不作为桌面布局。完整稿中的手机输入方式、拖放提示和错误文案是待评审细节。
+
+2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.spec.ts)、[原片断线重试](../../packages/client/src/pages/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。真实平台授权、手机剪贴板权限和跨网仍需设备复验。
+
+| Chromium 界面 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 创建页 | [前](../assets/versions/v2-home-before.png) | [后](../assets/versions/v2-home-after.png) |
+| 粘贴指定分 P | [前](../assets/versions/v2-paste-before.png) | [后](../assets/versions/v2-paste-after.png) |
+| 手机夜场 | [前](../assets/versions/v2-phone-before.png) | [后](../assets/versions/v2-phone-after.png) |
+| 双人邀请 | [前](../assets/versions/v2-share-before.png) | [后](../assets/versions/v2-share-after.png) |

@@ -279,7 +279,7 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
     await loginAdmin(page)
     await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
     for (const batch of [[1, 2], [3]]) {
-      await host.shareVideo(false)
+      await host.openSharePicker()
       const picker = host.page.getByRole('dialog', { name: '分享影片' })
       for (const n of batch) await picker.getByLabel('邀请 接收者' + n).check()
       await picker

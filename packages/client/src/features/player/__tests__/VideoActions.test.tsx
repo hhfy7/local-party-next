@@ -46,12 +46,13 @@ function setup() {
 }
 it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分享或加字幕', () => {
   const { props, rerender } = setup()
-  const share = () => screen.queryByRole('button', { name: /分享影片/ })
+  const share = () =>
+    screen.queryByRole('button', { name: /^分享给成员 · 5 B$/ })
   rerender(<VideoActions {...props} canShare={false} />)
   expect(share()).toBeNull()
   expect(screen.getByRole('button', { name: /上传字幕/ })).toBeDisabled()
   rerender(<VideoActions {...props} subtitleName="原字幕" />)
-  fireEvent.click(screen.getByRole('button', { name: /分享影片/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^分享给成员 · 5 B$/ }))
   expect(props.onShare).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: '移除字幕' }))
   expect(props.onRemoveSubtitle).toHaveBeenCalledOnce()
@@ -74,6 +75,38 @@ it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分�
   )
   expect(share()).toBeEnabled()
 })
+it('双人快捷分享绑定单一成员，第三人即使已匹配也要恢复选人确认', () => {
+  const { props, rerender } = setup()
+  const direct = screen.getByRole('button', { name: '分享给成员 · 5 B' })
+  const peer = { ...guest, id: 'another', clientId: '3', username: '小林' }
+  act(() => useAppStore.setState({ users: [host, peer] }))
+  expect(direct).not.toBeInTheDocument()
+  fireEvent.click(direct)
+  expect(props.onShare).not.toHaveBeenCalled()
+  const quick = screen.getByRole('button', { name: '分享给小林 · 5 B' })
+  fireEvent.click(quick)
+  expect(props.onShare).toHaveBeenCalledExactlyOnceWith(peer)
+  act(() =>
+    useAppStore.setState({
+      users: [host, peer, { ...guest, matchedRevision: 1 }],
+    }),
+  )
+  expect(quick).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '分享影片给成员' }))
+  expect(props.onShare).toHaveBeenLastCalledWith(null)
+  act(() =>
+    useAppStore.setState({
+      users: [host, { ...guest, awaitingReceipt: true }],
+    }),
+  )
+  expect(screen.queryByRole('button', { name: /^分享/ })).toBeNull()
+  act(() => useAppStore.setState({ users: [host, peer] }))
+  const huge = new File(['1'], '超大影片.mp4')
+  Object.defineProperty(huge, 'size', { value: 8 * 1024 ** 3 + 1 })
+  rerender(<VideoActions {...props} file={huge} />)
+  expect(screen.queryByRole('button', { name: /^分享/ })).toBeNull()
+  expect(screen.getByText(/8 GiB/)).toBeVisible()
+})
 it('接收者只可保存和操作本机文件，切到在线片不能改片或上传字幕', () => {
   const { props, rerender } = setup()
   act(() => useAppStore.setState({ currentUser: guest }))
@@ -82,7 +115,9 @@ it('接收者只可保存和操作本机文件，切到在线片不能改片或�
   expect(props.onSave).toHaveBeenCalledExactlyOnceWith(file)
   fireEvent.click(screen.getByRole('button', { name: /换片/ }))
   expect(props.onChange).toHaveBeenCalledOnce()
-  expect(screen.queryByRole('button', { name: /分享影片/ })).toBeNull()
+  expect(
+    screen.queryByRole('button', { name: /^分享给成员 · 5 B$/ }),
+  ).toBeNull()
   act(() =>
     useAppStore.setState({
       media: {

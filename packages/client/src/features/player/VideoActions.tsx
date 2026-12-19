@@ -1,9 +1,11 @@
 import { useEffect, useState, type RefObject, type ReactNode } from 'react'
 import {
   activeShareFor,
+  MAX_TRANSFER_BYTES,
   canPlay,
   isMatched,
   type FollowState,
+  type User,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
@@ -28,7 +30,7 @@ interface Props {
   onSubtitle: (file: File) => void
   onSave: (file: File) => void
   onChange: () => void
-  onShare: () => void
+  onShare: (quick: User | null) => void
 }
 
 // Keep permission and sound controls reachable when a mobile browser draws
@@ -83,6 +85,65 @@ function LoadingHelp() {
   )
 }
 
+function ShareAction({
+  size,
+  onShare,
+}: {
+  size: number
+  onShare: Props['onShare']
+}) {
+  const target = useAppStore(
+    s =>
+      s.connected &&
+      s.users.find(
+        peer =>
+          peer.id !== s.hostId &&
+          !peer.awaitingReceipt &&
+          !isMatched(peer, s.media) &&
+          !activeShareFor(s.messages, peer.clientId),
+      ),
+  )
+  const pair = useAppStore(s => s.users.length === 2)
+  const revision = useAppStore(s => s.media.revision)
+  if (!target) return null
+  if (size > MAX_TRANSFER_BYTES)
+    return <span className="text-muted text-xs">直传上限 8 GiB</span>
+  if (!pair)
+    return (
+      <Button
+        className="share-tool"
+        variant="primary"
+        aria-label="分享影片给成员"
+        onClick={event => {
+          event.currentTarget.focus({ preventScroll: true })
+          onShare(null)
+        }}
+      >
+        分享影片
+      </Button>
+    )
+  // Remount if the person or film changes between pointer down and click.
+  const key = JSON.stringify([
+    revision,
+    target.id,
+    target.clientId,
+    target.username,
+  ])
+  return (
+    <Button
+      key={key}
+      className="share-tool quick-share"
+      variant="primary"
+      onClick={() => onShare(target)}
+    >
+      <span>
+        分享给{target.username}{' '}
+        <span className="whitespace-nowrap">· {formatFileSize(size)}</span>
+      </span>
+    </Button>
+  )
+}
+
 export function VideoActions({
   upNext,
   playback,
@@ -107,16 +168,6 @@ export function VideoActions({
       s.currentUser &&
       s.currentUser.playbackStatus !== 'failed' &&
       !canPlay(s.currentUser, s.media),
-  )
-  const target = useAppStore(
-    s =>
-      s.connected &&
-      s.users.some(
-        peer =>
-          peer.id !== s.hostId &&
-          !isMatched(peer, s.media) &&
-          !activeShareFor(s.messages, peer.clientId),
-      ),
   )
   const allowSubtitles = host && online?.player !== 'youtube'
   const title = online?.title ?? file?.name
@@ -172,15 +223,8 @@ export function VideoActions({
           保存视频
         </button>
       )}
-      {host && canShare && target && (
-        <Button
-          className="share-tool"
-          variant="primary"
-          aria-label="分享影片给成员"
-          onClick={onShare}
-        >
-          分享影片
-        </Button>
+      {host && canShare && file && (
+        <ShareAction size={file.size} onShare={onShare} />
       )}
       {host && upNext}
       {(host || !online) && (

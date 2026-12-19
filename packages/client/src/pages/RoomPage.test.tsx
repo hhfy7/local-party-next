@@ -251,7 +251,7 @@ it('P1-08 同片解码状态决定可播放人数，本地暂停和手动播放�
   expect(list.getByText('2/2 可播放')).toBeVisible()
 })
 
-it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单，确认离开才结束邀请', async () => {
+it('P1-02 / P1-03 拖入文件待首帧后发布，双人分享一键邀请，确认离开才结束邀请', async () => {
   const { container } = enter()
   await drop(film.fileName)
   expect(sent('publish_file')).toHaveLength(0)
@@ -272,10 +272,8 @@ it('P1-02 / P1-03 拖入文件待首帧后发布，发送分享前核实名单�
   await drop('next.mp4')
   fireEvent.click(button('返回'))
   expect(video).toHaveAttribute('src', 'blob:movie.mp4')
-  fireEvent.click(button(/分享影片/))
-  expect(screen.getByLabelText('邀请 乙')).toBeChecked()
-  expect(sent('send_transfer_offer')).toHaveLength(0)
-  fireEvent.click(screen.getByText('邀请 1 位成员'))
+  fireEvent.click(button('分享给乙 · 1 B'))
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(sent('send_transfer_offer')).toHaveLength(1)
   fireEvent.click(screen.getByLabelText('离开房间'))
   expect(screen.getByRole('dialog')).toHaveTextContent('取消正在进行的传输')
@@ -502,7 +500,7 @@ it('选片期间交出房主权限后，收起选片和分享入口，成员拖�
   )
   expect(screen.queryByLabelText('选片')).not.toBeInTheDocument()
   expect(
-    screen.queryByRole('button', { name: /分享影片/ }),
+    screen.queryByRole('button', { name: /^分享(影片|给)/ }),
   ).not.toBeInTheDocument()
   expect(screen.queryByLabelText('选择字幕文件')).not.toBeInTheDocument()
   await drop('mine.VTT', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n对白')
@@ -629,20 +627,31 @@ it('房主拖入损坏的字幕时显示行号，保留原片和原字幕', asyn
 
 it('房主已勾选的成员在确认前匹配成功，邀请名单立即剔除该成员', async () => {
   await openFilm()
+  const third = {
+    ...member,
+    id: 'third',
+    clientId: 'c',
+    username: '丙',
+    matchedRevision: 2,
+  }
+  act(() => useAppStore.setState({ users: [host, member, third] }))
   fireEvent.click(button(/分享影片/))
   const picker = within(screen.getByRole('dialog'))
-  expect(picker.getByLabelText('邀请 乙')).toBeChecked()
+  expect(picker.getByLabelText('邀请 乙')).not.toBeChecked()
+  fireEvent.click(picker.getByLabelText('邀请 乙'))
   act(() =>
-    useAppStore.setState({ users: [host, { ...member, matchedRevision: 2 }] }),
+    useAppStore.setState({
+      users: [host, { ...member, matchedRevision: 2 }, third],
+    }),
   )
-  expect(picker.getByText('已匹配')).toBeVisible()
+  expect(picker.getAllByText('已匹配')).toHaveLength(2)
   const send = picker.getByRole('button', { name: '邀请 0 位成员' })
   expect(send).toBeDisabled()
   fireEvent.click(send)
   cancelDialog()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(
-    screen.queryByRole('button', { name: /分享影片/ }),
+    screen.queryByRole('button', { name: /^分享(影片|给)/ }),
   ).not.toBeInTheDocument()
   expect(sent('send_transfer_offer')).toHaveLength(0)
 })
@@ -723,4 +732,30 @@ it('全屏退出受阻时查看邀请，保留收起的侧栏并提示先退出�
     'false',
   )
   expect(screen.getByLabelText(/文件传输，分享给 乙/)).not.toHaveFocus()
+})
+
+it('首页确认的原片在发布前重新入房，必须手动重试才可使用新连接发布', async () => {
+  useAppStore.setState({
+    quickStart: {
+      requestId: 'entered',
+      revision: 0,
+      candidate: { kind: 'file', file: new File(['x'], '首页片.mp4') },
+    },
+  })
+  enter()
+  await screen.findByText('首页片.mp4')
+  act(() => useAppStore.setState({ requestId: 'rejoined' }))
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(screen.getByText(/影片还未放入房间/)).toBeVisible()
+  await act(async () => {
+    fireEvent.click(button('重试'))
+  })
+  showFrame()
+  expect(sent('publish_file')).toEqual([
+    [
+      'publish_file',
+      expect.objectContaining({ requestId: 'rejoined', revision: 0 }),
+    ],
+  ])
 })

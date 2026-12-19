@@ -77,7 +77,7 @@ test('本地视频先显示，后台身份验证完成前不能分享', async ({
     )
     .toBeGreaterThanOrEqual(1)
   await expect(page.getByText(/^正在验证视频 · /)).toBeVisible()
-  const share = page.getByRole('button', { name: '分享影片给成员' })
+  const share = page.getByRole('button', { name: /^分享给接收成员 · / })
   await expect(share).toHaveCount(0)
   await expect(share).toBeEnabled({ timeout: 10_000 })
   await guest.close()

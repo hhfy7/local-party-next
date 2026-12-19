@@ -781,8 +781,26 @@ button:not(:disabled) {
   margin-top: 14px;
   overflow-wrap: anywhere;
 }
+.entry-art[data-dragging] {
+  outline: 3px dashed #a4e5c9;
+  outline-offset: -8px;
+}
+.entry-paste {
+  margin-bottom: -10px;
+}
+.entry-paste button {
+  cursor: pointer;
+}
+.entry-paste button:hover {
+  color: #f4bf85;
+}
+.entry-mobile-paste {
+  display: none;
+}
 .home-content {
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 28px clamp(16px, 3.5vw, 60px) 28px clamp(28px, 4.2vw, 72px);
 }
@@ -1184,6 +1202,12 @@ button:not(:disabled) {
   font-size: 13px;
   padding-inline: 14px;
 }
+.quick-share.cinema-button {
+  max-width: 52%;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  padding-block: 4px;
+}
 .cinema-room-panel {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
@@ -1322,6 +1346,12 @@ button:not(:disabled) {
   .entry-art p {
     font-size: 13px;
     margin-top: 8px;
+  }
+  .entry-mobile-paste {
+    display: inline-flex;
+  }
+  .entry-paste {
+    display: none;
   }
   .home-content {
     padding: 22px 12px;
@@ -1642,7 +1672,7 @@ button:not(:disabled) {
     overflow-x: auto;
     flex-shrink: 0;
   }
-  .media-tools > .cinema-button {
+  .media-tools > .cinema-button:not(.quick-share) {
     padding-inline: 6px;
     font-size: 12px;
     white-space: nowrap;

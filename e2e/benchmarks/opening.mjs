@@ -124,10 +124,7 @@ async function play(pages, route, recovery, result) {
   if (route === 'local') {
     await guest.locator('#hidden-file-input').setInputFiles(file)
   } else if (route === 'transfer') {
-    await host
-      .getByRole('button', { name: /分享(?:影片|当前视频)给成员/ })
-      .click()
-    await host.getByRole('button', { name: '邀请 1 位成员' }).click()
+    await host.getByRole('button', { name: /^分享给成员 · / }).click()
     await guest
       .getByRole('log')
       .getByRole('button', { name: '接受', exact: true })

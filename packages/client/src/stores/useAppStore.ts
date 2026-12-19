@@ -25,7 +25,14 @@ import {
 } from '@/features/transfer/transferInbox'
 import { createRoomRequests } from '@/features/room/roomRequests'
 
+import type { QuickStart } from '@/features/room/useQuickStart'
+
 export interface AppState {
+  quickStart: {
+    candidate: QuickStart
+    requestId: string
+    revision: number
+  } | null
   transferOffer: TransferOffer | null
   requestId: string | null
   alias: string | null
@@ -72,6 +79,7 @@ function preserveStream(media: RoomMedia, previous: AppState) {
 }
 
 const emptyRoom = {
+  quickStart: null,
   transferOffer: null,
   requestId: null,
   alias: null,
@@ -100,6 +108,13 @@ export const useAppStore = create<AppState>((set, get) => {
     },
     (data, currentUser) => {
       set({
+        quickStart:
+          data.instanceId === get().instanceId &&
+          data.hostId === currentUser.id &&
+          currentUser.clientId === get().currentUser?.clientId &&
+          data.media.revision === get().media.revision
+            ? get().quickStart
+            : null,
         requestId: data.requestId,
         alias: data.alias,
         instanceId: data.instanceId,
@@ -161,7 +176,10 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       socket.on('host_updated', hostId => {
         if (!joined()) return
-        set({ hostId })
+        set({
+          hostId,
+          ...(hostId !== get().currentUser?.id && { quickStart: null }),
+        })
         reconcileTabPlayback(get())
       })
       socket.on('user_joined', user => {
@@ -192,6 +210,7 @@ export const useAppStore = create<AppState>((set, get) => {
         if (media.revision !== previous.revision) clearTabPlayback()
         set({
           media: preserveStream(media, get()),
+          ...(media.revision !== previous.revision && { quickStart: null }),
           playbackReceivedAt: performance.now(),
         })
       })

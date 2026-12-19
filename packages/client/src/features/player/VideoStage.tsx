@@ -28,6 +28,8 @@ interface VideoStageProps {
   verificationFraction: number
   verificationText: string
   onCancelVerification: () => void
+  interrupted?: boolean
+  onRetryFile?: (() => void) | undefined
   verificationFailed: boolean
   ref: Ref<HTMLVideoElement>
   followState: FollowState
@@ -53,6 +55,8 @@ export const VideoStage = memo(function VideoStage({
   verificationText,
   verificationFraction,
   onCancelVerification,
+  interrupted,
+  onRetryFile,
   verificationFailed,
   followState,
   triggerResync,
@@ -76,6 +80,8 @@ export const VideoStage = memo(function VideoStage({
     message: string
   } | null>(null)
 
+  const retryNeeded =
+    interrupted || verificationFailed || mediaError?.url === videoUrl
   const handleVideoError = useCallback(
     (event: React.SyntheticEvent<HTMLVideoElement>) => {
       if (isReading)
@@ -147,18 +153,18 @@ export const VideoStage = memo(function VideoStage({
         )}
         {videoUrl && (
           <div className="h-full w-full" hidden={Boolean(requiredVideo)}>
-            {(isReading ||
-              verificationFailed ||
-              mediaError?.url === videoUrl) && (
+            {(isReading || retryNeeded) && (
               <div
                 role="status"
                 className="absolute top-2 left-2 z-20 max-w-[80%] rounded-lg bg-gray-900/95 px-3 py-2 text-xs text-white"
               >
-                {mediaError?.url === videoUrl
-                  ? mediaError.message
-                  : verificationFailed
-                    ? '视频验证失败，请重新选择'
-                    : '正在验证视频 · ' + verificationText}
+                {interrupted
+                  ? '连接已恢复，影片还未放入房间'
+                  : mediaError?.url === videoUrl
+                    ? mediaError.message
+                    : verificationFailed
+                      ? '视频验证失败'
+                      : '正在验证视频 · ' + verificationText}
                 {isReading && (
                   <>
                     <div
@@ -181,13 +187,23 @@ export const VideoStage = memo(function VideoStage({
                     </button>
                   </>
                 )}
-                {(verificationFailed || mediaError?.url === videoUrl) && (
-                  <button
-                    onClick={hasRoomFile ? onReopen : onPick}
-                    className="ml-2 underline"
-                  >
-                    重新选择
-                  </button>
+                {retryNeeded && !isReading && (
+                  <>
+                    {onRetryFile && (
+                      <button
+                        className="ml-2 min-h-11 underline"
+                        onClick={onRetryFile}
+                      >
+                        重试
+                      </button>
+                    )}
+                    <button
+                      onClick={hasRoomFile ? onReopen : onPick}
+                      className="ml-2 min-h-11 underline"
+                    >
+                      重新选择
+                    </button>
+                  </>
                 )}
               </div>
             )}

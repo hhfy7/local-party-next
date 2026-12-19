@@ -172,7 +172,7 @@ test('首页切换候场画面，选择随本标签进入放映室，选片后�
     page.getByRole('button', { name: '换片', exact: true }),
   ).toHaveCount(1)
   await expect(
-    page.getByRole('button', { name: '分享影片给成员' }),
+    page.getByRole('button', { name: /^分享(影片给成员|给)/ }),
   ).toHaveCount(0)
   await expect(
     page.locator('.cinema-main').getByRole('button', { name: '换片' }),

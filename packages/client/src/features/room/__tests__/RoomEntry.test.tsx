@@ -28,6 +28,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  Reflect.deleteProperty(navigator, 'clipboard')
   useAppStore.setState(useAppStore.getInitialState(), true)
   localStorage.clear()
   sessionStorage.clear()
@@ -168,6 +169,8 @@ it('邀请页令牌失效后输错密码仍保持密码入口，重试不会再�
       <Invitation />
     </MemoryRouter>,
   )
+  expect(paste(video)).toBe(true)
+  expect(screen.queryByText('粘贴链接')).toBeNull()
   change('你的昵称', '来宾')
   requestRoom.mockResolvedValueOnce({
     success: false,
@@ -230,4 +233,172 @@ it('外观与候场背景分别保存，切换时表单保留输入', () => {
   expect(localStorage.getItem('lp_theme')).toBe('dark')
   expect(sessionStorage.getItem('lp_lobby_scene')).toBe('coast')
   expect(screen.getByLabelText('你的昵称')).toHaveValue('本地')
+})
+
+const video = 'https://www.bilibili.com/video/BV1PnnK61E6r/?p=2'
+const paste = (text: string, target: HTMLElement = document.body) =>
+  fireEvent.paste(target, { clipboardData: { getData: () => text } })
+
+function quickHome() {
+  const start = vi.fn()
+  saveNickname('放映员')
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<RoomEntry onQuickStart={start} />} />
+        <Route path="/room/:roomId" element={<CurrentPath />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  return start
+}
+
+function pasteButton(label = '粘贴链接') {
+  fireEvent.click(screen.getAllByRole('button', { name: label })[0]!)
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function clipboard() {
+  const readText = vi.fn<() => Promise<string>>()
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { readText },
+  })
+  return readText
+}
+
+it('全局粘贴只接管支持的单条链接，保留分 P，创建成功前不交出候选', async () => {
+  const start = quickHome()
+  click(/房间名和密码/)
+  change('房间名称', '晚场')
+  change('房间密码', '1234')
+  for (const label of ['你的昵称', '房间名称', '房间密码'])
+    expect(paste(video, screen.getByLabelText(label))).toBe(true)
+  click('入房后会自动上报什么？')
+  expect(paste(video)).toBe(true)
+  click('关闭')
+  for (const text of ['聊天', 'https://example.org', video + ' ' + video])
+    expect(paste(text)).toBe(true)
+  expect(screen.getByText('创建并进入')).toBeVisible()
+  expect(paste('【分享-哔哩哔哩】' + video + '&spm_id_from=private')).toBe(
+    false,
+  )
+  expect(screen.getByText(/BV1PnnK61E6r.*p=2/)).toBeVisible()
+  expect(document.body).not.toHaveTextContent('private')
+  expect(requestRoom).not.toHaveBeenCalled()
+  requestRoom.mockResolvedValueOnce({
+    success: false,
+    code: 'timeout',
+    error: '超时',
+  })
+  click('创建并放入影片')
+  expect(await screen.findByRole('alert')).toHaveTextContent('超时')
+  expect(start).not.toHaveBeenCalled()
+  expect(requestRoom).toHaveBeenCalledWith({
+    kind: 'create',
+    input: { username: '放映员', roomName: '晚场', password: '1234' },
+  })
+  const reply = { success: true, roomId: 'ROOM1' }
+  requestRoom.mockResolvedValueOnce(reply)
+  click('创建并放入影片')
+  expect(await screen.findByText('/room/ROOM1')).toBeVisible()
+  expect(start).toHaveBeenCalledExactlyOnceWith(
+    { kind: 'online', url: video },
+    reply,
+  )
+})
+
+it('点击才读取剪贴板，拒绝后可手动输入，移除后保留昵称、房名和密码', async () => {
+  const read = clipboard().mockRejectedValueOnce(new Error('denied'))
+  quickHome()
+  click(/房间名和密码/)
+  change('房间名称', '晚场')
+  change('房间密码', '1234')
+  fireEvent(document, new Event('visibilitychange'))
+  expect(read).not.toHaveBeenCalled()
+  pasteButton()
+  const field = await screen.findByLabelText('粘贴视频链接')
+  expect(field).toHaveFocus()
+  expect(read).toHaveBeenCalledOnce()
+  change('粘贴视频链接', video + ' ' + video)
+  expect(screen.getByRole('alert')).toHaveTextContent('请只保留一个视频链接')
+  expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false)
+  change('粘贴视频链接', 'https://youtu.be/M7lc1UVf-VE?si=foo')
+  expect(screen.getByText(/youtu.be\/M7lc1UVf-VE/)).toBeVisible()
+  click('移除')
+  expect(screen.getByText('创建并进入')).toBeVisible()
+  expect(screen.getByLabelText('你的昵称')).toHaveValue('放映员')
+  expect(screen.getByLabelText('房间名称')).toHaveValue('晚场')
+  expect(screen.getByLabelText('房间密码')).toHaveValue('1234')
+  expect(requestRoom).not.toHaveBeenCalled()
+})
+
+it('取消或切换模式后忽略剪贴板回执，加入和返回创建都不携带先前候选', async () => {
+  const late = deferred<string>()
+  const switched = deferred<string>()
+  clipboard()
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce('https://b23.tv/Test?share=abc')
+    .mockReturnValueOnce(switched.promise)
+  quickHome()
+  pasteButton()
+  pasteButton('取消粘贴')
+  await act(async () => late.resolve(video))
+  expect(screen.getByText('创建并进入')).toBeVisible()
+  await act(async () => pasteButton())
+  expect(screen.getByText(/b23.tv\/Test/)).toBeVisible()
+  pasteButton()
+  click('加入房间')
+  expect(paste(video)).toBe(true)
+  expect(screen.queryByText(/b23.tv/)).toBeNull()
+  click('创建房间')
+  await act(async () => switched.resolve(video))
+  expect(screen.getByText('创建并进入')).toBeVisible()
+})
+
+it('只在大图接收单份非空影片，误拖不替换候选，建房期间不重复提交或改选', async () => {
+  const start = quickHome()
+  const panel = screen.getByRole('region', { name: '拖入本地影片' })
+  const file = new File(['123'], '本地.MKV')
+  expect(
+    fireEvent.drop(screen.getByLabelText('你的昵称'), {
+      dataTransfer: { files: [file], types: ['Files'] },
+    }),
+  ).toBe(false)
+  expect(screen.getByText('创建并进入')).toBeVisible()
+  const drop = (...files: File[]) =>
+    fireEvent.drop(panel, { dataTransfer: { files, types: ['Files'] } })
+  const large = new File(['xxx'], '本地.mp4')
+  Object.defineProperty(large, 'size', { value: 8 * 1024 ** 3 + 1 })
+  drop(large)
+  expect(screen.getByText(/超过直传上限/)).toBeVisible()
+  expect(screen.getByText('创建并打开影片')).toBeEnabled()
+  drop(file)
+  expect(screen.queryByText(/超过直传上限/)).toBeNull()
+  expect(screen.getByText('本地.MKV')).toBeVisible()
+  expect(screen.getByText(/3 B.*验证后/)).toBeVisible()
+  drop(file, file)
+  expect(screen.getByRole('alert')).toHaveTextContent('一份')
+  drop(new File(['123'], '不是影片.txt'))
+  expect(screen.getByRole('alert')).toHaveTextContent('视频')
+  drop(new File([], '空.mp4'))
+  expect(screen.getByRole('alert')).toHaveTextContent('空')
+  expect(screen.getByText('本地.MKV')).toBeVisible()
+  const pending = deferred<unknown>()
+  requestRoom.mockReturnValueOnce(pending.promise)
+  click('创建并打开影片')
+  click('正在进入…')
+  expect(paste(video)).toBe(true)
+  expect(requestRoom).toHaveBeenCalledOnce()
+  expect(start).not.toHaveBeenCalled()
+  const reply = { success: true, roomId: 'ROOM1' }
+  await act(async () => pending.resolve(reply))
+  expect(start).toHaveBeenCalledExactlyOnceWith({ kind: 'file', file }, reply)
 })

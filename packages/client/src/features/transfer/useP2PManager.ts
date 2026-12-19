@@ -7,12 +7,14 @@ import {
   sameFile,
   MAX_SHARE_RECIPIENTS,
   isActiveShare,
+  activeShareFor,
   isMatched,
 } from '@local-party/shared'
 import { cleanTemporaryTransfers, type ReceivedVideo } from './FileReceiver'
 import type {
   ServerToClientEvents,
   TransferFileInfo,
+  User,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { createRandomId } from '@/utils/randomId'
@@ -255,17 +257,24 @@ export const useP2PManager = (
   }, [socket, roomId, setView, getGeneration, viewStore])
 
   const shareFile = useCallback(
-    (share: File | null, targets: string[]) => {
+    (share: File | null, recipients: string[] | User) => {
       if (!share?.size || share.size > MAX_TRANSFER_BYTES)
         return void toast.error('请选择不超过 8 GiB 的非空视频文件')
-      const { currentUser, hostId, users, media } = useAppStore.getState()
+      const { currentUser, hostId, users, media, messages } =
+        useAppStore.getState()
       if (!socket?.connected || currentUser?.id !== socket.id || !currentUser)
         return void toast.error('房间尚未连接')
       if (currentUser.id !== hostId)
         return void toast.error('只有房主可以分享视频')
       const published = roomFile(media)
-      if (!published || published.fileSize !== share.size)
+      if (
+        media.revision !== revision ||
+        !published ||
+        published.fileSize !== share.size
+      )
         return void toast.error('请先完成视频验证')
+      const quick = Array.isArray(recipients) ? null : recipients
+      const targets = Array.isArray(recipients) ? recipients : [recipients.id]
       if (!targets.length || targets.length > MAX_SHARE_RECIPIENTS)
         return void toast.error('每次请选择一至两位接收成员')
       const file: TransferFileInfo = {
@@ -278,7 +287,13 @@ export const useP2PManager = (
         user =>
           user.id !== hostId &&
           targets.includes(user.id) &&
+          !user.awaitingReceipt &&
           !isMatched(user, media) &&
+          !activeShareFor(messages, user.clientId) &&
+          (!quick ||
+            (users.length === 2 &&
+              user.clientId === quick.clientId &&
+              user.username === quick.username)) &&
           ![...active.current.values()].some(
             session => session.view.peerId === user.id,
           ),
@@ -306,7 +321,13 @@ export const useP2PManager = (
         active.current.set(next.id, transfer)
         setView(next)
         transfer.waitForAcceptance()
-        return { id: next.id, receiverId: peer.id }
+        return {
+          id: next.id,
+          receiverId: peer.id,
+          ...(quick && {
+            quick: { clientId: quick.clientId, username: quick.username },
+          }),
+        }
       })
       socket.emit('send_transfer_offer', file, media.revision, batch, reply => {
         if (reply.success || !batch.some(({ id }) => active.current.has(id)))
@@ -316,7 +337,7 @@ export const useP2PManager = (
         toast.error(reply.error)
       })
     },
-    [socket, setView],
+    [socket, setView, revision],
   )
   return useMemo(
     () => ({
