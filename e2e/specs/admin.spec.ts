@@ -4,6 +4,21 @@ import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 import { loginAdmin } from '../fixtures/auth-helper'
 
+test('手机管理页可复制并原样粘贴复杂口令', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/admin')
+  const field = page.getByLabel('管理口令')
+  const password = 'aB9!@#_+-='.repeat(12)
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+  await field.fill(password)
+  await field.press('ControlOrMeta+a')
+  await field.press('ControlOrMeta+c')
+  await field.fill('')
+  await field.press('ControlOrMeta+v')
+  await expect(field).toHaveValue(password)
+})
+
 test('管理接口独立鉴权，退出即失效，管理页无观影连接', async ({ page }) => {
   const sockets: string[] = []
   page.on('websocket', s => sockets.push(s.url()))

@@ -53,11 +53,14 @@ function Login({ success }: { success: () => void }) {
             管理口令
             <input
               className="cinema-field mt-2"
-              type="password"
+              type="text"
               name="password"
               required
               maxLength={256}
-              autoComplete="current-password"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               placeholder="输入管理口令"
             />
           </label>
