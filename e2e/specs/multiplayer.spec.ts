@@ -398,6 +398,35 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
   }
 })
 
+test('播放中房主后退，正在跟随的成员在片尾前暂停', async ({
+  page,
+  browser,
+}) => {
+  const host = new RoomHelper(page)
+  const guest = await RoomHelper.open(browser)
+  try {
+    const { url } = await host.createRoom('小林')
+    await host.injectVideoFile(file)
+    await guest.joinRoom(url, '小安', true)
+    await guest.injectVideoFile(file)
+    await expect(page.getByText('2/2 可播放')).toBeVisible()
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    const video = guest.page.locator('video')
+    await expect(video).toHaveJSProperty('paused', false)
+    const progress = () =>
+      video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    const start = await progress()
+    await expect.poll(progress).toBeGreaterThan(start + 0.25)
+
+    await page.goBack()
+    await expect(guest.page.getByText(/房主暂时离线/)).toBeVisible()
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video).toHaveJSProperty('ended', false)
+  } finally {
+    await guest.page.close()
+  }
+})
+
 test('误后退、刷新与主动离开分别处理，原片校验后可暂停移交和归还', async ({
   page,
   browser,

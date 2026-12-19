@@ -109,6 +109,7 @@ test('密码房的房主在 WebSocket 短断后保留文件，重入后可以再
     await guest.joinProtectedRoom(url, 'Guest', '3141')
     await host.injectVideoFile(videoPath)
     await guest.injectVideoFile(videoPath)
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible()
     const hostName = guest.page
       .getByText('房主用户', { exact: true })
       .filter({ visible: true })

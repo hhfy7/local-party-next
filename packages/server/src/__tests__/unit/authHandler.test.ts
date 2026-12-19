@@ -808,6 +808,67 @@ describe('回房保护和手动移交', () => {
     vi.advanceTimersByTime(1)
     expect(room.hostId).toBe('returned')
   })
+  it('房主在片尾换标签页，保留当前集和进度，撤销下一集提示及连播权限', () => {
+    const { room, host, created, io } = fixture()
+    const videoId = 'BV1xx411c7mD'
+    const first = { id: '1', label: '第一集', durationSeconds: 120 }
+    const second = { id: '2', label: '第二集', durationSeconds: 120 }
+    const url = 'https://test.bilivideo.com/first.mp4'
+    resetMedia(room, {
+      kind: 'online',
+      player: 'native',
+      provider: { id: 'bilibili', name: '哔哩哔哩' },
+      videoId,
+      title: '分 P 连播',
+      part: first,
+      stream: { version: 1, url },
+      series: { startRevision: 1, index: 0, total: 2, nextTitle: second.label },
+    })
+    room.stream = {
+      resolve: async () => url,
+      attempts: [],
+      playlist: [
+        { videoId, cid: 101, part: first, title: first.label },
+        { videoId, cid: 102, part: second, title: second.label },
+      ],
+    }
+    const ended = {
+      revision: room.media.revision,
+      timestamp: first.durationSeconds,
+      kind: 'ended',
+      state: 'ended',
+      rate: 1,
+    } as const
+    host.handler('playback_command')(ended)
+    const tab = browser(io, 'new-tab')
+    const { media } = success(
+      tab.join(room.id, { ...host.user, session: created }),
+    )
+    expect(media).toMatchObject({
+      revision: ended.revision,
+      source: { videoId, part: first, series: { index: 0 } },
+      playback: { timestamp: ended.timestamp, state: 'waiting' },
+    })
+    expect(media.source).not.toHaveProperty('series.nextTitle')
+    expect(room.stream?.playlist).toBeUndefined()
+
+    // 新房主页再次到达片尾，即使用最新序号也不能继续旧连播。
+    tab.handler('playback_command')(ended)
+    const playback = room.media.playback
+    if (playback?.state !== 'ended') throw new Error('未进入片尾')
+    const ack = vi.fn()
+    tab.handler('series_control')(
+      {
+        action: 'advance',
+        revision: media.revision,
+        sequence: playback.sequence,
+      },
+      ack,
+    )
+    expect(ack).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'invalid_media' }),
+    )
+  })
   it('临界时刻仅原房主正在回房，回执过期后没有其他确认成员仍按空房恢复', () => {
     const { room, host, created, io } = fixture()
     host.handler('publish_file')({
