@@ -325,14 +325,14 @@ test.describe('Authentication & Security', () => {
     })
 
     // 点击复制链接
-    await host.page.getByRole('button', { name: '复制房间邀请链接' }).click()
-    await expect(
-      host.page.getByText('已复制免密邀请链接（3 分钟有效）'),
-    ).toBeVisible()
+    await host.page.getByRole('button', { name: '邀请朋友' }).click()
+    await host.page.getByRole('button', { name: '复制链接' }).click()
+    await expect(host.page.getByText('已复制免密邀请链接')).toBeVisible()
 
     const tokenUrl = await host.page.evaluate(() =>
       navigator.clipboard.readText(),
     )
+    await host.page.keyboard.press('Escape')
     expect(tokenUrl).toContain('#token=')
     const credential = new URL(tokenUrl).hash.slice(1)
     let credentialInRequest = false

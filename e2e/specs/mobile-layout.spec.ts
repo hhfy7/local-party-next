@@ -45,7 +45,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
   await new RoomHelper(page).createRoom('移动端用户')
   const chat = page.getByRole('button', { name: '聊天', exact: true })
   await expect(
-    page.getByRole('button', { name: '复制房间邀请链接' }),
+    page.getByRole('button', { name: '邀请朋友' }),
   ).toBeInViewport()
   await expect(page.getByRole('textbox', { name: '聊天消息' })).toBeVisible()
   await testInfo.attach('候场首屏', {
@@ -91,7 +91,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
     1,
   )
   await expect(
-    page.getByRole('button', { name: '复制房间邀请链接' }),
+    page.getByRole('button', { name: '邀请朋友' }),
   ).toBeInViewport()
   await expect(page.getByRole('button', { name: '修改昵称' })).toBeInViewport()
 })

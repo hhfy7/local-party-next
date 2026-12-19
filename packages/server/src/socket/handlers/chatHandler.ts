@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 import {
   chatContent,
+  containsInviteToken,
   parseVideoInput,
   type VideoInput,
 } from '@local-party/shared/videoLinks'
@@ -102,6 +103,7 @@ export function registerChatHandlers(
       user.awaitingReceipt ||
       !data ||
       typeof data.content !== 'string' ||
+      containsInviteToken(data.content) ||
       typeof data.id !== 'string' ||
       !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
     )
@@ -124,7 +126,16 @@ export function registerChatHandlers(
     if (!id) return reply({ success: true })
     const author = { memberId: user.clientId, username: user.username, content }
     if (!link?.success) {
-      appendMessage(io, room, { ...author, type: 'text' }, id)
+      appendMessage(
+        io,
+        room,
+        {
+          ...author,
+          type: 'text',
+          ...(data.plain === true && { plain: true as const }),
+        },
+        id,
+      )
       return reply({ success: true })
     }
     const message = appendMessage(

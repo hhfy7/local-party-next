@@ -1,5 +1,10 @@
 import { Worker } from 'node:worker_threads'
 import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { get } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { text } from 'node:stream/consumers'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createPartyServer } from '../../app'
 import { leaveRoom } from '../../state/roomMembership'
@@ -26,6 +31,52 @@ afterEach(() => {
   roomStore.setDraining(false)
   for (const id of Object.keys(roomStore.getAllRooms()))
     roomStore.deleteRoom(id)
+})
+
+it('邀请首屏只给出通用预览，保留原链接，不采信访客转发头或插入非法 Host', async () => {
+  vi.useRealTimers()
+  const dir = mkdtempSync(join(tmpdir(), 'party-invite-'))
+  const entry =
+    '<html><head><title>Local Party</title></head><body>app</body></html>'
+  writeFileSync(join(dir, 'index.html'), entry)
+  writeFileSync(join(dir, 'build-time.txt'), 'fixture')
+  const { httpServer, close } = await createPartyServer(dir, ':memory:', '')
+  try {
+    httpServer.listen(0, '127.0.0.1')
+    await once(httpServer, 'listening')
+    const address = httpServer.address()
+    if (!address || typeof address === 'string') throw Error('未开始监听')
+    const base = 'http://127.0.0.1:' + address.port + '/local-party/'
+    const preview = async (host: string) => {
+      const request = get(base + 'room/AB123?session=private&token=secret', {
+        headers: {
+          Host: host,
+          'X-Forwarded-Host': 'untrusted.invalid',
+          'X-Forwarded-Proto': 'http',
+        },
+      })
+      const [response] = await once(request, 'response')
+      expect(response.statusCode).toBe(200)
+      expect(response.headers['cache-control']).toBe('no-cache')
+      return text(response)
+    }
+    const html = await preview('cinema.example:8443')
+    expect(html).toContain('property="og:title" content="来一起看电影吧"')
+    expect(html).toContain(
+      'property="og:image" content="https://cinema.example:8443/local-party/invite.jpg"',
+    )
+    expect(html).not.toMatch(/AB123|private|secret|untrusted|og:url|canonical/)
+    expect(await preview('[::1]:3000')).toContain(
+      'http://[::1]:3000/local-party/invite.jpg',
+    )
+    for (const value of ['user@host', 'bad"tag', 'evil/abc', 'host:654321'])
+      expect(await preview(value)).toBe(entry)
+    for (const path of ['', 'admin'])
+      expect(await (await fetch(base + path)).text()).toBe(entry)
+  } finally {
+    await close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 it('单人房间断线后，60 秒保护期内仍计入活动房间，期满仅保留空房', () => {

@@ -1,8 +1,54 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
-import { offline, peerPage, seriesLink, serveVideo } from '../fixtures/online'
+import {
+  identify,
+  link,
+  offline,
+  peerPage,
+  seriesLink,
+  serveVideo,
+} from '../fixtures/online'
 import { RoomHelper } from '../fixtures/room-helper'
 import { testVideo } from '../fixtures/sized-video'
+
+test('触屏片名和分 P 不横滚，轻触详情、旋屏、关闭后保留原片和焦点', async ({
+  browser,
+}) => {
+  const phone = await peerPage(browser, {
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    await serveVideo(phone)
+    await new RoomHelper(phone).createRoom('小林')
+    await identify(phone, link + '/?p=2')
+    await phone.getByRole('button', { name: '放入房间' }).tap()
+    const tools = phone.getByRole('region', { name: '视频操作' })
+    const title = tools.getByRole('heading', { name: '放映室测试短片' })
+    const part = tools.getByText('哔哩哔哩 · P2', { exact: true })
+    const video = phone.locator('video')
+    await expect(video).toHaveAttribute('src', /bilivideo\.com\/102\//)
+    await expect(tools).not.toContainText('可邀请朋友加入')
+    for (const line of [title, part]) {
+      await expect(line).toHaveCSS('overflow-x', 'hidden')
+      await expect(line).not.toHaveAttribute('tabindex')
+    }
+    const more = tools.getByRole('button', { name: '查看影片详情' })
+    await expect(more).toBeInViewport({ ratio: 1 })
+    expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await more.tap()
+    const panel = phone.getByRole('dialog', { name: '影片详情' })
+    await expect(panel).toContainText('P2 · 第二集')
+    await phone.setViewportSize({ width: 640, height: 360 })
+    await panel.getByRole('button', { name: '关闭' }).tap()
+    await expect(more).toBeFocused()
+    await expect(video).toHaveAttribute('src', /bilivideo\.com\/102\//)
+    await expect(video).toHaveJSProperty('paused', true)
+  } finally {
+    await phone.close()
+  }
+})
 
 test('手机轻触隐藏的进度条和分享标记只唤醒，点同排的画面中央仍能暂停', async ({
   browser,
@@ -264,5 +310,82 @@ test('窄屏和全屏连播时，本机缓冲不挤掉字幕重试，成功后�
     await expect(video).toHaveAttribute('src', /\.com\/201\//)
   } finally {
     await guest.close()
+  }
+})
+
+test('触屏切换画面外控件保留连播和进度，空闲后仍可操作', async ({
+  browser,
+}) => {
+  const phone = await peerPage(browser, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    await serveVideo(phone)
+    await new RoomHelper(phone).createRoom('小林')
+    const action = (name: string) =>
+      phone.getByRole('button', { name, exact: true })
+    await action('粘贴选片').tap()
+    await phone.getByLabel('视频链接').fill(seriesLink)
+    await action('从头连播').tap()
+    const video = phone.locator('video')
+    const clock = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await expect.poll(clock).toBeGreaterThan(0.6)
+    const node = await video.elementHandle()
+    const start = await clock()
+    await action('外观').tap()
+    await action('播放控件固定在画面下方').tap()
+    await phone.keyboard.press('Escape')
+    await expect(phone.locator('.cinema-player')).toHaveAttribute(
+      'data-controls-below',
+      'true',
+    )
+    await expect.poll(clock).toBeGreaterThan(start + 3.1)
+    expect(
+      await node!.evaluate(v => v === document.querySelector('video')),
+    ).toBe(true)
+    const controls = phone.locator('.player-controls')
+    for (const [width, height] of [
+      [390, 844],
+      [360, 417],
+      [667, 375],
+      [320, 568],
+    ] as const) {
+      await phone.setViewportSize({ width, height })
+      await expect(controls).toHaveCSS('opacity', '1')
+      await expect
+        .poll(
+          async () => {
+            const [picture, bar] = await Promise.all([
+              video.boundingBox(),
+              controls.boundingBox(),
+            ])
+            return (
+              !!picture &&
+              !!bar &&
+              picture.height >= 36 &&
+              picture.width > 0 &&
+              (picture.y + picture.height <= bar.y + 1 ||
+                picture.x + picture.width <= bar.x + 1)
+            )
+          },
+          { message: '视频表面与控制条应分离 ' + width + '×' + height },
+        )
+        .toBe(true)
+      await expect(action('暂停')).toBeInViewport()
+    }
+    await action('暂停').tap()
+    await expect(video).toHaveJSProperty('paused', true)
+    await action('外观').tap()
+    await action('播放控件固定在画面下方').tap()
+    await phone.keyboard.press('Escape')
+    await expect(phone.locator('.cinema-player')).toHaveAttribute(
+      'data-controls-below',
+      'false',
+    )
+    await expect(action('停止连播')).toBeVisible()
+  } finally {
+    await phone.close()
   }
 })

@@ -30,7 +30,7 @@ function otherTaskOpen() {
       'input:not([type="range"]),textarea,[contenteditable="true"]',
     ) ||
     document.querySelector(
-      'dialog[open],:popover-open,[data-source-picker],.recommendation[data-selecting],.member-card form,.transfer-confirm,.invite-feedback input',
+      'dialog[open],:popover-open,[data-source-picker],.recommendation[data-selecting],.member-card form,.transfer-confirm',
     )
   )
 }

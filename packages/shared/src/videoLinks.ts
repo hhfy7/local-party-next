@@ -119,6 +119,11 @@ export function pickerLink(input: string): Reply<VideoInput> {
   return videoShare(input)?.link ?? parseVideoInput(input)
 }
 
+// A passwordless invitation is private even when pasted next to other text.
+export function containsInviteToken(text: string) {
+  return /\/room\/[a-z0-9]{5}\/?(?:\?[^\s#]{0,2048})?#token=/i.test(text)
+}
+
 // Never cut a URL at the chat limit: p or v can come after sharing parameters.
 export function chatContent(input: string) {
   const text = input.trim()

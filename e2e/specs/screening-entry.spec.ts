@@ -192,7 +192,7 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
   }
 })
 
-test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保持不变', async ({
+test('窄屏和横屏查看完整邀请卡片，复制后提示不遮控件，关闭回到原位', async ({
   page,
 }) => {
   await page.goto('/')
@@ -200,7 +200,7 @@ test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保�
   await button(page, '房间名和密码 可选').click()
   await page.getByLabel('房间密码', { exact: true }).fill('0123')
   await button(page, '创建并进入').click()
-  const invite = button(page, '复制房间邀请链接')
+  const invite = button(page, '邀请朋友')
   await expect(invite).toBeEnabled()
   await page.evaluate(() => {
     navigator.clipboard.writeText = async () => {}
@@ -215,16 +215,24 @@ test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保�
     await page.mouse.move(0, 0)
     const before = await invite.boundingBox()
     await invite.click()
-    const result = page.getByText('已复制免密邀请链接（3 分钟有效）')
-    await expect(result).toBeVisible()
-    const message = await result.boundingBox()
-    const logo = await page.locator('.room-brand').boundingBox()
-    const header = await page.locator('.room-header').boundingBox()
-    expect(message!.x).toBeGreaterThanOrEqual(logo!.x + logo!.width)
-    expect(message!.y).toBeGreaterThanOrEqual(header!.y)
-    expect(message!.y + message!.height).toBeLessThanOrEqual(
-      header!.y + header!.height,
-    )
+    const dialog = page.getByRole('dialog', { name: '邀请朋友' })
+    await expect(dialog.getByText('来一起看电影吧')).toBeVisible()
+    await expect(
+      dialog.getByRole('img', { name: '晴海与灯塔' }),
+    ).toHaveJSProperty('naturalWidth', 1200)
+    await button(page, '复制链接').click()
+    await expect(dialog.getByText('已复制免密邀请链接')).toBeVisible()
+    expect(
+      await dialog.evaluate(el => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
+    for (const name of ['复制链接', '复制卡片', '填入本房聊天', '关闭邀请']) {
+      const action = button(page, name)
+      await action.scrollIntoViewIfNeeded()
+      await expect(action).toBeInViewport()
+      await action.click({ trial: true })
+    }
+    await button(page, '关闭邀请').click()
+    await expect(invite).toBeFocused()
     expect(await invite.boundingBox()).toEqual(before)
   }
 })
@@ -266,5 +274,81 @@ test('夜场轻点一次只在本机回应，减少动效和强制颜色保留�
     await expect(page.getByLabel('聊天消息')).toBeInViewport()
   } finally {
     await page.close()
+  }
+})
+
+test('图文邀请与纯链接指向同一场，房内填入保留草稿、允许仅发文字，跨房须主动确认', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('小林')
+  const guest = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  })
+  try {
+    await guest.goto(url)
+    await expect(guest.getByText('你已打开一条放映邀请')).toBeVisible()
+    await guest.getByLabel('你的昵称').fill('阿禾')
+    await button(guest, '进入房间').click()
+    await expect(button(guest, '邀请朋友')).toBeEnabled()
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await button(page, '邀请朋友').click()
+    await button(page, '复制卡片').click()
+    await expect(page.getByText('已复制图文邀请')).toBeVisible()
+    const clipboard = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read()
+      const html = await (await item!.getType('text/html')).text()
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      return {
+        text: await (await item!.getType('text/plain')).text(),
+        link: doc.querySelector('a')?.href,
+        cover: doc.querySelector('img')?.src,
+      }
+    })
+    expect(clipboard).toEqual({
+      text: url,
+      link: url,
+      cover: new URL('/invite.jpg', url).href,
+    })
+    await button(page, '填入本房聊天').click()
+    const field = page.getByLabel('聊天消息')
+    await expect(field).toHaveValue(url)
+    await expect(field).toBeFocused()
+    await expect(page.getByRole('log').getByText('已在这个房间')).toHaveCount(0)
+    await button(page, '发送邀请').click()
+    await expect(guest.getByRole('log').getByText('已在这个房间')).toBeVisible()
+    await field.fill('未发草稿')
+    await button(page, '邀请朋友').click()
+    await button(page, '填入本房聊天').click()
+    await expect(field).toHaveValue('未发草稿')
+    await field.fill(url + '#token=private')
+    await expect(button(page, '发送消息')).toBeDisabled()
+    await field.fill(url)
+    await button(page, '仅发文字').click()
+    await button(page, '发送消息').click()
+    await expect(
+      guest.getByRole('log').getByText(url, { exact: true }),
+    ).toBeVisible()
+    const other = new URL(url)
+    other.pathname =
+      '/room/' + (other.pathname.endsWith('B2345') ? 'B2346' : 'B2345')
+    await field.fill(other.href)
+    await button(page, '发送邀请').click()
+    await button(guest, '查看邀请').tap()
+    const dialog = guest.getByRole('dialog', { name: '放映邀请' })
+    await expect(
+      dialog.getByRole('link', { name: '打开邀请' }),
+    ).toHaveAttribute('href', other.href)
+    await dialog.getByRole('button', { name: '取消' }).tap()
+    await expect(guest).toHaveURL(url)
+    await expect(button(guest, '查看邀请')).toBeFocused()
+    other.pathname = new URL(url).pathname
+    other.searchParams.set('session', '0'.repeat(20))
+    await guest.goto(other.href)
+    await expect(guest.getByText('原场次已结束')).toBeVisible()
+    await expect(guest).toHaveURL('/')
+  } finally {
+    await guest.close()
   }
 })

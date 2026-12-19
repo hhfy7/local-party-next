@@ -765,9 +765,46 @@
   flex: none;
   min-height: 44px;
 }
+.media-tools .stage-filename {
+  min-width: min(88px, 100%);
+}
+.stage-info {
+  position: relative;
+  container: film-info / inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+  gap: 2px;
+}
+.stage-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.4;
+}
+.stage-heading svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+/* One touch target for both lines, including clipped titles and nicknames. */
+.stage-heading button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.stage-heading:has(button:is(:hover, :focus-visible)) {
+  color: var(--accent);
+}
 .stage-detail {
   display: flex;
-  gap: 6px;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
 }
 .stage-detail > span {
   white-space: nowrap;
@@ -778,11 +815,23 @@
   flex: none;
   max-width: 62%;
   color: var(--accent);
-  padding-left: 6px;
+  padding-left: 8px;
   border-left: 1px solid var(--line);
   /* Truncate a long nickname from the left so the action stays readable.
      The isolated text retains its natural writing direction. */
   direction: rtl;
+}
+/* With queue and subtitle controls open, keep one readable status.
+   The film details sheet still carries the full source and part. */
+@container film-info (max-width: 155px) {
+  .stage-source:has(+ .stage-company) {
+    display: none;
+  }
+  .stage-company {
+    max-width: 100%;
+    padding-left: 0;
+    border-left: none;
+  }
 }
 .media-tools .subtitle-tool span {
   max-width: 10ch;
@@ -831,13 +880,6 @@
     font-size: 14px;
   }
 }
-@media (pointer: coarse) {
-  .stage-filename h2,
-  .stage-detail > span {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-}
 @container room (max-height: 360px) and (max-width: 599px) {
   /* An action above the picture and the three main targets each need a row. */
   .room-body
@@ -851,6 +893,7 @@
     justify-content: center;
     padding-block: 0;
     gap: 0;
+    overflow-x: hidden;
     .stage-filename {
       display: block;
       flex: none;
@@ -859,7 +902,12 @@
       font-size: 12px;
       line-height: 16px;
     }
-    .stage-detail {
+    .stage-info {
+      min-height: 0;
+    }
+    .stage-detail,
+    .stage-heading button,
+    .stage-heading svg {
       display: none;
     }
     .media-tool-scroll {
@@ -867,6 +915,9 @@
       overflow-x: auto;
       scrollbar-width: none;
       min-height: 44px;
+    }
+    .media-tool-scroll::-webkit-scrollbar {
+      display: none;
     }
     /* Start at the share action, without reversing tab order. A request
        to grant playback still takes priority at the start of the strip. */
@@ -918,7 +969,8 @@
     }
   }
   /* YouTube guests have no tool here. Leave the full column to the iframe. */
-  .cinema-main:has(.youtube-stage) .media-tools:not(:has(button)) {
+  .cinema-main:has(.youtube-stage)
+    .media-tools:not(:has(.media-actions button, dialog[open])) {
     display: none;
   }
 }

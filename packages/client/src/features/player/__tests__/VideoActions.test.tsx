@@ -44,6 +44,49 @@ function setup() {
   const view = render(<VideoActions {...props} />)
   return { props, ...view }
 }
+it('一个人时收起共看提示，平台只列分 P 序号，详情可读完整名称，换集后关闭', () => {
+  const { props, rerender } = setup()
+  const online = {
+    kind: 'online' as const,
+    player: 'native' as const,
+    provider: { id: 'bilibili' as const, name: '哔哩哔哩' },
+    videoId: 'BV1WJyFzvEzD',
+    title: '在星夜看海'.repeat(12),
+    part: { id: 'p1', label: 'P1 · media_00m00s-00m30s', durationSeconds: 30 },
+    stream: { version: 1, url: 'https://test.bilivideo.com/video.mp4' },
+  }
+  act(() =>
+    useAppStore.setState({
+      users: [host],
+      socket: { id: host.id, connected: true } as AppState['socket'],
+      media: { ...emptyMedia(2), source: online },
+    }),
+  )
+  rerender(<VideoActions {...props} file={null} />)
+  expect(screen.queryByText('可邀请朋友加入')).toBeNull()
+  expect(screen.getByText('哔哩哔哩 · P1')).toBeVisible()
+  expect(screen.queryByText(/media_00m/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看影片详情' }))
+  const detail = screen.getByRole('dialog', { name: '影片详情' })
+  expect(detail).toHaveTextContent(online.title)
+  expect(detail).toHaveTextContent(online.part.label)
+  expect(detail).toHaveTextContent('00:30')
+  act(() =>
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(3),
+        source: {
+          ...online,
+          series: { startRevision: 2, index: 1, total: 5 },
+          part: { id: 'p2', label: 'P2 · 第二夜', durationSeconds: 40 },
+        },
+      },
+    }),
+  )
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByText('哔哩哔哩 · 第 2 / 5 集')).toBeVisible()
+})
+
 it('片名下区分就绪、共同播放和临时暂停，断线清除旧状态，换人不沿用旧称呼', () => {
   setup()
   const ready = { matchedRevision: 1, playbackStatus: 'ready' as const }
@@ -186,7 +229,7 @@ it('接收者只可保存和操作本机文件，切到在线片不能改片或�
   )
   rerender(<VideoActions {...props} file={null} canShare={false} />)
   expect(screen.getByRole('heading', { name: '点播' })).toBeVisible()
-  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getByRole('button')).toHaveAccessibleName('查看影片详情')
 })
 it('浏览器阻止播放时可在画面外授权，恢复就绪后收起长时间加载提示', () => {
   vi.useFakeTimers()

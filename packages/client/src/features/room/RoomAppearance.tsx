@@ -1,8 +1,15 @@
 import { Appearance } from '@/components/ui/Appearance'
+import { useAppStore } from '@/stores/useAppStore'
+import { useControlsBelow } from '@/features/player/controlPlacement'
 import { scenes, useScene } from './screeningScenes'
 
 export function RoomAppearance() {
   const { scene, select, paused, toggleMotion } = useScene()
+  const native = useAppStore(s => {
+    const source = s.media.source
+    return source?.kind === 'file' || source?.player === 'native'
+  })
+  const below = useControlsBelow()
   return (
     <Appearance>
       <p className="flex items-center justify-between">
@@ -32,7 +39,7 @@ export function RoomAppearance() {
       </div>
       <button
         type="button"
-        className="scene-motion"
+        className="appearance-switch scene-motion"
         aria-pressed={!paused}
         onClick={toggleMotion}
       >
@@ -40,6 +47,17 @@ export function RoomAppearance() {
         <span aria-hidden="true" />
       </button>
       <p className="scene-reduced text-muted text-xs">已跟随系统减少动效</p>
+      {native && (
+        <button
+          type="button"
+          className="appearance-switch"
+          aria-pressed={below}
+          onClick={() => useControlsBelow.setState(!below)}
+        >
+          播放控件固定在画面下方
+          <span aria-hidden="true" />
+        </button>
+      )}
     </Appearance>
   )
 }

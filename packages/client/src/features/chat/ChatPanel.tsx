@@ -1,7 +1,10 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { ChatInvite } from './ChatInvite'
+import { chatInvitation } from '@/features/room/roomLink'
 import { Recommendation } from './Recommendation'
 import {
   chatContent,
+  containsInviteToken,
   videoShare,
   inputUrl,
   multipleLinks,
@@ -40,6 +43,8 @@ const Message = memo(function Message({
       </div>
     )
   }
+  const invite =
+    message.type === 'text' && !message.plain && chatInvitation(message.content)
   return (
     <div className="chat-message" data-message-id={message.id} data-own={own}>
       <div className="chat-byline">
@@ -48,6 +53,8 @@ const Message = memo(function Message({
       </div>
       {message.type === 'recommendation' ? (
         <Recommendation message={message} />
+      ) : invite ? (
+        <ChatInvite invite={invite} />
       ) : (
         <p className="chat-bubble">{message.content}</p>
       )}
@@ -201,17 +208,23 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
   )
 }
 
-interface ComposerProps {
+interface ChatPanelProps {
+  inviteDraft?: { url: string } | undefined
+}
+
+interface ComposerProps extends ChatPanelProps {
   followRef: React.RefObject<boolean>
 }
 
-function ChatComposer({ followRef }: ComposerProps) {
+function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
   const [draft, setDraft] = useState('')
   const [plain, setPlain] = useState(false)
   const [used, setUsed] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const content = chatContent(draft)
-  const share = content && videoShare(draft)
+  const privateInvite = containsInviteToken(draft)
+  const invite = content && chatInvitation(content)
+  const share = content && !privateInvite && videoShare(draft)
   const recommendation = share && !plain ? inputUrl(share.link) : undefined
   const hint = multipleLinks(draft)
     ? '多个链接将按文字发送，请单独推荐'
@@ -225,8 +238,9 @@ function ChatComposer({ followRef }: ComposerProps) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const shortened = content && content !== draft.trim()
-  const alert =
-    content === null
+  const alert = privateInvite
+    ? '免密邀请请私下发送，房间聊天只能发送普通邀请链接'
+    : content === null
       ? '消息超过 ' + MAX_CONTENT_LEN + ' 字，请精简内容或检查视频链接'
       : error
   const retry = useRef<{ id: string; draft: string; plain: boolean } | null>(
@@ -236,10 +250,24 @@ function ChatComposer({ followRef }: ComposerProps) {
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
+  useLayoutEffect(() => {
+    if (!inviteDraft) return
+    const input = field.current
+    if (!input || composing.current) return
+    if (input.value && input.value !== inviteDraft.url) {
+      setError('草稿已保留，清空或发送后可再填入邀请')
+    } else {
+      setDraft(inviteDraft.url)
+      setPlain(false)
+      setError('')
+    }
+    input.focus({ preventScroll: true })
+  }, [inviteDraft])
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault()
     if (
       !content ||
+      privateInvite ||
       !socket?.connected ||
       !connected ||
       pendingGuard.current ||
@@ -261,7 +289,11 @@ function ChatComposer({ followRef }: ComposerProps) {
             recommendation,
             ...(share.appTitle && { appTitle: true }),
           }
-        : { id: attempt.id, content }
+        : {
+            id: attempt.id,
+            content,
+            ...(invite && plain && { plain: true as const }),
+          }
     setPending(true)
     setError('')
     try {
@@ -286,12 +318,14 @@ function ChatComposer({ followRef }: ComposerProps) {
   }
   return (
     <form onSubmit={handleSend} className="chat-composer">
-      {share ? (
+      {share || invite ? (
         <div className="recommend-intent" data-plain={plain}>
           <span role="status">
             {plain
               ? '文字消息 · 全房可见'
-              : '推荐给大家 · ' + share.link.provider.name}
+              : share
+                ? '推荐给大家 · ' + share.link.provider.name
+                : '放映邀请 · 全房可见'}
           </span>
           <button
             type="button"
@@ -303,11 +337,13 @@ function ChatComposer({ followRef }: ComposerProps) {
               field.current?.focus({ preventScroll: true })
             }}
           >
-            {plain ? '改为推荐' : '仅发文字'}
+            {plain ? (invite ? '改为邀请' : '改为推荐') : '仅发文字'}
           </button>
         </div>
       ) : (
-        content !== null && hint && <p className="chat-hint">{hint}</p>
+        !privateInvite &&
+        content !== null &&
+        hint && <p className="chat-hint">{hint}</p>
       )}
       <div className="chat-field">
         <input
@@ -316,7 +352,7 @@ function ChatComposer({ followRef }: ComposerProps) {
           aria-label="聊天消息"
           enterKeyHint="send"
           value={draft}
-          aria-invalid={content === null}
+          aria-invalid={privateInvite || content === null}
           onChange={e => {
             setDraft(e.currentTarget.value)
             setPlain(false)
@@ -341,9 +377,15 @@ function ChatComposer({ followRef }: ComposerProps) {
         />
         <button
           type="submit"
-          aria-label={recommendation ? '发送推荐' : '发送消息'}
+          aria-label={
+            recommendation
+              ? '发送推荐'
+              : invite && !plain
+                ? '发送邀请'
+                : '发送消息'
+          }
           aria-busy={pending}
-          disabled={!content || !connected || pending}
+          disabled={!content || privateInvite || !connected || pending}
           onPointerDown={event => {
             // Keep the software keyboard open while sending another message.
             if (document.activeElement === field.current) event.preventDefault()
@@ -381,12 +423,14 @@ function ChatComposer({ followRef }: ComposerProps) {
   )
 }
 
-export const ChatPanel = memo(function ChatPanel() {
+export const ChatPanel = memo(function ChatPanel({
+  inviteDraft,
+}: ChatPanelProps) {
   const followRef = useRef(true)
   return (
     <div className="chat-panel min-h-0">
       <MessageList followRef={followRef} />
-      <ChatComposer followRef={followRef} />
+      <ChatComposer followRef={followRef} inviteDraft={inviteDraft} />
     </div>
   )
 })

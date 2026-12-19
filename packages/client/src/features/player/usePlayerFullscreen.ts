@@ -16,6 +16,7 @@ export function usePlayerFullscreen(
   container: RefObject<HTMLDivElement | null>,
   portrait: boolean,
   media?: RefObject<AppleVideo | null>,
+  keepControls = false,
 ) {
   const [mode, setMode] = useState<'inline' | 'system' | 'page'>('inline')
 
@@ -72,14 +73,13 @@ export function usePlayerFullscreen(
       if (exiting) await document.exitFullscreen()
       else if (panel.requestFullscreen && document.fullscreenEnabled)
         await panel.requestFullscreen()
-      // Keep a portrait player inline in the page when the browser only
-      // supports taking over a video element and choosing its orientation.
-      else if (portrait) setMode('page')
+      // Video-only fullscreen drops all page controls and can rotate a portrait film.
+      else if (portrait || keepControls) setMode('page')
       else if (media?.current?.webkitEnterFullscreen)
         media.current.webkitEnterFullscreen()
       else toast.error('当前浏览器无法进入全屏')
     } catch {
-      if (!exiting && portrait) setMode('page')
+      if (!exiting && (portrait || keepControls)) setMode('page')
       else toast.error('当前无法切换全屏')
     }
   }

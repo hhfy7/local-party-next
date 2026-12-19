@@ -80,7 +80,12 @@ export interface VideoSummary {
 export type ChatMessage =
   | RecommendationMessage
   | ShareMessage
-  | (MessageBase & { type: 'text'; memberId: string; username: string })
+  | (MessageBase & {
+      type: 'text'
+      memberId: string
+      username: string
+      plain?: true
+    })
   | (MessageBase & {
       type: 'system'
       kind: 'playback' | 'subtitle' | 'host'
@@ -429,6 +434,7 @@ export interface ClientToServerEvents {
       content: string
       recommendation?: string
       appTitle?: boolean
+      plain?: true
     },
     reply: (result: { success: boolean }) => void,
   ) => void

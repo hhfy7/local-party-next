@@ -10,6 +10,7 @@ import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { exitPageFullscreen } from '../usePlayerFullscreen'
 import { VideoStage } from '../VideoStage'
+import { RoomAppearance } from '@/features/room/RoomAppearance'
 
 function mount(overrides: Partial<ComponentProps<typeof VideoStage>> = {}) {
   const ref = createRef<HTMLVideoElement>()
@@ -727,6 +728,68 @@ it('中央双击进入全屏，长按 F 只退出一次，浏览器拒绝时可�
   expect(toast.error).toHaveBeenCalledExactlyOnceWith('当前无法切换全屏')
   fireEvent.click(button('退出全屏'))
   expect(exit).toHaveBeenCalledTimes(2)
+})
+
+it('手机网页控件可移到画面外，播放不中断，成员沿用跟播权限，视频全屏改用网页全屏', async () => {
+  useAppStore.setState({
+    media: {
+      ...emptyMedia(1),
+      source: {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'bilibili', name: '哔哩哔哩' },
+        videoId: 'BV1WJyFzvEzD',
+        title: '影片',
+        part: { id: 'p1', label: 'P1', durationSeconds: 720 },
+        stream: { url: 'https://test.bilivideo.com/1.mp4', version: 1 },
+      },
+    },
+  })
+  const { video, play, pause, props } = mount({
+    videoUrl: 'https://test.bilivideo.com/1.mp4',
+    onlineKey: 'online',
+  })
+  const player = screen.getByRole('region', { name: '视频播放器' })
+  expect(video).toHaveAttribute('playsinline')
+  expect(video).toHaveAttribute('webkit-playsinline')
+  expect(video).toHaveAttribute('x5-playsinline')
+  expect(video).toHaveAttribute('x5-video-player-type', 'h5-page')
+  expect(video.controls).toBe(false)
+  fireEvent.loadedData(video)
+  video.currentTime = 18
+  await act(async () => {
+    fireEvent.click(button('播放'))
+    await vi.advanceTimersByTimeAsync(3200)
+  })
+  expect(player).toHaveAttribute('data-idle', 'true')
+  render(<RoomAppearance />)
+  fireEvent.click(button('外观'))
+  const dock = screen.getByText('播放控件固定在画面下方')
+  expect(dock).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(dock)
+  expect(dock).toHaveAttribute('aria-pressed', 'true')
+  expect(player).toHaveAttribute('data-controls-below', 'true')
+  expect(player).toHaveAttribute('data-idle', 'false')
+  expect(player).toHaveAttribute('data-frame-ready', 'true')
+  expect(video.currentTime).toBe(18)
+  expect(props.ref.current).toBe(video)
+  expect(pause).not.toHaveBeenCalled()
+  expect(play).toHaveBeenCalledOnce()
+  const takeOver = vi.fn()
+  browserFeature(document, 'fullscreenEnabled', false)
+  browserFeature(video, 'webkitEnterFullscreen', takeOver)
+  fireEvent.click(button('全屏'))
+  expect(takeOver).not.toHaveBeenCalled()
+  expect(player).toHaveAttribute('data-page-fullscreen', 'true')
+  fireEvent.click(button('退出全屏'))
+  fireEvent.click(button('暂停'))
+  expect(pause).toHaveBeenCalledOnce()
+  act(() => useAppStore.setState({ hostId: 'other' }))
+  expect(button('等待房主播放')).toBeDisabled()
+  expect(screen.queryByLabelText(/^播放速度/)).toBeNull()
+  fireEvent.click(dock)
+  expect(player).toHaveAttribute('data-controls-below', 'false')
+  expect(props.ref.current).toBe(video)
 })
 
 it('没有标准全屏接口时使用视频原生接口，均不可用时提示用户', () => {

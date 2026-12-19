@@ -383,6 +383,24 @@ describe('媒体协议服务端权限', () => {
 })
 
 describe('聊天确认和历史', () => {
+  it('不接受带免密令牌的房间邀请，同一请求改发普通房间链接保留仅发文字选择', () => {
+    const { member, room, notify } = setupRoom()
+    const ack = vi.fn()
+    const content = 'https://example.org/local-party/room/ABCDE?session=sample'
+    const id = 'invite'
+    member.send_message(
+      { id, content: '看这里 ' + content + '#token=private', plain: true },
+      ack,
+    )
+    expect(ack).toHaveBeenLastCalledWith({ success: false })
+    expect(notify).not.toHaveBeenCalled()
+    member.send_message({ id, content, plain: true }, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(room.messages).toMatchObject([
+      { type: 'text', content, plain: true },
+    ])
+  })
+
   it('空白、超长和无效 ID 不占用确认记录，修正后可重发并在去空白后限长', () => {
     const { member, room, notify } = setupRoom()
     const ack = vi.fn()

@@ -4,7 +4,7 @@ import {
   type RoomReply,
 } from '@local-party/shared'
 import { useEffect, useState, useRef, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { BackIcon, EyeIcon, EyeOffIcon, RejoinIcon } from '@/components/icons'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
@@ -42,6 +42,9 @@ interface Props {
 
 export function RoomEntry({ invitation, onQuickStart }: Props) {
   const navigate = useNavigate()
+  const { search, state } = useLocation()
+  const [ended, setEnded] = useState(!invitation && state === 'session_ended')
+  const activeTab = useRef<HTMLButtonElement>(null)
   const requestRoom = useAppStore(s => s.requestRoom)
   const connected = useAppStore(s => s.connected)
   const [creating, setCreating] = useState(!invitation)
@@ -75,6 +78,11 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
         ? '创建并打开影片'
         : '创建并进入'
 
+  useEffect(() => {
+    // Do not replay a past invitation warning on Back after another visit.
+    if (ended && state === 'session_ended')
+      void navigate('/', { replace: true })
+  }, [ended, state, navigate])
   useEffect(() => {
     if (invitation) return
     const sync = () => setLast(getLastRoom())
@@ -154,17 +162,42 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
           if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault()
         }}
       >
-        {invitation ? (
-          <div>
+        {ended && (
+          <div className="bg-accent-soft flex items-center justify-between gap-2 rounded-xl py-2 pr-2 pl-4">
+            <div role="status">
+              <strong>原场次已结束</strong>
+              <p className="text-muted mt-0.5">请让朋友重新发送邀请。</p>
+            </div>
             <button
               type="button"
-              className="text-action text-muted mb-2 flex min-h-11 items-center gap-2"
-              onClick={() => navigate('/')}
-              disabled={pending}
+              className="icon-action grid size-11 shrink-0 place-items-center"
+              aria-label="关闭场次结束提示"
+              onClick={() => {
+                setEnded(false)
+                activeTab.current?.focus({ preventScroll: true })
+              }}
             >
-              <BackIcon className="h-4 w-4" />
-              返回首页
+              <ControlIcon name="close" />
             </button>
+          </div>
+        )}
+        {invitation ? (
+          <div>
+            <div className="text-muted mb-2 flex flex-wrap items-center justify-between gap-x-2">
+              <button
+                type="button"
+                className="text-action flex min-h-11 items-center gap-2"
+                onClick={() => navigate('/')}
+                disabled={pending}
+              >
+                <BackIcon className="h-4 w-4" />
+                返回首页
+              </button>
+              {(new URLSearchParams(search).has('session') ||
+                invitation.inviteStatus !== 'none') && (
+                <p className="text-xs">你已打开一条放映邀请</p>
+              )}
+            </div>
             <h2 className="text-xl font-semibold">
               加入房间{' '}
               <span className="text-accent font-mono tracking-wider">
@@ -179,6 +212,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
             aria-label="进入方式"
           >
             <button
+              ref={creating ? activeTab : null}
               type="button"
               disabled={pending}
               aria-pressed={creating}
@@ -187,6 +221,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
               创建房间
             </button>
             <button
+              ref={!creating ? activeTab : null}
               type="button"
               disabled={pending}
               aria-pressed={!creating}

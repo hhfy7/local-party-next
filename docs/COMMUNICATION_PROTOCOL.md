@@ -19,7 +19,8 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 - `update_nickname` 后由 `user_updated` 广播确认后的数据，客户端更新自己的昵称缓存。加入/离开/房主变更分别使用 `user_joined`、`user_left`、`host_updated`。
 - `room_closed(instanceId, stopped)` 通知管理员结束场次，`stopped` 表示有未完成的分享。只清除本场恢复凭据、回房入口与缓存句柄，释放临时资源、停止重入并回首页。已导出的文件保留。
 - `kick_user` 仅房主可调用；被移除客户端在当前房间关闭前不能加入，相同昵称/IP 的新成员在 5 分钟内受限。有效的其他成员恢复凭据不受临时 IP/昵称限制。
-- 已确认入房的成员发送 `send_message({ id, content, recommendation?, appTitle? })`。普通文字只传请求 ID 和正文。前后端按[聊天链接规则](../packages/shared/src/videoLinks.ts)去掉首尾空白，正文最多 200 个 UTF-16 码元。只允许单条受支持的链接在不超过 2048 个码元时精简后发送。空白普通消息、超长混合内容和不合法的推荐请求不占确认记录、不广播。仅发文字时，即使正文是链接也不查询平台。
+- 已确认入房的成员发送 `send_message({ id, content, recommendation?, appTitle?, plain? })`。普通文字只传请求 ID 和正文。前后端按[聊天链接规则](../packages/shared/src/videoLinks.ts)去掉首尾空白，正文最多 200 个 UTF-16 码元。只允许单条受支持的链接在不超过 2048 个码元时精简后发送。空白普通消息、超长混合内容和不合法的推荐请求不占确认记录、不广播。仅发文字时，即使正文是链接也不查询平台。
+- 房间邀请沿用 `type: 'text'`。客户端仅将单条同源、同部署路径的普通房间链接展示为邀请卡。选择「仅发文字」时附带 `plain: true`，服务端原样保留该标志，接收端不展开。客户端和服务端都拒绝正文中含 `#token=` 的免密房间邀请，包含混在其他文字中的链接。收到消息不会触发入房，打开其他房间前需本人确认。
 - 推荐请求用 `recommendation` 携带删除分享参数的单条链接，`content` 只含可选评论或 App 文案，不能再含链接。`appTitle` 仅标明文案来源。服务端独立校验目标，不接受客户端的影片摘要。先广播 `type: 'recommendation'` 并确认收件，再用 `receive_message` 按原 ID 替换 `state`。从 `loading` 转为 `ready` 或 `failed`，保留原作者、时间和顺序。
 - 推荐保留平台和已知的 `videoId`、`partId`。成功时 `state.video` 只提供视频 ID、核实的标题、所选分集及其时长与可选宽高比、可选封面与选集标志。失败时 `state.error` 只含可公开的提示。平台不可用时标记 `providerUnavailable`，房主可见额外的 YouTube 播放提示，不下发密钥或平台响应。推荐不广播短码、跳转地址、目录、候选或播放地址。服务端每分钟允许每位成员 8 次、每场共 36 次推荐查询或重试，独立于房主选片额度。
 - `retry_recommendation(id)` 允许本场成员重试仍在聊天历史中的失败推荐。仅使用服务器保存的原目标，原位更新同一条记录，加载期间重复请求无效。清聊、淘汰、关房后到达的查询结果丢弃，同号新场不复用。

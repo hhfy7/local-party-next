@@ -33,11 +33,13 @@ export function useRoomLogic(roomId: string) {
     return visitRoom(roomId, inviteToken, instanceId)
   }, [connect, visitRoom, roomId, inviteToken, instanceId])
   useEffect(() => {
-    const reason =
-      kicked ?? (error?.code === 'session_ended' ? error.error : null)
-    if (!reason) return
-    toast.error(reason, { duration: 5000 })
-    void navigate('/')
+    if (kicked) {
+      toast.error(kicked, { duration: 5000 })
+      void navigate('/')
+    } else if (error?.code === 'session_ended') {
+      // Drop the stale URL, including its fragment. Only carry the reason home.
+      void navigate('/', { replace: true, state: 'session_ended' })
+    }
   }, [kicked, navigate, error])
 
   const handleJoin = async (username: string, password?: string) => {

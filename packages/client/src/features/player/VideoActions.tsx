@@ -3,17 +3,20 @@ import {
   activeShareFor,
   MAX_TRANSFER_BYTES,
   canPlay,
+  formatDuration,
   isMatched,
   type FollowState,
+  type OnlineVideo,
   type User,
 } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
+import { Dialog } from '@/components/ui/Dialog'
+import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 import { memberPlayback, playableCount } from '@/features/room/memberPlayback'
 import { formatFileSize } from '@/utils/fileHelpers'
-import { useScrollableText } from './useScrollableText'
 
 interface Props {
   upNext?: ReactNode
@@ -45,7 +48,7 @@ function viewingTogether(room: AppState) {
   if (!hostId) return '等待房主回房'
   if (users.length > 2) return ready + ' 人可播放 · 共 ' + users.length + ' 人'
   const other = users.find(person => person.id !== currentUser.id)
-  if (!other) return '可邀请朋友加入'
+  if (!other) return ''
   const self = memberPlayback(currentUser, room)
   const peer = memberPlayback(other, room)
   if (currentUser.id !== hostId) {
@@ -213,6 +216,98 @@ function ShareAction({
   )
 }
 
+function FilmInfo({
+  online,
+  file,
+  children,
+}: {
+  online: OnlineVideo | null
+  file: File | null
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const company = useAppStore(viewingTogether)
+  const title = online?.title ?? file?.name
+  const size = file && formatFileSize(file.size)
+  const series = online?.series
+  const episode = series && `第 ${series.index + 1} / ${series.total} 集`
+  // Multi-part uploads may use encoder filenames as their part names.
+  // Keep the stable index on stage and the unabridged label in details.
+  const part = online?.part.label
+  const position = episode || (part !== 'P1' && part?.match(/^P\d+/)?.[0])
+  const source = online
+    ? [online.provider.name, position].filter(Boolean).join(' · ')
+    : size
+  const detail = online
+    ? [
+        online.provider.name,
+        episode,
+        part,
+        online.part.durationSeconds > 0 &&
+          formatDuration(online.part.durationSeconds),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : size && '本地视频 · ' + size
+  const close = () => setOpen(false)
+  return (
+    <>
+      <div className="stage-filename">
+        <div className="stage-info">
+          <div className="stage-heading">
+            <h2 className="truncate" title={title}>
+              {title}
+            </h2>
+            <ControlIcon name="chevron" />
+            <button
+              type="button"
+              aria-label="查看影片详情"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              onClick={event => {
+                event.currentTarget.focus({ preventScroll: true })
+                setOpen(true)
+              }}
+            />
+          </div>
+          <p className="stage-detail text-muted text-xs">
+            <span className="stage-source" title={detail ?? undefined}>
+              {!online && size && (
+                <span className="stage-kind">本地视频 · </span>
+              )}
+              {source}
+            </span>
+            {company && (
+              <span
+                className="stage-company"
+                title={company}
+                aria-live="polite"
+              >
+                <bdi>{company}</bdi>
+              </span>
+            )}
+          </p>
+        </div>
+        {children}
+      </div>
+      <OverlayPresence>
+        {open && (
+          <Dialog sheet title="影片详情" onCancel={close}>
+            <div className="space-y-2 [overflow-wrap:anywhere]">
+              <p className="font-medium">{title}</p>
+              <p className="text-muted text-sm">{detail}</p>
+              {company && <p className="text-accent text-sm">{company}</p>}
+            </div>
+            <Button className="mt-5 w-full" onClick={close}>
+              关闭
+            </Button>
+          </Dialog>
+        )}
+      </OverlayPresence>
+    </>
+  )
+}
+
 export function VideoActions({
   upNext,
   playback,
@@ -239,62 +334,16 @@ export function VideoActions({
       !canPlay(s.currentUser, s.media),
   )
   const allowSubtitles = host && online?.player !== 'youtube'
-  const title = online?.title ?? file?.name
-  const company = useAppStore(viewingTogether)
-  const size = file && formatFileSize(file.size)
-  const detail = online
-    ? online.provider.name +
-      ' · ' +
-      (online.series
-        ? '第 ' +
-          (online.series.index + 1) +
-          ' / ' +
-          online.series.total +
-          ' 集 · '
-        : '') +
-      online.part.label
-    : size && '本地视频 · ' + size
-  const titleRef = useScrollableText(title)
-  const sourceRef = useScrollableText(detail)
-  const companyRef = useScrollableText(company)
+  const revision = useAppStore(s => s.media.revision)
   return (
     <section aria-label="视频操作" className="media-tools">
-      <div className="stage-filename">
-        <h2 ref={titleRef} className="truncate" title={title}>
-          {title}
-        </h2>
-        <p className="stage-detail text-muted text-xs">
-          <span
-            ref={sourceRef}
-            className="stage-source"
-            title={detail ?? undefined}
-          >
-            {online || !file ? (
-              detail
-            ) : (
-              <>
-                <span className="stage-kind">本地视频 · </span>
-                {size}
-              </>
-            )}
-          </span>
-          {company && (
-            <span
-              ref={companyRef}
-              className="stage-company"
-              title={company}
-              aria-live="polite"
-            >
-              <bdi>{company}</bdi>
-            </span>
-          )}
-        </p>
+      <FilmInfo key={revision} online={online} file={file}>
         {!host &&
           playback &&
           online &&
           awaitingFrame &&
           playback.followState !== 'blocked' && <LoadingHelp />}
-      </div>
+      </FilmInfo>
       <div
         className="media-tool-scroll"
         onFocus={event => {

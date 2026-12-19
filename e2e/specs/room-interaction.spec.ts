@@ -273,9 +273,12 @@ test('按空格激活邀请按钮，同时保留播放器快捷键', async ({ pa
   const player = page.getByRole('region', { name: '视频播放器' })
   const video = player.locator('video')
   await expect(video).toBeVisible()
-  await page.getByRole('button', { name: '复制房间邀请链接' }).press('Space')
+  await page.getByRole('button', { name: '邀请朋友' }).press('Space')
+  await page.getByRole('button', { name: '复制链接' }).press('Space')
   await expect(page.getByText(/已复制房间链接|手动复制房间链接/)).toBeVisible()
   await expect(video).toHaveJSProperty('paused', true)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '邀请朋友' })).toBeFocused()
   await player.press('Space')
   await expect(video).toHaveJSProperty('paused', false)
 

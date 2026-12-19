@@ -163,6 +163,55 @@ it('只接受本站同部署路径链接，fragment 邀请令牌保持编码且�
   })
 })
 
+it('原场次已结束时回到首页，保留说明且不以相同房号重试', async () => {
+  render(
+    <MemoryRouter initialEntries={['/room/ROOM1?session=old#token=secret']}>
+      <Routes>
+        <Route path="/room/:roomId" element={<Invitation />} />
+        <Route path="/" element={<LandingPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  change('你的昵称', '来宾')
+  requestRoom.mockResolvedValueOnce({
+    success: false,
+    code: 'session_ended',
+    error: '本场放映已结束。',
+  })
+  click('进入房间')
+  expect(await screen.findByRole('button', { name: '创建房间' })).toBeVisible()
+  expect(screen.getByText('原场次已结束')).toBeVisible()
+  expect(screen.getByText('请让朋友重新发送邀请。')).toBeVisible()
+  expect(document.body).not.toHaveTextContent('secret')
+  expect(requestRoom).toHaveBeenCalledWith({
+    kind: 'join',
+    input: {
+      roomId: 'ROOM1',
+      instanceId: 'old',
+      username: '来宾',
+      token: 'secret',
+    },
+  })
+  change('你的昵称', '保留草稿')
+  click('关闭场次结束提示')
+  expect(screen.queryByText('原场次已结束')).toBeNull()
+  expect(screen.getByRole('button', { name: '创建房间' })).toHaveFocus()
+  expect(screen.getByLabelText('你的昵称')).toHaveValue('保留草稿')
+  expect(requestRoom).toHaveBeenCalledOnce()
+})
+
+it('带场次的普通邀请在加入前给出说明，不提前请求进房', () => {
+  render(
+    <MemoryRouter initialEntries={['/room/ROOM1?session=specific']}>
+      <Invitation />
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('你已打开一条放映邀请')).toBeVisible()
+  expect(screen.getByLabelText('房间密码')).toBeVisible()
+  expect(screen.queryByText('使用免密邀请')).toBeNull()
+  expect(requestRoom).not.toHaveBeenCalled()
+})
+
 it('邀请页令牌失效后输错密码仍保持密码入口，重试不会再发旧令牌', async () => {
   render(
     <MemoryRouter initialEntries={['/room/ROOM1#token=expired']}>

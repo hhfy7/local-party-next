@@ -1,5 +1,7 @@
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
+import './controlPlacement.css'
+import { useControlsBelow } from './controlPlacement'
 import {
   memo,
   useCallback,
@@ -114,7 +116,9 @@ export const VideoPlayer = memo(function VideoPlayer({
 }: Props) {
   const mediaRef = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
-  const [idle, setIdle] = useState(false)
+  const controlsBelow = useControlsBelow()
+  const [inactive, setIdle] = useState(false)
+  const idle = inactive && !controlsBelow
   // A run keeps its video element, even as its session (episode) or just
   // its signed URL changes. Only the very first decoded picture opens the curtain.
   const [frame, setFrame] = useState({
@@ -142,6 +146,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     container,
     portrait,
     mediaRef,
+    controlsBelow,
   )
   const [localRate, setLocalRate] = useState(1)
   const series = useAppStore(s =>
@@ -378,17 +383,18 @@ export const VideoPlayer = memo(function VideoPlayer({
       data-reveal={frame.reveal}
       data-frame-ready={frameReady}
       data-idle={idle}
+      data-controls-below={controlsBelow}
       className="cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black"
     >
       <video
         ref={captureRef}
-        src={src}
         className="h-full w-full object-contain"
         playsInline
         webkit-playsinline="true"
         x5-playsinline="true"
         x5-video-player-type="h5-page"
         preload="auto"
+        src={src}
         onLoadedMetadata={updateSize}
         onResize={event => {
           updateSize(event)

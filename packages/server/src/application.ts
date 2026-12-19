@@ -17,7 +17,29 @@ import { adminRouter } from './admin/router'
 import { tick, shutdownRooms } from './state/roomLifecycle'
 import { settleClosures } from './admin/rooms'
 
+// Only the public cover needs an absolute URL. Never echo a room, session
+// or credential into the preview or override the shared link with og:url.
+function invitationPreview(host: string | undefined) {
+  if (!host || !/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(host))
+    return ''
+  // The HTTPS edge preserves Host. Never infer the origin from forwarded headers.
+  const loopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)
+  const image =
+    (loopback ? 'http://' : 'https://') + host + '/local-party/invite.jpg'
+  if (!URL.canParse(image)) return ''
+  return `<meta property="og:title" content="来一起看电影吧">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Local Party">
+    <meta property="og:description" content="打开 Local Party，和朋友同步播放，边看边聊。">
+    <meta property="og:image" content="${image}">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="晴海与灯塔">`
+}
+
 function serveClient(app: express.Express, dir: string) {
+  const index = readFileSync(resolve(dir, 'index.html'), 'utf8')
   app.get('/', (_req, res) => res.redirect(301, '/local-party/'))
   app.use('/local-party', compression())
   app.use(
@@ -29,9 +51,13 @@ function serveClient(app: express.Express, dir: string) {
     next()
   })
   app.use('/local-party', express.static(dir))
-  app.get(['/local-party/room/:roomId', '/local-party/admin'], (_req, res) =>
+  app.get('/local-party/admin', (_req, res) =>
     res.sendFile(resolve(dir, 'index.html')),
   )
+  app.get('/local-party/room/:roomId', (req, res) => {
+    const preview = invitationPreview(req.get('host'))
+    res.type('html').send(index.replace('</head>', preview + '</head>'))
+  })
 }
 
 export async function createPartyServer(
@@ -48,13 +74,13 @@ export async function createPartyServer(
   const clientBuild = clientDir
     ? readFileSync(resolve(clientDir, 'build-time.txt'), 'utf8')
     : null
-  const journal = await openJournal(file)
-  roomStore.setDraining(false)
   const app = express()
   app.disable('x-powered-by')
   if (clientDir) serveClient(app, clientDir)
   else app.get('/', (_req, res) => res.type('text').send('Local Party Server'))
 
+  const journal = await openJournal(file)
+  roomStore.setDraining(false)
   app.use(['/health', '/maintenance'], (req, res, next) => {
     // Only the container itself can inspect room counts or control draining.
     if (

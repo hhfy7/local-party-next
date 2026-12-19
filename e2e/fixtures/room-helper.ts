@@ -44,7 +44,7 @@ export class RoomHelper {
 
     const nameInput = this.page.getByPlaceholder('例如: Jack')
 
-    const invite = this.page.getByRole('button', { name: '复制房间邀请链接' })
+    const invite = this.page.getByRole('button', { name: '邀请朋友' })
     await expect(nameInput.or(invite)).toBeVisible()
     if (await nameInput.isVisible()) {
       await nameInput.fill(username)

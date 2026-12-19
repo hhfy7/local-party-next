@@ -30,7 +30,7 @@ async function withRoom(
     await host.injectVideoFile(videoPath)
     await guest.joinRoom(url, '成员', true)
     await expect(
-      guest.page.getByRole('button', { name: '复制房间邀请链接' }),
+      guest.page.getByRole('button', { name: '邀请朋友' }),
     ).toBeVisible()
     await run(host, guest)
   } finally {
@@ -946,7 +946,7 @@ for (const mib of sizes) {
         // The download URL keeps its source alive for this document's lifetime.
         await guest.reload()
         await expect(
-          guest.getByRole('button', { name: '复制房间邀请链接' }),
+          guest.getByRole('button', { name: '邀请朋友' }),
         ).toBeVisible()
       }
       if (mib === 132) {

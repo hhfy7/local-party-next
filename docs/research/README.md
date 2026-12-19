@@ -35,6 +35,8 @@
 
 ### 2026-12-19 至 20 · 从建房到一起开播
 
+[手机浏览器覆盖网页播放控件](reviews/2026-12-20-mobile-video.md)核对「畅播」截图、网页与宿主的权限边界、画面外控件和短屏验证。
+
 [提案 0011](../proposals/0011-screening-interaction.md)的交互与样式已在正式客户端实施。[改造前后对照](reviews/2026-12-19-screening/README.md#正式客户端复测) · [真机待验](../TESTING.md#从建房到开播的验收) · [研究目标](reviews/2026-12-19-screening/README.md#研究目标) · [待播列表](reviews/2026-12-19-screening/README.md#待播列表) · [邀请试验与部署](reviews/2026-12-19-screening/README.md#邀请试验与部署)
 
 [调研与复测](reviews/2026-12-19-screening/README.md)对照新版入口、日夜场、聊天、待播与传输，附 [19 种窗口实测](reviews/2026-12-19-screening/README.md#多尺寸实测)和[逐项动效建议](reviews/2026-12-19-screening/README.md#逐项交互走查)。[房间原型](reviews/2026-12-19-screening/preview.html)可切换房主和朋友视角，[聊天对照](reviews/2026-12-19-screening/share.html)演示邀请消息的纯链接与卡片。

@@ -6,10 +6,12 @@ import { RoomInviteButton } from './RoomInviteButton'
 
 export function RoomHeader({
   onLeave,
+  onFill: fillChat,
   sidebarOpen,
   onToggle,
 }: {
   onLeave: () => void
+  onFill: (url: string) => void
   sidebarOpen: boolean
   onToggle: () => void
 }) {
@@ -49,7 +51,7 @@ export function RoomHeader({
             {connected ? `${count} 人在线` : '正在恢复连接'}
           </StatusBadge>
         </span>
-        <RoomInviteButton roomId={roomId ?? ''} />
+        <RoomInviteButton onFill={fillChat} roomId={roomId ?? ''} />
         <RoomAppearance />
         <button
           type="button"

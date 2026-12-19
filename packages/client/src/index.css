@@ -1159,20 +1159,20 @@ button:not(:disabled) {
   background: linear-gradient(115deg, #b9ddff 50%, #203553 50%);
   margin-bottom: 4px;
 }
-.scene-motion {
+.appearance-switch {
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: 10px;
 }
-.scene-motion span {
+.appearance-switch span {
   border-radius: 20px;
   padding: 3px;
   width: 36px;
   background: var(--muted);
 }
-.scene-motion span::before {
+.appearance-switch span::before {
   content: '';
   display: block;
   border-radius: 50%;
@@ -1181,10 +1181,10 @@ button:not(:disabled) {
   height: 16px;
   transition: transform 160ms var(--motion-ease);
 }
-.scene-motion[aria-pressed='true'] span {
+.appearance-switch[aria-pressed='true'] span {
   background: var(--accent);
 }
-.scene-motion[aria-pressed='true'] span::before {
+.appearance-switch[aria-pressed='true'] span::before {
   transform: translateX(14px);
 }
 .scene-reduced {
@@ -1204,10 +1204,10 @@ button:not(:disabled) {
     outline: 2px solid Highlight;
     outline-offset: -3px;
   }
-  .scene-motion span {
+  .appearance-switch span {
     border: 1px solid;
   }
-  .scene-motion span::before {
+  .appearance-switch span::before {
     background: ButtonText;
   }
 }
