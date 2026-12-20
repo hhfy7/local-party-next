@@ -64,7 +64,7 @@ pnpm dev
 
 ### 测试
 
-首次运行浏览器测试前执行 `pnpm test:install`。本地全量用 `pnpm verify`，日常快检用 `pnpm verify quick`，集中验证边界用 `pnpm verify edge`。可在末尾加 `--list` 预览，或加专项名称，如 `pnpm verify edge resume`。更多命令见[测试与验收](docs/TESTING.md)和[后台调试](docs/TESTING.md#本地后台调试)。
+首次运行浏览器测试前执行 `pnpm test:install`。日常先跑相关单测或单条浏览器用例。跨模块快检用 `pnpm verify quick`，边界用例用 `pnpm verify edge`，本地全量用 `pnpm verify`。用 `pnpm perf`、`pnpm smoke` 查看性能和冒烟任务。更多命令见[测试与验收](docs/TESTING.md)和[后台调试](docs/TESTING.md#本地后台调试)。
 
 ## 项目文档
 

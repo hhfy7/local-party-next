@@ -66,8 +66,8 @@
 
 ```bash
 pnpm build
-pnpm perf:screening
-pnpm perf:room
+pnpm perf screening
+pnpm perf room
 ```
 
 两个探针各自启动本地生产服务，使用正式构建和内存房间。可通过 `PERF_REPEATS=5` 与 `PERF_OUTPUT=report.json` 记录多轮原始结果。`PERF_CHROMIUM` 可指定浏览器可执行文件，`PERF_CLIENT_DIST` 可换用同协议的另一份客户端构建目录。
@@ -108,14 +108,14 @@ mkdir -p /private/tmp/codex
 export WORK="$(mktemp -d /private/tmp/codex/local-party-perf.XXXXXXXX)"
 export TMPDIR="$WORK/"
 pnpm build
-PERF_REPEATS=5 PERF_OUTPUT="$WORK/room.json" pnpm perf:room
-PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/reduce.json" pnpm perf:room
-SYNC_OUTPUT="$WORK/sync.json" pnpm perf:sync
-SYNC_MODE=none SYNC_CASE=hostUp SYNC_RATE=2 SYNC_OUTPUT="$WORK/none.json" pnpm perf:sync
-SYNC_MODE=rtt SYNC_CASE=hostUp SYNC_RATE=2 SYNC_OUTPUT="$WORK/rtt.json" pnpm perf:sync
-PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/opening.json" pnpm perf:opening
-PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/combined.json" pnpm perf:combined
-PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/matrix.json" pnpm perf:combined
+PERF_REPEATS=5 PERF_OUTPUT="$WORK/room.json" pnpm perf room
+PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/reduce.json" pnpm perf room
+SYNC_OUTPUT="$WORK/sync.json" pnpm perf sync
+SYNC_MODE=none SYNC_CASE=hostUp SYNC_RATE=2 SYNC_OUTPUT="$WORK/none.json" pnpm perf sync
+SYNC_MODE=rtt SYNC_CASE=hostUp SYNC_RATE=2 SYNC_OUTPUT="$WORK/rtt.json" pnpm perf sync
+PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/opening.json" pnpm perf opening
+PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/combined.json" pnpm perf combined
+PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/matrix.json" pnpm perf combined
 ```
 
 - [同步](../e2e/benchmarks/sync.mjs)从双端第 2 秒暂停开始，按 WebSocket 消息方向注入正常、房主上行 150 ms、成员下行 150 ms、各方向 75 ms、抖动后恢复五种条件。1× 和 2× 各跑，房主上行 2× 默认十场。成员开播即开始记录，每约 400 ms 一次，共 16 点，预先固定第 5–16 点为稳态。每个时间点的 timeline 记录发令后的经过时间、房主进度和成员进度，单位均为毫秒。任一媒体时钟在采样期间推进不足期望值的一半时保留原数据并报错。另记开播时差、额外定位次数和跳到 5 秒后连续两次偏差不超过 250 ms 所需时间。2 秒内未观察到收敛记 null。none 去掉房主采样，rtt 替换为最近往返时间的一半，measured 保留真实上报。不能从往返时间精确反推单程。
@@ -137,11 +137,11 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
   pnpm install --frozen-lockfile
   GIT_COMMIT_HASH="$BASELINE" GIT_HAS_CHANGES=false pnpm build
   SYNC_OUTPUT="$WORK/before-sync.json" node e2e/benchmarks/sync.mjs
-  PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-room.json" pnpm perf:room
-  PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-reduce.json" pnpm perf:room
+  PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-room.json" node e2e/benchmarks/room-performance.mjs
+  PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-reduce.json" node e2e/benchmarks/room-performance.mjs
   PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/before-opening.json" node e2e/benchmarks/opening.mjs
-  PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/before-combined.json" pnpm perf:combined
-  PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/before-matrix.json" pnpm perf:combined
+  PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/before-combined.json" node e2e/benchmarks/combined-load.mjs
+  PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/before-matrix.json" node e2e/benchmarks/combined-load.mjs
 )
 ```
 
@@ -149,9 +149,9 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 | 实验     | 常量                                                                                                           | 命令                                                                                                                              |
 | -------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 分块     | Worker 的 `chunkSize` 从 4 MiB 改到 8 MiB，同时将进度取模值设为 `chunkSize * 4`，保持每 32 MiB 通知            | `PERF_REPEATS=5 PERF_OUTPUT="$WORK/worker8.json" pnpm perf:room`                                                                  |
-| 进度     | 从原版 4 MiB 分块开始，只将进度取模值设为 `chunkSize * 16`                                                     | `PERF_REPEATS=5 PERF_OUTPUT="$WORK/progress64.json" pnpm perf:room`                                                               |
-| 写入确认 | 恢复原版 Worker，接收器的 `ACK_BYTES` 分别用 `Infinity`、`1024 ** 2`、`2 * 1024 ** 2`，每轮令 `N` 对应 0、1、2 | `PERF_TRANSFER_MATRIX=normal,dual,cpu,normal,dual,cpu,normal,dual,cpu PERF_COMBINED_OUTPUT="$WORK/ack$N.json" pnpm perf:combined` |
+| 分块     | Worker 的 `chunkSize` 从 4 MiB 改到 8 MiB，同时将进度取模值设为 `chunkSize * 4`，保持每 32 MiB 通知            | `PERF_REPEATS=5 PERF_OUTPUT="$WORK/worker8.json" pnpm perf room`                                                                  |
+| 进度     | 从原版 4 MiB 分块开始，只将进度取模值设为 `chunkSize * 16`                                                     | `PERF_REPEATS=5 PERF_OUTPUT="$WORK/progress64.json" pnpm perf room`                                                               |
+| 写入确认 | 恢复原版 Worker，接收器的 `ACK_BYTES` 分别用 `Infinity`、`1024 ** 2`、`2 * 1024 ** 2`，每轮令 `N` 对应 0、1、2 | `PERF_TRANSFER_MATRIX=normal,dual,cpu,normal,dual,cpu,normal,dual,cpu PERF_COMBINED_OUTPUT="$WORK/ack$N.json" pnpm perf combined` |
 
 ## 2026-12-12 工程复测结果
 
@@ -368,7 +368,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 #### 聊天、侧栏和本地选片
 
-同一机器用 `PERF_REPEATS=5 pnpm perf:room` 测基线和新版各五轮。1440 × 900，CPU 四倍降速，表内为中位数。两版每轮都保留 100 条消息和一个输入框，输入十个字符时均未重新格式化历史消息。
+同一机器用 `PERF_REPEATS=5 pnpm perf room` 测基线和新版各五轮。1440 × 900，CPU 四倍降速，表内为中位数。两版每轮都保留 100 条消息和一个输入框，输入十个字符时均未重新格式化历史消息。
 
 | 每轮观测 | 基线 | 新版 |
 | --- | ---: | ---: |
@@ -399,7 +399,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 18 次均通过。六次直传每次发起一笔，成员刷新仍需重传。未发生意外退房、重建房间或手动追赶。点播使用本机接口和媒体样本，结果不代表线上平台响应和浏览器自动播放许可。
 
-另跑 `SYNC_REPEATS=3 pnpm perf:sync`，用[同一套采样条件](#2026-12-12-工程复测方法)检查 12 场。下表给出每场稳态绝对偏差 P95（ms），每场取 12 个稳态点，这里的 P95 即该场最大值。跳转后两端连续两次偏差不超过 250 ms 且不再定位，用时 418–694 ms。延迟只注入 WebSocket 消息。
+另跑 `SYNC_REPEATS=3 pnpm perf sync`，用[同一套采样条件](#2026-12-12-工程复测方法)检查 12 场。下表给出每场稳态绝对偏差 P95（ms），每场取 12 个稳态点，这里的 P95 即该场最大值。跳转后两端连续两次偏差不超过 250 ms 且不再定位，用时 418–694 ms。延迟只注入 WebSocket 消息。
 
 | 消息条件 | 1× | 2× |
 | --- | ---: | ---: |
@@ -421,13 +421,13 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 未节流时，1080p / 132 MiB 和 4K / 516 MiB 分别用时 6.523 秒、24.362 秒，聊天 P95 为 228、213 ms，帧间隔 P95 / P99 分别为 17 / 50、17 / 33 ms。两组均校验通过，换片后暂存归零。
 
-**受限条件。** 用 `PERF_STRESS_ALL=1 pnpm perf:combined` 同时模拟双方 CPU 四倍降速、80 ms 延迟、下载 5 MiB/s、上传 2 MiB/s。网络参数由 CDP 设置，没有单独给 WebRTC 的 UDP 链路限速。4K / 132 MiB 首轮用时 192.084 秒。单独复测该组，基线 98.654 秒，新版 81.027 秒。三场聊天 P95 分别为 340、526、393 ms，帧间隔 P95 / P99 都是 17 / 50 ms。相同版本的两次结果也相差一倍以上，单次时长无法说明界面改造使传输更快或更慢。
+**受限条件。** 用 `PERF_STRESS_ALL=1 pnpm perf combined` 同时模拟双方 CPU 四倍降速、80 ms 延迟、下载 5 MiB/s、上传 2 MiB/s。网络参数由 CDP 设置，没有单独给 WebRTC 的 UDP 链路限速。4K / 132 MiB 首轮用时 192.084 秒。单独复测该组，基线 98.654 秒，新版 81.027 秒。三场聊天 P95 分别为 340、526、393 ms，帧间隔 P95 / P99 都是 17 / 50 ms。相同版本的两次结果也相差一倍以上，单次时长无法说明界面改造使传输更快或更慢。
 
 4K / 516 MiB 受限组首次**未在 420 秒内通过**。最后三次定时采样分别已写入 284.8、305.4、325.3 MiB，断言超时时仍显示「正在接收」。420 秒内交付要求端到端平均至少 1.23 MiB/s，最后一次采样仅为 700.6 KiB/s。旧探针实际给了更多等待时间，修正计时也无法使该场通过。另起一场，只保留这一组，并将本次观察的完成等待延至 1,200 秒。实际 514.588 秒完成，聊天 P95 为 315 ms，帧间隔 P95 / P99 为 17 / 33 ms，房主视频丢帧 105 / 15,446。接收端能播放，OPFS 字节数正确，换片后暂存归零。常规探针的 420 秒断言和产品的无进展超时均未更改。
 
 **结论。** 516 MiB 受限组保留超时记录。未取得 `9c8f592` 在同机、同一受限条件和相同 516 MiB 样本下的结果，132 MiB 的对照不能替代它。现有证据无法确认是 0011 引入的回归。
 
-**计时复核。** 1080p / 132 MiB 单接收端，额外启动一个独立的完成观察，故意让聊天在传输完成后再等 1.8 秒。旧探针报告 9.748 秒，独立观察 7.941 秒，多计 1.807 秒。将完成断言与房间操作并行后，另一场报告 5.939 秒，独立观察 5.914 秒，相差 25 ms。两场只比较各自的计时差。修正后直接跑 `PERF_TRANSFER_MATRIX=normal,dual pnpm perf:combined`，单人接收 6.997 秒，双人同时接收 10.860 秒。三位接收者均通过 OPFS 字节数、播放与换片释放检查。
+**计时复核。** 1080p / 132 MiB 单接收端，额外启动一个独立的完成观察，故意让聊天在传输完成后再等 1.8 秒。旧探针报告 9.748 秒，独立观察 7.941 秒，多计 1.807 秒。将完成断言与房间操作并行后，另一场报告 5.939 秒，独立观察 5.914 秒，相差 25 ms。两场只比较各自的计时差。修正后直接跑 `PERF_TRANSFER_MATRIX=normal,dual pnpm perf combined`，单人接收 6.997 秒，双人同时接收 10.860 秒。三位接收者均通过 OPFS 字节数、播放与换片释放检查。
 
 ## 实测组合负载（生产构建、完整 DataChannel）
 

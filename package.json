@@ -21,13 +21,8 @@
     "test:install": "playwright install --with-deps chromium",
     "test:unit": "pnpm -r run test:unit:run",
     "test:coverage": "pnpm test:unit --coverage --coverage.reportsDirectory=node_modules/.cache/coverage",
-    "perf:sync": "node e2e/benchmarks/sync.mjs",
-    "perf:opening": "node e2e/benchmarks/opening.mjs",
-    "perf:room": "node e2e/benchmarks/room-performance.mjs",
-    "perf:screening": "node e2e/benchmarks/screening.mjs",
-    "smoke:production": "node e2e/smoke/production.mjs",
-    "smoke:container": "bash e2e/smoke/container.sh",
-    "perf:combined": "node e2e/benchmarks/combined-load.mjs",
+    "perf": "node scripts/probe.mjs perf",
+    "smoke": "node scripts/probe.mjs smoke",
     "review:cinema": "node e2e/smoke/cinema-screenshots.mjs"
   },
   "devDependencies": {

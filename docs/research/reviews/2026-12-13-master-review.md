@@ -68,10 +68,10 @@
 | --- | --- |
 | `pnpm lint`、`pnpm test:unit`、`pnpm test:coverage` | 类型、协议、文档和静态检查通过。前端 431、服务端 208 个单测通过。前端行覆盖率 89.13%、分支 78.93%，服务端 93.29%、87.60%。单测中 UpNext.tsx 行覆盖率 33.33%，useUpNext.ts 为 65.38%。浏览器覆盖不计入该比例。 |
 | `pnpm test:no-p2p` | Chromium 156.0.8078.79，84/84 通过。 |
-| `pnpm build`、`pnpm smoke:production` | 通过。Chromium 160.0.8195.19，构建报告完整提交号，`dirty: false`。 |
+| `pnpm build`、`pnpm smoke production` | 通过。Chromium 160.0.8195.19，构建报告完整提交号，`dirty: false`。 |
 | 默认 ICE [快速检查](../../TESTING.md#p2p-快速检查)和 P2P 专项 | Chromium 160，默认网卡检查通过。全部 23 个 P2P 用例和 7 个常规复测通过，包括 516 MiB 校验与回收。快速检查和复测不重复计数，常规加 P2P 共 107 个不同用例。未跑可选的 1 GiB 和 4 GiB 加 1 字节压测。 |
 | `bash e2e/smoke/deploy-guards.sh` | 12 项通过，包括活跃房间保护、版本核对、保留三个镜像和失败回滚。 |
-| `pnpm smoke:container "$TAG"` | TAG 为本地测试镜像标签。默认构建在该网络下载 npm 依赖超时。临时构建使用代理，并通过 BuildKit secret 仅在安装依赖时提供代理 CA，未修改仓库 Dockerfile。容器冒烟通过，浏览器为 Chromium 156。验证非 root、健康检查和重建后保留历史。在隔离的小容量卷上触发磁盘写满，恢复后补交 2 条、丢弃 0 条。 |
+| `pnpm smoke container "$TAG"` | TAG 为本地测试镜像标签。默认构建在该网络下载 npm 依赖超时。临时构建使用代理，并通过 BuildKit secret 仅在安装依赖时提供代理 CA，未修改仓库 Dockerfile。容器冒烟通过，浏览器为 Chromium 156。验证非 root、健康检查和重建后保留历史。在隔离的小容量卷上触发磁盘写满，恢复后补交 2 条、丢弃 0 条。 |
 
 P2P 与重点复测使用 `pnpm test --grep 'P2P|@quick|待播|身份验证完成前' --workers=1`。
 

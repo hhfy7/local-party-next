@@ -2,11 +2,22 @@
 
 [直连与跨网](testing/transfer.md) · [P2P 快速检查](#p2p-快速检查) · [在线片源和竖屏](testing/online.md) · [场景验收](#场景验收) · [管理与存储](#管理与存储回归) · [服务端日志](#服务端日志)
 
-使用 .nvmrc 的 Node 和 package.json 指定的 pnpm，在根目录先执行 `pnpm install --frozen-lockfile`。首次执行 `pnpm test:install` 后运行 `pnpm verify`。移动视口与触屏输入由 Chromium 模拟；iOS WebKit、Android 实机、后台回收和不同运营商之间的连接需要相应设备另行验证。
+使用 .nvmrc 的 Node 和 package.json 指定的 pnpm，在根目录先执行 `pnpm install --frozen-lockfile`。首次运行浏览器测试前执行 `pnpm test:install`。移动视口与触屏输入由 Chromium 模拟；iOS WebKit、Android 实机、后台回收和不同运营商之间的连接需要相应设备另行验证。
 
 测试使用项目固定版本的 Chromium；所有浏览器 E2E 使用项目固定的完整 Chromium 无头模式。默认单 worker，避免并行的多人解码与性能测试互相影响稳定播放采样。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
 
 ## 选择验证范围
+
+日常优先跑能覆盖改动风险的单测或单条浏览器用例。涉及多个模块且回归风险高、需要完整验收或用户明确要求时，才执行本地全量。下表按需选用，无需逐级执行。
+
+| 改动 | 优先验证 |
+| --- | --- |
+| 文档、链接 | `node scripts/check-doc-links.mjs`，再核对改动的命令或内容 |
+| 函数或边界条件 | `pnpm --filter @local-party/client exec vitest run roomRequests.test.ts`，按实际包和文件替换。可加 `-t '用例名'` |
+| 界面交互 | `pnpm test room-session.spec.ts --grep '@quick P1-04'`，替换为目标场景。样式改动检查受影响的视口与状态 |
+| 构建或容器入口 | 选[生产或容器冒烟](#生产与组合负载)。修改分组时另核对[CI 清单](#github-actions) |
+
+秒级验证优先选择单条单测。浏览器测试还需启动服务，涉及真实超时、播放或直传时按场景预留时间。`quick` 包含全量单测，适合需要同时检查多个模块的改动。
 
 | 常用入口 | 实际执行 |
 | --- | --- |
@@ -25,6 +36,16 @@
 ## GitHub Actions
 
 [主分支计数](../.github/workflows/verify-master.yml)只监听 `master` 的 push。一次推送计一次，重跑沿用原序号。序号能被 3 整除时执行[完整测试](../.github/workflows/verify.yml)。在本次推送最后一条提交消息中写入 `[full ci]` 可要求当次执行，同次最多跑一轮，不重置计数。`work` 推送、面向 `master` 或 `work` 的 PR 和手动运行 Verify 都执行完整测试，不参与计数。同一 PR 更新时取消过期的验证。
+
+| 触发方式 | 完整验证 | 部署 |
+| --- | --- | --- |
+| 推送 `master` | 每三次或带 `[full ci]`，其余只计数 | 每次触发，独立排队 |
+| 推送 `work`，或创建、更新面向 `master` / `work` 的 PR | 执行 | 不触发 |
+| 手动运行 Verify | 执行 | 不触发 |
+| 在 `master` 手动运行 Deploy | 不触发 | 执行 |
+| 仅推送标签、其他分支且未触发 PR 事件，或本地运行测试 | 不触发 | 不触发 |
+
+部署不会等待完整验证。要先验证再发布，可先开 PR 验证，确认后再合入 `master`。默认 CI 不运行性能压测、GiB 级用例或真实在线平台测试。
 
 完整测试最多使用八台运行机。`verify` 执行 lint、[分组核对](../scripts/check-test-groups.mjs)、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单测、生产和容器两种构建与冒烟。浏览器任务按[耗时](PERFORMANCE.md#流水线分组与耗时)分配，每台只开一个 worker。可用 `pnpm verify ci resume` 复跑单台完整分组，其他任务替换末尾的名称。
 
@@ -94,14 +115,14 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 ## P2P 快速检查
 
-本地 P2P 卡在建立连接时，先用[同页直连用例](../e2e/specs/transfer-limits.spec.ts)做对照。它不经过房间信令，也不依赖外部 STUN。第一条通过就用默认的 `pnpm verify`，超时再跑第二条。
+本地 P2P 卡在建立连接时，先用[同页直连用例](../e2e/specs/transfer-limits.spec.ts)做对照。它不经过房间信令，也不依赖外部 STUN。第一条通过就按原配置复测目标场景，超时再跑第二条。
 
 ```sh
 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout=10000
 P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout=10000
 ```
 
-第一条超时、第二条通过时，用 `P2P_ALL_INTERFACES=1 pnpm verify`。两条都失败或传输开始后才报错时，保留日志继续排查。10 秒超时仅用于快速检查。
+第一条超时、第二条通过时，在原测试命令前加 `P2P_ALL_INTERFACES=1` 复测，例如 `P2P_ALL_INTERFACES=1 pnpm verify edge network`。两条都失败或传输开始后才报错时，保留日志继续排查。10 秒超时仅用于快速检查。
 
 2026-12-12 在启用代理隧道的 Mac 上复测，禁用 Chromium 代理后仍超时。分别限制直连接口时，`utun` 失败，`en0` 成功。该开关通过虚拟媒体设备和测试许可让 ICE 尝试其他接口，应用不请求麦克风或摄像头，传输、写入和校验仍为真实过程。仅限隔离的本地测试（含大文件、组合负载和开场专项），CI 和部署保留默认设置。
 
@@ -114,7 +135,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 - [多人](../e2e/specs/multiplayer.spec.ts) 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。
   - 四档倍速都等两端播放、就绪、定位结束且偏差不超过 250 ms 后开始采样。每 500 ms 采一次，1.75× 取 20 点，其他各取 5 点。偏差 P95 超过 250 ms、出现额外定位或定位计数丢失时，检查该用例 `test-results` 里的 `playback-drift.json`。
   - 房主播放中触发 `waiting` 且未定位、就绪度低于 3 时，将中断前的样本、两端状态、首次等待和成员首次定位时间写入 `buffering-*.json`。中断前偏差超限或成员提前定位仍报错。只有两端在 12 秒内恢复播放并回到 250 ms 内，才从第 2 秒重新采完整一轮。同档重采时再次缓冲即失败。详见[同步复测](PERFORMANCE.md#两人开播和跟随)。
-- [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke:production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
+- [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
 - 隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。当前部署脚本默认允许替换有活动房间的容器，保护用例显式指定 `ALLOW_ACTIVE_ROOMS=0`。隔离检查不会切换真实服务。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
 
@@ -190,7 +211,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 ## 管理与存储回归
 
-- [登录保护](../packages/server/src/__tests__/unit/adminLogin.test.ts)覆盖禁用状态、来源检查、可信代理、并发、滚动失败窗口、IP 隔离、封禁到期与会话过期。浏览器用专用口令和内存库，不读取部署代理设置。容器测试 `pnpm smoke:container <镜像标签>` 用一次性口令验证登录，重建容器再查原卷历史，结束时清理该卷。另启无网络、根目录只读的测试容器，在限额 2 MiB 的临时文件系统内验证 SQLite 空间不足的分类、自动恢复和补写顺序。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
+- [登录保护](../packages/server/src/__tests__/unit/adminLogin.test.ts)覆盖禁用状态、来源检查、可信代理、并发、滚动失败窗口、IP 隔离、封禁到期与会话过期。浏览器用专用口令和内存库，不读取部署代理设置。容器测试 `pnpm smoke container <镜像标签>` 用一次性口令验证登录，重建容器再查原卷历史，结束时清理该卷。另启无网络、根目录只读的测试容器，在限额 2 MiB 的临时文件系统内验证 SQLite 空间不足的分类、自动恢复和补写顺序。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
 
 - [管理页](../e2e/specs/admin.spec.ts)验证管理入口、登录后直达本场、实时和历史昵称查询、未登录拒绝、写操作来源、登录和退出、无观影连接、刷新和窄屏返回、断网禁用关房、关房响应丢失后只读查询、两端退出、其他标签页的回房入口清理与旧邀请失效。四个浏览器上下文先入房播放，模拟单个解码器等待，再打开管理页查异常与恢复。另以 132 MiB 影片在两人接收、一人排队时关房，核对四端退出、三笔取消和排队成员未被递补。
 - [历史查询](../packages/server/src/__tests__/unit/history.test.ts)核对长场次跨页无重漏、全场统计、筛选与同毫秒排序。[管理快照](../packages/client/src/features/admin/__tests__/useAdminSnapshot.test.ts)验证本地日期边界、自动刷新、待确认操作、清理过期记录、隐藏标签和迟到响应。窄屏翻页用浏览器注入分页响应，检查页码、滚动位置与播放概况。
@@ -205,9 +226,21 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 ## 生产与组合负载
 
-- `pnpm smoke:production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
-- `TAG=local docker compose build && pnpm smoke:container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
-- `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf:room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf:combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。加 `PERF_STRESS_ALL=1` 才包含 4K / 516 MiB 受限组。超时时检查输出 JSON 的 `failure` 和 `progress`，对照[计时方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
+`pnpm perf` 和 `pnpm smoke` 不带任务名或加 `--list` 时只列出选项。运行性能测试和生产冒烟前先执行 `pnpm build`。容器冒烟需本机已有相应镜像，省略标签时使用 `local`。
+
+| 命令 | 目标 |
+| --- | --- |
+| `pnpm perf sync` | 双端播放同步和网络延迟 |
+| `pnpm perf opening` | 本地、直传与在线片源开播 |
+| `pnpm perf room` | 房间和聊天交互 |
+| `pnpm perf screening` | 首页、候场、确认选片到首帧 |
+| `pnpm perf combined` | 播放、直传与资源限制的组合负载 |
+
+采样次数、场景筛选和报告路径见[复测方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
+
+- `pnpm smoke production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
+- `TAG=local docker compose build && pnpm smoke container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
+- `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。加 `PERF_STRESS_ALL=1` 才包含 4K / 516 MiB 受限组。超时时检查输出 JSON 的 `failure` 和 `progress`，对照[计时方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
 - 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试；质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。
 
 `pnpm review:cinema` 从生产包创建真实四人房间、加载本地影片并拍摄双主题入口、候场、观影、分享、沉浸、手机及极短屏。可通过 `CINEMA_SCREENSHOTS` 指定输出目录、`CINEMA_VIDEO` 指定本地演示视频（默认工程的测试 MP4）。截图是实际浏览器结果，不作为跨系统像素比对门禁。

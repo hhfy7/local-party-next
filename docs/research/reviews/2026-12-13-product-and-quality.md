@@ -109,9 +109,9 @@
 | 锁文件安装、`pnpm lint`、`pnpm test:coverage` | 离线冻结安装通过，静态检查和 4 项检查器测试通过，571 个业务单测通过。另抽查 202 个源码、E2E 和脚本文件，Prettier 未报告差异。 |
 | `pnpm test:no-p2p` | **74/75 通过**。唯一失败为[快速换片](#快速换片时面板消失)。本轮未通过全部检查。 |
 | `pnpm test --grep P2P --workers=1` | 21/21 通过。含真实 DataChannel、双端哈希、排队和存储边界，最大默认样本 516 MiB。本次未跑可选的 1 GiB 和 4 GiB 档。 |
-| `pnpm build`、`pnpm smoke:production` | 均通过，生产包报告的提交与基线一致。 |
+| `pnpm build`、`pnpm smoke production` | 均通过，生产包报告的提交与基线一致。 |
 | `bash e2e/smoke/deploy-guards.sh` | 本地 Git 副本与 Docker 命令替身的 10 个场景全部通过。没有执行线上部署。 |
-| 容器构建与 `pnpm smoke:container` | 默认 Compose 构建下载 pnpm 时遇到 ECONNREFUSED。临时 Dockerfile 仅调整依赖安装环境，使用云代理、临时挂载的 CA 和下载重试配置，随后构建、容器冒烟、重建后 SQLite 历史验证均通过。未改仓库容器配置。 |
+| 容器构建与 `pnpm smoke container` | 默认 Compose 构建下载 pnpm 时遇到 ECONNREFUSED。临时 Dockerfile 仅调整依赖安装环境，使用云代理、临时挂载的 CA 和下载重试配置，随后构建、容器冒烟、重建后 SQLite 历史验证均通过。未改仓库容器配置。 |
 
 **保留的做法**
 

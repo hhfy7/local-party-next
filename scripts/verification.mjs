@@ -113,7 +113,7 @@ export function plan(argv) {
       if (mode === 'quick') browser('--grep', '@quick')
       else {
         browser()
-        commands.push(['build'], ['smoke:production'])
+        commands.push(['build'], ['smoke', 'production'])
       }
       break
     case 'edge': {

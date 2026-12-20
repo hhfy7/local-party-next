@@ -126,7 +126,7 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 
 ## 从推送到上线
 
-1. 每次推送到 `master` 都触发 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。也可在 Actions 中选择 `master` 手动运行 Deploy。默认每三次推送并行跑一次，提交标记 `[full ci]` 也可触发[完整测试](TESTING.md#github-actions)，部署不等待测试结果。PR 只验证。
+1. 每次推送到 `master` 都触发 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。也可在 Actions 中选择 `master` 手动运行 Deploy。[完整测试](TESTING.md#github-actions)默认每三次推送运行一次，最后一条提交消息带 `[full ci]` 时也会运行。部署不等待测试结果。PR 和手动运行 Verify 都只验证。
 2. Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定触发部署的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。如果已有更新的提交，就跳过旧版本，避免旧任务覆盖新版本。
 3. **服务器在本地重新构建镜像**，不依赖 CI 产物。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
 4. 手动发布、Actions 发布和回滚默认都允许在有人观影时替换容器。替换会断开当前连接，内存中的房间和聊天记录随之清空。需要保护会话时运行 `ALLOW_ACTIVE_ROOMS=0 ./deploy.sh`，脚本会暂停建房并检查当前服务，有活动房间或无法确认空闲时取消切换并请求恢复接入。
@@ -151,7 +151,7 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 | 切换到本机已有镜像 | `./deploy.sh rollback <TAG>`                                                           |
 | 查看状态和日志     | `docker compose ps`、`docker compose logs`                                             |
 | 清理项目悬空镜像   | `./deploy.sh clean`                                                                    |
-| 本机构建与独立冒烟 | `TAG=local docker compose build && pnpm smoke:container local`（需项目浏览器测试环境） |
+| 本机构建与独立冒烟 | `TAG=local docker compose build && pnpm smoke container local`（需项目浏览器测试环境） |
 
 ## Docker 与 npm 构建代理
 

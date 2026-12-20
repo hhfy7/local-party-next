@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { groups, plan } from './verification.mjs'
@@ -11,7 +12,7 @@ test('full runs the unfiltered browser suite once and keeps the production smoke
     ['test:unit'],
     ['exec', 'playwright', 'test', '--workers=1'],
     ['build'],
-    ['smoke:production'],
+    ['smoke', 'production'],
   ])
   assert.deepEqual(plan(['--large']).commands, full.commands)
   assert.equal(plan(['--large']).large, true)
@@ -57,4 +58,28 @@ test('matrix names match exactly and invalid selections fail closed', () => {
     ['edge', 'network', 'room'],
   ])
     assert.throws(() => plan(args))
+})
+
+test('perf and smoke list their own tasks and reject unknown names', () => {
+  for (const [group, names] of Object.entries({
+    perf: ['sync', 'opening', 'room', 'screening', 'combined'],
+    smoke: ['production', 'container'],
+  })) {
+    const run = name =>
+      spawnSync(process.execPath, ['scripts/probe.mjs', group, name], {
+        encoding: 'utf8',
+      })
+    const list = run('--list')
+    assert.equal(list.status, 0, list.stderr)
+    assert.deepEqual(
+      list.stdout
+        .trim()
+        .split(/\r?\n/)
+        .map(line => line.split(' ')[2]),
+      names,
+    )
+    const unknown = run('constructor')
+    assert.equal(unknown.status, 1)
+    assert.match(unknown.stderr, /未知任务/)
+  }
 })

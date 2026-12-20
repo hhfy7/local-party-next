@@ -178,8 +178,8 @@
 | 浏览器分组   | `pnpm test:no-p2p` 或 `pnpm test --grep P2P --workers=1`                | 分别复测常规与真实直传                                        |
 | 客户端覆盖率 | `pnpm --filter @local-party/client test:coverage`                       | 行 46.15%，分支 39.99%，未过 70% 门槛                         |
 | 服务端覆盖率 | `pnpm --filter @local-party/server test:coverage`                       | 行 82.30%，分支 77.92%，通过                                  |
-| 房间交互     | `pnpm build && PERF_REPEATS=5 pnpm perf:room`                           | 记录首帧、验证、输入与侧栏帧间隔                              |
-| 组合负载     | `pnpm build && PERF_STRESS_ALL=1 pnpm perf:combined`                    | 需 FFmpeg，四组分开报告                                       |
+| 房间交互     | `pnpm build && PERF_REPEATS=5 pnpm perf room`                           | 记录首帧、验证、输入与侧栏帧间隔                              |
+| 组合负载     | `pnpm build && PERF_STRESS_ALL=1 pnpm perf combined`                    | 需 FFmpeg，四组分开报告                                       |
 | 大文件       | `P2P_LARGE=1 pnpm test --grep "P2P [0-9]+MiB 文件完整校验" --workers=1` | 预留 10 GiB，1 GiB 和 4 GiB 加 1 字节均通过                   |
 
 **覆盖率缺口**　`verify` 未执行独立覆盖率检查。客户端另有语句 44.16%、函数 34.17%。优先补房间会话、播放决策、传输管理的成功、过期、取消、断线与错误恢复。保留四项 70% 门槛和统计范围，逐项报告改前改后结果。独立检查未过仍须标明。

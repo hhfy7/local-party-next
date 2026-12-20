@@ -71,7 +71,7 @@
 
 2026-12-20，基于 `5ed1219`。按[更新决定](../decisions/README.md#一起观影的交互方向)清除站内邀请和跨房跳转，正式项目、交互原型及测试同步更新。保留普通聊天、视频推荐与本地文件直传。见[邀请面板](../assets/room-invite.png)、[外部富文本粘贴](../assets/invite-paste.png)与[三引擎实测](../research/reviews/2026-12-19-screening/README.md#正式版站外邀请)。
 
-- `pnpm lint`、950 条单测（服务端 299、客户端 651）、`pnpm build`、`pnpm smoke:production` 通过。
+- `pnpm lint`、950 条单测（服务端 299、客户端 651）、`pnpm build`、`pnpm smoke production` 通过。
 - Chromium 相关回归 57 条通过，覆盖身份与免密入房、场次、房间操作、邀请、聊天与视频推荐、手机布局和文件分享。复测命令为 `pnpm test --workers=2 --grep 'auth-security|room-interaction|room-session|screening-entry|screening-chat|online-video.chat|screening-transfer|mobile-layout'`。加强封面解码断言后重跑入口 7 条通过。最终调整富文本字号后，复制单测 12 条、跨来源粘贴入房、生产构建与冒烟再次通过。未重跑完整 P2P 套件。
 - [静态原型回归](../research/reviews/2026-12-19-screening/check.mjs)五个尺寸通过。站外平台实测仍按[测试与验收](../TESTING.md#从建房到开播的验收)单独进行。
 
@@ -79,7 +79,7 @@
 
 2026-12-20，按微信试用反馈移除邀请弹窗和图文写入。点「邀请」只复制本场网址，顶栏显示有效期，剪贴板受限时可手动复制。保留密码房免密规则和服务端 OG 预览。见[操作与限制](../USAGE.md#创建和加入房间)及[跨来源复测](../research/reviews/2026-12-19-screening/README.md#正式版站外邀请)。
 
-- `pnpm lint`、947 条单测（服务端 299、客户端 648）、`pnpm build`、`pnpm smoke:production` 通过。
+- `pnpm lint`、947 条单测（服务端 299、客户端 648）、`pnpm build`、`pnpm smoke production` 通过。
 - Chromium 的 `pnpm test screening- --workers=1` 全部 32 条通过，另验密码房免密加入和空格键激活邀请按钮。三种浏览器引擎跨来源粘贴通过。微信内置浏览器与外部收件人实测待补。
 
 ### 双端动效复测

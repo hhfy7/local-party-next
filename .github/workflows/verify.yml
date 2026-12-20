@@ -31,12 +31,12 @@ jobs:
       - run: pnpm test:install --no-shell
       - run: test -z "$(git status --porcelain)"
       - run: pnpm build
-      - run: SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke:production
+      - run: SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke production
       - name: Build and smoke test the exact container revision
         run: |
           export TAG="$(git rev-parse HEAD)" GIT_COMMIT_HASH="$(git rev-parse HEAD)" GIT_HAS_CHANGES=false
           docker compose build
-          SMOKE_COMMIT="$TAG" pnpm smoke:container "$TAG"
+          SMOKE_COMMIT="$TAG" pnpm smoke container "$TAG"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
