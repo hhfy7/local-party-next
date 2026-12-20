@@ -16,7 +16,11 @@ import type {
   ServerToClientEvents,
   TransferResult,
 } from '@local-party/shared'
-import { readIceStatus } from '../../state/iceStatus'
+import {
+  readIceStatus,
+  recordOffer,
+  recordMapping,
+} from '../../state/iceStatus'
 import { roomStore } from '../../state/roomStore'
 import {
   transferContext,
@@ -272,12 +276,16 @@ export const registerP2PHandlers = (
         return
       signals.iceRestarts = round
       signals.offerForwarded = true
+      const entry = recordOffer(
+        session.transfer,
+        round,
+        description.restartReason,
+      )
       if (round > 0) {
-        const retries = (session.transfer.retryAt ??= [])
-        retries.push(Date.now())
         log('transfer.retry', {
           ...transferContext(session.transfer),
           iceRestarts: round,
+          reason: entry.reason,
           overlap: !!description.overlap,
         })
       }
@@ -341,10 +349,10 @@ export const registerP2PHandlers = (
     if (address) {
       const sender = socket.id === senderId
       signals[sender ? 'senderCandidates' : 'receiverCandidates']++
-      // Retain only the round number. Never keep the candidate or its address.
       if (/\styp srflx(?:\s|$)/.test(address)) {
         const key = sender ? 'senderMappedRound' : 'receiverMappedRound'
         signals[key] = Math.max(signals[key] ?? 0, round)
+        recordMapping(session.transfer, round, sender ? 'sender' : 'receiver')
       }
     }
     io.to(session.peerId).emit('ice_candidate', id, {

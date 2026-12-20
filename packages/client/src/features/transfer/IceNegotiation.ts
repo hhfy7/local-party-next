@@ -1,5 +1,6 @@
 import {
   MAX_ICE_RESTARTS,
+  type IceRestartReason,
   type TransferDescription,
   type TransferIceCandidate,
 } from '@local-party/shared'
@@ -149,11 +150,11 @@ export class IceNegotiation {
     if (this.descriptionsReady && this.gatheringFirstPath)
       this.deferredFailure = true
     if (this.deferredFailure && this.round === 0 && !this.wasConnected) return
-    if (failed) this.restart(this.round)
+    if (failed) this.restart(this.round, 'failed')
     else {
       this.onRecovery(true)
       this.timer ??= setTimeout(
-        () => this.restart(this.round),
+        () => this.restart(this.round, 'disconnected'),
         DISCONNECT_GRACE,
       )
     }
@@ -183,11 +184,11 @@ export class IceNegotiation {
       this.bothMappedOnLastCheck = bothMapped
       if (localMapped && !remoteMapped) return
       if (bothMapped && previous === false) return
-      // Once both mappings persist across checks, a slow STUN server should
-      // not consume the time available for the final attempt.
-      if (this.gatheringFirstPath && !(previous && bothMapped)) return
+      // Both sides may have unusable mappings while another STUN reply is
+      // still in flight. Keep the credentials valid until gathering ends.
+      if (this.gatheringFirstPath) return
     }
-    this.restart(0)
+    this.restart(0, this.gatheringFirstPath ? 'gatherLimit' : 'initial')
   }
 
   // A winning earlier connection has spent the final retry on its sibling.
@@ -202,7 +203,7 @@ export class IceNegotiation {
     this.recovering = false
   }
 
-  restart(expectedRound: number) {
+  restart(expectedRound: number, reason: IceRestartReason) {
     if (!this.available || this.recovering || expectedRound !== this.round)
       return
     this.clearTimer()
@@ -218,7 +219,7 @@ export class IceNegotiation {
     }
     this.round++
     this.pending = []
-    void this.sendDescription('offer').catch(() => {
+    void this.sendDescription('offer', reason).catch(() => {
       if (this.available) this.onFailure('无法重新协商直连，请重新分享')
     })
     // Never refresh the session's overall connect or no-progress deadline.
@@ -228,11 +229,14 @@ export class IceNegotiation {
         if (this.descriptionsReady && !this.connected && this.tryOverlap())
           return
         this.recovering = false
-        this.restart(this.round)
+        this.restart(this.round, 'recheck')
       }, RECHECK_AFTER)
   }
 
-  async sendDescription(type: 'offer' | 'answer') {
+  async sendDescription(
+    type: 'offer' | 'answer',
+    restartReason?: IceRestartReason,
+  ) {
     const round = this.round
     const description =
       type === 'answer'
@@ -249,6 +253,7 @@ export class IceNegotiation {
       round,
       type,
       sdp: this.pc.localDescription.sdp,
+      ...(restartReason && { restartReason }),
       ...(this.parallel && type === 'offer' && { overlap: true as const }),
     })
   }
@@ -327,7 +332,7 @@ export class IceNegotiation {
       this.pc.signalingState !== 'stable' ||
       this.pc.connectionState === 'disconnected'
     )
-      this.restart(this.round)
+      this.restart(this.round, 'rejoin')
     else this.onRecovery(false)
   }
 

@@ -418,6 +418,64 @@ it('没有另一端的报告时不推断另一端的网络或应答情况', () =
   expect(JSON.stringify(room.messages)).not.toContain('双方都发出了直连探测')
 })
 
+it('建连失败按首轮 offer 计时，重叠候选归原轮次，重试原因只接受固定值', () => {
+  vi.useFakeTimers()
+  const { host, guest, room, sent } = negotiated()
+  const start = Date.now()
+  const id = 't-guest'
+  const candidate = {
+    candidate: 'private typ srflx',
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    usernameFragment: null,
+  }
+  vi.advanceTimersByTime(20)
+  host('send_ice_candidate', id, { ...candidate, round: 0 })
+  vi.advanceTimersByTime(30)
+  host('send_ice_candidate', id, { ...candidate, round: 0 })
+  vi.advanceTimersByTime(24_950)
+  const restart = { type: 'offer', round: 1, sdp: 'restart' } as const
+  host('send_transfer_description', id, {
+    ...restart,
+    restartReason: 'gatherLimit',
+  })
+  expect(sent).toHaveBeenLastCalledWith(
+    'guest',
+    'transfer_description',
+    id,
+    restart,
+  )
+  guest('send_transfer_description', id, { ...restart, type: 'answer' })
+  vi.advanceTimersByTime(12_000)
+  host('send_transfer_description', id, {
+    ...restart,
+    round: 2,
+    overlap: true,
+    restartReason: 'private' as never,
+  })
+  vi.advanceTimersByTime(150)
+  guest('send_ice_candidate', id, { ...candidate, round: 1 })
+  host('send_ice_candidate', id, { ...candidate, round: 2 })
+  expect(screening(room).live(false).tasks[0]?.diagnosis?.retryAt).toEqual([
+    start + 25_000,
+    start + 37_000,
+  ])
+  expect(JSON.stringify(activeTransfers.get(id))).not.toContain('private')
+  guest('end_transfer', id, {
+    status: 'failed',
+    reason: '超时',
+    step: 'connecting',
+    checkpoint: 'ice',
+  })
+  const card = JSON.stringify(room.messages)
+  expect(card).toContain('首轮 +0 · 发送端 20–50 / 接收端 未见')
+  expect(card).toContain(
+    '第 1 次重试 +25000（仍在收集，已到等待上限） · 发送端 未见 / 接收端 37150',
+  )
+  expect(card).toContain('第 2 次重试 +37000 · 发送端 37150 / 接收端 未见')
+  expect(card).not.toContain('private')
+})
+
 it('保留各端最后一次独立映射候选的轮次，不泄露原文或把主机地址计为映射', () => {
   const { host, guest, room } = negotiated()
   const base = { sdpMid: '0', sdpMLineIndex: 0, usernameFragment: null }

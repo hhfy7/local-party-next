@@ -97,7 +97,7 @@ export class UdpNetwork {
           this.timers.push(
             setTimeout(() => {
               stun.send(binding(packet, socket.address().port), port, ip)
-            }, 19000),
+            }, 21000),
           )
           return
         }

@@ -1,5 +1,6 @@
 import {
   formatIceStatus,
+  formatIceTimeline,
   pathEvidence,
   type TransferEvidence,
 } from './iceStatus'
@@ -256,6 +257,9 @@ export function finishTransfer(
         signals &&
           (signals.senderCandidates || signals.receiverCandidates) &&
           `独立候选中最后见到映射地址 · 发送端 ${lastMapping(signals.senderMappedRound)} / 接收端 ${lastMapping(signals.receiverMappedRound)}`,
+        transfer.iceRounds &&
+          (result.step === 'connecting' || result.checkpoint === 'ice') &&
+          formatIceTimeline(transfer.iceRounds),
         `分享日志编号 ${logRef(transfer)}`,
       ]
         .filter(Boolean)

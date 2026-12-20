@@ -194,7 +194,7 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。可[按房号和昵称检索](#按房号和昵称检索)，再用分享编号追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
 
 - `room.renamed` 保留新旧昵称。`media.issue` 与 `media.recovered` 标记播放异常变化。
-- `transfer.queued`、`transfer.started`、`transfer.retry`、`transfer.first_write` 依次标记排队、分配槽位、重试与首次写入。`transfer.stalled` 和 `transfer.resumed` 对应写入停滞和恢复，`transfer.feedback_missing` 和 `transfer.feedback_received` 只说明是否收到反馈。
+- `transfer.queued`、`transfer.started`、`transfer.retry`、`transfer.first_write` 依次标记排队、分配槽位、重试与首次写入。`transfer.retry` 的可选 `reason` 是发送端报告的[重试触发条件](COMMUNICATION_PROTOCOL.md#webrtc-文件)，无法单凭它定位网络故障。`transfer.stalled` 和 `transfer.resumed` 对应写入停滞和恢复，`transfer.feedback_missing` 和 `transfer.feedback_received` 只说明是否收到反馈。
 - 终态的 `durationMs` 从邀请起算，`connectMs` 从槽位分配起算。失败时查看 `senderRound`、`receiverRound` 和各自的 `Tested`、`Incoming`、`Responded`、`Succeeded` 后缀字段，单位为路径组数，缺失不等于零。只有同轮证据完整才可判断双方都未收到应答。
 
 在项目根目录查看最近 100 条并持续跟踪，按 Ctrl+C 结束查看。

@@ -1,6 +1,7 @@
 import {
   iceStates,
   STUN_SERVERS,
+  type IceRestartReason,
   type IceStatus,
   type TransferSignals,
   type IceObservation,
@@ -97,6 +98,29 @@ export function formatIceStatus(side: string, status?: IceStatus) {
     .join('\n')
 }
 
+const restartLabels: Record<IceRestartReason, string> = {
+  initial: '首轮检查未连通',
+  gatherLimit: '仍在收集，已到等待上限',
+  recheck: '重试后仍未连通',
+  failed: '连接失败',
+  disconnected: '持续断开',
+  peer: '接收端请求',
+  rejoin: '重新入房',
+}
+
+interface MappingTimes {
+  first: number
+  last: number
+}
+
+interface IceRound {
+  round: number
+  at: number
+  reason?: IceRestartReason
+  sender?: MappingTimes
+  receiver?: MappingTimes
+}
+
 export interface TransferEvidence {
   id: string
   signals?: TransferSignals
@@ -104,8 +128,61 @@ export interface TransferEvidence {
   receiverIce?: IceObservation
   overlapUntil?: number
   waiting?: unknown
-  retryAt?: number[]
+  iceRounds?: IceRound[]
 }
+
+// Called once per accepted offer. Keep at most three rounds, never addresses
+// or free-form client text. Diagnostics must not affect offer forwarding.
+export function recordOffer(
+  transfer: TransferEvidence,
+  round: number,
+  reason?: IceRestartReason,
+) {
+  const entry: IceRound = { round, at: Date.now() }
+  if (
+    round &&
+    typeof reason === 'string' &&
+    Object.hasOwn(restartLabels, reason)
+  )
+    entry.reason = reason
+  const rounds = (transfer.iceRounds ??= [])
+  rounds.push(entry)
+  return entry
+}
+
+export function recordMapping(
+  transfer: TransferEvidence,
+  round: number,
+  side: 'sender' | 'receiver',
+) {
+  // An overlapping previous connection can still send its own candidates.
+  const entry = transfer.iceRounds?.find(item => item.round === round)
+  if (!entry) return
+  const now = Date.now()
+  const times = entry[side]
+  if (times) times.last = now
+  else entry[side] = { first: now, last: now }
+}
+
+export function formatIceTimeline(rounds: IceRound[]) {
+  const start = rounds[0]!.at
+  const elapsed = (at: number) => Math.max(0, at - start)
+  function mapping(times?: MappingTimes) {
+    if (!times) return '未见'
+    return times.first === times.last
+      ? String(elapsed(times.first))
+      : elapsed(times.first) + '–' + elapsed(times.last)
+  }
+  return [
+    '服务端时间（从首轮 offer 起，单位 ms）· 独立映射候选首次至末次',
+    ...rounds.map(({ round, at, reason, sender, receiver }) => {
+      const label = round ? '第 ' + round + ' 次重试' : '首轮'
+      const trigger = reason ? '（' + restartLabels[reason] + '）' : ''
+      return `${label} +${elapsed(at)}${trigger} · 发送端 ${mapping(sender)} / 接收端 ${mapping(receiver)}`
+    }),
+  ].join('\n')
+}
+
 export function pathEvidence({
   signals,
   senderIce,

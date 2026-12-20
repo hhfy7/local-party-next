@@ -53,6 +53,7 @@ export const edges = {
       'useP2PManager.test.ts',
       'transferSamples.test.ts',
     ],
+    server: ['p2pHandler.test.ts'],
     fast: /浏览器拒绝错误候选|原生 DataChannel UDP/,
     slow: /@ice|p2p-network\.spec/,
   },

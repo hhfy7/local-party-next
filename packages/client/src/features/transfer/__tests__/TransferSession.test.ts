@@ -239,6 +239,7 @@ describe('TransferSession', () => {
         type: 'offer',
         round: 2,
         overlap: true,
+        restartReason: 'recheck',
         sdp: 'offer',
       },
     )
@@ -445,7 +446,11 @@ describe('TransferSession', () => {
     expect(socket.emit).toHaveBeenLastCalledWith(
       'send_transfer_description',
       't1',
-      expect.objectContaining({ type: 'offer', round: 1 }),
+      expect.objectContaining({
+        type: 'offer',
+        round: 1,
+        restartReason: 'disconnected',
+      }),
     )
     await session.addCandidate({ ...candidate, round: 1 })
     await session.applyDescription(answer)
@@ -773,9 +778,9 @@ describe('TransferSession', () => {
       session.settle({ status: 'cancelled' })
     },
   )
-  it('双方连续两次已取得映射但仍未连通，不再等待慢 STUN 耗尽重试时间', async () => {
+  it('双方早已有映射但仍在收集时，保留首轮到第 25 秒并为末轮留下 8 秒', async () => {
     vi.useFakeTimers()
-    const { session } = setup('send')
+    const { session, socket } = setup('send')
     session.queue()
     await session.startSending()
     const peer = Peer.last
@@ -783,12 +788,25 @@ describe('TransferSession', () => {
     const sdp = 'a=candidate:1 1 udp 1 192.0.2.1 1000 typ srflx\r\n'
     peer.localDescription = { type: 'offer', sdp }
     await session.applyDescription({ type: 'answer', round: 0, sdp })
-    await vi.advanceTimersByTimeAsync(19_999)
+    await vi.advanceTimersByTimeAsync(24_999)
     expect(peer.createOffer).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1)
     expect(peer.createOffer).toHaveBeenCalledTimes(2)
+    expect(socket.emit).toHaveBeenCalledWith(
+      'send_transfer_description',
+      't1',
+      expect.objectContaining({ round: 1, restartReason: 'gatherLimit' }),
+    )
     await vi.advanceTimersByTimeAsync(12_000)
     expect(peer.createOffer).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(session.view.phase).toBe('connecting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({ failure: 'timeout' }),
+    )
     session.settle({ status: 'cancelled' })
   })
   it.each(['gathering', 'complete'] as const)(

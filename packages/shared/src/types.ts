@@ -501,7 +501,7 @@ export interface ClientToServerEvents {
   request_ice_restart: (id: string, round: number) => void
   send_transfer_description: (
     id: string,
-    description: TransferDescription,
+    description: TransferDescription & { restartReason?: IceRestartReason },
   ) => void
   send_ice_candidate: (id: string, candidate: TransferIceCandidate) => void
   report_ice_status: (id: string, status: IceStatus) => void
@@ -509,6 +509,16 @@ export interface ClientToServerEvents {
 }
 
 export const ICE_OVERLAP_MS = 3_000
+
+// Diagnostic only. The server strips this field before forwarding an offer.
+export type IceRestartReason =
+  | 'initial'
+  | 'gatherLimit'
+  | 'recheck'
+  | 'failed'
+  | 'disconnected'
+  | 'peer'
+  | 'rejoin'
 
 export interface TransferDescription {
   // Only the final offer may start a separate peer connection.

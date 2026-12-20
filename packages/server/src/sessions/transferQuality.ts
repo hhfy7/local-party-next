@@ -31,7 +31,7 @@ interface Task {
 }
 
 function snapshot(t: Task): TransferDiagnosis {
-  const { signals, senderIce, receiverIce, overlapUntil, waiting, retryAt } =
+  const { signals, senderIce, receiverIce, overlapUntil, waiting, iceRounds } =
     t.transfer
   return {
     ...t.marks,
@@ -43,7 +43,10 @@ function snapshot(t: Task): TransferDiagnosis {
       interrupted: !!waiting,
       ...pathEvidence(t.transfer),
     }),
-    ...(retryAt && { retryAt: [...retryAt] }),
+    ...(iceRounds &&
+      iceRounds.length > 1 && {
+        retryAt: iceRounds.slice(1).map(entry => entry.at),
+      }),
     ...(senderIce && { senderIce }),
     ...(receiverIce && { receiverIce }),
   }

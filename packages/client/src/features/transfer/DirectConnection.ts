@@ -202,7 +202,7 @@ export class DirectConnection {
     }, ICE_OVERLAP_MS)
     if (this.sender)
       void next.ice
-        .sendDescription('offer')
+        .sendDescription('offer', 'recheck')
         .catch(() => this.failed(next, '无法协商备用直连，请重新分享'))
     return true
   }

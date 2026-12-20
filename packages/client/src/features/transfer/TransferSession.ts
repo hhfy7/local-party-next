@@ -577,7 +577,7 @@ export class TransferSession {
   }
 
   restartIce(round: number) {
-    if (this.view.direction === 'send') this.ice?.restart(round)
+    if (this.view.direction === 'send') this.ice?.restart(round, 'peer')
   }
 
   interruptRoom(local: boolean) {

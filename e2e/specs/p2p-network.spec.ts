@@ -163,6 +163,10 @@ for (const policy of [
           await expect(card).toContainText('已确认 0 /')
           await expect(card).toContainText('服务端转发 offer 是 / answer 是')
           await expect(card).toContainText('重试 2 次（末轮重叠连接）')
+          await expect(card).toContainText(/首轮 \+0 · 发送端 \d+.*接收端 \d+/)
+          await expect(card).toContainText(
+            /第 2 次重试 \+\d+（重试后仍未连通）/,
+          )
           await expect(card).toContainText(
             '发送端 第 2 次重试 / 接收端 第 2 次重试',
           )
@@ -223,7 +227,7 @@ for (const policy of [
           }
         }
         if (policy === 'slow') {
-          expect(first[0]!.connectedMs).toBeGreaterThanOrEqual(18500)
+          expect(first[0]!.connectedMs).toBeGreaterThanOrEqual(21000)
           expect(
             (side === 'host' ? first[0]!.remote : first[0]!.local).filter(
               t => t === 'srflx',

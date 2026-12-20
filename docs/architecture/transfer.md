@@ -12,9 +12,9 @@
 
 ## 协商与诊断
 
-[ICE 协商](../../packages/client/src/features/transfer/IceNegotiation.ts)由发送端统一发起，单个对端候选被浏览器拒绝时仍尝试其余路径。首轮定时重启同时考虑双方的收集状态和映射地址，给迟到的对端候选留出探测时间。单次分享共用两次重试和 45 秒建连期限。[直连管理](../../packages/client/src/features/transfer/DirectConnection.ts)在首次建连的最后一次重试时，可以暂时保留上一条连接并另建一条。发送端选择先打开的通道，接收端确认后才开始传文件。只占一个发送槽位，每笔分享每端最多两个 PeerConnection，复用同一个接收目标。文件通道一旦选定，之后的恢复只在该通道上重启 ICE。[传输会话](../../packages/client/src/features/transfer/TransferSession.ts)暂停新读取，保留原通道、已写入分片和校验进度。[服务端](../../packages/server/src/state/transferState.ts)在房间连接断开后，为已交换描述的分享保留原发送槽位 5 秒。同一页面重新入房并确认身份后更新连接。原通道关闭后释放槽位。再次分享使用新的邀请与连接，按[未完成文件的短时暂存](#未完成文件的短时暂存)核对可复用的内容。
+[ICE 协商](../../packages/client/src/features/transfer/IceNegotiation.ts)由发送端统一发起，单个对端候选被浏览器拒绝时仍尝试其余路径。即使双方已有映射，任一端仍在收集时也会保留首轮凭据，最长等到建连第 25 秒，避免错过[迟到的可用地址](../research/reviews/2026-12-20-ice.md)。单次分享共用两次重试和 45 秒建连期限。[直连管理](../../packages/client/src/features/transfer/DirectConnection.ts)在首次建连的最后一次重试时，可以暂时保留上一条连接并另建一条。发送端选择先打开的通道，接收端确认后才开始传文件。只占一个发送槽位，每笔分享每端最多两个 PeerConnection，复用同一个接收目标。文件通道一旦选定，之后的恢复只在该通道上重启 ICE。[传输会话](../../packages/client/src/features/transfer/TransferSession.ts)暂停新读取，保留原通道、已写入分片和校验进度。[服务端](../../packages/server/src/state/transferState.ts)在房间连接断开后，为已交换描述的分享保留原发送槽位 5 秒。同一页面重新入房并确认身份后更新连接。原通道关闭后释放槽位。再次分享使用新的邀请与连接，按[未完成文件的短时暂存](#未完成文件的短时暂存)核对可复用的内容。
 
-[传输诊断](../../packages/client/src/features/transfer/transferDiagnostics.ts)在等待或失败时从本端连接和文件队列提取状态，区分协商、找路、通道、分片、写入与确认。分享服务仅在活动任务上累计两种描述的转发标志、重启轮次、双方非空候选消息数和各端最近一次转发独立映射候选的轮次，失败时连同日志编号返回。服务端分端保留[最近的 ICE 诊断](../../packages/server/src/state/iceStatus.ts)，数据来自浏览器实际探测的候选对和服务错误码。收到对端主动探测和收到本端请求的应答分别统计。管理后台显示两端最近一次观察，直连相关失败时也随分享卡展示。缺少统计也能正常传输，诊断不决定传输结果。[计时与信息范围](../COMMUNICATION_PROTOCOL.md#webrtc-文件) · [跨网排查](../testing/transfer.md)
+[传输诊断](../../packages/client/src/features/transfer/transferDiagnostics.ts)在等待或失败时从本端连接和文件队列提取状态，区分协商、找路、通道、分片、写入与确认。分享服务仅在活动任务上累计两种描述的转发标志、重启轮次、双方非空候选消息数和各端最近一次转发独立映射候选的轮次，失败时连同日志编号返回。建连失败还附每轮 offer 和双方独立映射候选的相对时间、已知的重试原因。服务端分端保留[最近的 ICE 诊断](../../packages/server/src/state/iceStatus.ts)，数据来自浏览器实际探测的候选对和服务错误码。收到对端主动探测和收到本端请求的应答分别统计。管理后台显示两端最近一次观察，直连相关失败时也随分享卡展示。缺少统计也能正常传输，诊断不决定传输结果。[计时与信息范围](../COMMUNICATION_PROTOCOL.md#webrtc-文件) · [跨网排查](../testing/transfer.md)
 
 ## 本机区间和常亮
 
