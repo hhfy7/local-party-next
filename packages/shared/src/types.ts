@@ -361,13 +361,6 @@ export type Failure = { success: false; code: ErrorCode; error: string }
 export type Reply<T extends object = Record<never, never>> =
   ({ success: true } & T) | Failure
 export const ROOM_REQUEST_TIMEOUT = 8000
-// Shared by the invitation sheet, rich clipboard and the initial HTML preview.
-export const INVITATION_CARD = {
-  title: '来一起看电影吧',
-  description: '打开 Local Party，和朋友同步播放，边看边聊。',
-  image: 'invite.jpg',
-  alt: '晴海与灯塔',
-} as const
 export const INVITE_VALIDITY_MS = 3 * 60 * 1000
 export interface RoomSession {
   instanceId: string

@@ -192,7 +192,7 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
   }
 })
 
-test('窄屏和横屏查看完整邀请卡片，复制后提示不遮控件，关闭回到原位', async ({
+test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保持不变', async ({
   page,
 }) => {
   await page.goto('/')
@@ -202,9 +202,7 @@ test('窄屏和横屏查看完整邀请卡片，复制后提示不遮控件，�
   await button(page, '创建并进入').click()
   const invite = button(page, '邀请朋友')
   await expect(invite).toBeEnabled()
-  await page.evaluate(() => {
-    navigator.clipboard.writeText = async () => {}
-  })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   for (const [width, height] of [
     [320, 270],
     [390, 844],
@@ -215,24 +213,17 @@ test('窄屏和横屏查看完整邀请卡片，复制后提示不遮控件，�
     await page.mouse.move(0, 0)
     const before = await invite.boundingBox()
     await invite.click()
-    const dialog = page.getByRole('dialog', { name: '邀请朋友' })
-    await expect(dialog.getByText('来一起看电影吧')).toBeVisible()
-    await expect(
-      dialog.getByRole('img', { name: '晴海与灯塔' }),
-    ).toHaveJSProperty('naturalWidth', 1200)
-    await button(page, '复制链接').click()
-    await expect(dialog.getByText('已复制免密邀请链接')).toBeVisible()
-    expect(
-      await dialog.evaluate(el => el.scrollWidth - el.clientWidth),
-    ).toBeLessThanOrEqual(1)
-    for (const name of ['复制链接', '复制卡片', '关闭邀请']) {
-      const action = button(page, name)
-      await action.scrollIntoViewIfNeeded()
-      await expect(action).toBeInViewport()
-      await action.click({ trial: true })
-    }
-    await button(page, '关闭邀请').click()
-    await expect(invite).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const result = page.getByText('已复制免密邀请链接（3 分钟有效）')
+    await expect(result).toBeVisible()
+    const message = await result.boundingBox()
+    const logo = await page.locator('.room-brand').boundingBox()
+    const header = await page.locator('.room-header').boundingBox()
+    expect(message!.x).toBeGreaterThanOrEqual(logo!.x + logo!.width)
+    expect(message!.y).toBeGreaterThanOrEqual(header!.y)
+    expect(message!.y + message!.height).toBeLessThanOrEqual(
+      header!.y + header!.height,
+    )
     expect(await invite.boundingBox()).toEqual(before)
   }
 })
@@ -277,7 +268,7 @@ test('夜场轻点一次只在本机回应，减少动效和强制颜色保留�
   }
 })
 
-test('外部编辑器粘贴图文和纯网址，点卡片进入原场次，房间网址只按文字收发', async ({
+test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿不变', async ({
   page,
   browser,
 }) => {
@@ -286,51 +277,20 @@ test('外部编辑器粘贴图文和纯网址，点卡片进入原场次，房�
   await field.fill('未发草稿')
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await button(page, '邀请朋友').click()
-  await button(page, '复制链接').click()
   await expect(page.getByText('已复制房间链接')).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toEqual(url)
-  await button(page, '复制卡片').click()
-  await expect(page.getByText('已复制图文邀请')).toBeVisible()
-  await button(page, '关闭邀请').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(field).toHaveValue('未发草稿')
-
-  // Use the existing test server's other loopback port. A simulated public
-  // site cannot reliably embed a cover served from the local network.
-  const inbox = 'http://127.0.0.1:4310/'
-  const editor = await page.context().newPage()
-  await editor.goto(inbox)
-  await editor.setContent(
-    '<textarea></textarea><div contenteditable="true"></div>',
-  )
-  const text = editor.locator('textarea')
-  await text.press('ControlOrMeta+v')
-  await expect(text).toHaveValue(url)
-  const rich = editor.locator('[contenteditable]')
-  await rich.press('ControlOrMeta+v')
-  await expect(rich).toContainText('来一起看电影吧')
-  await expect(rich).toContainText(
-    '打开 Local Party，和朋友同步播放，边看边聊。',
-  )
-  const link = rich.locator('a').first()
-  await expect(link).toHaveAttribute('href', url)
-  await expect(link.locator('img')).toHaveAttribute(
-    'src',
-    new URL('/invite.jpg', url).href,
-  )
-  const message = await rich.innerHTML()
-  await editor.close()
-
+  const clipboard = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    return { types: item!.types, link: await navigator.clipboard.readText() }
+  })
+  expect(clipboard).toEqual({ types: ['text/plain'], link: url })
   const guest = await browser.newPage({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
   })
   try {
-    // A recipient has no creator session. Open exactly what was pasted.
-    await guest.goto(inbox)
-    await guest.setContent(message)
-    const cover = guest.getByRole('link').locator('img')
-    await expect(cover).toHaveJSProperty('naturalWidth', 1200)
-    await cover.tap()
+    await guest.goto(clipboard.link)
     await expect(guest).toHaveURL(url)
     await expect(guest.getByText('你已打开一条放映邀请')).toBeVisible()
     await guest.getByLabel('你的昵称').fill('阿禾')
@@ -351,4 +311,30 @@ test('外部编辑器粘贴图文和纯网址，点卡片进入原场次，房�
   } finally {
     await guest.close()
   }
+})
+
+test('剪贴板不可用时，手机在顶栏选中链接，退出后可继续聊天', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const { url } = await new RoomHelper(page).createRoom('小林')
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', { value: undefined }),
+  )
+  const invite = button(page, '邀请朋友')
+  await invite.click()
+  const field = page.getByRole('textbox', { name: /手动复制房间链接/ })
+  await expect(field).toHaveValue(url)
+  await expect(field).toBeFocused()
+  await expect(field).toHaveJSProperty('selectionEnd', url.length)
+  await expect(field).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await field.boundingBox())!.width).toBeGreaterThan(75)
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+  ).toBe(true)
+  await field.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(invite).toBeFocused()
+  await page.getByLabel('聊天消息').fill('继续聊')
 })

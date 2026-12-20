@@ -1,277 +1,203 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { INVITE_VALIDITY_MS } from '@local-party/shared'
+import toast from 'react-hot-toast'
 import { ControlIcon } from '@/components/icons/ControlIcon'
-import { Dialog } from '@/components/ui/Dialog'
-import { Button } from '@/components/ui/CinemaUI'
-import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { useAppStore } from '@/stores/useAppStore'
-import { InvitePrint } from './InvitePrint'
-import { invitationMarkup } from './invitationCard'
+import './invite.css'
 
-type Props = { roomId: string }
-type Invitation =
-  | { state: 'pending' }
-  | { state: 'expired' }
-  | { state: 'failed'; message: string }
-  | { state: 'ready'; url: string; expiresAt: number | null }
-type Format = 'link' | 'card'
-type Copy = {
-  state: 'writing' | 'copied' | 'manual' | 'linkOnly'
-  format: Format
+// Start writing during the tap. WebKit can drop user activation while we
+// wait for the server to sign a passwordless invitation.
+async function writeLink(link: Promise<string>) {
+  if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined')
+    return navigator.clipboard.write([
+      new ClipboardItem({ 'text/plain': link }),
+    ])
+  await navigator.clipboard.writeText(await link)
 }
 
-export function RoomInviteButton(props: Props) {
+type Feedback =
+  | { state: 'idle' | 'pending' | 'failed' | 'expired' }
+  | { state: 'copied'; expiresAt: number | null }
+  | { state: 'manual' | 'deferred'; url: URL; expiresAt: number | null }
+
+export function RoomInviteButton({ roomId }: { roomId: string }) {
   const instanceId = useAppStore(s => s.instanceId)
   const requestId = useAppStore(s => s.requestId)
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
+  // An invitation belongs to this admission. Invalidate the old control and
+  // any outstanding reply even when the new room has the same short number.
   return (
-    <InviteAction
-      key={[props.roomId, instanceId, requestId, connected].join('/')}
-      {...props}
-      instanceId={connected ? instanceId : null}
+    <InviteCopy
+      key={[roomId, instanceId, requestId, connected].join('/')}
+      roomId={roomId}
+      instanceId={instanceId}
+      connected={connected}
     />
   )
 }
 
-function InviteAction({
+function InviteCopy({
   roomId,
   instanceId,
-}: Props & { instanceId: string | null }) {
-  const socket = useAppStore(s => s.socket)
-  const [invitation, setInvitation] = useState<Invitation | null>(null)
-  const [copy, setCopy] = useState<Copy | null>(null)
-  const ready = invitation?.state === 'ready' ? invitation : null
-  const expiresAt = ready?.expiresAt
-  useEffect(() => {
-    if (!expiresAt) return
-    const timer = window.setTimeout(
-      () => setInvitation({ state: 'expired' }),
-      Math.max(0, expiresAt - Date.now()),
-    )
-    return () => window.clearTimeout(timer)
-  }, [expiresAt])
+  connected,
+}: {
+  roomId: string
+  instanceId: string | null
+  connected: boolean
+}) {
+  const socket = useAppStore(state => state.socket)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [feedback, setFeedback] = useState<Feedback>({ state: 'idle' })
+  const pending = feedback.state === 'pending'
+  const retry = feedback.state === 'failed' || feedback.state === 'expired'
 
-  // Prepare the link when opening, so both clipboard writes run directly
-  // within the user's next tap, even on browsers with short-lived activation.
-  async function prepare() {
-    if (!instanceId || !socket) return
-    const pending = { state: 'pending' } as const
-    setInvitation(pending)
-    setCopy(null)
-    const started = Date.now()
-    let result: Invitation
-    try {
-      const reply = await socket
-        .timeout(5000)
-        .emitWithAck('generate_invite_token', { roomId })
-      if (!reply.success)
-        result = { state: 'failed', message: reply.error || '无法生成邀请链接' }
-      else {
-        const url = new URL(window.location.origin)
-        url.pathname = window.location.pathname
-        url.searchParams.set('session', instanceId)
+  useEffect(() => {
+    if (feedback.state === 'idle' || feedback.state === 'pending') return
+    const manual = feedback.state === 'manual'
+    const remaining =
+      'expiresAt' in feedback && feedback.expiresAt !== null
+        ? feedback.expiresAt - Date.now()
+        : Infinity
+    const duration = manual ? remaining : Math.min(2600, remaining)
+    if (!Number.isFinite(duration)) return
+    const timer = window.setTimeout(() => {
+      if (manual) trigger.current?.focus({ preventScroll: true })
+      setFeedback({ state: duration === remaining ? 'expired' : 'idle' })
+    }, duration)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
+
+  async function copyInvite() {
+    if (!socket || !instanceId || !connected || pending) return
+    if (feedback.state === 'deferred') {
+      setFeedback(
+        feedback.expiresAt !== null && Date.now() >= feedback.expiresAt
+          ? { state: 'expired' }
+          : { ...feedback, state: 'manual' },
+      )
+      return
+    }
+    const url = new URL(window.location.origin)
+    url.pathname = window.location.pathname
+    url.searchParams.set('session', instanceId)
+    const requestedAt = Date.now()
+    setFeedback({ state: 'pending' })
+    let failure = '无法生成邀请链接，请检查房间连接后重试'
+    const link = socket
+      .timeout(5000)
+      .emitWithAck('generate_invite_token', { roomId })
+      .then(reply => {
+        if (!reply.success) failure = reply.error || failure
+        if (!trigger.current || !reply.success) throw new Error(failure)
         if (reply.token)
           url.hash = new URLSearchParams({ token: reply.token }).toString()
-        const expiresAt = reply.token ? started + INVITE_VALIDITY_MS : null
-        result =
-          expiresAt && expiresAt <= Date.now()
-            ? { state: 'expired' }
-            : { state: 'ready', url: url.href, expiresAt }
-      }
-    } catch {
-      result = { state: 'failed', message: '无法生成邀请链接，请检查房间连接' }
-    }
-    // Dismissal, a new attempt or changing rooms supersedes a late reply.
-    setInvitation(current => (current === pending ? result : current))
-  }
-  async function write(format: Format) {
-    if (!ready || copy?.state === 'writing') return
-    if (expiresAt && Date.now() >= expiresAt)
-      return setInvitation({ state: 'expired' })
-    const request = { state: 'writing', format } as const
-    setCopy(request)
+        return url.href
+      })
+    // A denied write can settle before the room reply. We still need the URL
+    // for manual copy, but never expose one if authorization failed.
+    const copied = writeLink(link).then(
+      () => true,
+      () => false,
+    )
     try {
-      // Text-only clipboard implementations can still share the OG-enabled link.
-      const linkOnly =
-        format === 'card' &&
-        (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
-      if (format === 'link' || linkOnly)
-        await navigator.clipboard.writeText(ready.url)
-      else
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/plain': new Blob([ready.url], { type: 'text/plain' }),
-            'text/html': new Blob([invitationMarkup(ready.url)], {
-              type: 'text/html',
-            }),
-          }),
-        ])
-      setCopy(current =>
-        current === request
-          ? { state: linkOnly ? 'linkOnly' : 'copied', format }
-          : current,
-      )
+      await link
     } catch {
-      setCopy(current =>
-        current === request ? { state: 'manual', format } : current,
-      )
+      if (!trigger.current) return
+      setFeedback({ state: 'failed' })
+      toast.error(failure)
+      return
     }
-    if (expiresAt && Date.now() >= expiresAt)
-      setInvitation(current =>
-        current === ready ? { state: 'expired' } : current,
-      )
+    const ok = await copied
+    if (!trigger.current) return
+    const expiresAt = url.hash ? requestedAt + INVITE_VALIDITY_MS : null
+    if (expiresAt && Date.now() >= expiresAt) {
+      setFeedback({ state: 'expired' })
+    } else if (ok) {
+      setFeedback({ state: 'copied', expiresAt })
+    } else {
+      // Don't take focus back from a chat draft after a delayed permission prompt.
+      const busy =
+        document.activeElement !== document.body &&
+        document.activeElement !== trigger.current
+      setFeedback({ state: busy ? 'deferred' : 'manual', url, expiresAt })
+    }
   }
-  function close() {
-    setInvitation(null)
-    setCopy(null)
-  }
-  const card = copy?.format === 'card'
-  const copiedLink =
-    copy?.state === 'linkOnly' || (copy?.state === 'copied' && !card)
-  const busy = copy?.state === 'writing'
+
   return (
-    <>
+    <div className="invite-action">
       <button
+        ref={trigger}
         type="button"
-        className="header-icon invite-icon"
-        aria-label="邀请朋友"
-        aria-haspopup="dialog"
-        title={instanceId ? '邀请朋友' : '等待重新连接房间'}
-        disabled={!instanceId}
+        aria-label={
+          pending
+            ? '正在生成房间邀请链接'
+            : retry
+              ? '重试复制房间邀请链接'
+              : '邀请朋友'
+        }
+        title={connected ? '复制房间邀请链接' : '等待重新连接房间'}
+        aria-busy={pending}
+        disabled={!connected || !instanceId}
+        aria-disabled={pending}
         onClick={event => {
           event.currentTarget.focus({ preventScroll: true })
-          void prepare()
+          void copyInvite()
         }}
+        className="header-icon invite-icon"
       >
-        <ControlIcon name="invite" />
-        邀请
+        <ControlIcon name={feedback.state === 'copied' ? 'check' : 'invite'} />
+        <span>{pending ? '生成' : retry ? '重试' : '邀请'}</span>
       </button>
-      <OverlayPresence>
-        {invitation && (
-          <Dialog sheet title="邀请朋友" onCancel={close}>
-            <div className="invite-panel">
-              <button
-                type="button"
-                aria-label="关闭邀请"
-                className="header-icon invite-close"
-                onClick={close}
-              >
-                <ControlIcon name="close" />
-              </button>
-              <InvitePrint roomId={roomId} />
-              {invitation.state === 'failed' ||
-              invitation.state === 'expired' ? (
-                <>
-                  <p role="alert">
-                    {invitation.state === 'expired'
-                      ? '免密邀请已过期，请重新生成。'
-                      : invitation.message}
-                  </p>
-                  <Button variant="primary" onClick={prepare}>
-                    重新生成邀请
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <div className="invite-controls">
-                    <Button
-                      variant="primary"
-                      disabled={!ready || busy}
-                      onClick={() => write('link')}
-                    >
-                      <ControlIcon name={copiedLink ? 'check' : 'link'} />
-                      复制链接
-                    </Button>
-                    <Button
-                      disabled={!ready || busy}
-                      onClick={() => write('card')}
-                    >
-                      <ControlIcon
-                        name={
-                          copy?.state === 'copied' && card ? 'check' : 'card'
-                        }
-                      />
-                      复制卡片
-                    </Button>
-                  </div>
-                  <div className="invite-note" role="status">
-                    {!ready ? (
-                      '正在生成邀请链接…'
-                    ) : (
-                      <>
-                        {copy?.state === 'copied' ? (
-                          <strong>
-                            {card
-                              ? '已复制图文邀请'
-                              : expiresAt
-                                ? '已复制免密邀请链接'
-                                : '已复制房间链接'}
-                          </strong>
-                        ) : copy?.state === 'linkOnly' ? (
-                          <strong>浏览器不支持图文，已改为复制链接</strong>
-                        ) : busy ? (
-                          '正在复制…'
-                        ) : copy?.state === 'manual' ? (
-                          '请长按或选中下方链接，手动复制。'
-                        ) : (
-                          '粘贴发给朋友，部分应用只显示链接。'
-                        )}
-                        <span>
-                          {expiresAt
-                            ? '免密邀请自生成起 3 分钟有效，' +
-                              new Date(expiresAt).toTimeString().slice(0, 8) +
-                              ' 到期。'
-                            : '房间关闭前有效。'}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  {ready && copy?.state === 'manual' && (
-                    <input
-                      key={copy.format}
-                      className="cinema-field"
-                      autoFocus
-                      readOnly
-                      value={ready.url}
-                      aria-label={
-                        card
-                          ? '手动复制图文邀请'
-                          : expiresAt
-                            ? '手动复制免密邀请链接'
-                            : '手动复制房间链接'
-                      }
-                      onFocus={event => event.currentTarget.select()}
-                      onCopy={event => {
-                        if (expiresAt && Date.now() >= expiresAt) {
-                          event.preventDefault()
-                          setInvitation({ state: 'expired' })
-                          return
-                        }
-                        const field = event.currentTarget
-                        if (
-                          !card ||
-                          !event.clipboardData ||
-                          field.selectionStart !== 0 ||
-                          field.selectionEnd !== field.value.length
-                        )
-                          return
-                        event.clipboardData.setData('text/plain', ready.url)
-                        event.clipboardData.setData(
-                          'text/html',
-                          invitationMarkup(ready.url),
-                        )
-                        event.preventDefault()
-                      }}
-                    />
-                  )}
-                </>
-              )}
-            </div>
-          </Dialog>
-        )}
-      </OverlayPresence>
-    </>
+      <span className="invite-result" role="status">
+        {pending && '正在生成邀请链接…'}
+        {feedback.state === 'deferred' && '请点邀请手动复制'}
+        {feedback.state === 'copied' &&
+          (feedback.expiresAt !== null ? (
+            <>
+              <span>已复制免密邀请链接</span>
+              <span>（3 分钟有效）</span>
+            </>
+          ) : (
+            <>
+              <span>已复制房间链接</span>
+              <span>（房间关闭前有效）</span>
+            </>
+          ))}
+        {feedback.state === 'expired' && '免密邀请已过期，请重新生成'}
+      </span>
+      {feedback.state === 'manual' && (
+        <label className="invite-feedback">
+          <span aria-hidden="true">请手动复制</span>
+          <span className="sr-only">
+            {feedback.url.hash
+              ? '手动复制免密邀请链接（3 分钟有效）'
+              : '手动复制房间链接（房间关闭前有效）'}
+          </span>
+          <input
+            title="请长按或选中链接复制"
+            autoFocus
+            readOnly
+            value={feedback.url.href}
+            onFocus={event => event.currentTarget.select()}
+            onCopy={event => {
+              if (feedback.expiresAt && Date.now() >= feedback.expiresAt) {
+                event.preventDefault()
+                trigger.current?.focus({ preventScroll: true })
+                setFeedback({ state: 'expired' })
+              }
+            }}
+            onBlur={() => setFeedback({ state: 'idle' })}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.stopPropagation()
+                trigger.current?.focus({ preventScroll: true })
+              }
+            }}
+          />
+        </label>
+      )}
+    </div>
   )
 }

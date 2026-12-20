@@ -316,23 +316,15 @@ test.describe('Authentication & Security', () => {
     // 1. 房主创建房间 (密码 8888)
     await host.createProtectedRoom('Host', '8888')
 
-    await host.page.evaluate(() => {
-      let copied = ''
-      navigator.clipboard.writeText = async text => {
-        copied = text
-      }
-      navigator.clipboard.readText = async () => copied
-    })
-
+    await hostContext.grantPermissions(['clipboard-read', 'clipboard-write'])
     // 点击复制链接
     await host.page.getByRole('button', { name: '邀请朋友' }).click()
-    await host.page.getByRole('button', { name: '复制链接' }).click()
+    await expect(host.page.getByRole('dialog')).toHaveCount(0)
     await expect(host.page.getByText('已复制免密邀请链接')).toBeVisible()
 
     const tokenUrl = await host.page.evaluate(() =>
       navigator.clipboard.readText(),
     )
-    await host.page.keyboard.press('Escape')
     expect(tokenUrl).toContain('#token=')
     const credential = new URL(tokenUrl).hash.slice(1)
     let credentialInRequest = false

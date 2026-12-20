@@ -1,108 +1,74 @@
-.invite-icon:disabled {
+/* The transient result uses the header, never the film's subtitle area. */
+.invite-action {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  min-width: 0;
+}
+.room-header-actions:has(.invite-result:not(:empty), .invite-feedback)
+  .room-online {
+  display: none;
+}
+.invite-icon:is([disabled], [aria-disabled='true']) {
   opacity: 0.65;
 }
-.invite-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  text-align: left;
-  font-size: 14px;
-  font-weight: 400;
-  white-space: normal;
-}
-.invite-close {
-  position: absolute;
-  inset-block-start: 10px;
-  inset-inline-end: max(10px, env(safe-area-inset-right));
-}
-.invite-print {
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--page);
-  text-align: left;
-}
-.invite-print img {
-  width: 100%;
-  aspect-ratio: 1200 / 630;
-  height: auto;
-  object-fit: cover;
-  display: block;
-}
-.invite-print > div {
-  padding: 14px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.invite-print strong {
-  font-size: 16px;
-}
-.invite-print span {
-  font-size: 12px;
-  color: var(--muted);
-  margin-left: auto;
-}
-.invite-print bdi {
-  font-family: monospace;
-  letter-spacing: 0.05em;
-  color: var(--accent);
-}
-.invite-print p {
-  flex-basis: 100%;
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-.invite-controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.invite-controls .cinema-button {
-  padding-inline: 5px;
-  gap: 6px;
-}
-.invite-note {
-  color: var(--muted);
+.invite-result:not(:empty) {
+  pointer-events: none;
+  margin-inline-end: 6px;
   text-align: center;
-  font-size: 13px;
-  line-height: 1.55;
-  min-height: 3.1em;
-}
-.invite-note span {
-  display: block;
-}
-.invite-note strong {
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 600;
   color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 9px;
+  padding: 5px 8px;
 }
-.invite-panel input {
+.invite-result > span {
+  display: inline-block;
+}
+@media (max-width: 959px) {
+  .room-header:has(.invite-result:not(:empty), .invite-feedback) {
+    .room-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      opacity: 0;
+    }
+    .room-header-identity,
+    .room-header-actions > button {
+      flex-shrink: 0;
+    }
+    .room-header-actions {
+      flex-shrink: 1;
+    }
+  }
+  .invite-result:not(:empty) {
+    padding-inline: 5px;
+  }
+}
+.invite-feedback {
   min-width: 0;
-  width: 100%;
-  font-size: 16px;
+  margin-inline-end: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--accent);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 260px;
 }
-@media (max-height: 540px) {
-  .invite-panel {
-    gap: 8px;
-  }
-  .invite-panel .invite-print {
-    display: flex;
-    align-items: stretch;
-  }
-  .invite-panel .invite-print img {
-    width: 28%;
-    object-fit: cover;
-  }
-  .invite-panel .invite-print > div {
-    padding: 8px;
-    gap: 2px;
-  }
-  .invite-panel .invite-print p {
-    display: none;
-  }
-  .invite-panel .invite-print span {
-    margin-left: 0;
-    flex-basis: 100%;
-  }
+.invite-feedback input {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 6px;
+  font-size: 16px;
+  height: 28px;
+  background: var(--raised);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+.invite-feedback input:focus-visible {
+  outline-offset: -2px;
 }

@@ -4,10 +4,9 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { resolve, sep } from 'node:path'
 import { Server } from 'socket.io'
-import {
-  INVITATION_CARD,
-  type ClientToServerEvents,
-  type ServerToClientEvents,
+import type {
+  ClientToServerEvents,
+  ServerToClientEvents,
 } from '@local-party/shared'
 import { registerRoomHandlers } from './socket/roomHandler'
 import { log } from './logger'
@@ -41,18 +40,17 @@ function invitationPreview(
   if (!URL.canParse(base)) return ''
   const target = new URL('room/' + roomId.toUpperCase(), base)
   if (session) target.searchParams.set('session', session)
-  const { title, description, image, alt } = INVITATION_CARD
-  return `<meta property="og:title" content="${title}">
+  return `<meta property="og:title" content="来一起看电影吧">
     <meta property="og:type" content="website">
     <meta property="og:url" content="${target.href}">
     <meta property="og:site_name" content="Local Party">
     <meta property="og:locale" content="zh_CN">
-    <meta property="og:description" content="${description}">
-    <meta property="og:image" content="${new URL(image, base).href}">
+    <meta property="og:description" content="打开 Local Party，和朋友同步播放，边看边聊。">
+    <meta property="og:image" content="${new URL('invite.jpg', base).href}">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="${alt}">`
+    <meta property="og:image:alt" content="晴海与灯塔">`
 }
 
 function serveClient(app: express.Express, dir: string) {
