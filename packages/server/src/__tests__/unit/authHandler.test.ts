@@ -727,7 +727,7 @@ describe('恢复、替换、移交和清理', () => {
     expect(room.users).toHaveLength(1)
     host.disconnect()
     expect(room.users).toHaveLength(0)
-    vi.advanceTimersByTime(60_000 + 300_000 - 1)
+    vi.advanceTimersByTime(300_000 - 1)
     expect(roomStore.getRoom(room.id)).toBe(room)
     vi.advanceTimersByTime(1)
     expect(roomStore.getRoom(room.id)).toBeUndefined()
@@ -1083,6 +1083,35 @@ describe('昵称、邀请与移除', () => {
     expect(visitor.join(room.id, { password: '1234' }).success).toBe(true)
     expect(verifyToken(generateToken('other'), room.instanceId)).toBe(false)
   })
+  it.each(['kick_user', 'transfer_host'] as const)(
+    '%s 等快照提交后才确认，失败时明确告知',
+    async event => {
+      const { room, guest, host } = fixture()
+      success(guest.join(room.id))
+      const pending = Promise.withResolvers<boolean>()
+      room.writer.checkpoint = () => pending.promise
+      const ack = vi.fn<(reply: Reply) => void>()
+      if (event === 'kick_user')
+        host.handler(event)({ targetUserId: guest.socket.id }, ack)
+      else
+        host.handler(event)(
+          {
+            instanceId: room.instanceId,
+            revision: room.media.revision,
+            targetUserId: guest.socket.id,
+            targetName: guest.user.username,
+            targetClientId: guest.user.clientId,
+          },
+          ack,
+        )
+      expect(ack).not.toHaveBeenCalled()
+      pending.resolve(false)
+      await pending.promise
+      expect(ack).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'storage_unavailable' }),
+      )
+    },
+  )
   it('仅允许房主移除其他已有成员', () => {
     const { room, guest, host } = fixture()
     expect(guest.kick(host.socket.id)).toMatchObject({ code: 'room_missing' })

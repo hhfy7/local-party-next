@@ -14,6 +14,7 @@ export interface Filters {
   summaryOnly?: boolean
 }
 export type Request =
+  | { kind: 'checkpoint'; rooms: import('../state/recovery').RoomSnapshot[] }
   | { kind: 'start' | 'stop' | 'probe' | 'cleanup' }
   | { kind: 'create'; change: Change }
   | { kind: 'save'; changes: Change[] }

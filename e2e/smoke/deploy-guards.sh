@@ -52,11 +52,22 @@ case "$1 $2" in
     'inspect -f') echo inspect >> "$ACTIONS"; echo local-party-next:previous ;;
     'compose exec')
         echo "${!#}" >> "$ACTIONS"
-        if [[ "${!#}" == drain ]]; then echo "$TEST_ROOMS"; else echo 0; fi ;;
+        [[ "${!#}" != "${FAIL_STEP:-}" ]] || exit 1
+        case "${!#}" in
+          health)
+            if [[ -n "${FAIL_ONCE:-}" && ! -e "$FAIL_ONCE" ]]; then
+                touch "$FAIL_ONCE"; exit 1
+            fi
+            echo "$TEST_ROOMS" ;;
+          drain) echo "${DRAIN_ROOMS:-$TEST_ROOMS}" ;;
+          *) echo 0 ;;
+        esac ;;
     *) echo "unexpected Docker command: $1 $2" >> "$ACTIONS"; exit 2 ;;
 esac
 STUB
-chmod +x "$work/bin/docker"
+# Advance the queued job explicitly so tests do not leave background processes.
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/nohup"
+chmod +x "$work/bin/docker" "$work/bin/nohup"
 export PATH="$work/bin:$PATH"
 
 check_guard() {
@@ -84,16 +95,34 @@ rm local-change.txt
 check_guard wrong-commit 0 '' 0000000000000000000000000000000000000000 跳过本次部署
 check_guard empty-commit 1 '' '' 'DEPLOY_COMMIT 必须'
 check_guard short-commit 1 '' "${commit:0:7}" 'DEPLOY_COMMIT 必须'
-ALLOW_ACTIVE_ROOMS=0 check_guard protect-active-room 1 $'build\nimage\nps\ninspect\ndrain\nresume' "$commit" 取消发布并恢复接入
-
+pre=$'build\nimage\nps\ninspect'
+check_guard protect-active-room 0 "$pre"$'\nhealth' "$commit" 等待空闲
+queued=.git/local-party.pending
+[[ $(cat "$queued") == "$commit "* ]]
+: > "$ACTIONS"
+# Exercise the real wait loop with one transient failure and a bounded fake clock.
+printf '#!/usr/bin/env bash\n[[ "$1" == 60 && $(wc -l < "$ACTIONS") -lt 3 ]]\n' > "$work/bin/sleep"
+chmod +x "$work/bin/sleep"
+TEST_ROOMS=0 FAIL_ONCE="$work/health-error" ./deploy.sh watch "$(cat "$queued")"
+[[ ! -s "$queued" && $(cat "$ACTIONS") == $'health\nhealth\nimage\nps\ninspect\nhealth\ndrain\nup '"${commit:0:7}"$'\nresume\nready\nprune' ]]
+echo 'R1 pending release passed'
+TEST_ROOMS=0 DRAIN_ROOMS=1 check_guard raced-room 0 "$pre"$'\nhealth\ndrain\nresume' "$commit" 等待空闲
+[[ -s "$queued" ]]
 git -C "$work/origin" commit -qm 'New upstream release' --allow-empty
+: > "$ACTIONS"
+TEST_ROOMS=0 ./deploy.sh pending
+[[ ! -s "$queued" && $(cat "$ACTIONS") == health ]]
+echo 'R1 stale release passed'
 latest=$(git -C "$work/origin" rev-parse HEAD)
 tag=$(git -C "$work/origin" rev-parse --short=7 HEAD)
-deploy=$'build\nimage\nps\ninspect\nup '"$tag"
-expected="$deploy"$'\nresume\nprune'
-check_guard manual-active-fast-forward 0 "$expected" manual "当前版本 $tag"
-check_guard pinned-active-release 0 "$expected" "$latest" "当前版本 $tag"
-TEST_ROOMS=0 ALLOW_ACTIVE_ROOMS=0 check_guard protected-idle 0 $'build\nimage\nps\ninspect\ndrain\nup '"$tag"$'\nresume\nprune' "$latest" "当前版本 $tag"
+deploy="$pre"$'\ndrain\ncheckpoint\nup '"$tag"
+expected="$deploy"$'\nresume\nready\nprune'
+check_guard manual-active-fast-forward 0 "$pre"$'\nhealth' manual 等待空闲
+[[ $(cat "$queued") == "$latest "* ]]
+ALLOW_ACTIVE_ROOMS=1 check_guard pinned-active-release 0 "$expected" "$latest" "当前版本 $tag"
+[[ ! -s "$queued" ]]
+ALLOW_ACTIVE_ROOMS=1 FAIL_STEP=checkpoint check_guard failed-checkpoint 1 "$pre"$'\ndrain\ncheckpoint\nresume' "$latest" 快照失败
+TEST_ROOMS=0 check_guard protected-idle 0 "$pre"$'\nhealth\ndrain\nup '"$tag"$'\nresume\nready\nprune' "$latest" "当前版本 $tag"
 
 # Docker output may be unsorted. Keep the running version plus the two newest.
 export TEST_IN_USE="local-party-next:$tag"
@@ -105,7 +134,7 @@ export TEST_IMAGES="2026-12-11 10:00:00 +0000 UTC local-party-next:1111111
 2026-12-08 10:00:00 +0000 UTC local-party-next:local
 2026-12-08 10:00:00 +0000 UTC another-app:abcdef0"
 removed=$'rm local-party-next:'"$commit"$'\nrm local-party-next:1111111\nprune'
-check_guard retain-three 0 "$deploy"$'\nresume\n'"$removed" manual "已删除 2 个旧版本，保留 3 个发布版本"
-FAIL_TAG="$tag" check_guard failed-release 1 "$deploy"$'\nup previous\nresume' manual "正在恢复 previous"
+ALLOW_ACTIVE_ROOMS=1 check_guard retain-three 0 "$deploy"$'\nresume\nready\n'"$removed" manual "已删除 2 个旧版本，保留 3 个发布版本"
+ALLOW_ACTIVE_ROOMS=1 FAIL_TAG="$tag" check_guard failed-release 1 "$deploy"$'\nup previous\nresume\nready' manual "正在恢复 previous"
 git commit -qm 'Local only' --allow-empty
 check_guard local-ahead 1 '' manual '本地提交与 origin/master 不一致'

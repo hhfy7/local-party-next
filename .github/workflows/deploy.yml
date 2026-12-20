@@ -4,6 +4,14 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 发布方式（force 会断开当前连接，重连后续看）
+        type: choice
+        default: idle
+        options:
+          - idle
+          - force
 
 concurrency:
   group: local-party-deploy
@@ -23,4 +31,4 @@ jobs:
           script: |
             cd /home/ecs-user/src/local-party-next
             chmod +x deploy.sh
-            DEPLOY_COMMIT='${{ github.sha }}' ./deploy.sh
+            ALLOW_ACTIVE_ROOMS=${{ inputs.mode == 'force' && '1' || '0' }} DEPLOY_COMMIT='${{ github.sha }}' ./deploy.sh

@@ -1,3 +1,4 @@
+import type { RoomSnapshot } from '../state/recovery'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -103,9 +104,22 @@ export class Journal {
       throw failure
     }
   }
+  restored: RoomSnapshot[] = []
+  async checkpoint(rooms: RoomSnapshot[]) {
+    if (!rooms.length) return true
+    if (!this.writable) return false
+    // Never replay an obsolete snapshot after recovery. The next tick
+    // collects current state, in the same FIFO as session termination.
+    try {
+      await this.request({ kind: 'checkpoint', rooms })
+      return true
+    } catch {
+      return false
+    }
+  }
   async start() {
     try {
-      await this.request({ kind: 'start' })
+      this.restored = await this.request<RoomSnapshot[]>({ kind: 'start' })
     } catch (error) {
       this.closing = true
       await this.worker.terminate()

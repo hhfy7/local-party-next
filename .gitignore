@@ -27,3 +27,4 @@ dist/
 *.sqlite*
 *.db*
 /backups/
+*.room-key

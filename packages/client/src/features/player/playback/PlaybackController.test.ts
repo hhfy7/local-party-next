@@ -705,6 +705,18 @@ describe('房主已暂停时加载在线画面', () => {
 })
 
 describe('在线影片换址', () => {
+  it('重启后没有旧播放地址时请求新地址，保留暂停状态', () => {
+    const { socket, video } = setup(
+      true,
+      { ...online, stream: { version: 3, url: '' } },
+      snapshot(2, 'restore', 35, true),
+    )
+    expect(socket.emitWithAck).toHaveBeenCalledWith('refresh_stream', {
+      revision: 1,
+      version: 3,
+    })
+    expect(video.play).not.toHaveBeenCalled()
+  })
   const replacement = {
     success: true,
     stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },

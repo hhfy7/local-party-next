@@ -1,5 +1,7 @@
 # 单机发布与 SQLite 续看
 
+以下为实施前的原始调研，行为和测试变更见[提案 0012](../../../proposals/0012-deploy-recovery.md#实施与待验)。
+
 2026-12-20，基于 `master` 的 `3bf9437`。[确认的方向](../../../decisions/README.md#管理与发布) · [提案与验收](../../../proposals/0012-deploy-recovery.md) · [现行发布流程](../../../DEPLOYMENT_GUIDE.md#从推送到上线)
 
 **建议日常发布等空闲，急需上线时手动强制更新。两种方式共用一套脚本。** 空闲发布通过延后切换保护正在看的用户。强制更新会断开连接，可以借助现有 SQLite 和客户端重连，让大家回到原场次、原影片和接近中断前的位置。这两项可以独立交付，当前版本还没有自动补发和跨进程回房能力。
@@ -16,7 +18,7 @@
 
 [工作流](../../../../.github/workflows/deploy.yml)通过 SSH 在服务器运行 [deploy.sh](../../../../deploy.sh)。拉取和构建时旧容器仍运行。页面与 Socket 共用[一个容器和主机 3000 端口](../../../../docker-compose.yml)。[镜像变化时 Compose 停掉旧容器并重建](https://docs.docker.com/reference/cli/docker/compose/up/)。脚本的 90 秒是等待上限，实际不可用时间待测。[健康检查](../../../../Dockerfile)只检查 HTTP 响应成功，无法确认能否建房或恢复旧场次。
 
-Linux x86_64，Node.js 24.24.0，pnpm 10.34.10，Compose v2.40.3。[复测脚本](probe.mjs)只在回环地址运行打包后的服务端，使用临时 SQLite 文件、两名测试用户、虚构本地影片标识、跳转指令和一条测试聊天。没有传输视频或启动真实播放器。两次重启实验都复用了各自原来的端口和库文件。
+Linux x86_64，Node.js 24.24.0，pnpm 10.34.10，Compose v2.40.3。原始脚本（提交 `a24142b` 的 `probe.mjs`，现已改为[恢复回归](../../../../e2e/smoke/room-restart.mjs)）只在回环地址运行打包后的服务端，使用临时 SQLite 文件、两名测试用户、虚构本地影片标识、跳转指令和一条测试聊天。没有传输视频或启动真实播放器。两次重启实验都复用了各自原来的端口和库文件。
 
 | 操作 | 实测结果 |
 | --- | --- |
@@ -88,7 +90,7 @@ Linux x86_64，Node.js 24.24.0，pnpm 10.34.10，Compose v2.40.3。[复测脚本
 
 ## 复测方法与局限
 
-在仓库根目录安装锁定依赖后运行。部署脚本的 12 项检查使用本地 Git 克隆和 Docker 命令替身，覆盖已有的空闲保护、默认切换、提交校验和回滚。服务端 79 项、客户端 11 项单测通过。
+下列旧行为使用提交 `a24142b` 复测。新版请用[管理与存储回归](../../../TESTING.md#管理与存储回归)。部署脚本的 12 项检查使用本地 Git 克隆和 Docker 命令替身，覆盖已有的空闲保护、默认切换、提交校验和回滚。服务端 79 项、客户端 11 项单测通过。
 
 ```sh
 docker compose config --quiet
@@ -100,4 +102,4 @@ pnpm --filter @local-party/server exec vitest run app.test.ts authHandler.test.t
 pnpm --filter @local-party/client exec vitest run roomRequests.test.ts
 ```
 
-实验验证了当前中断行为。新增的发布调度和恢复效果尚未实施。未连接生产主机，也未测量容器替换和代理的不可用时长。预发布环境可持续请求 `/local-party/`，分别记录首次失败、页面恢复、容器内 `canCreateRoom=true`、两端重新入房和实际续播的时刻。详见[验收场景](../../../proposals/0012-deploy-recovery.md#验收场景)。
+上述实验验证了旧版的中断行为。[实施复测](../../../proposals/0012-deploy-recovery.md#实施与待验)另列。未连接生产主机，也未测量容器替换和代理的不可用时长。预发布环境可持续请求 `/local-party/`，分别记录首次失败、页面恢复、容器内 `canCreateRoom=true`、两端重新入房和实际续播的时刻。详见[验收场景](../../../proposals/0012-deploy-recovery.md#验收场景)。

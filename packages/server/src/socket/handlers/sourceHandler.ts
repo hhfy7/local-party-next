@@ -1,3 +1,4 @@
+import { saveRoom } from '../../state/recovery'
 import { publicUser } from '../../state/publicUser'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
@@ -233,11 +234,13 @@ export function registerSourceHandlers(
       )
       if (selected.player === 'native')
         room.stream = {
+          cid: selected.cid,
           resolve: selected.resolve,
           attempts: [],
           ...(series &&
             series.entries[series.index + 1] && { playlist: series.entries }),
         }
+      void saveRoom(room)
       io.to(room.id).emit('media_updated', room.media)
       for (const user of room.users)
         io.to(room.id).emit('user_updated', publicUser(user))
@@ -404,7 +407,7 @@ export function registerSourceHandlers(
       data.version > source.stream.version
     )
       return reply(stale)
-    if (data.version < source.stream.version)
+    if (source.stream.url && data.version < source.stream.version)
       return reply({ success: true, stream: source.stream })
     const revision = room.media.revision
     if (!session.pending) {
@@ -421,7 +424,7 @@ export function registerSourceHandlers(
         try {
           const url = await session.resolve()
           if (!current()) return stale
-          const stream = { version: data.version + 1, url }
+          const stream = { version: source.stream.version + 1, url }
           source.stream = stream
           observation.success(stream.version)
           return { success: true as const, stream }

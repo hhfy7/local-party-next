@@ -14,7 +14,12 @@ import { roomStore } from './state/roomStore'
 
 import { openJournal, databasePath } from './storage/journal'
 import { adminRouter } from './admin/router'
-import { tick, shutdownRooms } from './state/roomLifecycle'
+import {
+  restoreRooms,
+  tick,
+  shutdownRooms,
+  checkpointRooms,
+} from './state/roomLifecycle'
 import { settleClosures } from './admin/rooms'
 
 // Build the same destination without copying arbitrary request text into HTML.
@@ -125,9 +130,22 @@ export async function createPartyServer(
       activeRooms: roomStore.activeRoomCount(),
     }),
   )
+  let maintenanceTimeout: NodeJS.Timeout | undefined
+  app.post('/maintenance/checkpoint', async (_req, res) => {
+    const saved = await checkpointRooms(journal)
+    res
+      .status(saved ? 200 : 503)
+      .json({ activeRooms: roomStore.activeRoomCount() })
+  })
   for (const action of ['drain', 'resume'] as const) {
     app.post('/maintenance/' + action, (_req, res) => {
+      clearTimeout(maintenanceTimeout)
       roomStore.setDraining(action === 'drain')
+      if (action === 'drain')
+        maintenanceTimeout = setTimeout(
+          () => roomStore.setDraining(false),
+          120000,
+        ).unref()
       const activeRooms = roomStore.activeRoomCount()
       log('server.maintenance', { action, activeRooms })
       res.json({ activeRooms })
@@ -167,13 +185,24 @@ export async function createPartyServer(
   }
   app.use(handleError)
 
+  restoreRooms(io, journal)
+  const checkpoint = setInterval(() => void checkpointRooms(journal), 5000)
   const timer = setInterval(tick, 1000)
   async function close() {
     clearInterval(timer)
-    await shutdownRooms(io)
-    await io.close()
-    await settleClosures()
-    await journal.close()
+    clearInterval(checkpoint)
+    clearTimeout(maintenanceTimeout)
+    try {
+      await shutdownRooms(io, journal)
+    } finally {
+      // A browser can leave a preconnected HTTP socket with no request.
+      // Give in-flight responses time to finish before the process deadline.
+      const idle = setTimeout(() => httpServer.closeAllConnections(), 1000)
+      await io.close()
+      clearTimeout(idle)
+      await settleClosures()
+      await journal.close()
+    }
   }
   return { httpServer, close, journal }
 }

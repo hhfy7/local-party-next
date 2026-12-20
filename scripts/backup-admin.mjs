@@ -15,8 +15,10 @@ try {
   created = true
   await file.close()
   await backup(db, target)
-  const check = new DatabaseSync(target, { readOnly: true })
+  const check = new DatabaseSync(target)
   try {
+    // Backups restore history only, never live room credentials.
+    check.exec('PRAGMA secure_delete=ON; DROP TABLE IF EXISTS room_snapshots')
     if (
       check.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
       check.prepare('PRAGMA user_version').get().user_version !== version ||

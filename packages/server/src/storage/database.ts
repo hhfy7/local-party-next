@@ -1,3 +1,4 @@
+import { snapshots } from './snapshots'
 import { migrate, schemaVersion } from './migrations'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, chmodSync } from 'node:fs'
@@ -24,7 +25,9 @@ export function database(file: string) {
       throw error
     }
   }
+  let cache: ReturnType<typeof snapshots>
   function cleanup(now: number) {
+    cache.cleanup(now)
     db.prepare(
       'DELETE FROM sessions WHERE COALESCE(ended,discovered) <= ?',
     ).run(now - 7 * day)
@@ -35,15 +38,18 @@ export function database(file: string) {
     db.exec(
       'PRAGMA locking_mode=EXCLUSIVE; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL',
     )
-    transaction(() => {
+    return transaction(() => {
       migrate(db)
+      cache = snapshots(db, file)
       const now = Date.now()
+      cleanup(now)
+      const rooms = cache.restore(now)
       db.exec(`UPDATE operations SET result='unknown' WHERE result='pending';
                UPDATE tasks SET status='interrupted' WHERE status NOT IN ${terminal};`)
       db.prepare(
-        "UPDATE sessions SET discovered=?,reason='interrupted',gap=1 WHERE reason IS NULL",
+        "UPDATE sessions SET discovered=?,reason='interrupted',gap=1 WHERE reason IS NULL AND sessionId NOT IN (SELECT sessionId FROM room_snapshots)",
       ).run(now)
-      cleanup(now)
+      return rooms
     })
   }
   function write({ session: s, event: e, task: t, operation: o }: Change) {
@@ -104,6 +110,7 @@ export function database(file: string) {
           t.receiverName ?? null,
           t.diagnosis ? JSON.stringify(t.diagnosis) : null,
         )
+      if (s.reason) cache.remove(s.sessionId)
       if (s.reason)
         db.prepare(
           `UPDATE tasks SET status='interrupted' WHERE sessionId=? AND status NOT IN ${terminal}`,
@@ -125,6 +132,10 @@ export function database(file: string) {
         return start()
       case 'stop':
         return db.close()
+      case 'checkpoint':
+        return transaction(() =>
+          request.rooms.forEach(room => cache.save(room)),
+        )
       case 'cleanup':
         return transaction(() => cleanup(Date.now()))
       case 'probe':

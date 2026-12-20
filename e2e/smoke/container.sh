@@ -128,10 +128,10 @@ const login = await fetch(base + '/api/admin/login', {
 })
 assert.equal(login.status, 200)
 const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] }
-const response = await fetch(base + '/api/admin/history', {headers})
+const response = await fetch(base + '/api/admin/live', {headers})
 assert.equal(response.status, 200)
-assert.ok((await response.json()).rows.some(row => row.peak === 2 && row.reason === 'interrupted'))
+assert.ok((await response.json()).rooms.some(room => room.peak === 2 && room.online === 0))
 for (const path of ['/local-party/data/local-party.sqlite', '/data/local-party.sqlite', '/local-party/.env'])
   assert.equal((await fetch(base + path)).status, 404)
-console.log('SQLite history survived container recreation')
+console.log('SQLite room recovered after container recreation')
 JS

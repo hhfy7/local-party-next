@@ -17,7 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
-| 0012 | [单机发布与回房续看](0012-deploy-recovery.md) | 已确认两种发布方式，完成现状调研，未实施 | [双端重启实验](../research/reviews/2026-12-20-deploy/README.md) · [待定项](0012-deploy-recovery.md#待定项) · [验收场景](0012-deploy-recovery.md#验收场景) |
+| 0012 | [单机发布与回房续看](0012-deploy-recovery.md) | 两种发布方式和 SQLite 续看已实现，生产待验 | [双端重启实验](../research/reviews/2026-12-20-deploy/README.md) · [实施与待验](0012-deploy-recovery.md#实施与待验) · [验收场景](0012-deploy-recovery.md#验收场景) |
 | 0011 | [建房到开播的交互与样式重设计](0011-screening-interaction.md) | 连播、连续点按与多人进房已录屏复核，手机真机待验 | [统一研究](../research/reviews/2026-12-19-screening/README.md) · [动效复测](0011-screening-interaction.md#连播与多人互动复测) |
 | 0010 | [首页选片与双人快捷分享](0010-quick-start.md) | V2，已合入，真机待验 | [桌面和手机验收](0010-quick-start.md#验收) |
 | 0009 | [回房、房主移交与原片恢复](0009-room-recovery.md) | V1，已合入，真机待验 | [身份、权限与恢复验收](0009-room-recovery.md#验收) |

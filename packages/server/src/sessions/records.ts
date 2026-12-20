@@ -17,6 +17,9 @@ export interface Change {
 }
 
 export interface SessionWriter {
+  checkpoint?(
+    rooms: import('../state/recovery').RoomSnapshot[],
+  ): Promise<boolean>
   create(change: Change): void | Promise<void>
   save(changes: Change[]): Promise<boolean>
 }

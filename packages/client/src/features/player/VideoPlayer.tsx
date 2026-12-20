@@ -395,7 +395,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         x5-playsinline="true"
         x5-video-player-type="h5-page"
         preload="auto"
-        src={src}
+        src={src || undefined}
         onLoadedMetadata={updateSize}
         onResize={event => {
           updateSize(event)

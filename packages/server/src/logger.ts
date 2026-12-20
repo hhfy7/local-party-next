@@ -182,10 +182,10 @@ export function log(event: keyof typeof events, fields: Context = {}) {
 
 // Separate from join codes and client-provided IDs. No retained history after GC.
 const references = new WeakMap<object, string>()
-export function logRef(value: object) {
+export function logRef(value: object, restored?: string | null) {
   let ref = references.get(value)
   if (!ref) {
-    ref = randomBytes(6).toString('hex')
+    ref = restored ?? randomBytes(6).toString('hex')
     references.set(value, ref)
   }
   return ref

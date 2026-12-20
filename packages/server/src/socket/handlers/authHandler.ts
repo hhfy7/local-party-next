@@ -1,3 +1,4 @@
+import { saveRoom } from '../../state/recovery'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
 import {
@@ -5,6 +6,7 @@ import {
   normalizeNickname,
   canTransferHostTo,
   type ClientToServerEvents,
+  type Reply,
   type RoomReply,
   type ServerToClientEvents,
 } from '@local-party/shared'
@@ -131,6 +133,8 @@ export const registerAuthHandlers = (
       token: randomUUID(),
       requestId,
     }
+    const pending = (room.pendingCredentials ??= new Map())
+    pending.set(member.clientId, previous)
     room.resumeTokens.set(member.clientId, credential)
     membership = requestId
     // A missing final ACK must not strand a seat or lock out a first-time guest.
@@ -149,6 +153,7 @@ export const registerAuthHandlers = (
           return
         // A blocked replacement write must not invalidate the credential still
         // on disk. The new request ID nevertheless supersedes the old tab.
+        pending.delete(member.clientId)
         if (!persisted && existingToken) credential.token = existingToken
         room.interruptedReceipts?.delete(member.clientId)
         // Only the final receipt cancels the original 60-second deadline.
@@ -170,10 +175,12 @@ export const registerAuthHandlers = (
         screening(room).confirmed(member, kind, replaced)
         if (kind === 'returned')
           rejoinTransfers(io, room, member, previousRequestId)
-        if (!room.hostId && !protection) promoteHost(io, room)
+        if (!room.hostId && !protection) void promoteHost(io, room)
+        else void saveRoom(room)
       },
       rollback: interrupted => {
         if (room.resumeTokens.get(member.clientId) !== credential) return
+        pending.delete(member.clientId)
         if (interrupted) {
           const lost = (room.interruptedReceipts ??= new Map())
           lost.set(member.clientId, credential)
@@ -427,6 +434,24 @@ export const registerAuthHandlers = (
     callback({ success: true, token })
   })
 
+  function confirmChange(
+    saved: Promise<boolean> | undefined,
+    reply: (result: Reply) => void,
+  ) {
+    if (!saved) return reply({ success: true })
+    void saved.then(ok =>
+      reply(
+        ok
+          ? { success: true }
+          : {
+              success: false,
+              code: 'storage_unavailable',
+              error: '操作已生效，但无法保存，服务重启后可能丢失',
+            },
+      ),
+    )
+  }
+
   socket.on('transfer_host', (data, ack) => {
     if (typeof ack !== 'function') return
     const room = roomStore.findRoomByUserSocketId(socket.id)
@@ -472,8 +497,7 @@ export const registerAuthHandlers = (
         code: 'invalid_media',
         error: '对方暂时无法播放当前影片',
       })
-    promoteHost(io, room, target)
-    reply({ success: true })
+    confirmChange(promoteHost(io, room, target), reply)
   })
 
   // --- 踢人 (Kick User) ---
@@ -528,6 +552,7 @@ export const registerAuthHandlers = (
       if (targetUser.clientId) {
         room.bannedClients.add(targetUser.clientId)
         // 同时也从白名单移除
+        room.pendingCredentials?.delete(targetUser.clientId)
         room.resumeTokens.delete(targetUser.clientId)
         room.interruptedReceipts?.delete(targetUser.clientId)
       }
@@ -542,8 +567,9 @@ export const registerAuthHandlers = (
 
       // Disconnect normally performs removal synchronously; use the same owner if it did not.
       leaveRoom(io, targetSocket)
+      return confirmChange(saveRoom(room), callback)
     }
 
-    callback({ success: true })
+    callback({ success: false, code: 'member_missing', error: '成员已离开' })
   })
 }

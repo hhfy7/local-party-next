@@ -1,3 +1,4 @@
+import { saveRoom } from './recovery'
 import { screening } from '../sessions/screening'
 import { discardCandidate, type RoomMember, type RoomState } from './RoomState'
 import { publicUser } from './publicUser'
@@ -15,7 +16,7 @@ import { log, roomFields } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
-const HOST_RECOVERY_MS = 60_000
+export const HOST_RECOVERY_MS = 60_000
 
 export type LeaveReason =
   DisconnectReason | 'leave' | 'switch' | 'timeout' | 'back'
@@ -63,13 +64,21 @@ export function leaveRoom(
   if (!host) {
     if (!room.users.length && !hostTransferTimers.has(room.id))
       roomStore.scheduleCleanup(room.id)
+    // The kick handler persists the ban before acknowledging it.
+    if (departure !== 'removed') void saveRoom(room)
     return
   }
-  if (recoveryMs) return protectHost(io, room, member, previousMedia)
+  if (recoveryMs) {
+    const protectedRoom = protectHost(io, room, member, previousMedia)
+    void saveRoom(room)
+    return protectedRoom
+  }
   room.hostId = ''
   freezeHostPlayback(io, room, previousMedia)
-  if (!room.users.length) roomStore.scheduleCleanup(room.id)
-  else promoteHost(io, room)
+  if (!room.users.length) {
+    roomStore.scheduleCleanup(room.id)
+    void saveRoom(room)
+  } else void promoteHost(io, room)
   return undefined
 }
 
@@ -82,14 +91,20 @@ export function protectHost(
   room.hostId = ''
   freezeHostPlayback(io, room, media)
   io.to(room.id).emit('host_updated', '')
-  const timer = setTimeout(
-    () => finishProtection(io, room.id, timer),
-    HOST_RECOVERY_MS,
-  )
+  return reserveHost(io, room, HOST_RECOVERY_MS, member.clientId)
+}
+
+export function reserveHost(
+  io: RoomServer,
+  room: RoomState,
+  ms: number,
+  expectedHostClientId = room.hostMemberId,
+) {
+  const timer = setTimeout(() => finishProtection(io, room.id, timer), ms)
   hostTransferTimers.set(room.id, {
     timer,
-    expectedHostClientId: member.clientId,
-    deadline: performance.now() + HOST_RECOVERY_MS,
+    expectedHostClientId,
+    deadline: performance.now() + ms,
   })
   return { roomId: room.id, timer }
 }
@@ -135,7 +150,7 @@ export function finishProtection(
   if (!room || hostTransferTimers.get(id)?.timer !== timer) return
   roomStore.cancelHostProtection(id)
   if (!room.users.length) roomStore.scheduleCleanup(id)
-  else promoteHost(io, room)
+  else void promoteHost(io, room)
 }
 
 export function activeProtection(io: RoomServer, room: RoomState) {
@@ -158,7 +173,7 @@ export function promoteHost(
     confirmed.find(user => canPlay(user, current.media)) ??
     confirmed[0]
   // With only provisional seats, the first receipt resumes election.
-  if (!host) return
+  if (!host) return saveRoom(current)
   const media = snapshotMedia(current)
   const needsSource = media.source && !canPlay(host, media)
   invalidateTransfers(io, current.id)
@@ -208,4 +223,5 @@ export function promoteHost(
     kind: 'host',
     content: `房主已移交给 ${host.username}${needsSource ? '，请新房主重新选片' : ''}`,
   })
+  return saveRoom(current)
 }

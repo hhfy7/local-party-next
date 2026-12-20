@@ -1,3 +1,4 @@
+import { saveRoom } from '../../state/recovery'
 import { screening } from '../../sessions/screening'
 import { appendSubtitle } from '../../state/subtitle'
 import { publicUser } from '../../state/publicUser'
@@ -90,6 +91,7 @@ export function registerSyncHandlers(
     resetMedia(room, file && { kind: 'file', file })
     const host = room.users.find(member => member.id === socket.id)!
     screening(room).media(host, true)
+    void saveRoom(room)
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     for (const member of room.users)
       io.to(room.id).emit('user_updated', publicUser(member))
@@ -158,6 +160,7 @@ export function registerSyncHandlers(
     const playback = recordPlayback(room, command)
     if (!playback) return
     screening(room).playback.hostUpdate()
+    if (command.kind !== 'heartbeat') void saveRoom(room)
     io.to(room.id).emit('playback_updated', playback)
     if (playback.kind !== 'heartbeat')
       log('media.playback', {

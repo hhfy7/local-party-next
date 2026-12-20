@@ -114,7 +114,15 @@ export class PlaybackController {
         this.send('heartbeat')
       if (this.publishedFollow) this.observe(this.publishedFollow)
     }, HEARTBEAT_MS)
-    if (video.error) this.onError()
+    const source = useAppStore.getState().media.source
+    if (
+      this.stream &&
+      source?.kind === 'online' &&
+      source.player === 'native' &&
+      !source.stream.url
+    )
+      void this.stream.retry()
+    else if (video.error) this.onError()
     else this.refresh()
   }
 

@@ -11,7 +11,7 @@ export const hostTransferTimers = new Map<
   string,
   { timer: NodeJS.Timeout; expectedHostClientId: string; deadline: number }
 >()
-const EMPTY_ROOM_TTL = 5 * 60 * 1000
+export const EMPTY_ROOM_TTL = 5 * 60 * 1000
 
 export const roomStore = {
   isDraining: () => draining,
@@ -50,6 +50,7 @@ export const roomStore = {
       throw new Error('Invalid room membership')
     const order = (room.memberOrder ??= new Map())
     if (!order.has(user.clientId)) order.set(user.clientId, order.size)
+    delete room.emptyUntil
     room.users.push(user)
     room.users.sort(
       (a, b) => (order.get(a.clientId) ?? 0) - (order.get(b.clientId) ?? 0),
@@ -62,6 +63,7 @@ export const roomStore = {
     if (index < 0) return undefined
     const [member] = room.users.splice(index, 1)
     if (!member) return
+    if (!room.users.length) room.emptyUntil = Date.now() + EMPTY_ROOM_TTL
     discardCandidate(member)
     if (membership.get(socketId) === room.id) membership.delete(socketId)
     return member
@@ -82,15 +84,21 @@ export const roomStore = {
 
   scheduleCleanup(roomId: string) {
     roomStore.cancelCleanup(roomId)
+    const current = rooms.get(roomId)
+    if (!current) return
+    current.emptyUntil ??= Date.now() + EMPTY_ROOM_TTL
     cleanupTimers.set(
       roomId,
-      setTimeout(() => {
-        const room = rooms.get(roomId)
-        if (room && room.users.length === 0) {
-          roomStore.deleteRoom(roomId)
-          log('room.expired', { ...roomFields(room) })
-        } else cleanupTimers.delete(roomId)
-      }, EMPTY_ROOM_TTL),
+      setTimeout(
+        () => {
+          const room = rooms.get(roomId)
+          if (room && room.users.length === 0) {
+            roomStore.deleteRoom(roomId)
+            log('room.expired', { ...roomFields(room) })
+          } else cleanupTimers.delete(roomId)
+        },
+        Math.max(0, current.emptyUntil - Date.now()),
+      ),
     )
   },
 

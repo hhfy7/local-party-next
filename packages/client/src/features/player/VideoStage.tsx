@@ -101,7 +101,7 @@ export const VideoStage = memo(function VideoStage({
   const consent = useRef(false)
   const mutedSession = useRef<string | null>(null)
   const hasRoomFile = useAppStore(s => s.media.source?.kind === 'file')
-  const showVideo = videoUrl && !requiredVideo
+  const showVideo = (videoUrl || onlineKey) && !requiredVideo
   const playerKey = useNativePlayerKey(youtube ? null : onlineKey, seriesStart)
 
   const [mediaError, setMediaError] = useState<{
@@ -206,7 +206,7 @@ export const VideoStage = memo(function VideoStage({
             onLink={onLink}
           />
         )}
-        {videoUrl && (
+        {videoUrl !== null && (
           <div className="h-full w-full" hidden={Boolean(requiredVideo)}>
             <VideoPlayer
               key={playerKey ?? videoUrl}

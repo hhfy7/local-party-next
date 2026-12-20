@@ -42,7 +42,10 @@ export interface RoomState {
   memberOrder?: Map<string, number>
   media: RoomMedia
   subtitleBytes?: Buffer
+  emptyUntil?: number
+  pendingCredentials?: Map<string, RoomCredential | undefined>
   stream?: {
+    cid?: number
     failedIndex?: number
     playlist?: CollectionEpisode[]
     resolve: () => Promise<string>

@@ -20,7 +20,8 @@ LABEL org.opencontainers.image.title="local-party-next" org.opencontainers.image
 ENV NODE_ENV=production CLIENT_DIST=/app/public LP_DATABASE=/app/data/local-party.sqlite GIT_COMMIT_HASH=$GIT_COMMIT_HASH
 COPY --from=builder /app/packages/server/dist/app.cjs ./
 COPY --from=builder /app/packages/client/dist/ ./public/
-RUN mkdir -m 700 /app/data && chown node:node /app/data
+# Copied public assets can inherit mode 0600 from a private checkout.
+RUN chmod -R a+rX /app/public && mkdir -m 700 /app/data && chown node:node /app/data
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=5 \
