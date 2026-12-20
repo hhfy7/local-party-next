@@ -8,14 +8,17 @@ import { useAppStore } from '@/stores/useAppStore'
 import { InvitePrint } from './InvitePrint'
 import { invitationMarkup } from './invitationCard'
 
-type Props = { roomId: string; onFill: (url: string) => void }
+type Props = { roomId: string }
 type Invitation =
   | { state: 'pending' }
   | { state: 'expired' }
   | { state: 'failed'; message: string }
   | { state: 'ready'; url: string; expiresAt: number | null }
 type Format = 'link' | 'card'
-type Copy = { state: 'writing' | 'copied' | 'manual'; format: Format }
+type Copy = {
+  state: 'writing' | 'copied' | 'manual' | 'linkOnly'
+  format: Format
+}
 
 export function RoomInviteButton(props: Props) {
   const instanceId = useAppStore(s => s.instanceId)
@@ -35,14 +38,10 @@ export function RoomInviteButton(props: Props) {
 function InviteAction({
   roomId,
   instanceId,
-  onFill,
 }: Props & { instanceId: string | null }) {
   const socket = useAppStore(s => s.socket)
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [copy, setCopy] = useState<Copy | null>(null)
-  const plain = new URL(window.location.href)
-  plain.username = plain.password = plain.hash = ''
-  plain.search = new URLSearchParams({ session: instanceId ?? '' }).toString()
   const ready = invitation?.state === 'ready' ? invitation : null
   const expiresAt = ready?.expiresAt
   useEffect(() => {
@@ -70,7 +69,9 @@ function InviteAction({
       if (!reply.success)
         result = { state: 'failed', message: reply.error || '无法生成邀请链接' }
       else {
-        const url = new URL(plain)
+        const url = new URL(window.location.origin)
+        url.pathname = window.location.pathname
+        url.searchParams.set('session', instanceId)
         if (reply.token)
           url.hash = new URLSearchParams({ token: reply.token }).toString()
         const expiresAt = reply.token ? started + INVITE_VALIDITY_MS : null
@@ -92,7 +93,12 @@ function InviteAction({
     const request = { state: 'writing', format } as const
     setCopy(request)
     try {
-      if (format === 'link') await navigator.clipboard.writeText(ready.url)
+      // Text-only clipboard implementations can still share the OG-enabled link.
+      const linkOnly =
+        format === 'card' &&
+        (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
+      if (format === 'link' || linkOnly)
+        await navigator.clipboard.writeText(ready.url)
       else
         await navigator.clipboard.write([
           new ClipboardItem({
@@ -103,7 +109,9 @@ function InviteAction({
           }),
         ])
       setCopy(current =>
-        current === request ? { state: 'copied', format } : current,
+        current === request
+          ? { state: linkOnly ? 'linkOnly' : 'copied', format }
+          : current,
       )
     } catch {
       setCopy(current =>
@@ -120,6 +128,8 @@ function InviteAction({
     setCopy(null)
   }
   const card = copy?.format === 'card'
+  const copiedLink =
+    copy?.state === 'linkOnly' || (copy?.state === 'copied' && !card)
   const busy = copy?.state === 'writing'
   return (
     <>
@@ -171,11 +181,7 @@ function InviteAction({
                       disabled={!ready || busy}
                       onClick={() => write('link')}
                     >
-                      <ControlIcon
-                        name={
-                          copy?.state === 'copied' && !card ? 'check' : 'link'
-                        }
-                      />
+                      <ControlIcon name={copiedLink ? 'check' : 'link'} />
                       复制链接
                     </Button>
                     <Button
@@ -203,12 +209,14 @@ function InviteAction({
                                 ? '已复制免密邀请链接'
                                 : '已复制房间链接'}
                           </strong>
+                        ) : copy?.state === 'linkOnly' ? (
+                          <strong>浏览器不支持图文，已改为复制链接</strong>
                         ) : busy ? (
                           '正在复制…'
                         ) : copy?.state === 'manual' ? (
-                          '无法自动复制，请长按下方链接。'
+                          '请长按或选中下方链接，手动复制。'
                         ) : (
-                          '复制后发给朋友，部分应用只显示链接。'
+                          '粘贴发给朋友，部分应用只显示链接。'
                         )}
                         <span>
                           {expiresAt
@@ -260,17 +268,6 @@ function InviteAction({
                   )}
                 </>
               )}
-              <Button
-                className="invite-fill"
-                variant="quiet"
-                onClick={() => {
-                  close()
-                  onFill(plain.href)
-                }}
-              >
-                填入本房聊天
-                <ControlIcon name="arrow" />
-              </Button>
             </div>
           </Dialog>
         )}

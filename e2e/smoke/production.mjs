@@ -93,6 +93,15 @@ try {
   assert.equal(deepLink.headers.get('cache-control'), 'no-cache')
   const invitation = await deepLink.text()
   const image = new URL('invite.jpg', base)
+  assert.ok(invitation.includes('prefix="og: https://ogp.me/ns#"'))
+  assert.ok(invitation.includes('property="og:type" content="website"'))
+  assert.ok(invitation.includes('property="og:locale" content="zh_CN"'))
+  assert.ok(invitation.includes(`property="og:url" content="${roomURL}"`))
+  assert.ok(
+    invitation.includes(
+      'property="og:description" content="打开 Local Party，和朋友同步播放，边看边聊。"',
+    ),
+  )
   assert.ok(invitation.includes('property="og:title" content="来一起看电影吧"'))
   assert.ok(invitation.includes(`property="og:image" content="${image.href}"`))
   assert.equal(invitation.replace(/<meta property="og:[^>]+>\s*/g, ''), html)

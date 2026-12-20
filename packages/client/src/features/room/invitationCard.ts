@@ -1,21 +1,26 @@
-export const title = '来一起看电影吧'
-export const description = '打开 Local Party，和朋友同步播放，边看边聊。'
-export const cover = import.meta.env.BASE_URL + 'invite.jpg'
+import { INVITATION_CARD } from '@local-party/shared'
+
+const { title, description, alt } = INVITATION_CARD
+export const cover = import.meta.env.BASE_URL + INVITATION_CARD.image
 
 // Copy a standalone linked image and text, never the dialog or its controls.
 export function invitationMarkup(url: string) {
   const link = document.createElement('a')
   link.href = url
   link.style.cssText =
-    'display:block;max-width:320px;color:#152b45;text-decoration:none'
+    'display:block;max-width:320px;border:1px solid #d8e2f5;border-radius:12px;background:#f5f8ff;color:#152b45;font:13px/1.5 sans-serif;text-decoration:none'
   const image = document.createElement('img')
   image.src = new URL(cover, location.origin).href
-  image.alt = '晴海与灯塔'
+  image.alt = alt
   image.width = 320
   image.style.cssText =
-    'display:block;width:100%;max-width:320px;border-radius:12px;margin-bottom:8px'
+    'display:block;width:100%;max-width:320px;border-radius:11px 11px 0 0'
   const heading = document.createElement('strong')
   heading.textContent = title
-  link.append(image, heading, document.createElement('br'), description)
+  heading.style.fontSize = '16px'
+  const caption = document.createElement('span')
+  caption.style.cssText = 'display:block;padding:10px 12px;text-wrap:balance'
+  caption.append(heading, document.createElement('br'), description)
+  link.append(image, caption)
   return link.outerHTML
 }

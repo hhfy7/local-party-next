@@ -127,7 +127,6 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useRoomLayout()
   const arrivals = useArrivals()
   const [leaving, setLeaving] = useState(false)
-  const [inviteDraft, setInviteDraft] = useState<{ url: string }>()
   const [sharing, setSharing] = useState(false)
   const navigate = useNavigate()
   const users = useAppStore(s => s.users)
@@ -326,10 +325,6 @@ const ActiveRoom = memo(function ActiveRoom({
         className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
       >
         <RoomHeader
-          onFill={url => {
-            openChat()
-            setInviteDraft({ url })
-          }}
           onLeave={requestLeave}
           sidebarOpen={sidebarOpen}
           onToggle={toggleSidebar}
@@ -535,7 +530,6 @@ const ActiveRoom = memo(function ActiveRoom({
             }
           >
             <RoomPanel
-              inviteDraft={inviteDraft}
               arrivals={arrivals}
               queued={queue.items.length}
               tab={tab}

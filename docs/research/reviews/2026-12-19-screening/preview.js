@@ -43,8 +43,6 @@ const scene = i =>
   prefsFor[i].bg === 'auto' ? (night(i) ? 'night' : 'day') : prefsFor[i].bg
 const filmNames = ['逐光', '潮汐', '山那边']
 const sampleVideo = 'https://www.bilibili.com/video/BV1PnnK61E6r/'
-const sampleInvite = code =>
-  'https://local-party.example/local-party/room/' + code + '?session=demo'
 const roles = ['房主', '朋友']
 const statusLabels = {
   choosing: '正在选片',
@@ -175,9 +173,6 @@ function start(which) {
     if (which === 'recommend') {
       side = 1
       s.draft[1] = sampleVideo
-    }
-    if (which === 'invitation') {
-      s.draft[0] = sampleInvite('X8K2J')
     }
     if (which === 'failed')
       s.messages = [
@@ -353,8 +348,6 @@ function guide() {
         text += ' · 示例链接已填在聊天框，可点发送。'
       else if (scenario.value === 'series')
         text += ' · 连播优先，房主可停止。待播单独保留。'
-      else if (scenario.value === 'invitation')
-        text += ' · 站内邀请卡为候选设计。'
       else if (scenario.value === 'queue')
         text +=
           side === 1
@@ -369,7 +362,7 @@ function guide() {
       if (scenario.value === 'home') {
         if (side === 1) {
           text = '朋友视角 · 可聊天或发一条推荐。'
-          items = ex('sampleVideo', '试发推荐') + ex('sampleInvite', '试发邀请')
+          items = ex('sampleVideo', '试发推荐')
         } else if (!s.source) {
           text = '可直接粘贴链接，也可以用样片体验开播。'
           items =
@@ -387,8 +380,7 @@ function guide() {
               : ex('seeGuest', '查看朋友画面')
         }
       } else {
-        items =
-          ex('sampleVideo', '填入视频链接') + ex('sampleInvite', '填入邀请链接')
+        items = ex('sampleVideo', '填入视频链接')
         if (!s.source && side !== 1) items += ex('pickDemo', '试用样片')
       }
       if (
@@ -841,16 +833,7 @@ function messageHTML(m, k, i) {
   let body = ''
   if (m.type === 'text')
     body = '<div class="bubble">' + escapeText(m.body) + '</div>'
-  else if (m.type === 'invite') {
-    const same = s.code === m.code
-    body =
-      '<div class="chat-card">' +
-      imageCard('来一起看电影吧', 'Local Party · 房间 ' + m.code) +
-      (same
-        ? '<small>已在这个房间</small>'
-        : button('openInvite:' + k, '查看邀请', 'lite')) +
-      '</div>'
-  } else {
+  else {
     const active = sameMovie(m, s.source)
     const queued = s.queue.some(x => sameMovie(x, m))
     const controls = i
@@ -1042,7 +1025,6 @@ function roomCode(value) {
 function classify(value) {
   const links = value.trim().match(/https?:\/\/[^\s]+/gi) || []
   if (links.length !== 1) return links.length > 1 ? 'multiple' : 'text'
-  if (links[0] === value.trim() && roomCode(links[0])) return 'invite'
   const movie = movieFromText(value)
   if (movie) return movie.platform
   return 'text'
@@ -1057,8 +1039,7 @@ function hint(i) {
       ? '多个链接将按文字发送，请单独推荐'
       : s.plain[i] || kind === 'text'
         ? '普通文字 · 全房可见'
-        : (kind === 'invite' ? '放映邀请 · 仅演示' : '推荐给大家 · ' + kind) +
-          button('plain', '仅发文字')
+        : '推荐给大家 · ' + kind + button('plain', '仅发文字')
   sub(i, '.compose button').disabled = !text || s.offline
 }
 function render() {
@@ -1231,8 +1212,7 @@ function invitation(i) {
       '</div>' +
       '<small class="copy-result" role="status" aria-live="polite">示例邀请 · 图文粘贴效果由聊天平台决定。复制后不会自动发送。</small>' +
       '<a href="share.html" target="_blank" rel="noopener noreferrer">查看不同平台的聊天效果 ↗</a>',
-    button('fillOwn', '填入本房聊天') +
-      (s.joined ? '' : button('guestLink', '模拟朋友打开', 'primary')),
+    s.joined ? '' : button('guestLink', '模拟朋友打开', 'primary'),
   )
 }
 function add(movie) {
@@ -1394,7 +1374,7 @@ function send(i) {
     return modal(
       i,
       '邀请含免密凭据',
-      '<p>示例聊天不展示真实凭据。请用上方「填入邀请链接」测试。</p>',
+      '<p>免密邀请仅供私下分享，请勿发到房间聊天。</p>',
     )
   let m = {
     by: i,
@@ -1403,7 +1383,6 @@ function send(i) {
     body: text,
   }
   if (!s.plain[i]) {
-    if (type === 'invite') m = { ...m, type, code: roomCode(text) }
     if (['哔哩哔哩', 'YouTube'].includes(type)) {
       const movie = movieFromText(text)
       m = {
@@ -1967,25 +1946,6 @@ function action(id, i) {
       s.draft[1] = sampleVideo
       send(1)
       break
-    case 'fillOwn':
-      sheet.close()
-      draft(i, invitationKit.link())
-      break
-    case 'openInvite':
-      modal(
-        i,
-        '放映邀请',
-        imageCard('来一起看电影吧', '房间 ' + m.code) +
-          '<p>打开示例会离开当前演示。正式版不会因收到一条消息自动切换房间。</p>',
-        button('close', '取消') +
-          button('switchInvite:' + key, '打开示例邀请', 'primary'),
-      )
-      break
-    case 'switchInvite':
-      start('invite')
-      s.code = m.code
-      render()
-      break
     case 'leave':
       modal(
         i,
@@ -2006,9 +1966,6 @@ function action(id, i) {
       break
     case 'sampleVideo':
       draft(i, sampleVideo)
-      break
-    case 'sampleInvite':
-      draft(i, sampleInvite('X8K2J'))
       break
     case 'plain':
       s.plain[i] = true

@@ -36,12 +36,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const fill = vi.fn()
 const button = (name: string) => screen.getByRole('button', { name })
 const open = () => fireEvent.click(button('邀请朋友'))
 const base = window.location.origin + '/local-party/room/ab123?session=sid'
 function setup() {
-  const view = render(<RoomInviteButton roomId="ab123" onFill={fill} />)
+  const view = render(<RoomInviteButton roomId="ab123" />)
   open()
   return view
 }
@@ -52,7 +51,7 @@ async function prepare(token?: string) {
   return view
 }
 
-it('打开邀请只准备链接，点击后保留部署路径并替换旧凭据，填入聊天从不附带凭据', async () => {
+it('打开邀请只准备链接，点击后保留部署路径并替换旧凭据，仅提供两个外发选项', async () => {
   copy.mockResolvedValue(undefined)
   await prepare('fresh')
   expect(screen.getByRole('dialog', { name: '邀请朋友' })).toBeVisible()
@@ -64,8 +63,9 @@ it('打开邀请只准备链接，点击后保留部署路径并替换旧凭据�
   await act(async () => fireEvent.click(button('复制链接')))
   expect(copy).toHaveBeenCalledWith(base + '#token=fresh')
   expect(screen.getByRole('status')).toHaveTextContent('已复制免密邀请链接')
-  fireEvent.click(button('填入本房聊天'))
-  expect(fill).toHaveBeenCalledWith(base)
+  expect(button('复制卡片')).toBeEnabled()
+  expect(screen.getByRole('dialog').querySelectorAll('button')).toHaveLength(3)
+  fireEvent.click(button('关闭邀请'))
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
@@ -85,6 +85,15 @@ it.each(['unavailable', 'denied'])(
     expect(field).toHaveProperty('selectionEnd', base.length)
   },
 )
+
+it('仅支持纯文字时复制卡片会写入同场链接，明确告知结果', async () => {
+  copy.mockResolvedValueOnce(undefined)
+  await prepare('fresh')
+  await act(async () => fireEvent.click(button('复制卡片')))
+  expect(copy).toHaveBeenCalledWith(base + '#token=fresh')
+  expect(screen.getByRole('status')).toHaveTextContent('已改为复制链接')
+  expect(screen.getByRole('status')).not.toHaveTextContent('已复制图文邀请')
+})
 
 it('手动复制整条图文邀请同时提供网页和纯链接，部分选中不改写', async () => {
   Object.defineProperty(navigator, 'clipboard', { value: undefined })
@@ -127,7 +136,7 @@ it('生成时禁用复制，换房后旧凭据不会写入剪贴板', async () =
   )
   const view = setup()
   expect(button('复制链接')).toBeDisabled()
-  view.rerender(<RoomInviteButton roomId="new" onFill={fill} />)
+  view.rerender(<RoomInviteButton roomId="new" />)
   await act(async () => resolve({ success: true, token: 'old' }))
   expect(copy).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog')).toBeNull()

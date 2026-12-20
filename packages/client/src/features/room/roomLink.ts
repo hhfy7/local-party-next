@@ -39,16 +39,3 @@ export function parseRoomLink(value: string) {
   }
   return null
 }
-
-// Unlike the entry form, a chat message must consist of one complete public
-// invitation URL. Never link to text supplied by the sender verbatim.
-export function chatInvitation(text: string) {
-  if (!/^https?:\/\/[^\s?#\\]+(?:\?session=[\w-]+)?$/i.test(text)) return
-  const room = parseRoomLink(text)
-  if (!room) return
-  const path = import.meta.env.BASE_URL + roomPath(room).slice(1)
-  const href = new URL(path, location.href).href
-  if (text.replace(/\/(?=\?|$)/, '').toLowerCase() !== href.toLowerCase())
-    return
-  return { ...room, href }
-}

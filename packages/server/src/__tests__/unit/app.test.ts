@@ -33,7 +33,7 @@ afterEach(() => {
     roomStore.deleteRoom(id)
 })
 
-it('邀请首屏只给出通用预览，保留原链接，不采信访客转发头或插入非法 Host', async () => {
+it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信转发头', async () => {
   vi.useRealTimers()
   const dir = mkdtempSync(join(tmpdir(), 'party-invite-'))
   const entry =
@@ -47,8 +47,12 @@ it('邀请首屏只给出通用预览，保留原链接，不采信访客转发�
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw Error('未开始监听')
     const base = 'http://127.0.0.1:' + address.port + '/local-party/'
-    const preview = async (host: string) => {
-      const request = get(base + 'room/AB123?session=private&token=secret', {
+    const session = '0123456789abcdef0123'
+    const preview = async (
+      host: string,
+      path = 'room/AB123?session=' + session + '&token=secret&private=1',
+    ) => {
+      const request = get(base + path, {
         headers: {
           Host: host,
           'X-Forwarded-Host': 'untrusted.invalid',
@@ -65,7 +69,29 @@ it('邀请首屏只给出通用预览，保留原链接，不采信访客转发�
     expect(html).toContain(
       'property="og:image" content="https://cinema.example:8443/local-party/invite.jpg"',
     )
-    expect(html).not.toMatch(/AB123|private|secret|untrusted|og:url|canonical/)
+    expect(html).toContain('property="og:locale" content="zh_CN"')
+    expect(html).toContain(
+      'property="og:url" content="https://cinema.example:8443/local-party/room/AB123?session=' +
+        session +
+        '"',
+    )
+    expect(html.replace(/<meta property="og:url"[^>]+>/, '')).not.toMatch(
+      /AB123|0123456789abcdef0123/,
+    )
+    expect(html).not.toMatch(/private|secret|untrusted|token=|canonical/)
+    expect(
+      await preview('localhost:3000', 'room/ab123/?other=ignored'),
+    ).toContain(
+      'property="og:url" content="http://localhost:3000/local-party/room/AB123"',
+    )
+    for (const path of [
+      'room/AB123?session=invalid',
+      'room/AB123?session=' + session + '&session=other',
+      'room/A%22BCD',
+      'room/AA',
+    ]) {
+      expect(await preview('cinema.example', path)).toBe(entry)
+    }
     expect(await preview('[::1]:3000')).toContain(
       'http://[::1]:3000/local-party/invite.jpg',
     )

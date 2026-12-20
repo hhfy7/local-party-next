@@ -284,7 +284,9 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 
 远程访问应使用可信 HTTPS，将 `/local-party/` 、`/api/admin/` 与 `/socket.io/` 一起转发到主机 3000 端口，并支持 WebSocket 升级。主机不再发布 4000。健康详情和维护接口仅接收容器内回环请求。
 
-**站外邀请预览**　代理应只接受本站域名或 IP，并为 `/local-party/` 保留对外的 Host 和端口（Nginx 使用 `proxy_set_header Host $http_host;`）。房间页的初始 HTML 根据 Host 生成通用封面绝对地址，公网使用 HTTPS，`localhost`、`127.0.0.1` 和 `[::1]` 使用 HTTP。忽略访客提供的转发头。上线后查看无密码测试房的网页源代码，检查 `og:title` 和 `og:image`，确认 `/local-party/invite.jpg` 可匿名获取且返回 `image/jpeg`。预览不包含房号、场次或免密凭据，也不指定可能替换实际入房链接的 `og:url`。是否展示卡片取决于接收平台，不要把免密链接提交给预览调试服务。
+**站外邀请预览**　代理只接受本站域名或 IP，为 `/local-party/` 保留对外 Host 和端口（Nginx 使用 `proxy_set_header Host $http_host;`）。[房间路由](../packages/server/src/application.ts)忽略转发头，公网生成 HTTPS 绝对网址，回环测试地址 `localhost`、`127.0.0.1` 和 `[::1]` 使用 HTTP。勿将不同路径或查询参数的房间页面合并缓存。
+
+用无密码测试房检查首次 GET 的 HTML。无需登录或运行脚本就能读到 `og:title`、`og:type`、`og:url`、`og:image`、摘要、站点名和语言。只有 `og:url` 包含邀请原有的房号与场次，排除其他参数和免密片段。无效或重复的场次参数不生成卡片。标题、摘要与图片固定，不查询房间或影片。封面 `/local-party/invite.jpg` 应可匿名获取，返回 1200 × 630 的 `image/jpeg`。确保平台可访问 HTTPS 页面和图片。不要把免密链接提交给预览调试服务。平台试发步骤见[验收清单](TESTING.md#从建房到开播的验收)。
 
 哔哩哔哩点播需要 Node 进程能通过 HTTPS 访问 `api.bilibili.com`，浏览器能直连平台媒体域名。若部署另设 CSP，`media-src` 需保留本地 Blob 并允许 `https://*.bilivideo.com` 和 `https://*.akamaized.net`。无需配置 B 站账号或转发媒体请求。
 

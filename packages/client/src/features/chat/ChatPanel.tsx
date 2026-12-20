@@ -1,6 +1,4 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { ChatInvite } from './ChatInvite'
-import { chatInvitation } from '@/features/room/roomLink'
 import { Recommendation } from './Recommendation'
 import {
   chatContent,
@@ -43,8 +41,6 @@ const Message = memo(function Message({
       </div>
     )
   }
-  const invite =
-    message.type === 'text' && !message.plain && chatInvitation(message.content)
   return (
     <div className="chat-message" data-message-id={message.id} data-own={own}>
       <div className="chat-byline">
@@ -53,8 +49,6 @@ const Message = memo(function Message({
       </div>
       {message.type === 'recommendation' ? (
         <Recommendation message={message} />
-      ) : invite ? (
-        <ChatInvite invite={invite} />
       ) : (
         <p className="chat-bubble">{message.content}</p>
       )}
@@ -208,22 +202,17 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
   )
 }
 
-interface ChatPanelProps {
-  inviteDraft?: { url: string } | undefined
-}
-
-interface ComposerProps extends ChatPanelProps {
+interface ComposerProps {
   followRef: React.RefObject<boolean>
 }
 
-function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
+function ChatComposer({ followRef }: ComposerProps) {
   const [draft, setDraft] = useState('')
   const [plain, setPlain] = useState(false)
   const [used, setUsed] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const content = chatContent(draft)
   const privateInvite = containsInviteToken(draft)
-  const invite = content && chatInvitation(content)
   const share = content && !privateInvite && videoShare(draft)
   const recommendation = share && !plain ? inputUrl(share.link) : undefined
   const hint = multipleLinks(draft)
@@ -239,7 +228,7 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
   const [error, setError] = useState('')
   const shortened = content && content !== draft.trim()
   const alert = privateInvite
-    ? '免密邀请请私下发送，房间聊天只能发送普通邀请链接'
+    ? '免密邀请仅供私下分享，请勿发到房间聊天'
     : content === null
       ? '消息超过 ' + MAX_CONTENT_LEN + ' 字，请精简内容或检查视频链接'
       : error
@@ -250,19 +239,6 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
-  useLayoutEffect(() => {
-    if (!inviteDraft) return
-    const input = field.current
-    if (!input || composing.current) return
-    if (input.value && input.value !== inviteDraft.url) {
-      setError('草稿已保留，清空或发送后可再填入邀请')
-    } else {
-      setDraft(inviteDraft.url)
-      setPlain(false)
-      setError('')
-    }
-    input.focus({ preventScroll: true })
-  }, [inviteDraft])
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault()
     if (
@@ -289,11 +265,7 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
             recommendation,
             ...(share.appTitle && { appTitle: true }),
           }
-        : {
-            id: attempt.id,
-            content,
-            ...(invite && plain && { plain: true as const }),
-          }
+        : { id: attempt.id, content }
     setPending(true)
     setError('')
     try {
@@ -318,14 +290,12 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
   }
   return (
     <form onSubmit={handleSend} className="chat-composer">
-      {share || invite ? (
+      {share ? (
         <div className="recommend-intent" data-plain={plain}>
           <span role="status">
             {plain
               ? '文字消息 · 全房可见'
-              : share
-                ? '推荐给大家 · ' + share.link.provider.name
-                : '放映邀请 · 全房可见'}
+              : '推荐给大家 · ' + share.link.provider.name}
           </span>
           <button
             type="button"
@@ -337,7 +307,7 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
               field.current?.focus({ preventScroll: true })
             }}
           >
-            {plain ? (invite ? '改为邀请' : '改为推荐') : '仅发文字'}
+            {plain ? '改为推荐' : '仅发文字'}
           </button>
         </div>
       ) : (
@@ -377,13 +347,7 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
         />
         <button
           type="submit"
-          aria-label={
-            recommendation
-              ? '发送推荐'
-              : invite && !plain
-                ? '发送邀请'
-                : '发送消息'
-          }
+          aria-label={recommendation ? '发送推荐' : '发送消息'}
           aria-busy={pending}
           disabled={!content || privateInvite || !connected || pending}
           onPointerDown={event => {
@@ -423,14 +387,12 @@ function ChatComposer({ followRef, inviteDraft }: ComposerProps) {
   )
 }
 
-export const ChatPanel = memo(function ChatPanel({
-  inviteDraft,
-}: ChatPanelProps) {
+export const ChatPanel = memo(function ChatPanel() {
   const followRef = useRef(true)
   return (
     <div className="chat-panel min-h-0">
       <MessageList followRef={followRef} />
-      <ChatComposer followRef={followRef} inviteDraft={inviteDraft} />
+      <ChatComposer followRef={followRef} />
     </div>
   )
 })

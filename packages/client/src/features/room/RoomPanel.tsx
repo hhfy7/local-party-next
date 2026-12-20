@@ -28,14 +28,12 @@ export function RoomPanel({
   arrivals = [],
   tab,
   onTabChange,
-  inviteDraft,
   open,
 }: {
   queued?: number
   arrivals?: readonly User[]
   tab: PanelTab
   onTabChange: (tab: PanelTab) => void
-  inviteDraft?: { url: string } | undefined
   open: boolean
 }) {
   const sideBySide = useSyncExternalStore(
@@ -270,7 +268,7 @@ export function RoomPanel({
         />
         <SessionInfo />
       </div>
-      <ChatPanel inviteDraft={inviteDraft} />
+      <ChatPanel />
     </aside>
   )
 }

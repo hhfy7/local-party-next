@@ -122,46 +122,15 @@ function receive(...messages: string[]) {
   })
 }
 
-it('填入本房聊天只起草邀请，保留已有文字和输入法组词，需手动确认发送', async () => {
-  const { rerender } = render(<ChatPanel />)
+it('当前和其他房间的网址都按原文收发，没有操作或跳转入口', async () => {
+  const urls = [invite(), invite('2BCDE'), invite('ABCDE', 'previous')]
+  receive(...urls)
+  render(<ChatPanel />)
+  for (const text of urls) expect(screen.getByText(text)).toBeVisible()
+  const log = screen.getByRole('log')
+  expect(log.querySelector('a, button')).toBeNull()
   const field = screen.getByLabelText('聊天消息')
-  const url = invite()
-  fireEvent.compositionStart(field)
-  rerender(<ChatPanel inviteDraft={{ url }} />)
-  expect(field).toHaveValue('')
-  fireEvent.compositionEnd(field)
-  fireEvent.change(field, { target: { value: '还有草稿' } })
-  rerender(<ChatPanel inviteDraft={{ url }} />)
-  expect(field).toHaveValue('还有草稿')
-  expect(screen.getByRole('alert')).toHaveTextContent('草稿')
-  fireEvent.change(field, { target: { value: '' } })
-  rerender(<ChatPanel inviteDraft={{ url }} />)
-  expect(field).toHaveValue(url)
-  expect(field).toHaveFocus()
-  expect(screen.getByRole('status')).toHaveTextContent('放映邀请')
-  expect(socket.emitWithAck).not.toHaveBeenCalled()
-  socket.emitWithAck.mockResolvedValueOnce({ success: true })
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '发送邀请' }))
-  })
-  expect(socket.emitWithAck).toHaveBeenCalledWith('send_message', {
-    id: expect.any(String),
-    content: url,
-  })
-})
-
-it('仅发文字的邀请不展开，保留原链接', async () => {
-  receive(invite())
-  useAppStore.setState({
-    messages: useAppStore
-      .getState()
-      .messages.map(message => ({ ...message, plain: true as const })),
-  })
-  const field = render(<ChatPanel />).getByLabelText('聊天消息')
-  expect(screen.getByText(invite())).toBeVisible()
   fireEvent.change(field, { target: { value: invite() } })
-  fireEvent.click(screen.getByRole('button', { name: '仅发文字' }))
-  expect(screen.getByRole('button', { name: '改为邀请' })).toBeVisible()
   socket.emitWithAck.mockResolvedValueOnce({ success: true })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
@@ -169,44 +138,7 @@ it('仅发文字的邀请不展开，保留原链接', async () => {
   expect(socket.emitWithAck).toHaveBeenCalledWith('send_message', {
     id: expect.any(String),
     content: invite(),
-    plain: true,
   })
-})
-
-it('按场次标记本房与过期邀请，其他房间需主动查看才能在新标签页打开', () => {
-  const other = invite('2BCDE')
-  receive(invite(), invite('ABCDE', 'previous'), other)
-  render(<ChatPanel />)
-  expect(screen.getByText('已在这个房间')).toBeVisible()
-  expect(screen.getByText('原场次已结束')).toBeVisible()
-  expect(screen.queryByRole('link')).toBeNull()
-  const view = screen.getByRole('button', { name: '查看邀请' })
-  fireEvent.click(view)
-  expect(screen.getByRole('dialog', { name: '放映邀请' })).toBeVisible()
-  const link = screen.getByRole('link', { name: '打开邀请' })
-  expect(link).toHaveAttribute('href', other)
-  expect(link).toHaveAttribute('target', '_blank')
-  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-  fireEvent.click(screen.getByRole('button', { name: '取消' }))
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(view).toHaveFocus()
-})
-
-it('跨来源、错误部署路径、混合文字、其他参数和五位短号都只按文字显示', () => {
-  const texts = [
-    'ABCDE',
-    '来看看 ' + invite(),
-    invite().replace(location.origin, 'https://example.org'),
-    invite().replace('/room/', '/alt/room/'),
-    invite().replace('://', '://user@'),
-    invite() + '&session=other',
-    invite() + '#other',
-    invite() + ' ' + invite(),
-  ]
-  receive(...texts)
-  render(<ChatPanel />)
-  for (const text of texts) expect(screen.getByText(text)).toBeVisible()
-  expect(screen.queryByRole('button', { name: '查看邀请' })).toBeNull()
 })
 
 it('免密邀请即使混在文字中也不会发出，其他链接的片段不受影响', () => {

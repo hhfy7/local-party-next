@@ -243,7 +243,7 @@ try {
       await expect(el('.screen:visible .meter')).toHaveText('2/7')
       await el('.compose input:visible').fill(copied)
       await act('send')
-      await expect(el('.messages:visible')).toContainText('已在这个房间')
+      await expect(el('.messages:visible .bubble')).toHaveText(copied)
       await act('friendSuggest')
       await expect(el('.messages:visible')).toContainText('放入房间')
       await act('put:1')

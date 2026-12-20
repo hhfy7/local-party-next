@@ -126,16 +126,7 @@ export function registerChatHandlers(
     if (!id) return reply({ success: true })
     const author = { memberId: user.clientId, username: user.username, content }
     if (!link?.success) {
-      appendMessage(
-        io,
-        room,
-        {
-          ...author,
-          type: 'text',
-          ...(data.plain === true && { plain: true as const }),
-        },
-        id,
-      )
+      appendMessage(io, room, { ...author, type: 'text' }, id)
       return reply({ success: true })
     }
     const message = appendMessage(
