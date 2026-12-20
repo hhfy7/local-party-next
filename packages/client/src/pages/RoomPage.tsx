@@ -37,7 +37,6 @@ import { StageFrame } from '@/features/player/StageFrame'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
 import { InitialSelection } from '@/features/player/InitialSelection'
-import { publicationIntent } from '@/features/player/localMedia'
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { Recommendations } from '@/features/chat/Recommendation'
@@ -141,6 +140,9 @@ const ActiveRoom = memo(function ActiveRoom({
   )
   const {
     publication,
+    retryFile,
+    interrupted,
+    publishPreview,
     pending,
     openQueuedFile,
     cancelSelection,
@@ -191,31 +193,6 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useSubtitle(identity)
   const p2p = useP2PManager(receiveFile, localUrl, getGeneration)
   const canShare = !!fileIdentity && sameFile(fileIdentity, hostFile)
-  const retryable = useAppStore(
-    s =>
-      !!publication &&
-      !s.media.source &&
-      s.instanceId === publication.instanceId &&
-      s.currentUser?.clientId === publication.clientId &&
-      s.media.revision === publication.revision &&
-      !!publicationIntent(s),
-  )
-  const interrupted = useAppStore(
-    s => retryable && publication?.requestId !== s.requestId,
-  )
-  const retryFile = () => {
-    const intent = publicationIntent(useAppStore.getState())
-    if (
-      retryable &&
-      fileObject &&
-      intent &&
-      publication &&
-      intent.revision === publication.revision &&
-      intent.instanceId === publication.instanceId &&
-      intent.clientId === publication.clientId
-    )
-      void openQueuedFile(fileObject, cachedFileHandle ?? undefined, intent)
-  }
   const privatePicker = picker?.messageId ? null : picker
   function changeFilm() {
     if (!privatePicker) return openPicker()
@@ -355,7 +332,7 @@ const ActiveRoom = memo(function ActiveRoom({
                   }
                   onCancelVerification={cancelVerification}
                   verificationFailed={verificationFailed}
-                  onRetryFile={retryable ? retryFile : undefined}
+                  onRetryFile={retryFile}
                   interrupted={interrupted}
                   followState={followState}
                   triggerResync={triggerResync}
@@ -409,6 +386,7 @@ const ActiveRoom = memo(function ActiveRoom({
                 onSubtitle={handleUploadSubtitle}
                 onRemoveSubtitle={removeSubtitle}
                 onChange={isHost ? changeFilm : pickFile}
+                onPublishPreview={publishPreview}
                 onShare={share}
                 onSave={saveFile}
               />

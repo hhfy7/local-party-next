@@ -146,3 +146,65 @@ test('P2P 窄屏分享能核对长昵称，键盘处理后留在原卡，切回�
     await Promise.all([host, friend, observer].map(room => room.page.close()))
   }
 })
+
+test('P2P 双人房手机房主断线超时，归还后可把本机保留的影片放回房间并分享 @files', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(150_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const host = new RoomHelper(page)
+  const friend = await RoomHelper.open(browser)
+  let disconnect: (() => Promise<void>) | undefined
+  await page.routeWebSocket(/\/socket\.io\//, client => {
+    const server = client.connectToServer()
+    disconnect = async () => {
+      await Promise.all([client.close(), server.close()])
+    }
+  })
+  try {
+    const { url } = await host.createRoom('小林')
+    await friend.joinRoom(url, '小安', true)
+    await host.injectVideoFile('e2e/test-assets/small-video.mp4')
+    const share = page.getByRole('button', { name: /^分享给小安 · / })
+    await expect(share).toBeVisible()
+    const peer = friend.page
+    const video = page.locator('video')
+    const src = await video.getAttribute('src')
+    await page.route(/\/socket\.io\//, route => route.abort())
+    await disconnect!()
+    await expect(peer.getByText(/房主暂时离线/)).toBeVisible()
+    await expect(
+      peer.getByRole('heading', { name: '今晚看什么？' }),
+    ).toBeVisible({
+      timeout: 70_000,
+    })
+    await page.unroute(/\/socket\.io\//)
+    await peer.getByRole('button', { name: '移交房主给小林' }).click()
+    await peer.getByRole('button', { name: '确认移交' }).click()
+    await expect(
+      peer.getByRole('heading', { name: '等待房主选片' }),
+    ).toBeVisible()
+    await expect(page.getByRole('button', { name: /上传字幕/ })).toBeDisabled()
+    await expect(video).toBeVisible()
+    await expect(video).toHaveAttribute('src', src!)
+    await expect(share).toHaveCount(0)
+    await expect(page.getByText('仅本机预览')).toBeVisible()
+    const publish = page
+      .getByRole('region', { name: '视频操作' })
+      .getByRole('button', { name: '放入房间' })
+    await expect(publish).toBeInViewport({ ratio: 1 })
+    await publish.tap()
+    await expect(share).toBeInViewport({ ratio: 1 })
+    await share.tap()
+    await friend.acceptTransfer()
+    const card = peer.getByRole('region', { name: /文件传输/ })
+    await expect(card.getByRole('status')).toHaveText('视频传输完成', {
+      timeout: 50_000,
+    })
+    await expect(peer.getByText('2/2 可播放')).toBeVisible()
+    await expect(share).toHaveCount(0)
+  } finally {
+    await friend.page.close()
+  }
+})

@@ -44,6 +44,7 @@ interface Props {
   onSubtitle: (file: File) => void
   onSave: (file: File) => void
   onChange: () => void
+  onPublishPreview?: (() => void) | undefined
   onShare: (quick: User | null) => void
 }
 
@@ -51,7 +52,8 @@ interface Props {
 // Keep personal timestamps and diagnostics in the member panel.
 function viewingTogether(room: AppState) {
   const { currentUser, users, hostId, media } = room
-  if (!currentUser || !media.source) return ''
+  if (!currentUser) return ''
+  if (!media.source) return '仅本机预览'
   const ready = playableCount(room)
   if (ready === null) return '重连中'
   if (!hostId) return '等待房主回房'
@@ -415,6 +417,7 @@ export function VideoActions({
   onRemoveSubtitle,
   onSave,
   onChange,
+  onPublishPreview,
   onShare,
 }: Props) {
   const host = useAppStore(s => s.currentUser?.id === s.hostId)
@@ -492,6 +495,15 @@ export function VideoActions({
               <ControlIcon name="replace" />
               换片
             </button>
+          )}
+          {host && onPublishPreview && (
+            <Button
+              className="share-tool"
+              variant="primary"
+              onClick={onPublishPreview}
+            >
+              放入房间
+            </Button>
           )}
           {host && canShare && file && (
             <ShareAction size={file.size} onShare={onShare} />

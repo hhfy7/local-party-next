@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   beginReplacement,
@@ -238,6 +239,45 @@ export function useFileHandler(instanceId?: string) {
     publication: NonNullable<Publication>,
   ) => openFile(file, publication, ++intent.current, handle)
 
+  // A handover can empty the room while the old host still has the preview.
+  // A member's private match never carries a publication to renew.
+  const publication = source?.publication ?? null
+  const retryIntent = useAppStore(
+    useShallow(state =>
+      publication &&
+      !state.media.source &&
+      state.instanceId === publication.instanceId &&
+      state.currentUser?.clientId === publication.clientId &&
+      state.media.revision >= publication.revision
+        ? publicationIntent(state)
+        : null,
+    ),
+  )
+  const retryFile =
+    source && retryIntent
+      ? () =>
+          void openQueuedFile(
+            source.file,
+            cachedFileHandle ?? undefined,
+            retryIntent,
+          )
+      : undefined
+  const publishPreview =
+    source?.verification.status === 'ready' &&
+    retryIntent &&
+    publication &&
+    publication.revision < retryIntent.revision
+      ? () => {
+          const state = useAppStore.getState()
+          if (state.media.source || !canPublish(retryIntent, state)) return
+          setSource(current =>
+            current === source
+              ? { ...source, publication: retryIntent }
+              : current,
+          )
+        }
+      : undefined
+
   const select = useCallback(
     async (
       file: File,
@@ -421,7 +461,13 @@ export function useFileHandler(instanceId?: string) {
     cancelVerification,
     verifiedBytes,
     saveFile,
-    publication: source?.publication ?? null,
+    publication,
+    interrupted:
+      !!retryIntent &&
+      publication?.revision === retryIntent.revision &&
+      publication.requestId !== retryIntent.requestId,
+    retryFile,
+    publishPreview,
     videoUrl: source?.url ?? null,
     cachedFileHandle,
     fileObject: source?.file ?? null,

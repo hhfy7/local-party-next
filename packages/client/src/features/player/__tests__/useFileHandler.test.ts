@@ -119,6 +119,68 @@ describe('选片与恢复上次视频', () => {
     return socket
   }
 
+  it('移交清空影片后只有原房主可主动重新发布，旧按钮不能覆盖后来选定的影片', async () => {
+    const socket = recoverHost()
+    useAppStore.setState({ media: emptyMedia(2) })
+    const { result } = await withCache()
+    await act(() => result.current.restoreCachedVideo())
+    await act(async () => result.current.pending!.confirm())
+    const { publication, fileIdentity, videoUrl } = result.current
+    expect(fileIdentity).toBeTruthy()
+    expect(result.current.publishPreview).toBeUndefined()
+
+    act(() => {
+      socket.id = 'new'
+      useAppStore.setState(state => ({
+        currentUser: { ...state.currentUser!, id: socket.id },
+        requestId: 'rejoin',
+        hostId: 'peer',
+        media: emptyMedia(4),
+      }))
+    })
+    expect(result.current.publishPreview).toBeUndefined()
+    act(() => useAppStore.setState({ hostId: socket.id, media: emptyMedia(5) }))
+    const stale = result.current.publishPreview
+    assert(stale)
+    expect(result.current.publication).toBe(publication)
+    act(() =>
+      useAppStore.setState({
+        media: {
+          ...emptyMedia(6),
+          source: { kind: 'file', file: fileIdentity! },
+        },
+      }),
+    )
+    act(stale)
+    expect(result.current.publishPreview).toBeUndefined()
+    expect(result.current.publication).toBe(publication)
+
+    act(() => useAppStore.setState({ media: emptyMedia(7) }))
+    act(stale)
+    expect(result.current.publication).toBe(publication)
+    act(() => result.current.publishPreview!())
+    expect(result.current.publication).toMatchObject({
+      requestId: 'rejoin',
+      connection: 'new',
+      revision: 7,
+    })
+    expect(result.current.publishPreview).toBeUndefined()
+    expect(result.current.videoUrl).toBe(videoUrl)
+    expect(result.current.fileIdentity).toBe(fileIdentity)
+    expect(readVideoIdentity).toHaveBeenCalledOnce()
+  })
+
+  it('成员私下打开的文件在接任空房后不提供重新发布入口', async () => {
+    recoverHost()
+    useAppStore.setState({ hostId: 'peer' })
+    const { result } = await withCache()
+    await act(() => result.current.restoreCachedVideo())
+    act(() => useAppStore.setState({ hostId: 'me', media: emptyMedia(3) }))
+    expect(result.current.fileIdentity).toBeTruthy()
+    expect(result.current.publication).toBeNull()
+    expect(result.current.publishPreview).toBeUndefined()
+  })
+
   it('房主刷新后可按内容匹配改名的原片，恢复缓存不会申请换片或重置房间', async () => {
     const socket = recoverHost()
     const { result } = await withCache()
