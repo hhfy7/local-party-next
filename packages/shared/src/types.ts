@@ -330,7 +330,11 @@ export interface ServerToClientEvents {
   ice_restart_requested: (id: string, round: number) => void
   transfer_description: (id: string, description: TransferDescription) => void
   ice_candidate: (id: string, candidate: TransferIceCandidate) => void
-  transfer_ended: (id: string, result: TransferResult) => void
+  transfer_ended: (
+    id: string,
+    result: TransferResult,
+    receipt?: IceReceipt,
+  ) => void
 }
 
 export type ErrorCode =
@@ -505,6 +509,7 @@ export interface ClientToServerEvents {
   ) => void
   send_ice_candidate: (id: string, candidate: TransferIceCandidate) => void
   report_ice_status: (id: string, status: IceStatus) => void
+  report_ice_trace: (id: string, trace: IceTrace) => void
   end_transfer: (id: string, result: TransferResult) => void
 }
 
@@ -565,6 +570,41 @@ export interface IceStatus {
     succeeded: number
     incoming?: number
   }
+}
+
+// Private to the two transfer participants. Never put this in ShareMessage.
+export const iceFamilies = ['IPv4', 'IPv6'] as const
+export const iceProtocols = ['UDP', 'TCP'] as const
+export const iceKinds = ['host', 'srflx', 'prflx', 'relay'] as const
+export interface IceEndpoint {
+  family?: (typeof iceFamilies)[number]
+  kind?: (typeof iceKinds)[number]
+}
+export interface IceAttempt {
+  round: number
+  families: (typeof iceFamilies)[number][]
+  protocols: (typeof iceProtocols)[number][]
+  mappingChanged?: boolean
+  peaks?: NonNullable<IceStatus['checks']>
+}
+export interface IceTrace {
+  attempts: IceAttempt[]
+  ready?: {
+    round: number
+    ms: number
+    protocol?: (typeof iceProtocols)[number]
+    local: IceEndpoint
+    remote: IceEndpoint
+  }
+  firstChunkMs?: number
+}
+export interface IceReceipt {
+  peer?: IceTrace
+  overlap: boolean
+  rounds: number[]
+  logRef: string
+  senderBuild: string
+  receiverBuild: string
 }
 
 export const TRANSFER_OFFER_TIMEOUT = 120_000

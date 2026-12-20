@@ -50,6 +50,14 @@ export class DirectConnection {
     return this.current.ice
   }
 
+  get attempts() {
+    return this.previous ? [this.previous.ice, this.ice] : [this.ice]
+  }
+
+  get overlapped() {
+    return this.raced
+  }
+
   get channel() {
     return this.current.channel
   }

@@ -1,14 +1,38 @@
 import {
+  iceFamilies,
+  iceProtocols,
+  iceKinds,
+  MAX_ICE_RESTARTS,
   iceStates,
   STUN_SERVERS,
   type IceRestartReason,
   type IceStatus,
+  type IceTrace,
+  type IceEndpoint,
   type TransferSignals,
   type IceObservation,
 } from '@local-party/shared'
 
 const count = (value: number) =>
   Number.isInteger(value) && value >= 0 && value <= 999
+
+function readChecks(checks: IceStatus['checks']) {
+  if (
+    !checks ||
+    !count(checks.tested) ||
+    !count(checks.responded) ||
+    checks.responded > checks.tested ||
+    (checks.incoming !== undefined && !count(checks.incoming)) ||
+    !count(checks.succeeded)
+  )
+    return
+  return {
+    tested: checks.tested,
+    responded: checks.responded,
+    succeeded: checks.succeeded,
+    ...(checks.incoming !== undefined && { incoming: checks.incoming }),
+  }
+}
 
 // These reports come from browsers and will be visible to the whole room.
 // Rebuild the allowed fields. Never retain raw WebRTC stats or URLs.
@@ -44,16 +68,8 @@ export function readIceStatus(
     errors,
   }
   if (value.checks !== undefined) {
-    const checks = value.checks
-    if (
-      !checks ||
-      !count(checks.tested) ||
-      !count(checks.responded) ||
-      checks.responded > checks.tested ||
-      (checks.incoming !== undefined && !count(checks.incoming)) ||
-      !count(checks.succeeded)
-    )
-      return
+    const checks = readChecks(value.checks)
+    if (!checks) return
     if (value.sampleAgeMs !== undefined) {
       if (
         !Number.isSafeInteger(value.sampleAgeMs) ||
@@ -63,14 +79,82 @@ export function readIceStatus(
         return
       status.sampleAgeMs = value.sampleAgeMs
     }
-    status.checks = {
-      tested: checks.tested,
-      responded: checks.responded,
-      succeeded: checks.succeeded,
-      ...(checks.incoming !== undefined && { incoming: checks.incoming }),
-    }
+    status.checks = checks
   }
   return status
+}
+
+const time = (ms: number) =>
+  Number.isSafeInteger(ms) && ms >= 0 && ms <= 86_400_000
+
+function endpoint(value: IceEndpoint): IceEndpoint {
+  const { family, kind } = value
+  return {
+    ...(family && iceFamilies.includes(family) && { family }),
+    ...(kind && iceKinds.includes(kind) && { kind }),
+  }
+}
+
+// A bounded, private summary. Only rounds already forwarded by this server
+// can be included. It must never change the live ICE state or retry budget.
+export function readIceTrace(
+  value: IceTrace,
+  rounds: number[],
+  receiver: boolean,
+): IceTrace | undefined {
+  if (
+    !Array.isArray(value?.attempts) ||
+    !value.attempts.length ||
+    value.attempts.length > MAX_ICE_RESTARTS + 1
+  )
+    return
+  const trace: IceTrace = { attempts: [] }
+  for (const item of value.attempts) {
+    if (
+      !item ||
+      !rounds.includes(item.round) ||
+      trace.attempts.some(prev => prev.round === item.round) ||
+      !Array.isArray(item.families) ||
+      item.families.length > iceFamilies.length ||
+      !Array.isArray(item.protocols) ||
+      item.protocols.length > iceProtocols.length
+    )
+      return
+    const peaks = readChecks(item.peaks)
+    if (item.peaks !== undefined && !peaks) return
+    trace.attempts.push({
+      round: item.round,
+      families: iceFamilies.filter(f => item.families.includes(f)),
+      protocols: iceProtocols.filter(p => item.protocols.includes(p)),
+      ...(item.round > 0 &&
+        typeof item.mappingChanged === 'boolean' && {
+          mappingChanged: item.mappingChanged,
+        }),
+      ...(peaks && { peaks }),
+    })
+  }
+  const ready = value.ready
+  if (ready !== undefined) {
+    if (
+      !ready?.local ||
+      !ready.remote ||
+      !time(ready.ms) ||
+      !trace.attempts.some(item => item.round === ready.round)
+    )
+      return
+    trace.ready = {
+      round: ready.round,
+      ms: ready.ms,
+      local: endpoint(ready.local),
+      remote: endpoint(ready.remote),
+      ...(ready.protocol &&
+        iceProtocols.includes(ready.protocol) && { protocol: ready.protocol }),
+    }
+    const first = value.firstChunkMs
+    if (receiver && first !== undefined && time(first) && first >= ready.ms)
+      trace.firstChunkMs = first
+  }
+  return trace
 }
 
 export function formatIceStatus(side: string, status?: IceStatus) {

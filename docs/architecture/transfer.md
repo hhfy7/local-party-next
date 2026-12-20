@@ -16,6 +16,8 @@
 
 发送端选择先打开的通道，接收端确认后才开始传文件。只占一个发送槽位，每笔分享每端最多两个 PeerConnection，复用同一个接收目标。文件通道一旦选定，之后的恢复只在该通道上重启 ICE。[传输会话](../../packages/client/src/features/transfer/TransferSession.ts)暂停新读取，保留原通道、已写入分片和校验进度。[服务端](../../packages/server/src/state/transferState.ts)在房间连接断开后，为已交换描述的分享保留原发送槽位 5 秒。同一页面重新入房并确认身份后更新连接。原通道关闭后释放槽位。再次分享使用新的邀请与连接，按[未完成文件的短时暂存](#未完成文件的短时暂存)核对可复用的内容。
 
+[建连记录](../../packages/client/src/features/transfer/iceTrace.ts)按 ICE 轮次保留探测峰值，分别观察并行连接。以所选文件通道确认就绪的轮次判断实际使用哪条连接，在就绪后重启 ICE 不会改写这个结论。服务端只在任务存续期间保留双方脱敏摘要。结束时双方将自己的记录与对端报告合成[可复制的详情](../../packages/client/src/features/transfer/iceReport.ts)，只留在参与传输的页面上。成功和失败都可用同一日志编号核对。
+
 [传输诊断](../../packages/client/src/features/transfer/transferDiagnostics.ts)在等待或失败时从本端连接和文件队列提取状态，区分协商、找路、通道、分片、写入与确认。分享服务仅在活动任务上累计两种描述的转发标志、重启轮次、双方非空候选消息数和各端最近一次转发独立映射候选的轮次，失败时连同日志编号返回。建连失败还附每轮 offer 和双方独立映射候选的相对时间、已知的重试原因。服务端分端保留[最近的 ICE 诊断](../../packages/server/src/state/iceStatus.ts)，数据来自浏览器实际探测的候选对和服务错误码。收到对端主动探测和收到本端请求的应答分别统计。管理后台显示两端最近一次观察，直连相关失败时也随分享卡展示。缺少统计也能正常传输，诊断不决定传输结果。[计时与信息范围](../COMMUNICATION_PROTOCOL.md#webrtc-文件) · [跨网排查](../testing/transfer.md)
 
 ## 本机区间和常亮

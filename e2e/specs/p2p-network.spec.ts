@@ -170,6 +170,19 @@ for (const policy of [
           })
           await card.getByText('传输详情').click()
           await expect(card).toContainText('双方都发出了直连探测')
+          await expect(card).toContainText('各轮探测峰值')
+          for (const round of ['首轮', '第 1 次重试', '第 2 次重试']) {
+            const incoming = policy === 'blocked' ? '0' : '[1-9]\\d*'
+            await expect(card).toContainText(
+              new RegExp(
+                round +
+                  '\\s+发送端 · 发出 [1-9]\\d* / 收到对端 0 / 应答 0 / 连通 0.*\\s+接收端 · 发出 [1-9]\\d* / 收到对端 ' +
+                  incoming +
+                  ' / 应答 0 / 连通 0',
+              ),
+            )
+          }
+          await expect(card).toContainText('映射有变化')
           await expect(card).toContainText('已确认 0 /')
           await expect(card).toContainText('服务端转发 offer 是 / answer 是')
           await expect(card).toContainText('重试 2 次（末轮重叠连接）')
@@ -205,6 +218,35 @@ for (const policy of [
       // The final retry can win after 42s. Allow time to verify and decode
       // after the 45s connection deadline, without changing normal cases.
       await verifyFile(host, guest, race ? 55_000 : 40_000)
+      const logIds = new Set<string>()
+      for (const page of pages) {
+        if (policy === 'open' && page === guest.page)
+          await page.setViewportSize({ width: 390, height: 844 })
+        const card = page.getByRole('region', { name: '文件传输' }).last()
+        await card.getByRole('button', { name: '传输详情' }).click()
+        const winner =
+          policy === 'tail'
+            ? '备用连接（第 2 次重试）'
+            : policy === 'middle' || policy === 'recover'
+              ? '原连接（第 1 次重试）'
+              : '原连接（首轮）'
+        await expect(card).toContainText('文件通道 · ' + winner)
+        await expect(card).toContainText(
+          '备用连接 · ' + (race ? '已启动' : '未观察到启动'),
+        )
+        await expect(card).toContainText(/接收端首片 · \d+ ms/)
+        await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
+        logIds.add(
+          (await card.innerText()).match(/分享日志编号 [0-9a-f]{12}/)![0],
+        )
+        for (const side of ['发送端', '接收端'])
+          await expect(card).toContainText(
+            new RegExp(side + '选中路径.*IPv4.*UDP.*(srflx|prflx)'),
+          )
+        await expect(card).not.toContainText('127.0.0.1')
+        await expect(card).not.toContainText('未收到诊断')
+      }
+      expect(logIds.size).toBe(1)
       for (const side of ['host', 'guest'] as const) {
         const peers = await observations(
           side === 'host' ? host.page : guest.page,

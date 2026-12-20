@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   ClientToServerEvents,
+  IceTrace,
   Reply,
   ServerToClientEvents,
 } from '@local-party/shared'
@@ -178,6 +179,76 @@ function negotiated() {
   r.sent.mockClear()
   return r
 }
+
+it('直连摘要仅交给传输对端，过滤地址、未协商轮次、越权上报和越界统计', () => {
+  const { host, guest, sent, peer, room } = negotiated()
+  const id = 't-guest'
+  const address = '2001:db8::1'
+  const attempt = {
+    round: 0,
+    families: ['IPv6', address],
+    protocols: ['UDP'],
+    peaks: { tested: 1, responded: 0, succeeded: 0, address },
+    address,
+  } as const
+  const ready = {
+    ms: 73,
+    round: 0,
+    local: { family: 'IPv6', kind: 'host', address },
+    remote: { kind: 'srflx', address },
+    protocol: 'UDP',
+    address,
+  } as const
+  const trace = {
+    attempts: [attempt],
+    ready,
+    firstChunkMs: 85,
+    address,
+  } as unknown as IceTrace
+  host('report_ice_trace', id, trace)
+  const item = trace.attempts[0]!
+  peer('other')('report_ice_trace', id, trace)
+  for (const attempts of [
+    [{ ...item, round: 1 }],
+    [item, item],
+    [{ ...item, peaks: { tested: 1, responded: 2, succeeded: 0 } }],
+  ])
+    guest('report_ice_trace', id, { ...trace, attempts })
+  expect(activeTransfers.get(id)?.receiverTrace).toBeUndefined()
+  expect(activeTransfers.get(id)?.senderTrace?.firstChunkMs).toBeUndefined()
+  guest('report_ice_trace', id, trace)
+  expect(JSON.stringify(activeTransfers.get(id))).not.toContain(address)
+  expect(sent).not.toHaveBeenCalled()
+  guest('end_transfer', id, { status: 'completed' })
+  const summaries = sent.mock.calls.filter(
+    ([, event]) => event === 'transfer_ended',
+  )
+  expect(summaries.map(([to]) => to)).toEqual(['host', 'guest'])
+  expect(summaries[0]![4].peer).toEqual({
+    attempts: [
+      {
+        round: 0,
+        families: ['IPv6'],
+        protocols: ['UDP'],
+        peaks: { tested: 1, responded: 0, succeeded: 0 },
+      },
+    ],
+    ready: {
+      ms: 73,
+      round: 0,
+      local: { family: 'IPv6', kind: 'host' },
+      remote: { kind: 'srflx' },
+      protocol: 'UDP',
+    },
+    firstChunkMs: 85,
+  })
+  expect(summaries[1]![4].peer.firstChunkMs).toBeUndefined()
+  expect(JSON.stringify(sent.mock.calls)).not.toContain(address)
+  expect(JSON.stringify(room.messages)).not.toContain('attempts')
+  expect(JSON.stringify(screening(room).transfers.recent)).not.toContain(
+    'attempts',
+  )
+})
 
 it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 8 秒且不会覆盖新轮次', () => {
   vi.useFakeTimers()

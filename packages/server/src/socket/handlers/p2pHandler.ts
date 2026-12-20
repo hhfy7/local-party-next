@@ -18,12 +18,14 @@ import type {
 } from '@local-party/shared'
 import {
   readIceStatus,
+  readIceTrace,
   recordOffer,
   recordMapping,
 } from '../../state/iceStatus'
 import { roomStore } from '../../state/roomStore'
 import {
   transferContext,
+  transferBuild,
   activeTransfers,
   inviteTransfer,
   finishTransfer,
@@ -380,6 +382,19 @@ export const registerP2PHandlers = (
     }
   })
 
+  socket.on('report_ice_trace', (id, value) => {
+    const transfer = currentSession(id)?.transfer
+    if (transfer?.phase !== 'active' || transfer.waiting || !transfer.iceRounds)
+      return
+    const receiver = socket.id === transfer.receiverId
+    const trace = readIceTrace(
+      value,
+      transfer.iceRounds.map(item => item.round),
+      receiver,
+    )
+    if (trace) transfer[receiver ? 'receiverTrace' : 'senderTrace'] = trace
+  })
+
   const finish = (id: string, result: TransferResult) => {
     const session = currentSession(id)
     if (
@@ -402,12 +417,6 @@ export const registerP2PHandlers = (
       return
     const reporter = socket.id === transfer.senderId ? 'sender' : 'receiver'
     if (result.status === 'failed') {
-      const build = (id: string) => {
-        const hash = io.sockets.sockets.get(id)?.handshake.auth?.build
-        return typeof hash === 'string' && /^[0-9a-f]{7,64}$/.test(hash)
-          ? hash.slice(0, 12)
-          : '未知'
-      }
       finishTransfer(
         io,
         transfer,
@@ -429,7 +438,7 @@ export const registerP2PHandlers = (
             typeof result.details === 'string'
               ? result.details.slice(0, 300)
               : '',
-            `发送端版本 ${build(transfer.senderId)} · 接收端版本 ${build(transfer.receiverId)}`,
+            `发送端版本 ${transferBuild(io, transfer.senderId)} · 接收端版本 ${transferBuild(io, transfer.receiverId)}`,
           ]
             .filter(Boolean)
             .join('\n'),

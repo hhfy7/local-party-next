@@ -279,6 +279,7 @@ describe('TransferSession', () => {
       )
       await vi.advanceTimersByTimeAsync(4_000)
       expect(session.view.phase).toBe('transferring')
+      expect(session.view.iceDetails).toContain(oldWins ? '原连接' : '备用连接')
       expect(session.view.recovery).toBeUndefined()
       expect(winner.channel.send).toHaveBeenLastCalledWith(
         expect.any(ArrayBuffer),
@@ -290,6 +291,11 @@ describe('TransferSession', () => {
       ).toEqual(['selectedAt', 'readyAt', 'submittedAt', 'acknowledgedAt'])
       expect(winner.close).not.toHaveBeenCalled()
       session.settle({ status: 'completed' })
+      expect(session.view.iceDetails).toContain(
+        oldWins ? '原连接（第 1 次重试）' : '备用连接（第 2 次重试）',
+      )
+      expect(session.view.iceDetails).toContain('备用连接 · 已启动')
+      expect(session.view.iceDetails).toContain('接收端 · 未收到诊断')
       expect(loser.close).toHaveBeenCalledOnce()
       expect(winner.close).toHaveBeenCalledOnce()
     },
@@ -1111,6 +1117,89 @@ describe('TransferSession', () => {
       session.settle({ status: 'cancelled' })
     },
   )
+  it('末轮在原连接上重启仍标原连接，只展示浏览器明确选中的路径', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    for (const round of [0, 1, 2])
+      await session.applyDescription({ type: 'offer', round, sdp: 'remote' })
+    const stats = new Map<string, unknown>([
+      [
+        'other',
+        { type: 'candidate-pair', state: 'succeeded', nominated: true },
+      ],
+      ['transport', { type: 'transport', selectedCandidatePairId: 'picked' }],
+      [
+        'picked',
+        {
+          type: 'candidate-pair',
+          localCandidateId: 'a',
+          remoteCandidateId: 'b',
+        },
+      ],
+      [
+        'a',
+        { address: 'hidden.local', candidateType: 'host', protocol: 'tcp' },
+      ],
+      ['b', { address: '2001:db8::1', candidateType: 'prflx', port: 54321 }],
+    ])
+    Object.assign(peer, { getStats: async () => stats })
+    socket.emit.mockClear()
+    selectReceiver(peer)
+    await vi.advanceTimersByTimeAsync(0)
+    session.settle({ status: 'failed', reason: '中途断开' })
+    const details = session.view.iceDetails
+    expect(details).toContain('原连接（第 2 次重试）')
+    expect(details).toContain('未知 → IPv6 · TCP · host → prflx')
+    expect(details).toContain('备用连接 · 未观察到启动')
+    expect(JSON.stringify([details, socket.emit.mock.calls])).not.toMatch(
+      /hidden\.local|2001:db8|54321|picked/,
+    )
+  })
+  it('早期观测只记录候选类别和映射变化，按轮保存峰值，缺失的入站数保持未知', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    const pair = {
+      type: 'candidate-pair',
+      requestsSent: 2,
+      responsesReceived: 0,
+      requestsReceived: 1,
+    }
+    Object.assign(peer, {
+      getStats: vi
+        .fn()
+        .mockResolvedValueOnce(new Map([[1, pair]]))
+        .mockResolvedValueOnce(new Map())
+        .mockResolvedValue(
+          new Map([[1, { ...pair, requestsReceived: undefined }]]),
+        ),
+    })
+    const mapping = (port: number) =>
+      'a=candidate:1 1 udp 123 192.0.2.1 ' +
+      port +
+      ' typ srflx\r\n' +
+      'a=candidate:2 1 TCP 123 2001:db8::1 9 typ host\r\n'
+    for (const [round, sdp] of [
+      mapping(54321),
+      mapping(54321),
+      mapping(54322),
+    ].entries()) {
+      await session.applyDescription({ round, type: 'offer', sdp: 'remote' })
+      peer.localDescription = { type: 'answer', sdp }
+      socket.emit.mockClear()
+      await vi.advanceTimersByTimeAsync(round ? 5_000 : 10_000)
+    }
+    expect(JSON.stringify(socket.emit.mock.calls)).not.toMatch(
+      /192\.0\.2|2001:db8|5432|candidate:/,
+    )
+    session.settle({ status: 'failed', reason: '超时' })
+    const details = session.view.iceDetails
+    expect(details).toContain('接收端 · 发出 1 / 收到对端 1')
+    expect(details).toContain('IPv4+IPv6 · UDP+TCP')
+    expect(details).toContain('映射未见变化')
+    expect(details).toContain('映射有变化')
+    expect(details).toContain('收到对端 未知')
+    expect(details).not.toMatch(/192\.0\.2|2001:db8|5432|candidate:/)
+  })
   it('浏览器移除失败候选对后保留本轮统计和原采样时间，不沿用到下一轮', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()
@@ -1133,7 +1222,7 @@ describe('TransferSession', () => {
       't1',
       expect.objectContaining({
         round: 0,
-        sampleAgeMs: 5_000,
+        sampleAgeMs: 15_000,
         checks: { tested: 1, responded: 0, succeeded: 0, incoming: 1 },
       }),
     )
@@ -1166,11 +1255,16 @@ describe('TransferSession', () => {
     socket.emit.mockClear()
     resolve(new Map())
     await vi.advanceTimersByTimeAsync(5000)
-    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
-      'report_ice_status',
-      't1',
-      { round: 1, ice: 'checking', rejected: 0, errors: [] },
-    )
+    expect(
+      socket.emit.mock.calls.filter(([event]) => event === 'report_ice_status'),
+    ).toEqual([
+      [
+        'report_ice_status',
+        't1',
+        { round: 1, ice: 'checking', rejected: 0, errors: [] },
+      ],
+    ])
+    expect(JSON.stringify(socket.emit.mock.calls)).not.toContain('peaks')
     session.settle({ status: 'cancelled' })
   })
   it('等待远端 SDP 时取消，迟到的成功结果不能应用 ICE 或发出 answer', async () => {
@@ -1561,16 +1655,21 @@ describe('P1-07 目标文件提交与房间确认', () => {
     peer.channel.onmessage?.({ data: Uint8Array.of(49, 50, 51).buffer })
     await vi.waitFor(() => expect(session.view.phase).toBe('settling'))
     expect(close).toHaveBeenCalledOnce()
-    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
-      'end_transfer',
-      't1',
-      expect.objectContaining({
-        status: 'failed',
-        failure: 'storage',
-        reason: expect.stringContaining('写入不完整'),
-      }),
+    const endings = socket.emit.mock.calls.filter(
+      ([event]) => event === 'end_transfer',
     )
-    const call = socket.emit.mock.calls[0]
+    expect(endings).toEqual([
+      [
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          failure: 'storage',
+          reason: expect.stringContaining('写入不完整'),
+        }),
+      ],
+    ])
+    const call = endings[0]
     assert.isDefined(call)
     session.settle(call[2])
     expect(session.view.phase).toBe('failed')

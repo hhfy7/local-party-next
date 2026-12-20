@@ -210,8 +210,11 @@ export const useP2PManager = (
     const candidate: ServerToClientEvents['ice_candidate'] = (id, value) => {
       void sessions.get(id)?.addCandidate(value)
     }
-    const ended: ServerToClientEvents['transfer_ended'] = (id, result) =>
-      sessions.get(id)?.settle(result)
+    const ended: ServerToClientEvents['transfer_ended'] = (
+      id,
+      result,
+      receipt,
+    ) => sessions.get(id)?.settle(result, receipt)
     const restart: ServerToClientEvents['ice_restart_requested'] = (
       id,
       round,

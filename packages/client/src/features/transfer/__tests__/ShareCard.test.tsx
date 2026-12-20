@@ -552,6 +552,30 @@ it('明确的配额错误优先于等待步骤，旁观者只能查看详情', (
   expect(screen.getByText('接收端版本')).toBeVisible()
 })
 
+it.each(['completed', 'failed'] as const)(
+  '结束后一次复制两端的直连摘要（%s）',
+  async status => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const iceDetails = '发送端 · 发出 2\n接收端 · 发出 4'
+    const { update } = setup([{ ...view, phase: status, iceDetails }])
+    update(
+      status === 'completed'
+        ? { status }
+        : { status, reason: '直连超时', details: '分享日志编号 123' },
+    )
+    expect(screen.queryByText(/发送端 · 发出/)).toBeNull()
+    if (status === 'completed') fireEvent.click(screen.getByText('传输详情'))
+    fireEvent.click(screen.getByText('复制详情'))
+    expect(await screen.findByText('已复制')).toBeVisible()
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      status === 'completed'
+        ? iceDetails
+        : '直连超时\n分享日志编号 123\n' + iceDetails,
+    )
+  },
+)
+
 it('低速进展不报故障，常亮结果和区间留在本端折叠详情', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('navigator', { clipboard: { writeText } })
