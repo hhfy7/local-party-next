@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react'
+import { motionAllowed } from '@/components/ui/motion'
 import { useScene } from './screeningScenes'
 
 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -18,10 +19,9 @@ function observeMotion(change: () => void) {
     reduced?.removeEventListener('change', change)
   }
 }
-const allowed = () => !document.hidden && !reduced?.matches
 
 export function useSceneMotion() {
-  const enabled = useSyncExternalStore(observeMotion, allowed)
+  const enabled = useSyncExternalStore(observeMotion, motionAllowed)
   const paused = useScene(state => state.paused)
   return enabled && !paused
 }
@@ -40,6 +40,37 @@ export const EntryBounds = createContext<RefObject<SceneBounds | null> | null>(
   null,
 )
 
+// The old room art and the native player never coexist in React. Carry only
+// the decoded still across this commit, never a second copy of the moving sky.
+function fadeIntoCurtain(frame: HTMLElement, plane: HTMLElement) {
+  const stage = frame.closest('.stage-frame')
+  const photo = plane.querySelector<HTMLImageElement>('.lobby-still')
+  if (!stage || !photo?.naturalWidth || !frame.isConnected) return
+  const crop = plane.getBoundingClientRect()
+  const box = frame.getBoundingClientRect()
+  queueMicrotask(() => {
+    if (frame.isConnected || !stage.isConnected || !motionAllowed()) return
+    const curtain = stage.querySelector(
+      '[data-reveal="opening"][data-frame-ready="false"] .curtain-art',
+    )
+    if (!curtain || !photo.animate) return
+    const still = document.createElement('div')
+    still.className = 'departing-scene'
+    Object.assign(still.style, {
+      backgroundImage: `linear-gradient(transparent 40%, #061934dc), url("${photo.currentSrc}")`,
+      backgroundPosition: `center, ${crop.left - box.left}px ${crop.top - box.top}px`,
+      backgroundSize: `cover, ${crop.width}px ${crop.height}px`,
+    })
+    curtain.prepend(still)
+    const fade = still.animate([{ opacity: 1 }, { opacity: 0 }], {
+      id: 'lobby-to-film',
+      duration: 320,
+      easing: 'ease-out',
+    })
+    fade.onfinish = fade.oncancel = () => still.remove()
+  })
+}
+
 // Carry geometry only through the route change. The new controls are
 // interactive immediately. The still stays proportional as its edges open.
 export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
@@ -47,6 +78,12 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
   const frame = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLDivElement>(null)
   const lead = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = frame.current
+    const plane = image.current
+    if (entry || !motion || !node || !plane) return
+    return () => fadeIntoCurtain(node, plane)
+  }, [entry, motion])
   useLayoutEffect(() => {
     const node = frame.current
     const plane = image.current
@@ -72,6 +109,7 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
       }
     }
     const old = savedRef.current
+    savedRef.current = null
     if (
       !motion ||
       !old ||
@@ -122,15 +160,43 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
       },
       timing,
     )
+    // Bring in the new controls independently of the image zoom.
+    const room = node.closest('.room-body')
+    const enter = (selector: string, delay: number, id: string) =>
+      room?.querySelector(selector)?.animate(
+        [
+          { opacity: 0, translate: '0 9px' },
+          { opacity: 1, translate: 'none' },
+        ],
+        { id, duration: 255, delay, fill: 'backwards', easing: timing.easing },
+      )
+    const actions = enter('.lobby-actions', 45, 'lobby-actions-in')
+    const panel = enter('.cinema-room-panel', 85, 'room-panel-in')
     const stop = () => {
       crop.cancel()
       fit.cancel()
       glide.cancel()
+      actions?.cancel()
+      panel?.cancel()
       window.removeEventListener('resize', stop)
+      window.removeEventListener('pointerdown', stop, true)
+      window.removeEventListener('keydown', stop, true)
     }
     window.addEventListener('resize', stop)
+    window.addEventListener('pointerdown', stop, true)
+    window.addEventListener('keydown', stop, true)
     crop.onfinish = stop
-    return stop
+    // StrictMode reattaches effects to the same nodes. The route change
+    // is consumed once, so only stop if the scene actually went away.
+    return () =>
+      queueMicrotask(() => {
+        if (
+          !node.isConnected ||
+          node.dataset.scene !== id ||
+          node.dataset.motion !== 'true'
+        )
+          stop()
+      })
   }, [entry, id, motion, savedRef])
   return { frame, image, lead }
 }

@@ -1,4 +1,5 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { motionAllowed, playFeedback } from '@/components/ui/motion'
 import { Recommendation } from './Recommendation'
 import {
   chatContent,
@@ -118,9 +119,8 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
       !rows ||
       !before ||
       before.requestId !== requestId ||
-      document.hidden ||
-      el.closest('[inert]') ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      !motionAllowed() ||
+      el.closest('[inert]')
     )
       return
     const bounds = el.getBoundingClientRect()
@@ -134,15 +134,16 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
         top >= Math.min(window.innerHeight, bounds.bottom)
       )
         continue
-      row.animate?.(
+      playFeedback(
+        row,
         [
-          { opacity: 0.2, transform: 'translateY(5px)' },
+          { opacity: 0.12, transform: 'translateY(7px)' },
           { opacity: 1, transform: 'none' },
         ],
         {
           id: 'chat-arrival',
-          duration: 160,
-          easing: 'cubic-bezier(.2,.8,.2,1)',
+          duration: message.type === 'system' ? 165 : 255,
+          easing: 'ease-out',
         },
       )
     }

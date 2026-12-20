@@ -72,6 +72,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
   return (
     <>
       <button
+        ref={queue.trigger}
         className="media-tool queue-tool"
         aria-haspopup="dialog"
         aria-expanded={!!mode}
@@ -87,7 +88,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
         }}
       >
         <ControlIcon name="playlist" />
-        待播 <b key={count}>{count}</b>
+        待播 <b>{count}</b>
       </button>
       <OverlayPresence>
         {mode && (

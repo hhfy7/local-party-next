@@ -190,6 +190,23 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .transfer-confirm {
+    transition:
+      opacity 160ms ease-out,
+      transform 220ms var(--motion-ease);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(-7px);
+    }
+  }
+  .transfer-confirm[inert] {
+    opacity: 0;
+    transform: translateY(-5px);
+    transition-duration: 130ms;
+    pointer-events: none;
+  }
+}
 .transfer-decisions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -279,10 +296,12 @@
 }
 .panel-arrival {
   display: flex;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
   color: var(--accent);
   white-space: nowrap;
+  pointer-events: none;
 }
 .panel-arrival > span {
   min-width: 0;
@@ -291,6 +310,42 @@
 }
 .panel-summary .text-ready {
   white-space: nowrap;
+}
+/* Only the empty stage has space for a greeting. During playback or
+   selection the same name stays with the tabs, outside the picture. */
+@container room (max-width: 599px) and (min-height: 640px) {
+  .room-body:has(.lobby-content[data-file='false']):not(
+      :has(.source-picker, .queue-tool, .resume-file, .drop-location)
+    ) {
+    .panel-head:has(.panel-arrival) {
+      translate: none;
+      transition: none;
+    }
+    .panel-arrival {
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      z-index: 1;
+      max-width: calc(100% - 28px);
+      padding: 7px 13px;
+      font-size: 13px;
+      color: white;
+      background: #102e4ce0;
+      border: 1px solid #ffffff45;
+      border-radius: 20px;
+      box-shadow: 0 4px 16px #09295312;
+    }
+    .panel-arrival::before {
+      content: '';
+      flex: none;
+      margin-right: 8px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffce89;
+      box-shadow: 0 0 8px #ffcf84;
+    }
+  }
 }
 .member-list .playback-attention,
 .panel-tabs .playback-attention {

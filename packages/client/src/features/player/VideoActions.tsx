@@ -1,4 +1,11 @@
-import { useEffect, useState, type RefObject, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+  type ReactNode,
+} from 'react'
 import {
   activeShareFor,
   MAX_TRANSFER_BYTES,
@@ -13,6 +20,7 @@ import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
+import { playFeedback } from '@/components/ui/motion'
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 import { memberPlayback, playableCount } from '@/features/room/memberPlayback'
@@ -227,6 +235,20 @@ function FilmInfo({
 }) {
   const [open, setOpen] = useState(false)
   const company = useAppStore(viewingTogether)
+  const status = useRef<HTMLSpanElement>(null)
+  const previous = useRef(company)
+  useLayoutEffect(() => {
+    if (previous.current === company) return
+    previous.current = company
+    return playFeedback(
+      status.current,
+      [
+        { opacity: 0.32, transform: 'translateY(5px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { id: 'viewing-together', duration: 255, easing: 'ease-out' },
+    )
+  }, [company])
   const title = online?.title ?? file?.name
   const size = file && formatFileSize(file.size)
   const series = online?.series
@@ -279,6 +301,7 @@ function FilmInfo({
             </span>
             {company && (
               <span
+                ref={status}
                 className="stage-company"
                 title={company}
                 aria-live="polite"

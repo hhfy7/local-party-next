@@ -424,7 +424,9 @@ export const VideoPlayer = memo(function VideoPlayer({
       >
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
-      <div className="player-curtain" aria-hidden="true" />
+      <div className="player-curtain" aria-hidden="true">
+        <div className="curtain-art" />
+      </div>
       <div
         className="player-picture"
         aria-hidden="true"

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { revealChoice } from '@/features/chat/recommendationMotion'
 import { Button } from '@/components/ui/CinemaUI'
 import type { VideoSiteId } from '@local-party/shared/videoLinks'
 
@@ -47,12 +48,13 @@ export function WatchActions({
   useLayoutEffect(() => {
     if (!pending) {
       restore.current?.focus({ preventScroll: true })
-      return
+      return revealChoice(restore.current, false)
     }
     cancel.current?.focus({ preventScroll: true })
     cancel.current
       ?.closest('.chat-replace')
       ?.scrollIntoView?.({ block: 'nearest' })
+    return revealChoice(cancel.current, true)
   }, [pending])
   const dismiss = () => {
     setPending(null)

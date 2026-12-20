@@ -1,23 +1,39 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   cards,
+  cdn,
   link,
   offline,
   peerPage,
   recommend,
+  serveRange,
   serveVideo,
 } from '../fixtures/online'
 import { RoomHelper } from '../fixtures/room-helper'
 
 async function observeMotion(page: Page) {
   await page.addInitScript(() => {
-    const motion = { arrivals: 0, covers: 0 }
+    const motion = { arrivals: 0, covers: 0, landed: 0, cancelled: 0, fades: 0 }
     Object.defineProperty(window, '__chatMotion', { value: motion })
     const animate = Element.prototype.animate
     Element.prototype.animate = function (frames, options) {
       const animation = animate.call(this, frames, options)
       if (this.matches('[data-message-id]')) motion.arrivals++
-      if (animation.id === 'cover-to-stage') motion.covers++
+      if (animation.id === 'lobby-to-film')
+        animation.addEventListener('finish', () => motion.fades++)
+      if (animation.id === 'cover-to-stage') {
+        motion.covers++
+        // A decoder can report intrinsic dimensions as soon as the transition
+        // starts, even if the viewport hasn't moved. Exercise this ordering
+        // independently of the speed of the test machine.
+        queueMicrotask(() =>
+          document.querySelector('video')?.dispatchEvent(new Event('resize')),
+        )
+        void animation.finished.then(
+          () => motion.landed++,
+          () => motion.cancelled++,
+        )
+      }
       return animation
     }
     document.addEventListener('animationstart', e => {
@@ -33,6 +49,9 @@ const motion = (page: Page) =>
       Reflect.get(window, '__chatMotion') as {
         arrivals: number
         covers: number
+        landed: number
+        cancelled: number
+        fades: number
       },
   )
 
@@ -145,7 +164,9 @@ test('仅可见的新消息入场，收起、切换成员、减少动效和恢�
       await expect(page.locator('[role="log"]')).toContainText(content)
     }
     await send('第一句')
-    await expect.poll(() => motion(page)).toEqual({ arrivals: 1, covers: 0 })
+    await expect
+      .poll(() => motion(page))
+      .toMatchObject({ arrivals: 1, covers: 0 })
     await page.getByRole('button', { name: '收起房间侧栏' }).click()
     await send('收起时收到')
     await page.keyboard.press('Escape')
@@ -198,7 +219,15 @@ test('同一分集的公开推荐在两端衔接，重复推荐不推断来源�
     await expect(firstCard).toContainText('已在房间')
     await expect(cards(guest)).toContainText('本场已选中')
     for (const reader of [page, guest]) {
-      await expect.poll(async () => (await motion(reader)).covers).toBe(1)
+      await expect
+        .poll(() => motion(reader))
+        .toMatchObject({
+          covers: 1,
+          landed: 1,
+          fades: 1,
+          cancelled: 0,
+        })
+      await expect(reader.locator('.cover-transition')).toHaveCount(0)
       await expect(reader.locator('video')).toHaveAttribute(
         'src',
         /\.com\/102\//,
@@ -243,4 +272,81 @@ test('同一分集的公开推荐在两端衔接，重复推荐不推断来源�
   } finally {
     await guest.close()
   }
+})
+
+test('片源慢于封面时保留暗下来的海报，首帧揭幕再清理', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  await page.route(cdn, async route => {
+    await gate
+    await serveRange(route)
+  })
+  await new RoomHelper(page).createRoom('小林')
+  await recommend(page, link)
+  await cards(page)
+    .locator('img')
+    .evaluate((img: HTMLImageElement) => img.decode())
+  const poster = page.locator('.curtain-art canvas')
+  try {
+    await cards(page).getByRole('button', { name: '放入房间' }).click()
+    await expect.poll(async () => (await motion(page)).landed).toBe(1)
+    await expect(page.locator('.cover-transition')).toHaveCount(0)
+    await expect(poster).toHaveCount(1, { timeout: 1000 })
+    const opacity = await poster.evaluate(el =>
+      Number(getComputedStyle(el).opacity),
+    )
+    expect(opacity).toBeGreaterThan(0.2)
+    expect(opacity).toBeLessThan(0.6)
+  } finally {
+    release()
+  }
+  await expect(page.locator('.cinema-player')).toHaveAttribute(
+    'data-frame-ready',
+    'true',
+  )
+  await expect(poster).toHaveCount(0)
+})
+
+test('封面展开途中仍清晰，播放操作立即撤掉转场，影片继续', async ({ page }) => {
+  await serveVideo(page)
+  await new RoomHelper(page).createRoom('小林')
+  await recommend(page, link)
+  const card = cards(page)
+  const image = card.locator('img')
+  await image.evaluate((img: HTMLImageElement) => img.decode())
+  const start = await image.boundingBox()
+  // Inspect an actual intermediate frame without racing the decoder or
+  // Playwright's actionability checks against a 410 ms animation.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options)
+      if (this.matches('.cover-transition canvas, .cover-projection')) {
+        animation.pause()
+        animation.currentTime = 150
+      }
+      return animation
+    }
+  })
+  await card.getByRole('button', { name: '放入房间' }).click()
+  const inFlight = page.locator('.cover-transition canvas')
+  const stage = page.locator('.cinema-player')
+  await expect(stage).toHaveAttribute('data-frame-ready', 'true')
+  const frame = await inFlight.evaluate(el => ({
+    opacity: Number(getComputedStyle(el).opacity),
+    width: el.getBoundingClientRect().width,
+  }))
+  expect(frame.opacity).toBeGreaterThan(0.7)
+  expect(frame.width).toBeGreaterThan(start!.width)
+  expect(frame.width).toBeLessThan((await stage.boundingBox())!.width)
+  await stage.getByRole('button', { name: '播放', exact: true }).click()
+  await expect(page.locator('.cover-transition,.cover-projection')).toHaveCount(
+    0,
+  )
+  await expect
+    .poll(() => motion(page))
+    .toMatchObject({ cancelled: 1, landed: 0 })
+  await expect(stage.locator('video')).toHaveJSProperty('paused', false)
 })

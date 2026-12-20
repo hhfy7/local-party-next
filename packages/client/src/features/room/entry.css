@@ -116,6 +116,12 @@
 .entry-art {
   min-height: 0;
 }
+.departing-scene {
+  position: absolute;
+  inset: 0;
+  background-color: #102641;
+  background-repeat: no-repeat;
+}
 .entry-art .entry-title,
 .lobby-content {
   padding: clamp(24px, 6cqw, 74px);

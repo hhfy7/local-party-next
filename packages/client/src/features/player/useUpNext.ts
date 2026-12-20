@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   formatDuration,
   type VideoPart,
   type VideoCandidate,
 } from '@local-party/shared'
 import type { VideoLink } from '@local-party/shared/videoLinks'
+import { playFeedback } from '@/components/ui/motion'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 export interface QueuedFile {
@@ -116,6 +117,20 @@ export function describeMovie(item: QueuedMovie) {
 export function useUpNext(isHost: boolean, publishedFile: File | null) {
   const nextId = useRef(0)
   const [items, setItems] = useState<QueueEntry[]>([])
+  // The button remounts when the stage becomes a player. Only a new
+  // addition to the host's actual list should draw attention to it.
+  const trigger = useRef<HTMLButtonElement>(null)
+  const count = useRef(0)
+  useLayoutEffect(() => {
+    const added = items.length > count.current
+    count.current = items.length
+    if (!added) return
+    return playFeedback(
+      trigger.current,
+      [{ scale: '0.93' }, { scale: '1.07', offset: 0.45 }, { scale: '1' }],
+      { id: 'queue-added', duration: 360, easing: 'ease-in-out' },
+    )
+  }, [items.length])
   const remove = (item: QueuedMovie) =>
     setItems(current => current.filter(entry => entry !== item))
   const first = (item: QueueEntry) =>
@@ -142,5 +157,5 @@ export function useUpNext(isHost: boolean, publishedFile: File | null) {
     )
     if (playing) remove(playing)
   }
-  return { items, add, remove, first }
+  return { items, add, remove, first, trigger }
 }

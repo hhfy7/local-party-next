@@ -1,5 +1,12 @@
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useOverlayExit } from '@/components/ui/overlayMotion'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import {
   canTransferHostTo,
   formatDuration,
@@ -88,9 +95,41 @@ export function MemberActions({
           <KickIcon className="size-[18px]" />
         </button>
       </div>
-      {confirming && confirmation}
+      <OverlayPresence>{confirming && confirmation}</OverlayPresence>
       <OverlayPresence>{!confirming && confirmation}</OverlayPresence>
     </>
+  )
+}
+
+function TransferSurface({
+  confirmation,
+  cancel,
+  name,
+  children,
+}: {
+  confirmation: RefObject<HTMLDivElement | null>
+  cancel: () => void
+  name: string
+  children: ReactNode
+}) {
+  const { closing } = useOverlayExit(confirmation)
+  return (
+    <div
+      ref={confirmation}
+      role="group"
+      aria-label={'确认移交给' + name}
+      className="transfer-confirm"
+      aria-hidden={closing || undefined}
+      inert={closing}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          cancel()
+        }
+      }}
+    >
+      {children}
+    </div>
   )
 }
 
@@ -174,17 +213,10 @@ function Confirmation({
       />
     )
   return (
-    <div
-      ref={confirmation}
-      role="group"
-      aria-label={'确认移交给' + target.name}
-      className="transfer-confirm"
-      onKeyDown={event => {
-        if (event.key === 'Escape') {
-          event.stopPropagation()
-          cancel()
-        }
-      }}
+    <TransferSurface
+      confirmation={confirmation}
+      cancel={cancel}
+      name={target.name}
     >
       <div className="text-muted">
         <p>
@@ -225,6 +257,6 @@ function Confirmation({
           {pending ? '移交中…' : '确认移交'}
         </Button>
       </div>
-    </div>
+    </TransferSurface>
   )
 }

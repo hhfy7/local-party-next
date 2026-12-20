@@ -8,13 +8,6 @@
 }
 .queue-tool b {
   font-variant-numeric: tabular-nums;
-  animation: queue-count 180ms var(--motion-ease);
-}
-@keyframes queue-count {
-  from {
-    transform: translateY(3px) scale(0.88);
-    opacity: 0.35;
-  }
 }
 .queue-tool::after {
   content: attr(title);

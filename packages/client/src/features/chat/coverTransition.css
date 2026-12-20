@@ -4,26 +4,56 @@
   z-index: 30;
   overflow: hidden;
   pointer-events: none;
-  clip-path: var(--player-mask);
 }
-
-body:has(.cinema-player[data-reveal='opening'][data-frame-ready='false']):not(
-    :has(.player-notices:not(:empty), .playback-notice)
-  )
-  .cover-transition {
-  clip-path: var(--controls-mask, var(--player-mask));
-}
-
-.cover-transition canvas {
+.cover-transition canvas,
+.cover-projection {
   position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   transform-origin: top left;
   border-radius: var(--screen-radius);
   opacity: 0;
 }
+.cover-projection {
+  opacity: 0.36;
+}
 
+/* Split the still and poster at the same seam and speed as the two curtain halves.
+   An early decoded frame opens immediately, without cutting the flight short
+   or painting over the movie. */
+.curtain-art:not(:empty) {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 50%,
+    0 50%,
+    0 50%,
+    100% 50%,
+    100% 100%,
+    0 100%
+  );
+}
+.cinema-player[data-frame-ready='true'] .curtain-art:not(:empty) {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 0,
+    0 0,
+    0 100%,
+    100% 100%,
+    100% 100%,
+    0 100%
+  );
+  transition: clip-path var(--motion-reveal) var(--motion-ease);
+}
 @media (prefers-reduced-motion: reduce) {
-  .cover-transition {
+  .cover-transition,
+  .curtain-art {
     display: none;
   }
 }

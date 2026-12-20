@@ -317,6 +317,24 @@ it('移除只针对当前目标，必须确认，拒绝时仍保留成员', asyn
   expect(screen.getByRole('article', { name: guest.username })).toBeVisible()
 })
 
+it('改名回执后随按钮挂载归还焦点，不等下一帧，也不打断已开始的聊天', async () => {
+  const { draft } = panel()
+  const edit = () => screen.getByRole('button', { name: /修改昵称/ })
+  // A frame requested in the acknowledgement can run before React commits.
+  vi.stubGlobal('requestAnimationFrame', vi.fn())
+  for (const keepTyping of [false, true]) {
+    fireEvent.click(edit())
+    const input = screen.getByRole('textbox', { name: '昵称' })
+    fireEvent.change(input, { target: { value: '新昵称' } })
+    socket.emitWithAck.mockResolvedValueOnce({ success: true })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '保存昵称' }))
+      if (keepTyping) draft.focus()
+    })
+    expect(keepTyping ? draft : edit()).toHaveFocus()
+  }
+})
+
 it('改名校验、连接中断、服务端拒绝与重试都不提前改写身份', async () => {
   panel()
   const row = screen.getByRole('article', { name: me.username })
@@ -662,4 +680,19 @@ it('只能在一个成员行确认，移交提交后不能改选另一人或移�
   )
   await act(async () => reply())
   expect(transfer(guest.username)).toBeEnabled()
+})
+
+it('只在确认身份后把房主排到第一位，归还时不复用旧确认或重建成员', () => {
+  panel()
+  const list = within(screen.getByRole('group', { name: '房间成员' }))
+  const rows = () => list.getAllByRole('article')
+  const [original, next] = rows()
+  fireEvent.click(screen.getByRole('button', { name: '移交房主给来宾' }))
+  expect(rows()[0]).toBe(original)
+  act(() => useAppStore.setState({ hostId: guest.id }))
+  expect(rows()[0]).toBe(next)
+  expect(rows()[1]).toBe(original)
+  act(() => useAppStore.setState({ hostId: me.id }))
+  expect(rows()[0]).toBe(original)
+  expect(screen.queryByRole('button', { name: '确认移交' })).toBeNull()
 })

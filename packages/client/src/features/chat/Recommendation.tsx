@@ -15,6 +15,7 @@ import {
   type VideoSummary,
 } from '@local-party/shared'
 import { videoUrl } from '@local-party/shared/videoLinks'
+import { playFeedback } from '@/components/ui/motion'
 import { Button } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
@@ -32,8 +33,10 @@ import { selectFromLink } from '@/features/player/onlineSelection'
 import {
   prepareCoverTransition,
   sameEpisode,
+  uniqueRecommendation,
   watchCoverTransitions,
 } from './coverTransition'
+import { inChatView, revealChoice } from './recommendationMotion'
 import './recommendation.css'
 
 interface Host {
@@ -198,15 +201,6 @@ function RecommendationActions({
     wasEditing.current = editing
   }, [editing])
   const disabled = !!busy || !connected || host.disabled
-  const returnFocus = useRef(false)
-  useLayoutEffect(() => {
-    if (checking) {
-      cancel.current?.focus({ preventScroll: true })
-    } else if (returnFocus.current) {
-      returnFocus.current = false
-      choose.current?.focus({ preventScroll: true })
-    }
-  }, [checking])
   useLayoutEffect(() => {
     if (!checking && !error) return
     const row = actions.current
@@ -228,6 +222,17 @@ function RecommendationActions({
     observer.observe(log)
     return () => observer.disconnect()
   }, [checking, error])
+  const returnFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (checking) {
+      cancel.current?.focus({ preventScroll: true })
+      return revealChoice(cancel.current, true)
+    }
+    if (!returnFocus.current) return
+    returnFocus.current = false
+    choose.current?.focus({ preventScroll: true })
+    return revealChoice(choose.current, false)
+  }, [checking])
   const dismiss = useCallback(() => {
     returnFocus.current = true
     confirm(null)
@@ -433,6 +438,47 @@ export function Recommendation({
         partId: video.part.id,
       }),
   )
+  const card = useRef<HTMLElement>(null)
+  const requestId = useAppStore(s => s.requestId)
+  const previous = useRef({ requestId, current, status: state.status })
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = { requestId, current, status: state.status }
+    if (!video || !connected || before.requestId !== requestId) return
+    if (before.status === 'loading') {
+      const summary = card.current?.querySelector('.source-summary')
+      if (!inChatView(summary)) return
+      return playFeedback(
+        summary,
+        [
+          { opacity: 0.2, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { id: 'recommend-ready', duration: 235, easing: 'ease-out' },
+      )
+    }
+    if (!current || before.current) return
+    const status = card.current?.querySelector('.recommend-current')
+    if (!inChatView(status)) return
+    const { media, messages } = useAppStore.getState()
+    const series = media.source?.kind === 'online' && media.source.series
+    if (series && series.startRevision !== media.revision) return
+    const link = { provider, videoId: video.videoId, partId: video.part.id }
+    if (uniqueRecommendation(messages, link)?.id !== message.id) return
+    return playFeedback(
+      status,
+      [
+        { opacity: 0.2, transform: 'translateY(6px) scale(.94)' },
+        {
+          opacity: 1,
+          transform: 'translateY(-1px) scale(1.025)',
+          offset: 0.72,
+        },
+        { opacity: 1, transform: 'none' },
+      ],
+      { id: 'recommend-selected', duration: 360, easing: 'ease-out' },
+    )
+  }, [requestId, current, state.status, connected, video, provider, message.id])
   const pending = controls?.busy === message.id
   const editing = controls?.host?.active?.messageId === message.id
   // Desktop Bilibili shares often omit the app suffix. Keep actual comments.
@@ -440,6 +486,7 @@ export function Recommendation({
     video && (appTitle || content === '【' + video.title + '】')
   return (
     <article
+      ref={card}
       className="recommendation"
       aria-label="影片推荐"
       aria-busy={state.status === 'loading' || pending}

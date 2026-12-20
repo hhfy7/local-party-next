@@ -18,12 +18,63 @@ export interface SkyRef {
 
 function Gull() {
   return (
-    <svg viewBox="-40 -15 80 32" fill="currentColor">
-      <path d="M0 2Q-19-14-40 1Q-22-6-1 6L-5 10H5L1 6Q22-6 40 1Q19-14 0 2Z" />
-      <path d="M-2 5L-1-3L4-1L2 6Z" />
+    <svg viewBox="-40 -20 80 40" fill="currentColor">
+      <path d="M-3 2Q-13-12-22-10Q-29-10-40-3Q-25-8-20-5Q-9-1-2 6Z" />
+      <path d="M3 2Q13-12 22-10Q29-10 40-3Q25-8 20-5Q9-1 2 6Z" />
+      <path d="M-3 1Q0-6 3 1L2 6L6 10H-6L-2 6Z" />
     </svg>
   )
 }
+
+// Small clusters in the still's 1200 × 800 coordinate system. Animate the
+// opacity of a whole cluster, without redrawing the landscape every frame.
+function glitter(water: boolean) {
+  const sites: [number, number][] = water
+    ? [
+        [74, 564],
+        [157, 620],
+        [227, 550],
+        [316, 607],
+        [397, 558],
+        [479, 532],
+      ]
+    : [
+        [125, 167],
+        [225, 304],
+        [320, 108],
+        [541, 40],
+        [814, 78],
+        [958, 167],
+        [1012, 334],
+        [1118, 254],
+      ]
+  return sites.map(([cx, cy], n) => {
+    const marks = Array.from({ length: water ? 14 : 10 }, (_, i) => {
+      const phase = i * 2.4 + n
+      const x = Math.round(80 + Math.sin(phase) * (75 - i * 3))
+      const y = Math.round(80 + Math.cos(phase) * (water ? 9 + i : 55 - i))
+      const r = i === 0 ? 6 : (i % 3) + 1
+      const h = water && i ? 1 : r
+      return `M${x - r} ${y}q${r} 0 ${r} -${h}q0 ${h} ${r} ${h}q-${r} 0 -${r} ${h}q0 -${h} -${r} -${h}Z`
+    })
+    return (
+      <svg
+        key={n}
+        className="sky-glitter"
+        viewBox="0 0 160 160"
+        style={{
+          left: (cx - 80) / 12 + '%',
+          top: (cy - 80) / 8 + '%',
+          animationDelay: -n * 1.7 + 's',
+        }}
+      >
+        <path fill="currentColor" d={marks.join('')} />
+      </svg>
+    )
+  })
+}
+const glints = glitter(true)
+const stars = glitter(false)
 
 function Seascape() {
   return (
@@ -31,17 +82,13 @@ function Seascape() {
       <div className="beacon">
         <span />
       </div>
-      <svg
-        className="distant-gulls"
-        viewBox="0 0 1200 800"
-        fill="none"
-        stroke="#0b334f"
-        strokeWidth="1.5"
-      >
-        <path d="M702 220q8-5 14 1q7-7 14-2M743 189q5-3 9 1q5-5 10-2M955 181q7-4 12 1q5-6 11-3" />
-      </svg>
-      <i className="sea-glint" />
-      <i className="sea-glint" />
+      <div className="distant-gulls">
+        <Gull />
+        <Gull />
+        <Gull />
+        <Gull />
+      </div>
+      {glints}
     </>
   )
 }
@@ -135,15 +182,26 @@ export function ScreeningArt({
     wake()
     const flight = friend.animate(
       [
-        { transform: 'translate(11cqw, -8cqh) scale(.38)', opacity: 0 },
         {
-          transform: 'translate(3cqw, 1cqh) scale(.95)',
-          opacity: 1,
-          offset: 0.67,
+          transform: 'translate(56cqw, -3cqh) rotate(-16deg) scale(.3)',
+          opacity: 0,
         },
-        { transform: 'none' },
+        {
+          transform: 'translate(25cqw, -13cqh) rotate(-10deg) scale(.64)',
+          opacity: 1,
+          offset: 0.36,
+        },
+        {
+          transform: 'translate(6cqw, -7cqh) rotate(15deg) scale(.92)',
+          offset: 0.72,
+        },
+        { transform: 'none', opacity: 1 },
       ],
-      { duration: 760, easing: 'cubic-bezier(.22,.73,.23,1)' },
+      {
+        id: 'companion-arrival',
+        duration: 930,
+        easing: 'cubic-bezier(.25,.52,.32,1)',
+      },
     )
     return () => flight.cancel()
   }, [arrivals, moving, wake])
@@ -158,51 +216,80 @@ export function ScreeningArt({
     let raf = 0
     let flash: Animation | undefined
     let streak: Animation | undefined
+    const beam = screen.querySelector<HTMLElement>('.beacon span')
+    const flock = sprite.querySelector<HTMLElement>('.sky-flock')
+    const traces = screen.querySelectorAll<HTMLElement>('.sky-trace')
+    let level: number | undefined
+    let bearing = 0
     const returnHome = () => {
       sprite.style.removeProperty('transform')
+      traces.forEach(trace => trace.style.removeProperty('transform'))
+      bearing = 0
+      beam?.style.removeProperty('rotate')
+      flock?.style.removeProperty('rotate')
       screen.removeAttribute('data-steering')
     }
     const move = (x: number, y: number, press: boolean) => {
-      wake()
-      const left = Math.min(0.91, Math.max(0.09, x))
-      const top = Math.min(0.62, Math.max(0.11, y))
-      if (press && trail.current?.animate) {
-        const start = sprite.getBoundingClientRect()
+      const left = Math.min(0.82, Math.max(0.12, x))
+      const top = Math.min(0.57, Math.max(0.16, y))
+      if (beam && flock) {
+        // Aim at the moving bird in screen pixels even when the photo is
+        // cropped. Read geometry before changing any of the transforms.
         const box = screen.getBoundingClientRect()
-        const dx = x * box.width + box.left - start.left
-        const dy = y * box.height + box.top - start.top
-        const length = Math.min(0.38 * box.width, Math.hypot(dx, dy))
-        const line = trail.current
-        line.style.left = x * 100 + '%'
-        line.style.top = y * 100 + '%'
-        line.style.width = length + 'px'
-        line.style.rotate = Math.atan2(dy, dx) + 'rad'
-        streak?.cancel()
-        streak = line.animate(
-          [
-            { transform: 'translateX(-160%) scaleX(.2)', opacity: 0 },
-            { transform: 'translateX(-100%)', opacity: 1, offset: 0.4 },
-            { transform: 'translateX(-100%) scaleX(.35)', opacity: 0 },
-          ],
-          { duration: 520, easing: 'ease-out' },
+        const lamp = beam.parentElement!.getBoundingClientRect()
+        const px = box.left + left * box.width
+        const py = box.top + top * box.height
+        const dx = px - sprite.getBoundingClientRect().left
+        const horizontal = lamp.left + lamp.width / 2 - px
+        const vertical = lamp.top + lamp.height / 2 - py
+        // Keep the last bearing inside the light and turn by the short arc
+        // when the pointer crosses the right-hand side of the lighthouse.
+        if (Math.hypot(horizontal, vertical) > lamp.width / 2) {
+          const angle = Math.atan2(vertical, horizontal) - bearing
+          bearing += Math.atan2(Math.sin(angle), Math.cos(angle))
+          beam.style.rotate = bearing + 'rad'
+        }
+        flock.style.rotate = Math.max(-23, Math.min(23, dx * 0.4)) + 'deg'
+        window.clearTimeout(level)
+        level = window.setTimeout(
+          () => flock.style.removeProperty('rotate'),
+          220,
         )
       }
+      wake()
       screen.dataset.steering = ''
-      sprite.style.transform =
-        'translate(' + left * 100 + 'cqw,' + top * 100 + 'cqh)'
+      const point = 'translate(' + left * 100 + 'cqw,' + top * 100 + 'cqh)'
+      sprite.style.transform = point
+      traces.forEach(trace => {
+        trace.style.transform = point
+      })
       window.clearTimeout(rest)
       rest = window.setTimeout(returnHome, 1000)
       if (!press || !light.animate) return
+      const line = trail.current
+      if (line?.animate) {
+        line.style.left = x * 100 + '%'
+        line.style.top = y * 100 + '%'
+        streak?.cancel()
+        streak = line.animate(
+          [
+            { transform: 'translate(16%, -25%) scaleX(.35)', opacity: 0 },
+            { transform: 'none', opacity: 1, offset: 0.22 },
+            { transform: 'translate(-26%, 20%) scaleX(.08)', opacity: 0 },
+          ],
+          { duration: 1080, easing: 'ease-out' },
+        )
+      }
       light.style.left = x * 100 + '%'
       light.style.top = y * 100 + '%'
       flash?.cancel()
       flash = light.animate(
         [
-          { opacity: 0, transform: 'scale(.16)' },
-          { opacity: 1, transform: 'scale(.8)', offset: 0.24 },
-          { opacity: 0, transform: 'scale(1.6)' },
+          { opacity: 0, transform: 'scale(.12)' },
+          { opacity: 1, transform: 'scale(.42)', offset: 0.18 },
+          { opacity: 0, transform: 'scale(1.2)' },
         ],
-        { duration: 580, easing: 'ease-out' },
+        { duration: 980, easing: 'ease-out' },
       )
     }
     steer.current = move
@@ -242,6 +329,7 @@ export function ScreeningArt({
       screen.removeEventListener('click', target)
       cancelAnimationFrame(raf)
       window.clearTimeout(rest)
+      window.clearTimeout(level)
       window.clearTimeout(idle.current)
       flash?.cancel()
       streak?.cancel()
@@ -271,21 +359,44 @@ export function ScreeningArt({
         {seaside && <Seascape />}
         {night && (
           <>
-            <i className="far-star" />
-            <i className="far-star" />
-            <i className="far-star" />
+            {stars}
+            <div className="eclipse-rim">
+              <i />
+            </div>
           </>
         )}
       </div>
-      <div className="sky-lead" ref={lead}>
-        <div className="sky-sprite">{seaside ? <Gull /> : <span />}</div>
-      </div>
-      {together && (
-        <div className="sky-companion" ref={companion}>
-          <div className="sky-sprite">{seaside ? <Gull /> : <span />}</div>
+      {night && moving && (
+        <div className="star-wake">
+          {[1, 2, 3, 4, 5].map(n => (
+            <span
+              className="sky-trace"
+              key={n}
+              style={{
+                transitionDuration: 230 + n * 70 + 'ms',
+                opacity: (6 - n) * 0.13,
+              }}
+            >
+              <i />
+            </span>
+          ))}
         </div>
       )}
-      {night && <span className="sky-trail" ref={trail} />}
+      <div className="sky-lead" ref={lead}>
+        <div className="sky-flock">
+          <div className="sky-sprite">{seaside ? <Gull /> : <span />}</div>
+          {together && (
+            <div className="sky-companion" ref={companion}>
+              <div className="sky-sprite">{seaside ? <Gull /> : <span />}</div>
+            </div>
+          )}
+        </div>
+      </div>
+      {night && (
+        <span className="sky-trail" ref={trail}>
+          <i />
+        </span>
+      )}
       <span className="sky-pulse" ref={pulse} />
       {shown !== scene && (
         <img

@@ -1,4 +1,8 @@
-import type { MediaSource } from '@local-party/shared'
+import type {
+  ChatMessage,
+  MediaSource,
+  RecommendationMessage,
+} from '@local-party/shared'
 import type { VideoLink } from '@local-party/shared/videoLinks'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import './coverTransition.css'
@@ -10,6 +14,28 @@ export function sameEpisode(source: MediaSource | null, link: VideoLink) {
     source.videoId === link.videoId &&
     source.part.id === link.partId
   )
+}
+
+// Members receive the episode but no recommendation ID. Neither the flight
+// nor the adoption cue should pick one of two identical recommendations.
+export function uniqueRecommendation(
+  messages: readonly ChatMessage[],
+  link: VideoLink,
+): RecommendationMessage | undefined {
+  let match: RecommendationMessage | undefined
+  for (const m of messages) {
+    if (
+      m.type !== 'recommendation' ||
+      m.state.status !== 'ready' ||
+      m.provider.id !== link.provider.id ||
+      m.state.video.videoId !== link.videoId ||
+      m.state.video.part.id !== link.partId
+    )
+      continue
+    if (match) return
+    match = m
+  }
+  return match
 }
 
 // One room and one publication at a time. Keep the clicked surface only while
@@ -51,26 +77,18 @@ function animateCover(
   const to = stage && visibleRect(stage)
   if (!to) return
 
-  // Mask the whole player (including YouTube) at all times. For a native
-  // opening only, the loading curtain above the controls can receive the
-  // cover until the first frame. No animation is attached to the player.
-  const layer = document.createElement('div')
-  layer.className = 'cover-transition'
-  layer.setAttribute('aria-hidden', 'true')
-  // Also keep the toolbar below the picture clear on stacked phones.
+  // Keep the floating layer outside the player and its toolbar, including
+  // embedded players. The native curtain receives its own matching crop so
+  // controls and notices stay on top, even on very short phone screens.
   const safe = stage.closest('.cinema-main')?.getBoundingClientRect() ?? to
   if (!safe.width || !safe.height) return
   const { left, top, right, bottom } = safe
-  const mask = (y: number) =>
-    `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left}px ${y}px, ${right}px ${y}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${y}px)`
-  if (!CSS.supports('clip-path', mask(top))) return
-  layer.style.setProperty('--player-mask', mask(top))
-  const controls = stage.querySelector('.player-controls')
-  if (controls && safe.width === to.width)
-    layer.style.setProperty(
-      '--controls-mask',
-      mask(controls.getBoundingClientRect().top),
-    )
+  const mask = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px)`
+  if (!CSS.supports('clip-path', mask)) return
+  const layer = document.createElement('div')
+  layer.className = 'cover-transition'
+  layer.setAttribute('aria-hidden', 'true')
+  layer.style.clipPath = mask
   Object.assign(canvas.style, {
     left: to.left + 'px',
     top: to.top + 'px',
@@ -79,24 +97,53 @@ function animateCover(
   })
   layer.append(canvas)
   document.body.append(layer)
-  const animation = canvas.animate(
-    [
-      {
-        transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
-        opacity: 0.9,
-      },
-      { transform: 'none', opacity: 0 },
-    ],
+  // Keep the cover legible until it reaches the stage. Easing the fade over
+  // the whole trip makes it almost invisible before it leaves the chat.
+  const frames: Keyframe[] = [
     {
-      id: 'cover-to-stage',
-      duration: 410,
-      easing: 'cubic-bezier(.2,.8,.25,1)',
+      transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
+      opacity: 0.94,
+      easing: 'cubic-bezier(.32,.65,.32,1)',
     },
+    { transform: 'none', opacity: 0.86, offset: 0.64, easing: 'ease-out' },
+    { transform: 'none' },
+  ]
+  const duration = 410
+  const curtain = stage.querySelector(
+    '.cinema-player[data-reveal="opening"][data-frame-ready="false"] .curtain-art',
   )
+  const projection = curtain && document.createElement('canvas')
+  if (curtain && projection) {
+    projection.className = 'cover-projection'
+    projection.width = canvas.width
+    projection.height = canvas.height
+    projection.getContext('2d')?.drawImage(canvas, 0, 0)
+    curtain.append(projection)
+    projection.animate(frames, duration)
+  }
+  const animation = canvas.animate(frames, { id: 'cover-to-stage', duration })
   const controller = new AbortController()
+  let landed = false
   function stop() {
     animation.onfinish = animation.oncancel = null
     animation.cancel()
+    // The floating copy always leaves the page after the flight. When the
+    // decoder is still loading, leave a dim, static poster on the curtain.
+    if (
+      projection &&
+      curtain &&
+      landed &&
+      (curtain.closest('[data-frame-ready="false"]') ||
+        curtain.getAnimations().length)
+    ) {
+      const clear = () => {
+        projection.remove()
+        curtain.removeEventListener('transitionend', clear)
+        curtain.removeEventListener('transitioncancel', clear)
+      }
+      curtain.addEventListener('transitionend', clear)
+      curtain.addEventListener('transitioncancel', clear)
+    } else projection?.remove()
     layer.remove()
     controller.abort()
     unsubscribe()
@@ -113,7 +160,6 @@ function animateCover(
     'pointerdown',
     'keydown',
     'wheel',
-    'resize',
     'visibilitychange',
     'fullscreenchange',
     'play',
@@ -124,10 +170,16 @@ function animateCover(
       signal: controller.signal,
     })
   }
+  // Do not capture non-bubbling resize events from the video decoder.
+  window.addEventListener('resize', stop, { signal: controller.signal })
   window.visualViewport?.addEventListener('resize', stop, {
     signal: controller.signal,
   })
-  animation.onfinish = animation.oncancel = stop
+  animation.onfinish = () => {
+    landed = true
+    stop()
+  }
+  animation.oncancel = stop
 }
 
 // The socket broadcasts the published media before acknowledging the request.
@@ -185,20 +237,11 @@ export function watchCoverTransitions() {
         project(pending.root, state)
       return
     }
-    // No recommendation ID is broadcast. Never guess which of two identical
-    // recommendations to fly. Both can still reflect the actual episode.
-    const matches = state.messages.filter(
-      m =>
-        m.type === 'recommendation' &&
-        m.state.status === 'ready' &&
-        m.provider.id === source.provider.id &&
-        m.state.video.videoId === source.videoId &&
-        m.state.video.part.id === source.part.id,
-    )
-    if (matches.length !== 1) return
+    const match = uniqueRecommendation(state.messages, link)
+    if (!match) return
     const row = Array.from(
       document.querySelectorAll<HTMLElement>('.chat-message'),
-    ).find(el => el.dataset.messageId === matches[0]?.id)
+    ).find(el => el.dataset.messageId === match.id)
     if (row) project(row, state)
   })
 }

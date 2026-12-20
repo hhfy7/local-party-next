@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import toast from 'react-hot-toast'
+import { playFeedback } from '@/components/ui/motion'
 import { useAppStore } from '@/stores/useAppStore'
 import { exitPageFullscreen } from '@/features/player/usePlayerFullscreen'
 import { pendingOffer } from '@/features/transfer/transferInbox'
@@ -51,6 +52,26 @@ export function useRoomLayout() {
       log.scrollTop +=
         card.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
     card?.focus({ preventScroll: true })
+    if (!card || document.activeElement !== card) return
+    const stop = playFeedback(
+      card,
+      [
+        { boxShadow: '0 0 0 2px transparent' },
+        {
+          boxShadow:
+            '0 0 0 5px color-mix(in srgb, var(--accent) 43%, transparent)',
+          offset: 0.25,
+        },
+        { boxShadow: '0 0 0 8px transparent' },
+      ],
+      { id: 'share-locate', duration: 800, easing: 'ease-out' },
+    )
+    if (!stop) return
+    card.addEventListener('blur', stop, { once: true })
+    return () => {
+      card.removeEventListener('blur', stop)
+      stop()
+    }
   }, [focusShare])
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
   // Android resizes the layout viewport, while iOS may only resize its visual viewport.

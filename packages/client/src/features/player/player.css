@@ -55,6 +55,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+  isolation: isolate;
 }
 .player-curtain::before,
 .player-curtain::after {

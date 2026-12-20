@@ -69,9 +69,19 @@ export function UserItem({
 }: Props) {
   const [editing, setEditing] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
   const row = useRef<HTMLElement>(null)
   const status = useAppStore(s => memberPlayback(user, s))
   const { text: info, tone } = display[status]
+
+  // An async save can resolve just before paint, while the editor is
+  // still mounted. Restore on commit unless the user has moved on.
+  useLayoutEffect(() => {
+    if (editing || !restoreFocus.current) return
+    restoreFocus.current = false
+    if (document.activeElement === document.body)
+      opener.current?.focus({ preventScroll: true })
+  }, [editing])
 
   // Trigger only at the time of arrival. A CSS entrance would replay when
   // switching tabs, reopening the sidebar or returning from fullscreen.
@@ -123,11 +133,8 @@ export function UserItem({
         <NameEditor
           nickname={user.username}
           close={() => {
+            restoreFocus.current = true
             setEditing(false)
-            requestAnimationFrame(() => {
-              if (document.activeElement === document.body)
-                opener.current?.focus({ preventScroll: true })
-            })
           }}
         />
       ) : (

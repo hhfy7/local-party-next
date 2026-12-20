@@ -1,6 +1,7 @@
 import { activeShareFor, ROOM_CAPACITY, type User } from '@local-party/shared'
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { playFeedback } from '@/components/ui/motion'
 import { useAppStore } from '@/stores/useAppStore'
 import { ChatPanel } from '@/features/chat/ChatPanel'
 import { SessionInfo } from './DiagnosticNotice'
@@ -127,6 +128,50 @@ export function RoomPanel({
   }
   const arrival =
     arrivals.length > 1 ? arrivals.length + ' 位朋友' : arrivals[0]?.username
+  const welcome = useRef<HTMLSpanElement>(null)
+  // Animate the arrival event, never a later switch back to chat.
+  useLayoutEffect(() => {
+    if (!arrivals.length) return
+    return playFeedback(
+      welcome.current,
+      [
+        { opacity: 0, transform: 'translateY(6px)' },
+        { opacity: 1, transform: 'none', offset: 0.13 },
+        { opacity: 1, transform: 'none', offset: 0.82 },
+        { opacity: 0, transform: 'translateY(-5px)' },
+      ],
+      {
+        id: 'welcome-friend',
+        duration: 2050,
+        easing: 'ease-in-out',
+        fill: 'forwards',
+      },
+    )
+  }, [arrivals])
+  const meter = ready === null ? count : ready + '/' + count
+  const lastMeter = useRef(meter)
+  useLayoutEffect(() => {
+    if (meter === lastMeter.current) return
+    lastMeter.current = meter
+    const indicators = panel.current?.querySelectorAll(
+      '.member-count, .panel-summary .text-ready',
+    )
+    const stop = Array.from(indicators ?? [], indicator =>
+      playFeedback(
+        indicator,
+        [
+          { opacity: 0.35, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        {
+          id: 'room-count',
+          duration: 270,
+          easing: 'cubic-bezier(.2,.8,.25,1)',
+        },
+      ),
+    )
+    return () => stop.forEach(cancel => cancel?.())
+  }, [meter])
   return (
     <aside
       ref={panel}
@@ -226,7 +271,11 @@ export function RoomPanel({
           ) : (
             <div className="panel-summary">
               {tab === 'chat' && arrival && (
-                <span className="panel-arrival" aria-hidden="true">
+                <span
+                  ref={welcome}
+                  className="panel-arrival"
+                  aria-hidden="true"
+                >
                   <span>{arrival}</span>来了
                 </span>
               )}

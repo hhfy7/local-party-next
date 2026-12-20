@@ -1,6 +1,8 @@
+import { emptyMedia, type RecommendationMessage } from '@local-party/shared'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
+import * as motion from '@/components/ui/motion'
 import { ChatPanel } from '../ChatPanel'
 
 const socket = {
@@ -156,4 +158,77 @@ it('免密邀请即使混在文字中也不会发出，其他链接的片段不�
     target: { value: 'https://example.org/video#token=test' },
   })
   expect(button).toBeEnabled()
+})
+
+it('推荐只在当场识别成功和唯一匹配被采纳时回应，重复推荐与回房不重播', () => {
+  const cue = vi.spyOn(motion, 'playFeedback')
+  const rect = vi
+    .spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 300, 120))
+  const provider = { id: 'youtube', name: 'YouTube' } as const
+  const video = {
+    videoId: 'M7lc1UVf-VE',
+    title: '短片',
+    part: { id: 'p1', label: '正片', durationSeconds: 30 },
+    multiple: false,
+    multiPart: false,
+  }
+  const item: RecommendationMessage = {
+    id: 'film',
+    timestamp: 1,
+    type: 'recommendation',
+    content: '',
+    username: '来客',
+    memberId: 'guest',
+    provider,
+    state: { status: 'ready', video },
+  }
+  const selected = {
+    ...emptyMedia(1),
+    source: { ...video, provider, kind: 'online', player: 'youtube' } as const,
+  }
+  try {
+    useAppStore.setState({
+      messages: [{ ...item, state: { status: 'loading' } }],
+    })
+    render(<ChatPanel />)
+    act(() => useAppStore.setState({ messages: [item] }))
+    expect(cue.mock.calls.map(([, , timing]) => timing.id)).toEqual([
+      'recommend-ready',
+    ])
+    cue.mockClear()
+    act(() => useAppStore.setState({ media: selected }))
+    expect(cue.mock.calls.map(([, , timing]) => timing.id)).toContain(
+      'recommend-selected',
+    )
+    cue.mockClear()
+    act(() =>
+      useAppStore.setState({
+        media: emptyMedia(2),
+        messages: [item, { ...item, id: 'again' }],
+      }),
+    )
+    act(() => useAppStore.setState({ media: { ...selected, revision: 3 } }))
+    expect(screen.getAllByText('本场已选中')).toHaveLength(2)
+    act(() => useAppStore.setState({ media: emptyMedia(4) }))
+    act(() =>
+      useAppStore.setState({
+        media: selected,
+        messages: [item],
+        requestId: 'restored',
+      }),
+    )
+    act(() => useAppStore.setState({ media: emptyMedia(5) }))
+    const log = screen.getByRole('log')
+    rect.mockImplementation(function (this: Element) {
+      return new DOMRect(0, this === log ? 0 : -180, 300, 120)
+    })
+    act(() => useAppStore.setState({ media: { ...selected, revision: 6 } }))
+    rect.mockReturnValue(new DOMRect(0, 0, 300, 120))
+    fireEvent.scroll(log)
+    expect(cue).not.toHaveBeenCalled()
+  } finally {
+    rect.mockRestore()
+    cue.mockRestore()
+  }
 })

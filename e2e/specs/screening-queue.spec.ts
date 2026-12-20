@@ -24,11 +24,74 @@ async function addFile(page: Page, name: string) {
   await page.getByRole('button', { name: '加入待播' }).click()
 }
 
+test('待播只在新增时回弹，成员状态和分享定位完整收尾，减少动效仍定位原卡', async ({
+  page,
+  browser,
+}) => {
+  const guest = await RoomHelper.open(browser)
+  try {
+    const host = new RoomHelper(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const events = await page.evaluateHandle(() => {
+      const log: string[] = []
+      const animate = Element.prototype.animate
+      Element.prototype.animate = function (...args) {
+        const motion = animate.apply(this, args)
+        if (
+          ['queue-added', 'viewing-together', 'share-locate'].includes(
+            motion.id,
+          )
+        ) {
+          log.push(motion.id)
+          const result =
+            motion.id === 'viewing-together' ? this.textContent : motion.id
+          motion.addEventListener('finish', () => log.push('done:' + result))
+        }
+        return motion
+      }
+      return log
+    })
+    const finished = (name: string) =>
+      expect.poll(() => events.jsonValue()).toContain('done:' + name)
+    await addFile(page, '番外.mp4')
+    await finished('queue-added')
+    await host.injectVideoFile('e2e/test-assets/small-video.mp4')
+    await guest.joinRoom(page.url(), '阿禾', true)
+    await finished('等阿禾匹配影片')
+    await host.shareVideo()
+    const marker = page.getByRole('button', { name: /查看分享/ })
+    const card = page.getByRole('region', { name: /文件传输/ })
+    const video = page.locator('video')
+    const position = await video.evaluate(
+      (el: HTMLVideoElement) => el.currentTime,
+    )
+    await marker.tap()
+    await finished('share-locate')
+    await expect(card).toBeFocused()
+    await expect(card).toBeInViewport()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await addFile(page, '尾声.mp4')
+    await expect(page.getByRole('button', { name: '待播 2' })).toBeVisible()
+    await marker.press('Enter')
+    await expect(card).toBeFocused()
+    await expect(video).toHaveJSProperty('currentTime', position)
+    const log = await events.jsonValue()
+    expect(log.filter(id => id === 'queue-added')).toHaveLength(1)
+    expect(log.filter(id => id === 'share-locate')).toHaveLength(1)
+  } finally {
+    await guest.page.close()
+  }
+})
+
 test('同名分集置顶移动原条目和焦点，移除后相邻项接手，删空返回选片入口', async ({
   page,
 }) => {
   const chat = page.getByRole('textbox', { name: '聊天消息' })
   await expect(chat).toBeVisible()
+  // Measure the queue's effect on layout from the resting panel position.
+  await page.waitForFunction(
+    () => !document.getAnimations().some(a => a.id === 'room-panel-in'),
+  )
   const box = await chat.boundingBox()
   await identify(page, link)
   await page.getByRole('button', { name: '加入待播' }).click()

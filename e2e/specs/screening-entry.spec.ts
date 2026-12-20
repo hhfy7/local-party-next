@@ -106,17 +106,27 @@ test('昵称只牵动本地场景，密码不触发，入房后只回应真实�
         '.empty-cinema .screening-art',
       )
       if (!stage) return
-      document.documentElement.dataset.opened = String(
-        stage
-          .getAnimations()
-          .some(animation => animation.id === 'scene-handoff'),
+      const entrances = document
+        .getAnimations()
+        .filter(animation =>
+          ['scene-handoff', 'lobby-actions-in', 'room-panel-in'].includes(
+            animation.id,
+          ),
+        )
+      void Promise.all(entrances.map(a => a.finished)).then(
+        () => {
+          document.documentElement.dataset.opened = String(entrances.length)
+        },
+        () => {
+          document.documentElement.dataset.opened = 'interrupted'
+        },
       )
       observer.disconnect()
     })
     observer.observe(document.body, { subtree: true, childList: true })
   })
   await button(page, '创建并进入').click()
-  await expect(page.locator('html')).toHaveAttribute('data-opened', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-opened', '3')
   await expect(page.locator('.empty-cinema .screening-art')).toHaveAttribute(
     'data-scene',
     'night',
@@ -338,3 +348,127 @@ test('剪贴板不可用时，手机在顶栏选中链接，退出后可继续�
   await expect(invite).toBeFocused()
   await page.getByLabel('聊天消息').fill('继续聊')
 })
+
+for (const day of [true, false]) {
+  test.describe(day ? '电脑' : '触屏', () => {
+    test.use({ hasTouch: !day })
+    test(
+      day
+        ? '晴海伙伴飞近后随行，静置停在原处'
+        : '手机夜场双星会合后随行，减少动效直接停下',
+      async ({ page, browser }) => {
+        if (day) await page.clock.install()
+        await page.setViewportSize(
+          day ? { width: 1440, height: 900 } : { width: 390, height: 844 },
+        )
+        await page.emulateMedia({
+          colorScheme: day ? 'light' : 'dark',
+          reducedMotion: 'no-preference',
+        })
+        const { url } = await new RoomHelper(page).createRoom('小林')
+        const art = page.locator('.empty-cinema .screening-art')
+        const observation = await art.evaluateHandle(el => {
+          const flight = { mid: 0, finished: false }
+          const observer = new MutationObserver(() => {
+            const companion = el.querySelector('.sky-companion')
+            const animation = companion
+              ?.getAnimations()
+              .find(a => a.id === 'companion-arrival')
+            if (!companion || !animation) return
+            observer.disconnect()
+            const measure = () => {
+              if (animation.playState !== 'running') return
+              const progress = animation.effect?.getComputedTiming().progress
+              if (progress && progress > 0.12 && progress < 0.75) {
+                const x = new DOMMatrix(getComputedStyle(companion).transform)
+                  .m41
+                flight.mid = Math.max(flight.mid, x / el.clientWidth)
+              }
+              requestAnimationFrame(measure)
+            }
+            requestAnimationFrame(measure)
+            animation.addEventListener('finish', () => {
+              flight.finished = true
+            })
+          })
+          observer.observe(el, { childList: true, subtree: true })
+          return flight
+        })
+        const friend = await RoomHelper.open(browser)
+        try {
+          await friend.joinRoom(url, '小禾', true)
+          await expect
+            .poll(() => observation.evaluate(f => f.finished))
+            .toBe(true)
+          expect(await observation.evaluate(f => f.mid)).toBeGreaterThan(0.06)
+          const relativePositions = () =>
+            art.evaluate(el => {
+              const x = (q: string) => {
+                const rect = el.querySelector(q)!.getBoundingClientRect()
+                return (
+                  (rect.left +
+                    rect.width / 2 -
+                    el.getBoundingClientRect().left) /
+                  el.clientWidth
+                )
+              }
+              const lead = x('.sky-flock > .sky-sprite')
+              const companion = x('.sky-companion .sky-sprite')
+              return { lead, companion, distance: Math.abs(lead - companion) }
+            })
+          const joined = await relativePositions()
+          expect(joined.distance).toBeLessThan(0.15)
+          const box = await art.boundingBox()
+          if (day) {
+            await page.mouse.move(
+              box!.x + box!.width * 0.77,
+              box!.y + box!.height * 0.25,
+            )
+            await expect(page.locator('.beacon span')).toHaveAttribute(
+              'style',
+              /rotate/,
+            )
+          } else {
+            // Click on the empty top edge of the scene away from the selection buttons.
+            await page.touchscreen.tap(
+              box!.x + box!.width * 0.77,
+              box!.y + box!.height * 0.22,
+            )
+          }
+          await expect
+            .poll(async () => {
+              const next = await relativePositions()
+              return (
+                next.lead > joined.lead + 0.2 &&
+                next.companion > joined.companion + 0.15 &&
+                next.distance < 0.15
+              )
+            })
+            .toBe(true)
+          if (day) {
+            await page.clock.fastForward(17_000)
+            await expect
+              .poll(() =>
+                art.evaluate(el =>
+                  el
+                    .getAnimations({ subtree: true })
+                    .every(a => a.playState === 'paused'),
+                ),
+              )
+              .toBe(true)
+          } else {
+            await page.emulateMedia({ reducedMotion: 'reduce' })
+            await expect(art).toHaveAttribute('data-motion', 'false')
+            expect(
+              await art.evaluate(
+                el => el.getAnimations({ subtree: true }).length,
+              ),
+            ).toBe(0)
+          }
+        } finally {
+          await friend.page.close()
+        }
+      },
+    )
+  })
+}
