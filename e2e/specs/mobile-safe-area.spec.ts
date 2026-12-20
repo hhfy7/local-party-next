@@ -1,7 +1,132 @@
-import { test, expect, devices } from '@playwright/test'
+import {
+  test,
+  expect,
+  devices,
+  type Page,
+  type Locator,
+} from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 
 test.use({ ...devices['Pixel 5'] })
+
+async function swipe(page: Page, target: Locator, distance: number) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    // CDP dispatches to a physical point. Sample the destination once the
+    // previous gesture has settled, not at a point moving under the pointer.
+    await target.evaluate(async el => {
+      const panel = el.closest('aside')
+      if (!panel) return
+      await Promise.allSettled(
+        [...panel.getAnimations(), ...el.getAnimations()].map(a => a.finished),
+      )
+    })
+    const box = (await target.boundingBox())!
+    const x = box.x + box.width * 0.52
+    const y = box.y + box.height / 2
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x, y }],
+    })
+    for (let i = 1; i <= 6; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y + (distance * i) / 6 }],
+      })
+    }
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    })
+  } finally {
+    await cdp.detach()
+  }
+}
+
+test('房间内下拉候场画面和视频不会触发页面刷新', async ({ page }) => {
+  const host = new RoomHelper(page)
+  await host.createRoom('手机房主')
+  const root = page.locator('html')
+  // 无头浏览器没有系统刷新动画，另查触发下拉刷新的根滚动策略。
+  await expect(root).toHaveCSS('overscroll-behavior-y', 'none')
+  const stage = page.locator('.video-stage')
+  await expect(stage).toHaveCSS('touch-action', 'pan-x pinch-zoom')
+  await swipe(page, page.locator('.empty-cinema'), 100)
+  await host.injectVideoFile('e2e/test-assets/portrait.mp4')
+  const video = page.locator('video')
+  const original = await video.elementHandle()
+  await swipe(page, page.locator('.player-picture'), 110)
+  await expect(video).toHaveJSProperty('paused', true)
+  expect(await original.evaluate(el => el.isConnected)).toBe(true)
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: '重新打开原文件' }),
+  ).toBeVisible()
+  await swipe(page, page.locator('.empty-cinema'), 100)
+  await expect(root).toHaveCSS('overscroll-behavior-y', 'none')
+  await page.getByRole('button', { name: '离开房间' }).tap()
+  await expect(root).toHaveCSS('overscroll-behavior-y', 'auto')
+})
+
+test('P2P 手机分享竖片直接看见等待和失败卡，能原位重新分享 @files', async ({
+  page,
+  browser,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 670 })
+  const host = new RoomHelper(page)
+  const guest = await RoomHelper.open(browser)
+  try {
+    const { url } = await host.createRoom('手机房主')
+    await guest.joinRoom(url, '第二天', true)
+    await host.injectVideoFile('e2e/test-assets/portrait.mp4')
+    await page.evaluate(() => {
+      RTCPeerConnection.prototype.createOffer = async () => {
+        throw new Error('模拟连接失败')
+      }
+    })
+    await host.shareVideo()
+    const cards = page.getByRole('region', { name: '文件传输' })
+    const card = cards.first()
+    await expect(card.getByRole('status')).toHaveText('等待对方接受')
+    await expect(card).toBeInViewport({ ratio: 1 })
+    const restore = page.getByRole('button', { name: '还原播放区' })
+    const expand = page.getByRole('button', { name: '放大聊天区' })
+    await expect(restore).toHaveText('还原')
+    await page.screenshot({
+      path: testInfo.outputPath('waiting.png'),
+      scale: 'css',
+    })
+    await guest.acceptTransfer()
+    await expect(card.getByRole('status')).toHaveText('传输失败')
+    const retry = card.getByRole('button', { name: '重新分享当前视频' })
+    await expect(retry).toBeVisible()
+    const quickShare = page.getByRole('button', { name: /^分享给第二天/ })
+    await expect(quickShare).toBeHidden()
+    await expect(card).toBeInViewport({ ratio: 1 })
+    await page.screenshot({
+      path: testInfo.outputPath('failed.png'),
+      scale: 'css',
+    })
+    await restore.tap()
+    await expect(expand).toHaveText('放大')
+    await expect(quickShare).toBeVisible()
+    await page.getByRole('button', { name: /查看分享/ }).tap()
+    await expect(card).toBeFocused()
+    await expect(card).toBeInViewport({ ratio: 1 })
+    await retry.tap()
+    await expect(cards).toHaveCount(2)
+    await expect(cards.last()).toBeInViewport({ ratio: 1 })
+    await expect(cards.last().getByRole('status')).toHaveText('等待对方接受')
+    await page.setViewportSize({ width: 320, height: 568 })
+    await expect(cards.last()).toBeInViewport({ ratio: 1 })
+    await cards.last().getByRole('button', { name: '取消传输' }).tap()
+    await expect(cards.last().getByRole('status')).toHaveText('分享已取消')
+    await expect(page.locator('video')).toBeInViewport({ ratio: 1 })
+    await expect(expand).toBeVisible()
+  } finally {
+    await guest.page.close()
+  }
+})
 
 test('缩短手机视口后，输入框仍在可操作的安全区域', async ({ page }) => {
   await new RoomHelper(page).createRoom('手机成员')
@@ -101,35 +226,7 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
   await restore.tap()
   await expect(expand).toBeVisible()
   await expect.poll(bottomGap).toBeLessThanOrEqual(2)
-  const cdp = await page.context().newCDPSession(page)
-  async function swipe(target: typeof log, distance: number) {
-    // CDP dispatches to a physical point. Sample the destination once the
-    // previous gesture has settled, not at a point moving under the pointer.
-    await target.evaluate(async el => {
-      const panel = el.closest('aside')!
-      await Promise.allSettled(
-        [...panel.getAnimations(), ...el.getAnimations()].map(a => a.finished),
-      )
-    })
-    const box = (await target.boundingBox())!
-    const x = box.x + box.width * 0.52
-    const y = box.y + box.height / 2
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y }],
-    })
-    for (let i = 1; i <= 6; i++) {
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x, y: y + (distance * i) / 6 }],
-      })
-    }
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [],
-    })
-  }
-  await swipe(log, -90)
+  await swipe(page, log, -90)
   await expect(restore).toBeVisible()
   await expect.poll(height).toBeGreaterThan(365)
   await expect(draft).toBeInViewport({ ratio: 1 })
@@ -144,20 +241,19 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
           .addEventListener('scrollend', () => resolve(), { once: true }),
       ),
   )
-  await swipe(log, 145)
+  await swipe(page, log, 145)
   await scrolled
   await expect
     .poll(() => log.evaluate(el => el.scrollTop))
     .toBeLessThan(bottom - 50)
   await expect(restore).toBeVisible()
-  await swipe(header, 95)
+  await swipe(page, header, 95)
   await expect(expand).toBeVisible()
   await expect.poll(bottomGap).toBeGreaterThan(48)
-  await swipe(header, -26)
+  await swipe(page, header, -26)
   await expect(expand).toBeVisible()
-  await swipe(header, -90)
+  await swipe(page, header, -90)
   await expect(restore).toBeVisible()
-  await cdp.detach()
   // Keyboard reversal doesn't require the 180ms animation to finish.
   await restore.focus()
   await page.keyboard.press('Enter')

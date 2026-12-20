@@ -1,22 +1,15 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { playFeedback } from '@/components/ui/motion'
 import { useAppStore } from '@/stores/useAppStore'
 import { exitPageFullscreen } from '@/features/player/usePlayerFullscreen'
 import { pendingOffer } from '@/features/transfer/transferInbox'
-import type { PanelTab } from './RoomPanel'
+import type { PanelTab, ShareTarget } from './RoomPanel'
 
 export function useRoomLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [tab, setTab] = useState<PanelTab>('chat')
   const layoutRef = useRef<HTMLElement>(null)
-  const [focusShare, setFocusShare] = useState<{ id: string } | null>(null)
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null)
   const openChat = useCallback(() => {
     setSidebarOpen(true)
     setTab('chat')
@@ -25,7 +18,27 @@ export function useRoomLayout() {
     () =>
       useAppStore.subscribe((state, previous) => {
         const incoming = pendingOffer(state)
-        if (incoming && incoming !== pendingOffer(previous)) openChat()
+        if (incoming && incoming !== pendingOffer(previous)) {
+          openChat()
+          const card = state.messages.find(
+            m => m.type === 'share' && m.transferId === incoming.id,
+          )
+          if (card) setShareTarget({ id: card.id, focus: false })
+        } else if (
+          state.currentUser?.id === state.hostId &&
+          state.requestId === previous.requestId &&
+          state.messages !== previous.messages
+        ) {
+          // A new outgoing card, including a retry. Don't reopen on progress or history replay.
+          const card = state.messages[state.messages.length - 1]
+          if (
+            card?.type === 'share' &&
+            card.state.status === 'offered' &&
+            card.revision === state.media.revision &&
+            !previous.messages.some(m => m.id === card.id)
+          )
+            setShareTarget({ id: card.id, focus: false })
+        }
       }),
     [openChat],
   )
@@ -40,39 +53,10 @@ export function useRoomLayout() {
       }
       exitPageFullscreen()
       openChat()
-      setFocusShare({ id })
+      setShareTarget({ id, focus: true })
     },
     [openChat],
   )
-  useLayoutEffect(() => {
-    if (!focusShare) return
-    const card = document.getElementById('share-' + focusShare.id)
-    const log = card?.closest('[role="log"]')
-    if (card && log)
-      log.scrollTop +=
-        card.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
-    card?.focus({ preventScroll: true })
-    if (!card || document.activeElement !== card) return
-    const stop = playFeedback(
-      card,
-      [
-        { boxShadow: '0 0 0 2px transparent' },
-        {
-          boxShadow:
-            '0 0 0 5px color-mix(in srgb, var(--accent) 43%, transparent)',
-          offset: 0.25,
-        },
-        { boxShadow: '0 0 0 8px transparent' },
-      ],
-      { id: 'share-locate', duration: 800, easing: 'ease-out' },
-    )
-    if (!stop) return
-    card.addEventListener('blur', stop, { once: true })
-    return () => {
-      card.removeEventListener('blur', stop)
-      stop()
-    }
-  }, [focusShare])
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
   // Android resizes the layout viewport, while iOS may only resize its visual viewport.
   useEffect(() => {
@@ -125,6 +109,7 @@ export function useRoomLayout() {
     tab,
     setTab,
     openChat,
+    shareTarget,
     showMessage,
   }
 }

@@ -122,6 +122,7 @@ const ActiveRoom = memo(function ActiveRoom({
     tab,
     setTab,
     openChat,
+    shareTarget,
     showMessage,
   } = useRoomLayout()
   const arrivals = useArrivals()
@@ -510,6 +511,7 @@ const ActiveRoom = memo(function ActiveRoom({
             <RoomPanel
               arrivals={arrivals}
               queued={queue.items.length}
+              shareTarget={shareTarget}
               tab={tab}
               onTabChange={setTab}
               open={sidebarOpen}

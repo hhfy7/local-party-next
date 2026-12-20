@@ -1,4 +1,9 @@
-import { activeShareFor, ROOM_CAPACITY, type User } from '@local-party/shared'
+import {
+  activeShareFor,
+  isActiveShare,
+  ROOM_CAPACITY,
+  type User,
+} from '@local-party/shared'
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { playFeedback } from '@/components/ui/motion'
@@ -24,13 +29,107 @@ function observeLayout(update: () => void) {
   return () => sidebar?.removeEventListener('change', update)
 }
 
+export interface ShareTarget {
+  id: string
+  focus: boolean
+}
+
+function usePanelExpansion(shareTarget: ShareTarget | null = null) {
+  const [manual, setManual] = useState(false)
+  const [fitted, setFitted] = useState<ShareTarget | null>(null)
+  const dismissed = useRef<ShareTarget | null>(null)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const trackShare = useAppStore(s => {
+    if (!shareTarget) return false
+    const card = s.messages.find(m => m.id === shareTarget.id)
+    return (
+      card?.type === 'share' &&
+      card.revision === s.media.revision &&
+      (shareTarget.focus ||
+        isActiveShare(card) ||
+        card.state.status === 'failed')
+    )
+  })
+  const expanded = manual || (trackShare && fitted === shareTarget)
+  function setExpanded(next: boolean) {
+    dismissed.current = shareTarget
+    setFitted(null)
+    setManual(next)
+  }
+  useLayoutEffect(() => {
+    if (!shareTarget) return
+    const card = document.getElementById('share-' + shareTarget.id)
+    const log = card?.closest('[role="log"]')
+    if (!shareTarget.focus && !expandButton.current?.offsetWidth) return
+    if (card && log)
+      log.scrollTop +=
+        card.getBoundingClientRect().top - log.getBoundingClientRect().top - 8
+    if (!shareTarget.focus) return
+    card?.focus({ preventScroll: true })
+    if (!card || document.activeElement !== card) return
+    const stop = playFeedback(
+      card,
+      [
+        { boxShadow: '0 0 0 2px transparent' },
+        {
+          boxShadow:
+            '0 0 0 5px color-mix(in srgb, var(--accent) 43%, transparent)',
+          offset: 0.25,
+        },
+        { boxShadow: '0 0 0 8px transparent' },
+      ],
+      { id: 'share-locate', duration: 800, easing: 'ease-out' },
+    )
+    if (!stop) return
+    card.addEventListener('blur', stop, { once: true })
+    return () => {
+      card.removeEventListener('blur', stop)
+      stop()
+    }
+  }, [shareTarget])
+  // Watch just this card. A failure can add a reason and a retry action
+  // after the original invitation already fit.
+  useLayoutEffect(() => {
+    if (
+      !shareTarget ||
+      !trackShare ||
+      expanded ||
+      dismissed.current === shareTarget
+    )
+      return
+    const card = document.getElementById('share-' + shareTarget.id)
+    const log = card?.closest('[role="log"]')
+    if (!card || !log) return
+    const fit = () => {
+      if (!expandButton.current?.offsetWidth || !log.clientHeight) return
+      const bounds = card.getBoundingClientRect()
+      const area = log.getBoundingClientRect()
+      // Don't take over if the reader has already scrolled away.
+      if (
+        bounds.bottom > area.top &&
+        bounds.top < area.bottom &&
+        bounds.height + 16 > log.clientHeight
+      )
+        setFitted(shareTarget)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(card)
+    observer.observe(log)
+    return () => observer.disconnect()
+  }, [shareTarget, trackShare, expanded])
+  return { expanded, setExpanded, expandButton }
+}
+
 export function RoomPanel({
+  shareTarget,
   queued = 0,
   arrivals = [],
   tab,
   onTabChange,
   open,
 }: {
+  shareTarget?: ShareTarget | null
   queued?: number
   arrivals?: readonly User[]
   tab: PanelTab
@@ -41,9 +140,8 @@ export function RoomPanel({
     observeLayout,
     () => !!sidebar?.matches,
   )
-  const [expanded, setExpanded] = useState(false)
+  const { expanded, setExpanded, expandButton } = usePanelExpansion(shareTarget)
   const panel = useRef<HTMLElement>(null)
-  const expandButton = useRef<HTMLButtonElement>(null)
   const startTop = useRef<number | null>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const count = useAppStore(s => s.users.length)
@@ -276,7 +374,10 @@ export function RoomPanel({
           title={expanded ? '下拉还原播放区' : '上拉放大聊天区'}
           onClick={() => expand(!expanded)}
         >
-          <ControlIcon name="chevron" />
+          <span>
+            <ControlIcon name="chevron" />
+            {expanded ? '还原' : '放大'}
+          </span>
         </button>
         <ClearChatButton />
       </div>

@@ -656,6 +656,36 @@ it('房主已勾选的成员在确认前匹配成功，邀请名单立即剔除�
   expect(sent('send_transfer_offer')).toHaveLength(0)
 })
 
+it('分享卡过高才自动放大，手动还原后同一笔不再顶开，新邀请可再次放大', async () => {
+  await openFilm()
+  const panel = screen.getByLabelText('房间面板')
+  const expand = button('放大聊天区')
+  browserFeature(expand, 'offsetWidth', 64)
+  const log = screen.getByRole('log')
+  browserFeature(log, 'clientHeight', 180)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      return new DOMRect(0, 0, 320, this === log ? 180 : 220)
+    },
+  )
+  const offer = (card: ShareMessage) =>
+    act(() => useAppStore.setState({ messages: [card] }))
+  offer(invitation)
+  expect(panel).toHaveAttribute('data-expanded', 'true')
+  fireEvent.click(button('还原播放区'))
+  offer({ ...invitation, state: { status: 'accepted' } })
+  expect(panel).toHaveAttribute('data-expanded', 'false')
+  const next = { ...invitation, id: 'next', transferId: 'retry' }
+  offer(next)
+  expect(panel).toHaveAttribute('data-expanded', 'true')
+  offer({ ...next, state: { status: 'rejected' } })
+  expect(panel).toHaveAttribute('data-expanded', 'false')
+  fireEvent.click(expand)
+  offer(invitation)
+  offer({ ...invitation, state: { status: 'completed' } })
+  expect(panel).toHaveAttribute('data-expanded', 'true')
+})
+
 it('公开分享卡不会打断成员，私有邀请到达才自动展开聊天并允许拒绝', async () => {
   await act(async () => {
     enter(member)

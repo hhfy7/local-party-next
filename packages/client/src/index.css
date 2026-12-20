@@ -543,6 +543,13 @@ button:not(:disabled) {
 .update-notice ~ :is(.cinema-home, .room-layout) {
   padding-top: calc(52px + env(safe-area-inset-top));
 }
+/* Keep a downward swipe in the room from reloading a local film. */
+html:has(.room-layout) {
+  overscroll-behavior-y: none;
+}
+.stage-frame:not(:has(.source-picker)) .video-stage {
+  touch-action: pan-x pinch-zoom;
+}
 .room-layout {
   container: room / size;
   height: var(--usable-viewport-height, 100dvh);
@@ -1015,7 +1022,7 @@ button:not(:disabled) {
   .stage-frame:has([data-portrait='true']):not(:has(.source-picker)) {
     height: clamp(min(22cqh, 135px), 100cqh - 25rem, 55cqh);
   }
-  .room-body:has(.video-stage-active, .youtube-stage):not(
+  .room-body:has(.video-stage-active, .youtube-stage, .share-card):not(
       :has(.stage-frame .source-picker)
     ) {
     .panel-head {
@@ -1031,18 +1038,26 @@ button:not(:disabled) {
     .panel-expand {
       display: grid;
       place-items: center;
-      width: 44px;
+      min-width: 64px;
+      margin-inline-start: 6px;
       height: 44px;
       flex: none;
       color: var(--accent);
       border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
     }
-    .panel-expand svg {
+    .panel-expand span {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 6px 8px;
       background: var(--accent-soft);
       border-radius: 99px;
-      width: 30px;
-      height: 24px;
-      padding: 2px;
+    }
+    .panel-expand svg {
+      width: 16px;
+      height: 16px;
     }
     .panel-expand[aria-expanded='false'] svg {
       transform: rotate(180deg);
@@ -1057,6 +1072,18 @@ button:not(:disabled) {
       .cinema-room-panel {
         flex: 1;
       }
+      /* In a two-person room this retry replaces the same full-width action. */
+      &:has(
+          [data-tab='chat'] .share-card:last-child .share-failure .share-recover
+        )
+        .quick-share {
+        display: none;
+      }
+      .chat-panel:has(.share-card)
+        .chat-composer:has(input:placeholder-shown)
+        .chat-hint {
+        display: none;
+      }
       .cinema-main:not(:has([data-page-fullscreen='true'], :fullscreen)) {
         @container room (max-height: 590px) {
           display: none;
@@ -1069,11 +1096,19 @@ button:not(:disabled) {
         }
       }
     }
-  }
-  @container room (max-width: 359px) {
-    .room-body:has(.panel-expand) .panel-tabs {
-      gap: 6px;
-      font-size: 13px;
+    @container room (max-width: 359px) {
+      .panel-expand {
+        min-width: 54px;
+        margin-inline-start: 2px;
+        font-size: 12px;
+      }
+      .panel-expand span {
+        padding-inline: 5px;
+      }
+      .panel-tabs {
+        gap: 6px;
+        font-size: 13px;
+      }
     }
   }
 }
