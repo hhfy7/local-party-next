@@ -371,11 +371,34 @@ it.each(['原片', '已换片'])(
   },
 )
 
+const hostRoom = {
+  hostId: user.id,
+  requestId: 'initial',
+  instanceId: 'instance',
+}
+
+it.each([{ requestId: 'next' }, { instanceId: 'next' }])(
+  '同一连接重新入房 %j 后不能使用旧的邀请提交操作',
+  change => {
+    const guest = { ...user, id: 'peer', clientId: 'other', username: '小林' }
+    useAppStore.setState({ ...hostRoom, users: [user, guest] })
+    const source = new File(['12345'], 'movie.mp4')
+    const hook = mount()
+    const previous = hook.result.current.actions.shareFile
+    act(() => useAppStore.setState(change))
+    previous(source, [guest.id])
+    expect(socket.emit).not.toHaveBeenCalled()
+    hook.result.current.actions.shareFile(source, [guest.id])
+    expect(socket.emit).toHaveBeenCalledOnce()
+    hook.unmount()
+  },
+)
+
 it('快捷操作在提交时复核目标、人数、邀请、版本与权限，连点只发一个邀请', () => {
   const guest = { ...user, id: 'peer', clientId: 'other', username: '小林' }
   const extra = { ...guest, id: 'third', clientId: '3' }
   const members = [user, guest]
-  useAppStore.setState({ hostId: user.id, users: members })
+  useAppStore.setState({ ...hostRoom, users: members })
   const source = new File(['12345'], 'movie.mp4')
   const hook = mount()
   const { shareFile } = hook.result.current.actions
@@ -425,7 +448,7 @@ it('A4 房主按成员匹配状态独立分批，重复邀请和旧批次回执�
     clientId: id,
     matchedRevision: id === 'd' ? 3 : undefined,
   }))
-  useAppStore.setState({ hostId: user.id, users: [user, ...peers] })
+  useAppStore.setState({ ...hostRoom, users: [user, ...peers] })
   const source = new File(['12345'], 'renamed.mp4', { type: file.type })
   const hook = mount()
   const { actions, viewStore } = hook.result.current

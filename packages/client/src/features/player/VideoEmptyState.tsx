@@ -8,6 +8,7 @@ import { SourceChoices } from './SourceChoices'
 import { useScrollableText } from './useScrollableText'
 
 interface Props {
+  disabled: boolean
   cachedFileHandle: FileSystemFileHandle | null
   onRestore: () => void
   onReopen: () => void
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function VideoEmptyState({
+  disabled,
   cachedFileHandle,
   onRestore,
   onReopen,
@@ -49,7 +51,11 @@ export function VideoEmptyState({
   return (
     <section className="empty-cinema">
       <ScreeningArt />
-      <div className="lobby-content lobby-actions" data-file={!!requiredVideo}>
+      <fieldset
+        disabled={disabled}
+        className="lobby-content lobby-actions"
+        data-file={!!requiredVideo}
+      >
         {host && requiredVideo ? (
           <>
             <h2 className="truncate" title={requiredVideo}>
@@ -117,7 +123,7 @@ export function VideoEmptyState({
             {cachedFileHandle.name}
           </button>
         )}
-      </div>
+      </fieldset>
     </section>
   )
 }

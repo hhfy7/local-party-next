@@ -43,6 +43,7 @@ export function keepTransferView(
     !!card &&
     (isActiveShare(card) ||
       !!view.localDetails ||
+      !!view.iceDetails ||
       !!view.fileError ||
       view.phase === 'saved' ||
       view.phase === 'discarded')

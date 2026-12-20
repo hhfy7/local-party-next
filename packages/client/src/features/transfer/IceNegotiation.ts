@@ -7,6 +7,9 @@ import {
 import type { TransferSocket } from './TransferSession'
 
 const DISCONNECT_GRACE = 3_000
+// After up to 25s of gathering, leave the parallel transport 13s of the
+// original 45s budget. The first retry stays live for 7s + 8s of overlap.
+const OVERLAP_AFTER = 7_000
 const RECHECK_AFTER = 12_000
 const INITIAL_GATHER_LIMIT = 25_000
 
@@ -223,14 +226,29 @@ export class IceNegotiation {
       if (this.available) this.onFailure('无法重新协商直连，请重新分享')
     })
     // Never refresh the session's overall connect or no-progress deadline.
-    if (this.round < MAX_ICE_RESTARTS)
-      this.timer = setTimeout(() => {
-        if (!this.available) return
-        if (this.descriptionsReady && !this.connected && this.tryOverlap())
-          return
-        this.recovering = false
-        this.restart(this.round, 'recheck')
-      }, RECHECK_AFTER)
+    if (this.round < MAX_ICE_RESTARTS) {
+      const early = !this.wasConnected
+      this.timer = setTimeout(
+        () => this.recheck(early),
+        early ? OVERLAP_AFTER : RECHECK_AFTER,
+      )
+    }
+  }
+
+  private recheck(early: boolean) {
+    if (!this.available) return
+    if (this.descriptionsReady && !this.connected && this.tryOverlap()) return
+    // The early check may only add a path. A pending answer or a failed
+    // allocation must not invalidate the existing credentials any sooner.
+    if (early) {
+      this.timer = setTimeout(
+        () => this.recheck(false),
+        RECHECK_AFTER - OVERLAP_AFTER,
+      )
+      return
+    }
+    this.recovering = false
+    this.restart(this.round, 'recheck')
   }
 
   async sendDescription(

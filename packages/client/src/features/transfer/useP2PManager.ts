@@ -3,14 +3,13 @@ import { resumeScope } from './useResume'
 import { forgetResumes } from './resumeCleanup'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createStore } from 'zustand/vanilla'
+import { useShallow } from 'zustand/react/shallow'
 import toast from 'react-hot-toast'
 import {
   MAX_TRANSFER_BYTES,
   roomFile,
   sameFile,
   MAX_SHARE_RECIPIENTS,
-  activeShareFor,
-  isMatched,
 } from '@local-party/shared'
 import { cleanTemporaryTransfers, type ReceivedVideo } from './FileReceiver'
 import type {
@@ -20,6 +19,8 @@ import type {
   User,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
+import { canPublish, publicationIntent } from '@/features/player/localMedia'
+import { sameRecipient, shareEligibility } from './shareEligibility'
 import { createRandomId } from '@/utils/randomId'
 import { pendingOffer, type TransferOffer } from './transferInbox'
 import { TransferSession, type TransferView } from './TransferSession'
@@ -210,8 +211,11 @@ export const useP2PManager = (
     const candidate: ServerToClientEvents['ice_candidate'] = (id, value) => {
       void sessions.get(id)?.addCandidate(value)
     }
-    const ended: ServerToClientEvents['transfer_ended'] = (id, result) =>
-      sessions.get(id)?.settle(result)
+    const ended: ServerToClientEvents['transfer_ended'] = (
+      id,
+      result,
+      receipt,
+    ) => sessions.get(id)?.settle(result, receipt)
     const restart: ServerToClientEvents['ice_restart_requested'] = (
       id,
       round,
@@ -308,22 +312,17 @@ export const useP2PManager = (
     }
   }, [socket, roomId, setView, getGeneration, viewStore])
 
+  const intent = useAppStore(useShallow(publicationIntent))
   const shareFile = useCallback(
     (share: File | null, recipients: string[] | User) => {
       if (!share?.size || share.size > MAX_TRANSFER_BYTES)
         return void toast.error('请选择不超过 8 GiB 的非空视频文件')
-      const { currentUser, hostId, users, media, messages } =
-        useAppStore.getState()
-      if (!socket?.connected || currentUser?.id !== socket.id || !currentUser)
-        return void toast.error('房间尚未连接')
-      if (currentUser.id !== hostId)
-        return void toast.error('只有房主可以分享视频')
+      const state = useAppStore.getState()
+      if (!socket || socket !== state.socket || !canPublish(intent, state))
+        return void toast.error('房间已变化，请重新确认分享')
+      const { users, media } = state
       const published = roomFile(media)
-      if (
-        media.revision !== revision ||
-        !published ||
-        published.fileSize !== share.size
-      )
+      if (!published || published.fileSize !== share.size)
         return void toast.error('请先完成视频验证')
       const quick = Array.isArray(recipients) ? null : recipients
       const targets = Array.isArray(recipients) ? recipients : [recipients.id]
@@ -337,15 +336,9 @@ export const useP2PManager = (
       }
       const peers = users.filter(
         user =>
-          user.id !== hostId &&
           targets.includes(user.id) &&
-          !user.awaitingReceipt &&
-          !isMatched(user, media) &&
-          !activeShareFor(messages, user.clientId) &&
-          (!quick ||
-            (users.length === 2 &&
-              user.clientId === quick.clientId &&
-              user.username === quick.username)) &&
+          shareEligibility(user, state) === 'eligible' &&
+          (!quick || (users.length === 2 && sameRecipient(user, quick))) &&
           ![...active.current.values()].some(
             session => session.view.peerId === user.id,
           ),
@@ -389,7 +382,7 @@ export const useP2PManager = (
         toast.error(reply.error)
       })
     },
-    [socket, setView, revision],
+    [socket, setView, intent],
   )
   return useMemo(
     () => ({

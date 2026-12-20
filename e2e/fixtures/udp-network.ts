@@ -19,7 +19,17 @@ function binding(request: Buffer, port: number) {
 }
 
 type Side = 'host' | 'guest'
-type Policy = 'open' | 'blocked' | 'one-way' | 'recover' | 'slow'
+type Policy =
+  'open' | 'blocked' | 'one-way' | 'recover' | 'slow' | 'middle' | 'tail'
+
+// The guest immediately advertises an unreachable address. A usable
+// mapping arrives later, measured from this generation's first request.
+const delayed: Partial<Record<Policy, { round: number | null; ms: number }>> = {
+  slow: { round: null, ms: 21_000 },
+  middle: { round: 1, ms: 11_000 },
+  tail: { round: 2, ms: 10_000 },
+}
+
 type Mapping = {
   socket: Socket
   source: number
@@ -57,10 +67,16 @@ export class UdpNetwork {
     const sink = await this.bind()
     // Two STUN services see different guest mappings. The first is
     // unreachable. The host admits the second after sending to it.
-    if (side === 'guest' && this.policy === 'slow') {
+    const delay = side === 'guest' && delayed[this.policy]
+    if (delay) {
       const first = await this.bind()
+      const unreachable = await this.bind()
       first.on('message', (packet, remote) =>
-        first.send(binding(packet, sink.address().port), remote.port, ip),
+        first.send(
+          binding(packet, unreachable.address().port),
+          remote.port,
+          ip,
+        ),
       )
       urls.push('stun:' + ip + ':' + first.address().port)
     }
@@ -93,16 +109,17 @@ export class UdpNetwork {
         socket.on('message', (data, remote) =>
           this.forward(side, index, data, remote.port),
         )
-        if (side === 'guest' && this.policy === 'slow') {
+        if (delay) {
+          if (delay.round !== null && index !== delay.round) return
           this.timers.push(
             setTimeout(() => {
               stun.send(binding(packet, socket.address().port), port, ip)
-            }, 21000),
+            }, delay.ms),
           )
           return
         }
       }
-      if (side !== 'guest' || this.policy !== 'slow')
+      if (!delay)
         stun.send(binding(packet, map.socket.address().port), port, ip)
     })
     return { urls, sink: sink.address().port }
@@ -123,7 +140,7 @@ export class UdpNetwork {
       this.policy === 'blocked' ||
       (this.policy === 'one-way' && to === 'host') ||
       (this.policy === 'recover' && index === 0) ||
-      (this.policy === 'slow' && to === 'host' && !target.checks)
+      (delayed[this.policy] && to === 'host' && !target.checks)
     )
       return
     source.delivered++

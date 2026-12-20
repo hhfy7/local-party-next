@@ -1,0 +1,503 @@
+diff --git a/e2e/specs/recovery-review.spec.ts b/e2e/specs/recovery-review.spec.ts
+new file mode 100644
+index 0000000..5f46f00
+--- /dev/null
++++ b/e2e/specs/recovery-review.spec.ts
+@@ -0,0 +1,419 @@
++import { test, expect, type Page } from '@playwright/test'
++import { RoomHelper } from '../fixtures/room-helper'
++
++// 仅重放 031f3c3 的行为，包含对已观察异常的正向断言。
++const A = 'e2e/test-assets/small-video.mp4'
++const B = 'e2e/test-assets/portrait.mp4'
++const socketPath = /\/socket\.io\//
++const button = (p: Page, name: string | RegExp) =>
++  p.getByRole('button', { name, exact: typeof name === 'string' })
++async function choose(p: Page, file: string, confirm = true) {
++  await button(p, '换片').click()
++  const pick = p.waitForEvent('filechooser')
++  await button(p, '打开本地视频').click()
++  await (await pick).setFiles(file)
++  if (confirm) await button(p, '确认更换').click()
++}
++
++// 只记录样片代号。R4 暂存第一条媒体更新及其后的所有下行帧，按原顺序释放。
++async function wire(p: Page) {
++  await p.addInitScript(() => {
++    Reflect.deleteProperty(Window.prototype, 'showOpenFilePicker')
++    Reflect.deleteProperty(window, 'showOpenFilePicker')
++  })
++  const record = {
++    mode: '',
++    cut: async () => {},
++    release: () => {},
++    writes: [] as string[],
++    media: [] as string[],
++  }
++  await p.routeWebSocket(socketPath, client => {
++    const server = client.connectToServer()
++    const deferred: (string | Buffer)[] = []
++    let holding = false,
++      done = false
++    record.cut = async () => {
++      done = true
++      record.mode = ''
++      await Promise.all([client.close(), server.close()])
++    }
++    record.release = () => {
++      holding = false
++      record.mode = ''
++      for (const data of deferred.splice(0)) client.send(data)
++    }
++    client.onMessage(data => {
++      if (done) return
++      const frame = String(data)
++      if (frame.includes('"publish_file"')) {
++        const name = frame.includes('"file":null')
++          ? 'clear'
++          : frame.includes('portrait.mp4')
++            ? 'B'
++            : 'A'
++        record.writes.push(name)
++        if (record.mode === 'R1' && name === 'clear') return void record.cut()
++      }
++      server.send(data)
++    })
++    server.onMessage(data => {
++      if (done) return
++      const frame = String(data)
++      if (frame.includes('"media_updated"')) {
++        const name = frame.includes('"source":null')
++          ? 'clear'
++          : frame.includes('portrait.mp4')
++            ? 'B'
++            : 'A'
++        record.media.push(name)
++        if (
++          (record.mode === 'R2' && name === 'clear') ||
++          (record.mode === 'R3' && name === 'B')
++        )
++          return void record.cut()
++        if (record.mode === 'R4') holding = true
++      }
++      if (holding) deferred.push(data)
++      else client.send(data)
++    })
++  })
++  return record
++}
++
++const offline = (p: Page) => p.getByText(/房主暂时离线/)
++async function interrupt(p: Page, net: Awaited<ReturnType<typeof wire>>) {
++  await p.route(socketPath, route => route.abort())
++  await net.cut()
++  await expect(p.getByText(/无法连接房间服务器/)).toBeVisible()
++}
++async function passHost(p: Page, name: string) {
++  await button(p, '移交房主给' + name).click({ timeout: 16000 })
++  await button(p, '确认移交').click()
++}
++
++test('R6 三人房保护期到期、回房并交还房主', async ({ page: p, browser }) => {
++  test.setTimeout(110000)
++  const net = await wire(p)
++  const a = new RoomHelper(p),
++    [b, c] = await RoomHelper.openPair(browser)
++  try {
++    const { url } = await a.createRoom('甲')
++    await b.joinRoom(url, '乙', true)
++    await c.joinRoom(url, '丙', true)
++    await a.injectVideoFile(A)
++    await expect(b.page.locator('.lobby-file')).toHaveText('small-video.mp4')
++    await b.injectVideoFile(A)
++    await expect(p.getByText('2/3 可播放')).toBeVisible()
++    await a.openSharePicker()
++    const dlg = p.getByRole('dialog', { name: '分享影片' })
++    await dlg.getByLabel('邀请 丙').check()
++    await interrupt(p, net)
++    await expect(button(p, /邀请 1 位成员/)).toBeEnabled()
++    await expect(offline(b.page)).toBeVisible()
++    await expect(button(b.page, '移交房主给丙')).toBeVisible({ timeout: 70000 })
++    await p.unroute(socketPath)
++    await expect(button(b.page, '移交房主给甲')).toBeEnabled({ timeout: 16000 })
++    await expect(dlg).toBeHidden()
++    await passHost(b.page, '甲')
++    await expect(dlg).toBeVisible()
++    await expect(dlg.getByLabel('邀请 丙')).not.toBeChecked()
++    await expect(c.page.getByRole('region', { name: /文件传输/ })).toHaveCount(
++      0,
++    )
++    await button(p, '取消').click()
++    await a.openSharePicker()
++    await dlg.getByLabel('邀请 丙').check()
++    await button(p, /邀请 1 位成员/).click()
++    await expect(button(c.page, '接受')).toBeVisible()
++    await expect(button(b.page, '接受')).toHaveCount(0)
++  } finally {
++    await Promise.all([b.page.close(), c.page.close()])
++  }
++})
++for (const mode of ['R1', 'R2', 'R3', 'R4', 'R5'])
++  test(mode + ' 本地换片', async ({ page: p, browser }) => {
++    test.setTimeout(45000)
++    await p.setViewportSize({ width: 390, height: 844 })
++    const net = await wire(p)
++    const a = new RoomHelper(p),
++      b = await RoomHelper.open(browser)
++    const peer = b.page.locator('.lobby-file')
++    const share = button(p, /^分享给乙/)
++    try {
++      const { url } = await a.createRoom('甲')
++      await b.joinRoom(url, '乙', true)
++      if (mode === 'R4') net.mode = mode
++      await a.injectVideoFile(A)
++      await expect(peer).toHaveText('small-video.mp4')
++      if (mode !== 'R4') await expect(share).toBeVisible()
++      net.mode = mode
++      if (mode === 'R5') {
++        await interrupt(p, net)
++        await expect(offline(b.page)).toBeVisible()
++        await choose(p, B, false)
++        await expect(p.getByText(/文件与房间影片不匹配/)).toBeVisible()
++        await p.unroute(socketPath)
++      } else await choose(p, B)
++      if (mode === 'R4') {
++        await expect.poll(() => net.writes).toEqual(['A', 'B'])
++        net.release()
++      } else {
++        if (mode !== 'R5') await expect(offline(b.page)).toBeVisible()
++        await expect(offline(b.page)).toBeHidden({ timeout: 16000 })
++      }
++      if (mode === 'R5') {
++        await expect(button(p, '重新打开原文件')).toBeVisible()
++        await expect(p.locator('video')).toHaveCount(0)
++        await expect(peer).toHaveText('small-video.mp4')
++        expect(net.writes).toEqual(['A'])
++        return
++      }
++      if (mode === 'R2') {
++        await expect(p.getByText(/连接已恢复，影片还未放入房间/)).toBeVisible()
++        await expect(
++          b.page.getByRole('heading', { name: '等待房主选片' }),
++        ).toBeVisible()
++        expect(net.writes).toEqual(['A', 'clear'])
++        await button(p, '重试').click()
++      }
++      if (mode === 'R1' || mode === 'R4') {
++        await expect(p.locator('.stage-heading h2')).toHaveText('portrait.mp4')
++        await expect(p.getByText('等乙匹配影片')).toBeVisible()
++        await expect(peer).toHaveText('small-video.mp4')
++        await expect(
++          button(p, /分享给乙|放入房间|重新打开原文件|重试/),
++        ).toHaveCount(0)
++        await expect(button(p, /上传字幕/)).toBeDisabled()
++        await choose(p, B)
++      }
++      await expect(peer).toHaveText('portrait.mp4')
++      await expect(share).toBeVisible()
++      if (mode === 'R2' || mode === 'R3')
++        expect(net.writes).toEqual(['A', 'clear', 'B'])
++    } finally {
++      console.log(mode, net.writes, net.media)
++      await b.page.close()
++    }
++  })
++
++test('X1 邀请对象先匹配再失去匹配', async ({ page: p, browser }) => {
++  const a = new RoomHelper(p),
++    [b, c] = await RoomHelper.openPair(browser)
++  await wire(c.page)
++  try {
++    const { url } = await a.createRoom('甲')
++    await b.joinRoom(url, '乙', true)
++    await c.joinRoom(url, '丙', true)
++    await a.injectVideoFile(A)
++    await a.openSharePicker()
++    const dlg = p.getByRole('dialog', { name: '分享影片' })
++    const target = dlg.getByLabel('邀请 丙')
++    await target.check()
++    await c.injectVideoFile(A)
++    await expect(dlg.getByText('已匹配')).toBeVisible()
++    await expect(button(p, /邀请 0 位成员/)).toBeDisabled()
++    const pick = c.page.waitForEvent('filechooser')
++    await button(c.page, '换片').click()
++    await (await pick).setFiles(B)
++    await expect(c.page.getByText(/文件与房间影片不匹配/)).toBeVisible()
++    await expect(target).toBeChecked()
++    await expect(button(p, /邀请 1 位成员/)).toBeEnabled()
++    await expect(c.page.getByRole('region', { name: /文件传输/ })).toHaveCount(
++      0,
++    )
++  } finally {
++    await Promise.all([b.page.close(), c.page.close()])
++  }
++})
++
++test('X2 新房主只有直传收到的临时副本', async ({ page: p, browser }) => {
++  test.setTimeout(80000)
++  const a = await RoomHelper.open(browser),
++    b = new RoomHelper(p)
++  const net = await wire(p)
++  try {
++    const { url } = await a.createRoom('甲')
++    await b.joinRoom(url, '乙', true)
++    await a.injectVideoFile(A)
++    await a.shareVideo()
++    await b.acceptTransfer()
++    await expect(p.getByText('2/2 可播放')).toBeVisible({ timeout: 50000 })
++    await passHost(a.page, '乙')
++    await expect(button(p, '移交房主给甲')).toBeEnabled()
++    await expect(button(p, '保存视频')).toBeVisible()
++    await interrupt(p, net)
++    await expect(offline(a.page)).toBeVisible()
++    await choose(p, B, false)
++    await expect(p.getByText(/文件与房间影片不匹配/)).toBeVisible()
++    await p.unroute(socketPath)
++    await expect(offline(a.page)).toBeHidden({ timeout: 16000 })
++    await expect(button(p, '重新打开原文件')).toBeVisible()
++    await expect(button(p, '保存视频')).toHaveCount(0)
++    await expect(p.locator('video')).toHaveCount(0)
++    await expect(a.page.locator('.stage-heading h2')).toHaveText(
++      'small-video.mp4',
++    )
++    await expect(button(a.page, /分享给乙/)).toHaveCount(0)
++    expect(net.writes).toEqual([])
++    await passHost(p, '甲')
++    await expect(button(a.page, /分享给乙/)).toBeVisible()
++    await a.shareVideo()
++    await b.acceptTransfer()
++    await expect(p.getByText('2/2 可播放')).toBeVisible({ timeout: 50000 })
++    await expect(button(p, '保存视频')).toBeVisible()
++  } finally {
++    await a.page.close()
++  }
++})
++
++for (const input of ['invalid', 'queued-invalid', 'same', 'different']) {
++  for (const restored of [false, true]) {
++    if (restored && input === 'queued-invalid') continue
++    test(
++      'X4 ' + input + (restored ? ' after refresh' : ' in original page'),
++      async ({ page: p, browser }) => {
++        test.setTimeout(42000)
++        const net = await wire(p)
++        const a = new RoomHelper(p),
++          b = await RoomHelper.open(browser)
++        const peer = b.page
++        try {
++          const { url } = await a.createRoom('甲')
++          await b.joinRoom(url, '乙', true)
++          await a.injectVideoFile(A)
++          await expect(peer.locator('.lobby-file')).toHaveText(
++            'small-video.mp4',
++          )
++          await b.injectVideoFile(A)
++          await expect(p.getByText('2/2 可播放')).toBeVisible()
++          await p
++            .getByLabel('选择字幕文件')
++            .setInputFiles('e2e/test-assets/test.srt')
++          await expect(peer.locator('video track')).toHaveAttribute(
++            'label',
++            'test.srt',
++          )
++          await p.locator('video').evaluate((video: HTMLVideoElement) => {
++            video.currentTime = 8
++          })
++          const at = () =>
++            peer
++              .locator('video')
++              .evaluate((v: HTMLVideoElement) => v.currentTime)
++          await expect.poll(at).toBeCloseTo(8, 1)
++          if (restored) {
++            await p.reload()
++            await expect(button(p, '重新打开原文件')).toBeVisible()
++            await expect(p.getByText(/已保留进度.*00:08/)).toBeVisible()
++          }
++          net.media.length = 0
++          net.writes.length = 0
++          await button(p, restored ? '更换影片' : '换片').click()
++          const pick = p.waitForEvent('filechooser')
++          await button(p, '打开本地视频').click()
++          const invalid = input.endsWith('invalid')
++          const broken = {
++            name: 'broken.mp4',
++            mimeType: 'video/mp4',
++            buffer: Buffer.from('broken video'),
++          }
++          await (
++            await pick
++          ).setFiles(invalid ? broken : input === 'same' ? A : B)
++          if (input === 'queued-invalid') {
++            await button(p, '加入待播').click()
++            await button(p, '待播 1').click()
++            await button(p, '确认换片').click()
++          } else await button(p, '确认更换').click()
++          if (invalid) {
++            await expect(
++              p.getByText(/格式不支持：浏览器无法播放/),
++            ).toBeVisible()
++            if (input === 'queued-invalid')
++              await expect(button(p, '待播 1')).toBeVisible()
++          } else if (input === 'same') {
++            await expect(p.getByText('2/2 可播放')).toBeVisible()
++            await expect(p.locator('video')).toHaveJSProperty('readyState', 4)
++          } else {
++            await expect(button(p, /分享给乙/)).toBeVisible()
++          }
++          if (restored && input !== 'different') {
++            await expect(peer.locator('video track')).toHaveAttribute(
++              'label',
++              'test.srt',
++            )
++            await expect.poll(at).toBeCloseTo(8, 1)
++            expect(net.writes).toEqual([])
++          } else {
++            await expect(peer.locator('video track')).toHaveCount(0)
++            if (input === 'same') await expect.poll(at).toBeCloseTo(0, 1)
++            expect(net.writes).toEqual([
++              ...(restored ? [] : ['clear']),
++              ...(invalid ? [] : [input === 'same' ? 'A' : 'B']),
++            ])
++          }
++          await peer.reload()
++          if (invalid && !restored)
++            await expect(
++              peer.getByRole('heading', { name: '等待房主选片' }),
++            ).toBeVisible()
++          else
++            await expect(peer.locator('.lobby-file')).toHaveText(
++              input === 'different' ? 'portrait.mp4' : 'small-video.mp4',
++            )
++        } finally {
++          console.log(input, restored, net.writes, net.media)
++          await peer.close()
++        }
++      },
++    )
++  }
++}
++
++test('X5 邀请还未接受时重选同片', async ({ page: p, browser }) => {
++  const net = await wire(p)
++  const a = new RoomHelper(p),
++    b = await RoomHelper.open(browser)
++  try {
++    const { url } = await a.createRoom('甲')
++    await b.joinRoom(url, '乙', true)
++    await a.injectVideoFile(A)
++    await a.shareVideo()
++    await expect(button(b.page, '接受')).toBeVisible()
++    await choose(p, A)
++    await expect(b.page.getByText('分享已取消')).toBeVisible()
++    await expect(button(p, /分享给乙/)).toBeVisible()
++    expect(net.writes).toEqual(['A', 'clear', 'A'])
++    await expect(button(b.page, '接受')).toHaveCount(0)
++  } finally {
++    await b.page.close()
++  }
++})
++test('X6 打开文件选择器后再断线', async ({ page: p, browser }) => {
++  const net = await wire(p)
++  const a = new RoomHelper(p),
++    b = await RoomHelper.open(browser)
++  try {
++    const { url } = await a.createRoom('甲')
++    await b.joinRoom(url, '乙', true)
++    await a.injectVideoFile(A)
++    await expect(button(p, /分享给乙/)).toBeVisible()
++    const src = await p.locator('video').getAttribute('src')
++    await button(p, '换片').click()
++    const pick = p.waitForEvent('filechooser')
++    await button(p, '打开本地视频').click()
++    const chooser = await pick
++    await interrupt(p, net)
++    await expect(offline(b.page)).toBeVisible()
++    await chooser.setFiles(B)
++    await p.unroute(socketPath)
++    await expect(offline(b.page)).toBeHidden({ timeout: 16000 })
++    await expect(p.locator('video')).toHaveAttribute('src', src!)
++    await expect(button(p, /分享给乙/)).toBeVisible()
++    await expect(b.page.locator('.lobby-file')).toHaveText('small-video.mp4')
++    expect(net.writes).toEqual(['A'])
++  } finally {
++    await b.page.close()
++  }
++})
+diff --git a/packages/server/src/__tests__/unit/authHandler.test.ts b/packages/server/src/__tests__/unit/authHandler.test.ts
+index f6be15c..9548c05 100644
+--- a/packages/server/src/__tests__/unit/authHandler.test.ts
++++ b/packages/server/src/__tests__/unit/authHandler.test.ts
+@@ -1120,3 +1120,73 @@ describe('昵称、邀请与移除', () => {
+     expect(console.log).not.toHaveBeenCalled()
+   })
+ })
++
++// 记录基线的实际结果，不把当前清片行为作为期望规则。
++describe('X3 空房恢复与访客最终确认的先后', () => {
++  for (const at of [59999, 60000, 60001]) {
++    for (const outcome of ['无访客', '中断', '超时', '确认']) {
++      it(at + 'ms ' + outcome, () => {
++        const { room, host, guest, io, created } = fixture()
++        host.handler('publish_file')({
++          revision: 0,
++          requestId: created.requestId,
++          file: film,
++        })
++        host.handler('report_file_match')({
++          matched: true,
++          revision: 1,
++          status: 'ready',
++          duration: 60,
++        })
++        host.handler('playback_command')({
++          revision: 1,
++          kind: 'seek',
++          state: 'paused',
++          timestamp: 8,
++          rate: 1.5,
++        })
++        const chunk = Buffer.from('WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n')
++        host.handler('sync_subtitle')(
++          {
++            revision: 1,
++            subtitle: {
++              name: 'track.vtt',
++              offset: 0,
++              size: chunk.length,
++              gzip: false,
++              version: null,
++              chunk,
++            },
++          },
++          vi.fn(),
++        )
++        expect(room.media.subtitle?.name).toBe('track.vtt')
++        expect(room.media.playback?.timestamp).toBe(8)
++        host.disconnect()
++        vi.advanceTimersByTime(at)
++        if (outcome !== '无访客') {
++          const pending = success(guest.join(room.id, {}, false))
++          expect(room.users[0]?.awaitingReceipt).toBe(true)
++          if (at >= 60000) expect(pending.media.source).toBeNull()
++          vi.advanceTimersByTime(100)
++          if (outcome === '中断') guest.disconnect()
++          if (outcome === '确认')
++            guest.handler('room_received')(pending.requestId, true)
++        }
++        vi.advanceTimersByTime(71000 - (at + (outcome === '无访客' ? 0 : 100)))
++        const state = success(
++          browser(io, 'back').join(room.id, { ...host.user, session: created }),
++        )
++        expect(state.hostId).toBe(outcome === '确认' ? 'guest' : 'back')
++        const kept = outcome !== '确认' && (at < 60000 || outcome === '无访客')
++        expect(state.media.source).toEqual(
++          kept ? { kind: 'file', file: film } : null,
++        )
++        expect(state.media.playback?.timestamp).toBe(kept ? 8 : undefined)
++        expect(state.media.subtitle?.name).toBe(kept ? 'track.vtt' : undefined)
++        expect(!!room.subtitleBytes).toBe(kept)
++        expect(state.media.revision).toBe(kept ? 1 : outcome === '确认' ? 2 : 3)
++      })
++    }
++  }
++})

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createStore } from 'zustand'
 import { afterEach, expect, it, vi } from 'vitest'
-import { useAppStore } from '@/stores/useAppStore'
+import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { emptyMedia } from '@local-party/shared'
 import { SharePicker } from '../SharePicker'
 import type { ShareMessage } from '@local-party/shared'
@@ -266,6 +266,16 @@ const media = {
   ...emptyMedia(1),
   source: { kind: 'file' as const, file: identity },
 }
+const hostRoom = {
+  hostId: host.id,
+  currentUser: host,
+  socket: { id: host.id, connected: true } as AppState['socket'],
+  requestId: 'entered',
+  instanceId: 'session',
+  connected: true,
+  users: [host, guest],
+  media,
+}
 
 it.each(['failed', 'saved'] as const)(
   '仅当前片未匹配的接收者可从 %s 卡打开同片',
@@ -319,13 +329,7 @@ it('刷新后的房间历史不能替代接收端本机文件', () => {
 it('A4 复制诊断时只使用房间记录，重试定位当前连接，成员匹配后停止重试', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { clipboard: { writeText } })
-  useAppStore.setState({
-    hostId: host.id,
-    currentUser: host,
-    connected: true,
-    users: [host, guest],
-    media,
-  })
+  useAppStore.setState(hostRoom)
   const { update, retry } = setup([])
   update({ status: 'failed', reason: '连接失败', details: '已确认 0 B' })
   expect(screen.getByText('复制详情')).toBeVisible()
@@ -344,8 +348,8 @@ it('A4 复制诊断时只使用房间记录，重试定位当前连接，成员�
 })
 
 it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发独立计算', () => {
-  useAppStore.setState({ messages: [message], media })
   const users = [
+    host,
     guest,
     {
       ...guest,
@@ -362,10 +366,10 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
       username: id,
     })),
   ]
+  useAppStore.setState({ ...hostRoom, messages: [message], users })
   const onShare = vi.fn()
   const { unmount } = render(
     <SharePicker
-      users={users}
       file={{ ...identity, fileSize: 4 * 1024 ** 3 }}
       onShare={onShare}
       onCancel={vi.fn()}
@@ -390,21 +394,60 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
   unmount()
 })
 
+it('待签收时隐藏接收者，签收后优先显示已有邀请，结束后显示匹配结果', () => {
+  const matched = { ...guest, matchedRevision: media.revision }
+  useAppStore.setState({
+    ...hostRoom,
+    users: [host, { ...matched, awaitingReceipt: true }],
+    messages: [message],
+  })
+  render(<SharePicker file={identity} onShare={vi.fn()} onCancel={vi.fn()} />)
+  expect(screen.getByText('暂无可邀请的成员')).toBeVisible()
+
+  act(() => useAppStore.setState({ users: [host, matched] }))
+  expect(screen.getByText('已有邀请')).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+
+  act(() => useAppStore.setState({ messages: [] }))
+  expect(screen.getByText('已匹配')).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
+it('成员身份或邀请资格短暂变化后须重新勾选且不影响另一人', () => {
+  const other = { ...guest, id: 'other', clientId: 'other', username: '白' }
+  const users = [host, guest, other]
+  useAppStore.setState({ ...hostRoom, users })
+  const onShare = vi.fn()
+  render(<SharePicker file={identity} onShare={onShare} onCancel={vi.fn()} />)
+  fireEvent.click(screen.getByLabelText('邀请 白'))
+  for (const transient of [
+    { users: [host, { ...guest, matchedRevision: media.revision }, other] },
+    { users: [host, { ...guest, awaitingReceipt: true as const }, other] },
+    { users: [host, { ...guest, username: '已改名' }, other] },
+    { users: [host, { ...guest, clientId: 'new-member' }, other] },
+    { messages: [message] },
+    { users: [host, other] },
+  ]) {
+    fireEvent.click(screen.getByLabelText('邀请 苏'))
+    act(() => {
+      useAppStore.setState(transient)
+      useAppStore.setState({ users, messages: [] })
+    })
+    expect(screen.getByLabelText('邀请 苏')).not.toBeChecked()
+    expect(screen.getByLabelText('邀请 白')).toBeChecked()
+  }
+  fireEvent.click(screen.getByRole('button', { name: /邀请 1 位成员/ }))
+  expect(onShare).toHaveBeenCalledExactlyOnceWith([other.id])
+})
+
 it('选人时接收者离开会撤下预计总量，空列表仍能取消', () => {
   const onShare = vi.fn()
   const onCancel = vi.fn()
-  const picker = (users: (typeof guest)[]) => (
-    <SharePicker
-      users={users}
-      file={identity}
-      onShare={onShare}
-      onCancel={onCancel}
-    />
-  )
-  const { rerender } = render(picker([guest]))
+  useAppStore.setState(hostRoom)
+  render(<SharePicker file={identity} onShare={onShare} onCancel={onCancel} />)
   fireEvent.click(screen.getByLabelText('邀请 苏'))
   expect(screen.getByText(/预计发送总量/)).toBeVisible()
-  rerender(picker([]))
+  act(() => useAppStore.setState({ users: [host] }))
   expect(screen.getByRole('status')).toHaveTextContent('暂无可邀请的成员')
   expect(screen.queryByText(/预计发送总量/)).toBeNull()
   expect(screen.getByRole('button', { name: '邀请 0 位成员' })).toBeDisabled()
@@ -414,21 +457,18 @@ it('选人时接收者离开会撤下预计总量，空列表仍能取消', () =
 })
 
 it('失败卡先给房主操作，目标有新邀请、离开或换片后不再提供重发', () => {
-  useAppStore.setState({
-    hostId: host.id,
-    currentUser: host,
-    connected: true,
-    users: [host, guest],
-    media,
-  })
+  useAppStore.setState(hostRoom)
   const { update, retry } = setup([])
   update({ status: 'failed', reason: '未能直连', details: '发送端和接收端' })
   expect(
     screen.getAllByRole('button').map(button => button.textContent),
   ).toEqual(['重新分享当前视频', '传输详情', '复制详情'])
   const hasRetry = () => screen.queryByText('重新分享当前视频')
+  act(() => useAppStore.setState({ requestId: null }))
+  expect(hasRetry()).toBeNull()
   act(() =>
     useAppStore.setState({
+      requestId: 'back',
       messages: [{ ...message, recipientClientId: 'other' }],
     }),
   )
@@ -551,6 +591,30 @@ it('明确的配额错误优先于等待步骤，旁观者只能查看详情', (
   fireEvent.click(screen.getByRole('button', { name: '传输详情' }))
   expect(screen.getByText('接收端版本')).toBeVisible()
 })
+
+it.each(['completed', 'failed'] as const)(
+  '结束后一次复制两端的直连摘要（%s）',
+  async status => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const iceDetails = '发送端 · 发出 2\n接收端 · 发出 4'
+    const { update } = setup([{ ...view, phase: status, iceDetails }])
+    update(
+      status === 'completed'
+        ? { status }
+        : { status, reason: '直连超时', details: '分享日志编号 123' },
+    )
+    expect(screen.queryByText(/发送端 · 发出/)).toBeNull()
+    if (status === 'completed') fireEvent.click(screen.getByText('传输详情'))
+    fireEvent.click(screen.getByText('复制详情'))
+    expect(await screen.findByText('已复制')).toBeVisible()
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      status === 'completed'
+        ? iceDetails
+        : '直连超时\n分享日志编号 123\n' + iceDetails,
+    )
+  },
+)
 
 it('低速进展不报故障，常亮结果和区间留在本端折叠详情', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined)

@@ -7,6 +7,7 @@ import {
   TRANSFER_OFFER_TIMEOUT,
   TRANSFER_REJOIN_MS,
   type IceStatus,
+  type IceReceipt,
 } from '@local-party/shared'
 import type {
   ClientToServerEvents,
@@ -24,7 +25,10 @@ import { FileSender } from '@/features/transfer/FileSender'
 import { SAMPLE_PERIOD, TransferSamples } from './transferSamples'
 import { transferOutcome } from './transferOutcome'
 import { DirectConnection } from './DirectConnection'
-import { inspectTransfer, summarizeChecks } from './transferDiagnostics'
+import { inspectTransfer } from './transferDiagnostics'
+import { IceTraceRecorder } from './iceTrace'
+import { channelLabel, iceReport } from './iceReport'
+import type { IceNegotiation } from './IceNegotiation'
 import {
   canChooseDestination,
   FileReceiver,
@@ -64,6 +68,7 @@ export interface TransferView {
   staged?: number | undefined
   bytesPerSecond?: number | undefined
   localDetails?: string | undefined
+  iceDetails?: string | undefined
   fileError?: string
   wakeLock?: string
   reason?: string | undefined
@@ -101,6 +106,9 @@ export class TransferSession {
   private lastProgressAt = 0
   private lastWritten = 0
   private stunErrors: IceStatus['errors'] = []
+  private trace?: IceTraceRecorder
+  private lastTrace = ''
+  private overlap = false
   private lastChecks:
     (Pick<IceStatus, 'round' | 'checks'> & { at: number }) | undefined
 
@@ -130,19 +138,61 @@ export class TransferSession {
     })
   }
 
-  private async sampleIce() {
-    const { pc, ice } = this
-    if (!pc || !ice || this.roomTimer) return
-    if (!ice.descriptionsReady) return this.reportIce()
+  private sendTrace(rejoin = false) {
+    if (
+      !this.trace ||
+      this.stopped ||
+      this.roomTimer ||
+      !this.socket.connected ||
+      this.disconnected
+    )
+      return
+    // Both live paths can finish sampling in the same tick. Share only
+    // changed evidence, except after rejoining when a report may be lost.
+    const snapshot = JSON.stringify(this.trace.data)
+    if (!rejoin && snapshot === this.lastTrace) return
+    this.lastTrace = snapshot
+    this.socket.emit('report_ice_trace', this.view.id, this.trace.data)
+  }
+
+  private samplePaths(report: boolean) {
+    if (!this.connection || this.roomTimer) return
+    for (const ice of this.connection.attempts) {
+      if (ice.descriptionsReady) void this.sampleIce(ice, report)
+      else if (report && this.ice === ice) this.reportIce()
+    }
+  }
+
+  private async sampleIce(ice: IceNegotiation, report: boolean) {
+    const { trace } = this
+    if (!trace) return
+    const pc = ice.pc
     const round = ice.currentRound
+    const ready = !!trace.data.ready
+    trace.candidates(round, pc.localDescription?.sdp ?? '')
     try {
-      const checks = summarizeChecks(await pc.getStats())
-      if (round !== ice.currentRound || this.stopped || this.pc !== pc) return
-      if (checks) this.lastChecks = { round, checks, at: performance.now() }
+      const stats = await pc.getStats()
+      if (
+        round !== ice.currentRound ||
+        this.stopped ||
+        !this.connection?.attempts.includes(ice) ||
+        ready !== !!trace.data.ready
+      )
+        return
+      const checks = trace.sample(round, stats)
+      if (checks && this.ice === ice)
+        this.lastChecks = { round, checks, at: performance.now() }
     } catch {
       // Some browsers do not provide WebRTC stats. Keep the ICE observations.
     }
-    if (round === ice.currentRound && this.view.phase === 'connecting')
+    if (
+      this.stopped ||
+      round !== ice.currentRound ||
+      !this.connection?.attempts.includes(ice)
+    )
+      return
+    this.sendTrace()
+    if (report && this.ice === ice && this.view.phase === 'connecting')
       this.reportIce()
   }
 
@@ -209,7 +259,13 @@ export class TransferSession {
     const check = () => {
       const remaining = SLOW_AFTER - (performance.now() - this.lastProgressAt)
       if (remaining > 0) {
-        this.stallTimer = setTimeout(check, remaining)
+        // Get evidence before an ICE restart can replace the first pairs.
+        const connecting = this.view.phase === 'connecting'
+        if (connecting) this.samplePaths(false)
+        this.stallTimer = setTimeout(
+          check,
+          connecting ? Math.min(remaining, 5_000) : remaining,
+        )
         return
       }
       if (this.stopped) return
@@ -225,12 +281,15 @@ export class TransferSession {
           performance.now() - this.lastProgressAt,
           snapshot,
         )
-        void this.sampleIce()
+        this.samplePaths(true)
       }
       // ICE gathering or a pending write can advance without an acknowledgement.
       this.stallTimer = setTimeout(check, 5_000)
     }
-    this.stallTimer = setTimeout(check, SLOW_AFTER)
+    this.stallTimer = setTimeout(
+      check,
+      this.view.phase === 'connecting' ? 5_000 : SLOW_AFTER,
+    )
   }
 
   private get stopped() {
@@ -401,6 +460,7 @@ export class TransferSession {
   }
 
   private openPeer() {
+    this.trace = new IceTraceRecorder()
     this.update({ phase: 'connecting' })
     this.startTimer(P2P_CONNECTION_TIMEOUT, '建立直连超时')
     this.watchDelay()
@@ -443,8 +503,17 @@ export class TransferSession {
 
   private connected(channel: RTCDataChannel, offset?: number) {
     if (this.stopped || this.view.phase !== 'connecting') return
+    const { ice, trace } = this
+    if (ice && trace) {
+      trace.candidates(ice.currentRound, ice.pc.localDescription?.sdp ?? '')
+      trace.ready(ice.currentRound)
+      this.sendTrace()
+      void this.sampleIce(ice, false)
+    }
     this.update({
       phase: 'transferring',
+      iceDetails:
+        ice && channelLabel(ice.currentRound, !!this.connection?.overlapped),
       ...(offset && { bytes: offset, reused: offset }),
       recovery: this.roomTimer ? 'room' : undefined,
     })
@@ -543,7 +612,11 @@ export class TransferSession {
         },
         (reason, kind) => this.fail(reason, kind ?? 'protocol'),
       )
-      if (first && receiver.bytesQueued > 0) this.observeStep()
+      if (first && receiver.bytesQueued > 0) {
+        this.trace?.firstChunk()
+        this.sendTrace()
+        this.observeStep()
+      }
     }
   }
 
@@ -619,6 +692,7 @@ export class TransferSession {
     this.roomTimer = undefined
     this.disconnected = false
     this.update({ peerId, recovery: undefined })
+    if (this.trace?.data.attempts.length) this.sendTrace(true)
     if (this.receivedFile) this.requestEnd({ status: 'completed' })
     else this.connection?.resume()
   }
@@ -817,7 +891,7 @@ export class TransferSession {
     }
   }
 
-  settle(result: TransferResult) {
+  settle(result: TransferResult, receipt?: IceReceipt) {
     if (this.finalized) return
     if (
       result.status === 'completed' &&
@@ -827,6 +901,19 @@ export class TransferSession {
     )
       return
     this.finalized = true
+    if (
+      this.trace &&
+      (result.status === 'completed' || result.status === 'failed')
+    ) {
+      const details = iceReport(
+        this.trace.data,
+        this.view.direction === 'send',
+        receipt?.overlap ?? this.connection?.overlapped ?? this.overlap,
+        receipt,
+        result.status === 'completed',
+      )
+      this.view = { ...this.view, iceDetails: details }
+    }
     this.stopRecovery()
     this.stopReceiving(result)
     clearTimeout(this.timer)
@@ -841,6 +928,8 @@ export class TransferSession {
   }
 
   private closePeer() {
+    this.overlap ||= !!this.connection?.overlapped
+    this.trace?.clearMappings()
     this.connection?.close()
     this.connection = undefined
   }

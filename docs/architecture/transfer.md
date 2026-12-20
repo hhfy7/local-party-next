@@ -4,15 +4,23 @@
 
 ## 邀请和排队
 
-[transferInbox](../../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。如果设备写入器还在关闭时断线，先重入也会通知对端结束这次传输，等本机写入完成后再单独判定是否已保存。[本机结果](../../packages/client/src/features/transfer/transferOutcome.ts)以设备文件关闭成功且回读长度相符为保存成功的条件。回读异常时提示先检查目标文件，长度不符时提示写入不完整。两种情况均保留用户文件，不交付播放器。[卡片状态](../../packages/client/src/features/transfer/shareStatus.ts)同时保留本机错误与不同的房间结果，断线或取消不会掩盖保存故障。经确认交付后，[useFileHandler](../../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
+[transferInbox](../../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。如果设备写入器还在关闭时断线，先重入也会通知对端结束这次传输，等本机写入完成后再单独判定是否已保存。[本机结果](../../packages/client/src/features/transfer/transferOutcome.ts)以设备文件关闭成功且回读长度相符为保存成功的条件。回读异常时提示先检查目标文件，长度不符时提示写入不完整。两种情况均保留用户文件，不交付播放器。[卡片状态](../../packages/client/src/features/transfer/shareStatus.ts)同时保留本机错误与不同的房间结果，断线或取消不会掩盖保存故障。经确认交付后，[useFileHandler](../../packages/client/src/features/player/useFileHandler.ts) 管理释放。在接收端，房间切换到其他影片时释放原副本。接任房主保留同一文件、离线或[验证换片候选](room.md#本地发布与恢复)期间仍可持有和保存原副本。
 
-双人房的快捷邀请携带当前接收者的连接、稳定身份与昵称。点击和服务端收件时分别核对成员数、身份、是否已匹配及活动邀请，目标变化不改发。多人房保留选人确认。房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
+快捷邀请、[选人面板](../../packages/client/src/features/transfer/SharePicker.tsx)、失败卡再次邀请和发送前复核共用[接收资格](../../packages/client/src/features/transfer/shareEligibility.ts)。只有已确认入房、还没匹配本片且没有活动分享的其他成员可选。双人快捷邀请另核对人数、接收者连接、稳定身份与昵称，目标变化不改发。
+
+多人面板按房主本次入房、连接和影片版本持有选择。断线、移交、重新入房或版本变化会关闭面板。某位成员失去资格、换连接或改名时只撤销其勾选，即使马上恢复也须重新选择。关闭面板不取消已发出的邀请或正在传输的任务。
+
+房主每批邀请一至两位成员，可在上一批等待应答或传输时继续发起下一批。服务端[核对整批资格](../COMMUNICATION_PROTOCOL.md#webrtc-文件)后逐人邀请，按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
 
 [分享卡](../../packages/client/src/features/transfer/ShareCard.tsx)按接收者展示。普通邀请、排队和建连只显示所处阶段。续传时接收者的进度环先显示已暂存比例，传输中按接收端已写入或发送端收到的确认计算进度，确认成功前最多显示 99%。发送完成后等接收结果，收齐时提示校验与保存。停传、切回前台或连接恢复后，等新进度再估算速度与剩余时间。历史消息和切换聊天面板不重播完成勾。房主侧的传输、排队人数独立于私有待播部数。
 
 ## 协商与诊断
 
-[ICE 协商](../../packages/client/src/features/transfer/IceNegotiation.ts)由发送端统一发起，单个对端候选被浏览器拒绝时仍尝试其余路径。即使双方已有映射，任一端仍在收集时也会保留首轮凭据，最长等到建连第 25 秒，避免错过[迟到的可用地址](../research/reviews/2026-12-20-ice.md)。单次分享共用两次重试和 45 秒建连期限。[直连管理](../../packages/client/src/features/transfer/DirectConnection.ts)在首次建连的最后一次重试时，可以暂时保留上一条连接并另建一条。发送端选择先打开的通道，接收端确认后才开始传文件。只占一个发送槽位，每笔分享每端最多两个 PeerConnection，复用同一个接收目标。文件通道一旦选定，之后的恢复只在该通道上重启 ICE。[传输会话](../../packages/client/src/features/transfer/TransferSession.ts)暂停新读取，保留原通道、已写入分片和校验进度。[服务端](../../packages/server/src/state/transferState.ts)在房间连接断开后，为已交换描述的分享保留原发送槽位 5 秒。同一页面重新入房并确认身份后更新连接。原通道关闭后释放槽位。再次分享使用新的邀请与连接，按[未完成文件的短时暂存](#未完成文件的短时暂存)核对可复用的内容。
+[ICE 协商](../../packages/client/src/features/transfer/IceNegotiation.ts)由发送端统一发起，单个对端候选被浏览器拒绝时仍尝试其余路径。即使双方已有映射，任一端仍在收集时也会保留首轮凭据，最长等到建连第 25 秒，避免错过[迟到的可用地址](../research/reviews/2026-12-20-ice.md)。单次分享共用两次重试和 45 秒建连期限。初次建连一直未连通时，第一次重试开始 7 秒后，若双方已经交换本轮描述，[直连管理](../../packages/client/src/features/transfer/DirectConnection.ts)可提前启动末轮备用连接，并让上一条连接再尝试 8 秒。首轮用满 25 秒时，备用连接约在第 32 秒启动，上一条仍有机会在第 40 秒前连通。[信令与计时](../COMMUNICATION_PROTOCOL.md#webrtc-文件) · [重叠实验](../research/reviews/2026-12-20-direct-ice/README.md#能否只把备用连接提前)
+
+发送端选择先打开的通道，接收端确认后才开始传文件。只占一个发送槽位，每笔分享每端最多两个 PeerConnection，复用同一个接收目标。文件通道一旦选定，之后的恢复只在该通道上重启 ICE。[传输会话](../../packages/client/src/features/transfer/TransferSession.ts)暂停新读取，保留原通道、已写入分片和校验进度。[服务端](../../packages/server/src/state/transferState.ts)在房间连接断开后，为已交换描述的分享保留原发送槽位 5 秒。同一页面重新入房并确认身份后更新连接。原通道关闭后释放槽位。再次分享使用新的邀请与连接，按[未完成文件的短时暂存](#未完成文件的短时暂存)核对可复用的内容。
+
+[建连记录](../../packages/client/src/features/transfer/iceTrace.ts)按 ICE 轮次保留探测峰值，分别观察并行连接。以所选文件通道确认就绪的轮次判断实际使用哪条连接，在就绪后重启 ICE 不会改写这个结论。服务端只在任务存续期间保留双方脱敏摘要。结束时双方将自己的记录与对端报告合成[可复制的详情](../../packages/client/src/features/transfer/iceReport.ts)，只留在参与传输的页面上。成功和失败都可用同一日志编号核对。
 
 [传输诊断](../../packages/client/src/features/transfer/transferDiagnostics.ts)在等待或失败时从本端连接和文件队列提取状态，区分协商、找路、通道、分片、写入与确认。分享服务仅在活动任务上累计两种描述的转发标志、重启轮次、双方非空候选消息数和各端最近一次转发独立映射候选的轮次，失败时连同日志编号返回。建连失败还附每轮 offer 和双方独立映射候选的相对时间、已知的重试原因。服务端分端保留[最近的 ICE 诊断](../../packages/server/src/state/iceStatus.ts)，数据来自浏览器实际探测的候选对和服务错误码。收到对端主动探测和收到本端请求的应答分别统计。管理后台显示两端最近一次观察，直连相关失败时也随分享卡展示。缺少统计也能正常传输，诊断不决定传输结果。[计时与信息范围](../COMMUNICATION_PROTOCOL.md#webrtc-文件) · [跨网排查](../testing/transfer.md)
 

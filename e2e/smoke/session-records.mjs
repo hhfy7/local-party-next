@@ -92,7 +92,14 @@ try {
     fileSize: 1024,
     fileHash: 'f'.repeat(64),
   }
-  host.emit('publish_file', { file, revision: 0, requestId: reply.requestId })
+  assert.deepEqual(
+    await host.emitWithAck('publish_file', {
+      file,
+      revision: 0,
+      requestId: reply.requestId,
+    }),
+    { success: true, revision: 1, changed: true },
+  )
   const id = 'private-transfer'
   const offered = await host.emitWithAck(
     'send_transfer_offer',

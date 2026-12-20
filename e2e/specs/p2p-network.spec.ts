@@ -107,9 +107,13 @@ for (const policy of ['open', 'blocked', 'one-way'] as const) {
   })
 }
 
-async function verifyFile(host: RoomHelper, guest: RoomHelper) {
+async function verifyFile(
+  host: RoomHelper,
+  guest: RoomHelper,
+  timeout: number,
+) {
   await expect(host.page.getByText('2/2 可播放')).toBeVisible({
-    timeout: 40000,
+    timeout,
   })
   const video = guest.page.locator('video')
   await expect(video).toHaveAttribute('src', /^blob:/)
@@ -127,12 +131,15 @@ for (const policy of [
   'open',
   'recover',
   'slow',
+  'middle',
+  'tail',
   'blocked',
   'one-way',
 ] as const) {
   test('P2P 房间 UDP ' + policy, async ({ browser }) => {
     test.setTimeout(95000)
     const net = new UdpNetwork(policy)
+    const race = policy === 'middle' || policy === 'tail'
     const host = await RoomHelper.open(browser)
     const guest = await RoomHelper.open(browser)
     const pages = [host.page, guest.page]
@@ -140,7 +147,10 @@ for (const policy of [
       const { url } = await host.createRoom('房主用户')
       await host.injectVideoFile(videoPath)
       await guest.joinRoom(url, '成员')
-      await controlIce(host.page, await net.config('host', policy === 'open'))
+      await controlIce(
+        host.page,
+        await net.config('host', policy === 'open' || race),
+      )
       await controlIce(guest.page, await net.config('guest', policy === 'open'))
       await host.shareVideo()
       const start = Date.now()
@@ -160,6 +170,19 @@ for (const policy of [
           })
           await card.getByText('传输详情').click()
           await expect(card).toContainText('双方都发出了直连探测')
+          await expect(card).toContainText('各轮探测峰值')
+          for (const round of ['首轮', '第 1 次重试', '第 2 次重试']) {
+            const incoming = policy === 'blocked' ? '0' : '[1-9]\\d*'
+            await expect(card).toContainText(
+              new RegExp(
+                round +
+                  '\\s+发送端 · 发出 [1-9]\\d* / 收到对端 0 / 应答 0 / 连通 0.*\\s+接收端 · 发出 [1-9]\\d* / 收到对端 ' +
+                  incoming +
+                  ' / 应答 0 / 连通 0',
+              ),
+            )
+          }
+          await expect(card).toContainText('映射有变化')
           await expect(card).toContainText('已确认 0 /')
           await expect(card).toContainText('服务端转发 offer 是 / answer 是')
           await expect(card).toContainText('重试 2 次（末轮重叠连接）')
@@ -192,13 +215,44 @@ for (const policy of [
           .click()
         await guest.acceptTransfer()
       }
-      await verifyFile(host, guest)
+      // The final retry can win after 42s. Allow time to verify and decode
+      // after the 45s connection deadline, without changing normal cases.
+      await verifyFile(host, guest, race ? 55_000 : 40_000)
+      const logIds = new Set<string>()
+      for (const page of pages) {
+        if (policy === 'open' && page === guest.page)
+          await page.setViewportSize({ width: 390, height: 844 })
+        const card = page.getByRole('region', { name: '文件传输' }).last()
+        await card.getByRole('button', { name: '传输详情' }).click()
+        const winner =
+          policy === 'tail'
+            ? '备用连接（第 2 次重试）'
+            : policy === 'middle' || policy === 'recover'
+              ? '原连接（第 1 次重试）'
+              : '原连接（首轮）'
+        await expect(card).toContainText('文件通道 · ' + winner)
+        await expect(card).toContainText(
+          '备用连接 · ' + (race ? '已启动' : '未观察到启动'),
+        )
+        await expect(card).toContainText(/接收端首片 · \d+ ms/)
+        await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
+        logIds.add(
+          (await card.innerText()).match(/分享日志编号 [0-9a-f]{12}/)![0],
+        )
+        for (const side of ['发送端', '接收端'])
+          await expect(card).toContainText(
+            new RegExp(side + '选中路径.*IPv4.*UDP.*(srflx|prflx)'),
+          )
+        await expect(card).not.toContainText('127.0.0.1')
+        await expect(card).not.toContainText('未收到诊断')
+      }
+      expect(logIds.size).toBe(1)
       for (const side of ['host', 'guest'] as const) {
         const peers = await observations(
           side === 'host' ? host.page : guest.page,
         )
         expect(peers.map(p => p.length)).toEqual(
-          fail ? [2, 1, 1] : policy === 'recover' ? [2] : [1],
+          fail ? [2, 1, 1] : race ? [2, 1] : policy === 'recover' ? [2] : [1],
         )
         const first = (fail ? peers.slice(0, -1) : peers).flat()
         const retry = fail ? peers.at(-1) : undefined
@@ -236,11 +290,28 @@ for (const policy of [
         }
         // A check reaching the peer before its trickled address is applied
         // can select prflx on this same UDP mapping.
-        const success = (fail ? retry : first)!.at(-1)!
+        const winner = policy === 'middle' ? 1 : packets.length - 1
+        const success = peers.flat()[winner]!
+        if (race) {
+          // Both retries must actually probe, but only the intended
+          // generation may carry the file, even when the older one wins.
+          for (const [i, path] of packets.entries()) {
+            if (side === 'guest') expect(path.checks).toBeGreaterThan(0)
+            if (i !== winner) {
+              expect(path.data).toBe(0)
+              expect(first[i]!.connectedMs).toBeUndefined()
+            }
+          }
+          // connectedMs starts at creation of the individual peer. The
+          // original peer's clock includes gathering before the first retry.
+          expect(success.connectedMs).toBeGreaterThanOrEqual(
+            policy === 'middle' ? 35_000 : 10_000,
+          )
+        }
         expect(success.selected).toMatch(/^(srflx|prflx)$/)
         expect(success.connectedMs).toBeDefined()
-        expect(packets.at(-1)!.replies).toBeGreaterThan(0)
-        expect(packets.at(-1)!.data).toBeGreaterThan(0)
+        expect(packets[winner]!.replies).toBeGreaterThan(0)
+        expect(packets[winner]!.data).toBeGreaterThan(0)
       }
     } finally {
       net.close()

@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffectEvent,
   useEffect,
   useLayoutEffect,
@@ -34,7 +35,7 @@ import {
   useVideoPaste,
   type VideoClipboard,
 } from './useSourcePicker'
-import { identifyVideo, selectVideo } from './onlineSelection'
+import { identifyVideo, OnlineSelection } from './onlineSelection'
 import {
   movieLink,
   queuedEntry,
@@ -78,6 +79,7 @@ export function SourcePicker({
   onClose,
   queue,
 }: Props) {
+  const { selectVideo, publishing } = useContext(OnlineSelection)
   const socket = useAppStore(s => s.socket)
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
@@ -339,7 +341,14 @@ export function SourcePicker({
     )
   }
   async function confirm(mode: WatchMode) {
-    if (!socket?.connected || !candidate || !part || confirming || missing)
+    if (
+      publishing ||
+      !socket?.connected ||
+      !candidate ||
+      !part ||
+      confirming ||
+      missing
+    )
       return
     const intent = publicationIntent(useAppStore.getState())
     if (!intent || intent.revision !== revision) return
@@ -377,16 +386,12 @@ export function SourcePicker({
       }
       if (movie)
         release = prepareCoverTransition(panel.current, movieLink(movie))
-      const result = await selectVideo(
-        socket,
-        id,
-        mode === 'start' && first ? first.id : part.id,
-        revision,
-        {
-          ...(collection && { episodeIndex: start }),
-          ...(mode !== 'single' && { continuous: true }),
-        },
-      )
+      const result = await selectVideo(intent, {
+        candidateId: id,
+        partId: mode === 'start' && first ? first.id : part.id,
+        ...(collection && { episodeIndex: start }),
+        ...(mode !== 'single' && { continuous: true }),
+      })
       if (result.success && mode === 'single' && queued) queue?.remove(queued)
       // The media broadcast can retire this panel before its acknowledgement.
       if (!current()) return
@@ -588,7 +593,7 @@ export function SourcePicker({
               middle={index > 0 && index < count - 1}
               end={collection ? '末集' : 'P' + count}
               action={action}
-              connected={connected}
+              connected={connected && !publishing}
               queued={!!queued}
               onQueue={
                 queue &&

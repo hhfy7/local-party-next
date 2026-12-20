@@ -235,11 +235,14 @@ async function verifySockets() {
     fileSize: 1024,
     fileHash: 'a'.repeat(64),
   }
-  host.emit('publish_file', {
-    file: fileInfo,
-    revision: 0,
-    requestId: room.requestId,
-  })
+  assert.deepEqual(
+    await host.emitWithAck('publish_file', {
+      file: fileInfo,
+      revision: 0,
+      requestId: room.requestId,
+    }),
+    { success: true, changed: true, revision: 1 },
+  )
   host.emit('playback_command', {
     revision: 1,
     kind: 'seek',

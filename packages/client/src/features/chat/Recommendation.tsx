@@ -29,7 +29,15 @@ import {
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { VideoCover } from '@/features/player/VideoCover'
 import type { useSourcePicker } from '@/features/player/useSourcePicker'
-import { selectFromLink } from '@/features/player/onlineSelection'
+import {
+  canPublish,
+  publicationIntent,
+  type Publication,
+} from '@/features/player/localMedia'
+import {
+  OnlineSelection,
+  selectFromLink,
+} from '@/features/player/onlineSelection'
 import {
   prepareCoverTransition,
   sameEpisode,
@@ -67,22 +75,18 @@ export function Recommendations({
   const [covers, setCovers] = useState(allowChatCovers)
   const [selection, setSelection] = useState<{
     id: string
-    revision: number
+    intent: Publication
   } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(watchCoverTransitions, [])
-  const revision = useAppStore(s => s.media.revision)
-  const connected = useAppStore(s => s.connected)
+  const valid = useAppStore(s => !selection || canPublish(selection.intent, s))
   const confirming = selection?.id ?? null
-  if (
-    selection &&
-    (selection.revision !== revision || !host || host.disabled || !connected)
-  )
-    setSelection(null)
-  const confirm = useCallback(
-    (id: string | null) => setSelection(id ? { id, revision } : null),
-    [revision],
-  )
+  if (selection && (!valid || !host || host.disabled)) setSelection(null)
+  const confirm = useCallback((id: string | null) => {
+    setSelection(
+      id ? { id, intent: publicationIntent(useAppStore.getState()) } : null,
+    )
+  }, [])
   function toggleCovers() {
     saveChatCovers(!covers)
     setCovers(!covers)
@@ -170,6 +174,7 @@ function RecommendationActions({
   host: Host
   current: boolean
 }) {
+  const { selectVideo } = useContext(OnlineSelection)
   const { id, provider } = message
   const { videoId, part, multiple } = video
   const { queue, open } = host
@@ -265,7 +270,7 @@ function RecommendationActions({
       link,
     )
     try {
-      const result = await selectFromLink(link, id)
+      const result = await selectFromLink(selectVideo, link, id)
       if (!result) return
       if (!result.success) {
         setFailure({ text: result.error, revision })

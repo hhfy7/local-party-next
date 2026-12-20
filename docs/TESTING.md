@@ -8,7 +8,7 @@
 
 ## 选择验证范围
 
-日常优先跑能覆盖改动风险的单测或单条浏览器用例。涉及多个模块且回归风险高、需要完整验收或用户明确要求时，才执行本地全量。下表按需选用，无需逐级执行。
+交付前按[项目指南](../AGENTS.md#验证改动)完成静态检查。开发时优先跑能覆盖改动风险的单测或单条浏览器用例。涉及多个模块且回归风险高、需要完整验收或用户明确要求时，才执行本地全量。下表按需选用，无需逐级执行。
 
 | 改动 | 优先验证 |
 | --- | --- |
@@ -31,7 +31,7 @@
 - `pnpm verify edge --slow` 追加真实等待、断网恢复、多人排队、大文件直传和中断续传。也可按组追加，如 `pnpm verify edge resume --slow`。快速路径用可控时钟和小分段检查状态，长路径保留实际超时、真实通道、字节数和整片校验。
 - `pnpm verify --large` 在全量基础上追加四条 GiB 级测试，预留至少 20 GiB 磁盘。`edge`、`edge resume`、`edge storage` 也可加 `--large`，与 `--slow` 独立。默认和 CI 都不生成 GiB 样片。真实平台、性能探针和 Docker 环境仍按需另测。
 - 只跑浏览器用 `pnpm test`，可接文件、`--grep`、`--ui` 或 `--repeat-each`。例如 `pnpm test p2p-network.spec.ts` 复测[本地 UDP](testing/transfer.md#本地-udp-网络回归)，`pnpm test --grep P2P` 跑全部直传，`pnpm test --grep-invert P2P` 排除直传。
-- 只跑一层可用 `pnpm lint`、`pnpm typecheck`、`pnpm test:unit`、`pnpm test:coverage` 或 `pnpm build`。只改文档可用 `node scripts/check-doc-links.mjs`。生产页面测量见[性能探针](PERFORMANCE.md)。
+- 只跑一层可用 `pnpm lint`、`pnpm typecheck`、`pnpm test:unit`、`pnpm test:coverage` 或 `pnpm build`。编辑文档时可用 `node scripts/check-doc-links.mjs` 快速预检。生产页面测量见[性能探针](PERFORMANCE.md)。
 
 ## GitHub Actions
 
@@ -79,7 +79,17 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 单独验证[协议检查器](../scripts/contracts.mjs)和文档锚点检查时，运行 `node --test scripts/check-contracts.test.mjs`。
 
-运行 `node --test scripts/lsp.test.mjs` 可用项目源码复测 [TypeScript 查询脚本](../scripts/lsp.mjs)，覆盖跨包引用、路径别名、同名符号、类型与调用层级。脚本按次启动本地 TypeScript 服务，查询已保存的文件。[命令示例](../AGENTS.md#搜索代码)
+运行 `node --test scripts/lsp.test.mjs` 复测 [TypeScript 查询脚本](../scripts/lsp.mjs)。测试在临时工作区验证不同包名和嵌套源码目录的自动加载，再用项目源码对照声明和使用处的跨包引用、调用方、同名符号及输出截断。调整包结构、路径别名或升级 TypeScript 后可复跑。查询只读已保存的文件，用法见 `node scripts/lsp.mjs --help`。[漏报复现与查询边界](research/reviews/2026-12-20-lsp.md)
+
+## 操作约束
+
+新增状态时先明确它影响哪些操作，尤其是已经打开的面板和等待确认的请求。仅给用户或房间增加字段，类型检查无法推断这些关系。
+
+- [选片授权](../packages/client/src/features/player/__tests__/localMedia.test.ts)的每个字段都要有一条失效用例。逐项改变条件，确认旧选择不会发布。
+- [分享名单](../packages/client/src/features/transfer/SharePicker.tsx)逐项处理分享资格。复测失去资格又立即恢复时，旧勾选不会复活，其他合格成员的勾选仍保留。
+- [协议检查](../scripts/check-doc-links.mjs)要求 `publish_file`、`select_video`、`send_transfer_offer` 各自在一个客户端文件中直接发送。同文件可调用多次。脚本能定位第二个文件，无法证明每条路径都执行了权限判断。
+
+`pnpm lint` 覆盖上述类型与协议检查。单独复测行为可运行 `pnpm --filter @local-party/client exec vitest run localMedia.test.ts ShareCard.test.tsx RoomPage.test.tsx`。
 
 ## 本地后台调试
 
@@ -149,6 +159,14 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 2. 选片后依次聚焦换片和分享影片。播报名称包含可见文字。双人房用 Enter 直接邀请按钮上的对象。三人及以上用 Enter 打开面板，按 Tab 到达选择框和确认按钮，按 Escape 关闭，焦点回到触发按钮。短屏和减少动效模式也要能完成操作。
 3. 点自己的名字直接编辑，Esc 退出后焦点回到名字。房主点「移交」在同一行确认，换片后旧确认失效。检查手机清聊和移除贴底，桌面居中，取消后焦点回到原按钮。
 4. 暂停在同一位置发出邀请，拒绝后重发。卡片按接收者、时间和同秒顺序区分。用键盘打开合并标记时，播报的卡片应是屏幕滚到并获得焦点的那一笔，播放位置不变。接收者只有一处接受和拒绝入口。
+
+## 房间状态与中断恢复
+
+对应[需求 0012 的操作组合](proposals/0012-room-consistency.md#验收)。执行 `pnpm test room-recovery.spec.ts`。用真实文件和独立浏览器上下文检查另一端的影片、字幕、位置、邀请和发送次数。分别在发送前断开、服务端已换片后截断下行、仅丢弃一条媒体广播。最后一种应只补读一次，原连接保持可用。另测首片广播延迟、资格短暂失效、接任后断线保留未另存的直传副本。
+
+- 客户端执行 `pnpm --filter @local-party/client exec vitest run RoomPage.test.tsx SourcePicker.test.tsx UpNext.test.tsx localMedia.test.ts useFileHandler.test.ts verifyVideoFrame.test.ts VideoActions.test.tsx ShareCard.test.tsx useP2PManager.test.ts`。模拟选择器迟回、首帧不足、取消、旧回执和同一批次内交接又归还。在[房间页面回归](../packages/client/src/pages/RoomPage.test.tsx)中交换链接识别、在线提交和本地首帧的先后顺序，核对只发送一笔写入。另测核对首片未送达后再次重连或直接改选、同连接重入及接任者保留新片时原房主回房。
+- 服务端执行 `pnpm --filter @local-party/server exec vitest run authHandler.test.ts syncHandler.test.ts sourceHandler.test.ts`。控制时钟跑保护期到期前后 1 毫秒和确认超时，核对签收顺序、权限、版本和字幕正文。真实一分钟保护期另跑 `pnpm test screening-transfer.spec.ts -g '双人房手机房主断线超时'`。
+- 真机复测时让原影片持续播放，确认更换一部较大的本地视频，分别取消、后台切回和验证到出画。检查原片、进度、分享和保存入口。单独记录手机能否在播放原片时解码候选首帧，浏览器模拟视口不能验证设备解码器与内存上限。
 
 ## 从建房到开播的验收
 

@@ -112,6 +112,28 @@ test('已有完整声明和静态调用时，额外的动态事件也不能绕�
   }
 })
 
+test('指定事件可在同一文件内多次发送，第二个文件或失效的规则需要复核', () => {
+  const input = {
+    ...wire({ shared, client, server, protocol }),
+    client: [
+      { path: 'room.ts', source: client + "; socket.emit('leave_room')" },
+    ],
+    singleFileClientEvents: ['leave_room'],
+  }
+  assert.deepEqual(checkEvents(input), [])
+  input.client.push({
+    path: 'card.tsx',
+    source: "socket?.emitWithAck('leave_room')",
+  })
+  assert.deepEqual(checkEvents(input), [
+    'leave_room 应从一个客户端文件发送，实际来自 card.tsx、room.ts',
+  ])
+  assert.deepEqual(checkEvents({ ...input, singleFileClientEvents: [] }), [])
+  assert.deepEqual(checkEvents({ ...input, singleFileClientEvents: ['old'] }), [
+    'old 的单入口规则没有对应的客户端发送点',
+  ])
+})
+
 test('提案编号唯一，看板开发和验收分开，链接指向对应提案', () => {
   const file = '0005-transfer-resume.md'
   const row =

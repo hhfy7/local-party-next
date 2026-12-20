@@ -10,6 +10,8 @@ import {
   TRANSFER_OFFER_TIMEOUT,
   TRANSFER_REJOIN_MS,
   type ClientToServerEvents,
+  type IceTrace,
+  type IceReceipt,
   type ServerToClientEvents,
   type TransferResult,
   type User,
@@ -27,6 +29,8 @@ interface Rejoining {
   requestId: string
 }
 interface Transfer extends TransferEvidence {
+  senderTrace?: IceTrace
+  receiverTrace?: IceTrace
   roomId: string
   revision: number
   senderId: string
@@ -215,6 +219,13 @@ function lastMapping(round?: number) {
   return round === 0 ? '首轮' : `第 ${round} 次重试`
 }
 
+export function transferBuild(io: RoomServer, id: string) {
+  const hash = io.sockets.sockets.get(id)?.handshake.auth?.build
+  return typeof hash === 'string' && /^[0-9a-f]{7,64}$/.test(hash)
+    ? hash.slice(0, 12)
+    : '未知'
+}
+
 export function finishTransfer(
   io: RoomServer,
   transfer: Transfer,
@@ -268,8 +279,37 @@ export function finishTransfer(
   }
   finishTask(transfer, result, trigger)
   publishState(io, transfer, result)
-  io.to(transfer.senderId).emit('transfer_ended', transfer.id, result)
-  io.to(transfer.receiverId).emit('transfer_ended', transfer.id, result)
+  // No traces in room history, durable task records or broadcast messages.
+  const receipt = (peer?: IceTrace): [IceReceipt?] => {
+    if (
+      !transfer.iceRounds ||
+      (result.status !== 'completed' && result.status !== 'failed') ||
+      (!transfer.senderTrace && !transfer.receiverTrace)
+    )
+      return []
+    return [
+      {
+        ...(peer && { peer }),
+        overlap: !!transfer.overlapUntil,
+        rounds: transfer.iceRounds.map(item => item.round),
+        logRef: logRef(transfer),
+        senderBuild: transferBuild(io, transfer.senderId),
+        receiverBuild: transferBuild(io, transfer.receiverId),
+      },
+    ]
+  }
+  io.to(transfer.senderId).emit(
+    'transfer_ended',
+    transfer.id,
+    result,
+    ...receipt(transfer.receiverTrace),
+  )
+  io.to(transfer.receiverId).emit(
+    'transfer_ended',
+    transfer.id,
+    result,
+    ...receipt(transfer.senderTrace),
+  )
   if (promote) promoteTransfers(io, transfer.roomId)
 }
 

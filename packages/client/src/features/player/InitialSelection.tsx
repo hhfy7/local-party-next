@@ -1,10 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { pickerLink } from '@local-party/shared/videoLinks'
 import { Button } from '@/components/ui/CinemaUI'
 import { prepareCoverTransition } from '@/features/chat/coverTransition'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { canPublish, publicationIntent } from './localMedia'
-import { identifyVideo, selectVideo } from './onlineSelection'
+import { identifyVideo, OnlineSelection } from './onlineSelection'
 import type { useFileHandler } from './useFileHandler'
 import { VideoCaption, VideoCover } from './VideoCover'
 
@@ -19,6 +19,7 @@ export function InitialSelection({
   openFile: ReturnType<typeof useFileHandler>['openQueuedFile']
   chooseAgain: () => void
 }) {
+  const { selectVideo } = useContext(OnlineSelection)
   const { candidate, requestId, revision } = start
   const panel = useRef<HTMLElement>(null)
   const [error, setError] = useState('')
@@ -76,13 +77,11 @@ export function InitialSelection({
             partId: selectedPartId,
           })
         }
-        const selected = await selectVideo(
-          socket,
+        const selected = await selectVideo(intent, {
           candidateId,
-          selectedPartId,
-          revision,
-          collection ? { episodeIndex: collection.index } : {},
-        )
+          partId: selectedPartId,
+          ...(collection && { episodeIndex: collection.index }),
+        })
         // The authoritative media update closes this panel on success.
         if (current() && !selected.success) setError(selected.error)
       } catch {
@@ -95,7 +94,7 @@ export function InitialSelection({
       active = false
       clearTimeout(timer)
     }
-  }, [attempt, candidate, error, interrupted, revision, start])
+  }, [attempt, candidate, error, interrupted, revision, start, selectVideo])
   const message = !connected
     ? '连接已中断，恢复连接后可重试。'
     : interrupted

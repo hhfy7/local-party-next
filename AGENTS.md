@@ -7,12 +7,16 @@
 
 ## 搜索代码
 
-按任务选工具。用 `rg` 查文本、配置和 Socket 事件名。查跨文件引用和调用方、改接口或重命名时，优先用 TypeScript LSP。直接用 Node 运行查询脚本，更多用法见 `node scripts/lsp.mjs --help`。
+追踪 TypeScript 符号或评估改动影响时，优先考虑项目的 LSP 脚本。`def` 从使用处定位定义，`refs` 跨包查引用并区分同名字段，`callers` 按调用方列出调用行。更多用法见 `node scripts/lsp.mjs --help`。
 
 ```sh
-rg -nw transfer_host packages -t ts
+node scripts/lsp.mjs refs packages/shared/src/types.ts User.id --limit 5
 node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
 ```
+
+查文本、配置或 `transfer_host` 这类 Socket 事件名用 `rg`。已知位置可直接读源码，遇到回调或 store 转发时可沿注册和赋值处继续追踪。
+
+根据已有查询结果缩小阅读范围，优先核对仍可能改变结论的疑点。证据充分后，避免重复搜索和无关阅读。
 
 ## 项目资料
 
@@ -22,5 +26,5 @@ node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
 
 ## 验证改动
 
-- 按改动范围和回归风险选择最小充分验证。涉及测试、边界场景或专项回归时，查阅[测试与验收](docs/TESTING.md)。仅在跨模块高风险改动、完整验收或用户明确要求时执行 `pnpm verify`。
+- 交付前通过 `pnpm lint`，并按风险选择[回归测试](docs/TESTING.md)。仅在跨模块高风险改动、完整验收或用户明确要求时执行 `pnpm verify`。
 - 修改时间同步、P2P 状态机、权限或复杂状态逻辑时补单测。修复边界问题时先用回归测试复现。

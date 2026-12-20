@@ -202,7 +202,11 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     fileSize: 12345678,
     fileHash: 'a'.repeat(64),
   }
-  host.send('publish_file', { file, requestId: 'private-create', revision: 0 })
+  host.send(
+    'publish_file',
+    { file, requestId: 'private-create', revision: 0 },
+    vi.fn(),
+  )
   const command = { revision: 1, timestamp: 0, rate: 1, state: 'playing' }
   host.send('playback_command', { ...command, kind: 'play' })
   host.send('playback_command', {

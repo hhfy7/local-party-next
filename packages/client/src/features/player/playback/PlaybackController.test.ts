@@ -413,9 +413,8 @@ describe('播放快照和媒体控制', () => {
       currentUser: { ...self, id: socket.id },
       hostId: socket.id,
     })
-    expect(socket.emit).not.toHaveBeenCalledWith(
+    expect(socket.emit.mock.calls.map(([event]) => event)).not.toContain(
       'publish_file',
-      expect.anything(),
     )
     expect(
       socket.emit.mock.calls
@@ -1131,9 +1130,8 @@ describe('在线影片换址', () => {
         ([event]) => event === 'refresh_stream',
       ),
     ).toHaveLength(1)
-    expect(socket.emit).not.toHaveBeenCalledWith(
+    expect(socket.emit.mock.calls.map(([event]) => event)).not.toContain(
       'publish_file',
-      expect.anything(),
     )
   })
   it('房主丢失元数据后用快照换址，自动播放被拒时先报告暂停，点击后再开播', async () => {

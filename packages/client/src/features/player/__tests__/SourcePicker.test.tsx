@@ -579,6 +579,8 @@ it('从待播预览确认期间重入房间，迟到的识别不能继续提交'
   expect(emitWithAck).toHaveBeenCalledTimes(2)
   act(() => useAppStore.setState({ requestId: 'new' }))
   await act(async () => finish())
+  expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
+  await pasteLink()
   expect(emitWithAck).toHaveBeenCalledTimes(2)
   expect(screen.getByText('已在待播')).toBeDisabled()
 })

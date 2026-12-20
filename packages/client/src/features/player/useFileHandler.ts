@@ -1,18 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '@/stores/useAppStore'
-import {
-  beginReplacement,
-  canPublish,
-  publicationIntent,
-  type Publication,
-} from './localMedia'
+import { canPublish, publicationIntent, type Publication } from './localMedia'
 import {
   activeShareFor,
   sameFile,
   roomFile,
   type FileIdentity,
 } from '@local-party/shared'
+import { useMediaPublication } from './useMediaPublication'
 import { readVideoIdentity } from '@/features/player/videoIdentity'
 import {
   clearVideoHandle,
@@ -33,6 +29,7 @@ interface Source {
   received: boolean
   temporary: boolean
   publication: Publication
+  retryRequired?: boolean
   verification:
     | { status: 'reading' }
     | { status: 'failed' }
@@ -64,6 +61,20 @@ function isAbortError(error: unknown) {
     'name' in error &&
     error.name === 'AbortError'
   )
+}
+
+function canSelectFile() {
+  const state = useAppStore.getState()
+  const { currentUser } = state
+  if (
+    currentUser &&
+    currentUser.id === state.hostId &&
+    !publicationIntent(state)
+  ) {
+    toast.error('请等重新连接房间后再选片')
+    return false
+  }
+  return true
 }
 
 export function useFileHandler(instanceId?: string) {
@@ -127,7 +138,12 @@ export function useFileHandler(instanceId?: string) {
   }, [instanceId])
 
   const load = useCallback(
-    async (file: File, selection: Publication, received?: ReceivedVideo) => {
+    async (
+      file: File,
+      selection: Publication,
+      received?: ReceivedVideo,
+      verified?: FileIdentity,
+    ) => {
       if (!mounted.current || !file.size) {
         void received?.release()
         if (!file.size) toast.error('请选择非空视频文件')
@@ -159,13 +175,14 @@ export function useFileHandler(instanceId?: string) {
         url,
         received: !!received,
         temporary: !!received && !received.savedToDevice,
-        publication: beginReplacement(selection, !!previous),
+        publication: selection,
         verification: { status: 'reading' },
       }
       setSource(preview)
       try {
         const identity =
           received?.identity ??
+          verified ??
           (await readVideoIdentity(file, controller.signal, bytes => {
             if (!controller.signal.aborted) setVerifiedBytes(bytes)
           }))
@@ -182,7 +199,13 @@ export function useFileHandler(instanceId?: string) {
           resource.current = null
           setSource(null)
         } else {
-          setSource({ ...preview, verification: { status: 'ready', identity } })
+          setSource(
+            current =>
+              current && {
+                ...current,
+                verification: { status: 'ready', identity },
+              },
+          )
         }
         return matches
       } catch {
@@ -196,6 +219,46 @@ export function useFileHandler(instanceId?: string) {
     [],
   )
 
+  const rememberHandle = useCallback(
+    (handle: FileSystemFileHandle | undefined, selection: number) => {
+      if (!handle) return clearCachedHandle(selection)
+      setCachedFileHandle(handle)
+      if (instanceId)
+        void saveVideoHandle(instanceId, handle).catch(() => {
+          if (isCurrent(selection))
+            toast.error('文件已打开，但无法记住本次选择')
+        })
+    },
+    [clearCachedHandle, instanceId, isCurrent],
+  )
+
+  const accept = useCallback<Parameters<typeof useMediaPublication>[0]>(
+    ({ file, handle }, publication, identity) => {
+      void load(file, publication, undefined, identity)
+      rememberHandle(handle, ++intent.current)
+    },
+    [load, rememberHandle],
+  )
+  const interruptPreview = useCallback(() => {
+    setSource(current =>
+      current?.publication ? { ...current, retryRequired: true } : current,
+    )
+  }, [])
+  const {
+    attempt,
+    onlineSelection,
+    publish,
+    replace,
+    busy,
+    dismiss,
+    checkRoom,
+    verifiedBytes: checkedBytes,
+  } = useMediaPublication(accept, interruptPreview)
+  const fileIdentity =
+    source?.verification.status === 'ready'
+      ? source.verification.identity
+      : null
+
   const openFile = useCallback(
     async (
       file: File,
@@ -203,12 +266,14 @@ export function useFileHandler(instanceId?: string) {
       selection: number,
       handle?: FileSystemFileHandle,
       restore = false,
-    ) => {
-      if (!isCurrent(selection)) return
+    ): Promise<'same' | void> => {
+      if (!isCurrent(selection) || !canSelectFile() || busy()) return
       if (publication && !canPublish(publication, useAppStore.getState())) {
         toast.error('房间已变化，请重新选片')
         return
       }
+      if (file.size && publication && useAppStore.getState().media.source)
+        return replace({ file, handle }, publication, fileIdentity)
       const result = load(file, publication)
       // Leave the cached original intact when a different copy was picked.
       if (
@@ -216,20 +281,10 @@ export function useFileHandler(instanceId?: string) {
         (!(await result) || !isCurrent(selection))
       )
         return
-      if (file.size && !restore) {
-        if (!handle) clearCachedHandle(selection)
-        else {
-          setCachedFileHandle(handle)
-          if (instanceId)
-            await saveVideoHandle(instanceId, handle).catch(() => {
-              if (isCurrent(selection))
-                toast.error('文件已打开，但无法记住本次选择')
-            })
-        }
-      }
+      if (file.size && !restore) rememberHandle(handle, selection)
       await result
     },
-    [clearCachedHandle, instanceId, isCurrent, load],
+    [isCurrent, busy, replace, fileIdentity, rememberHandle, load],
   )
 
   // A queued file goes through the same confirmation at switch time, never on add.
@@ -272,7 +327,7 @@ export function useFileHandler(instanceId?: string) {
           if (state.media.source || !canPublish(retryIntent, state)) return
           setSource(current =>
             current === source
-              ? { ...source, publication: retryIntent }
+              ? { ...source, publication: retryIntent, retryRequired: false }
               : current,
           )
         }
@@ -286,6 +341,7 @@ export function useFileHandler(instanceId?: string) {
       handle?: FileSystemFileHandle,
       restore = false,
     ) => {
+      if (!canSelectFile()) return
       if (!isVideoFile(file)) {
         toast.error('请选择视频文件')
         return
@@ -330,6 +386,7 @@ export function useFileHandler(instanceId?: string) {
 
   const chooseFile = useCallback(
     async (publication: Publication) => {
+      if (!canSelectFile()) return
       const selection = ++intent.current
       if (!('showOpenFilePicker' in window)) {
         inputSelection.current = { publication, selection }
@@ -361,7 +418,7 @@ export function useFileHandler(instanceId?: string) {
   const reopenFile = useCallback(() => chooseFile(null), [chooseFile])
 
   const restoreCachedVideo = useCallback(async () => {
-    if (!cachedFileHandle) return
+    if (!cachedFileHandle || !canSelectFile()) return
     const state = useAppStore.getState()
     const publication = roomFile(state.media) ? null : publicationIntent(state)
     const selection = ++intent.current
@@ -409,9 +466,11 @@ export function useFileHandler(instanceId?: string) {
       useAppStore.subscribe((state, previous) => {
         const mediaChanged =
           state.media.revision !== previous.media.revision ||
+          state.media.source?.kind !== previous.media.source?.kind ||
           state.instanceId !== previous.instanceId
         if (
           mediaChanged ||
+          state.requestId !== previous.requestId ||
           state.currentUser?.id !== previous.currentUser?.id ||
           state.hostId !== previous.hostId ||
           (!state.connected && previous.connected)
@@ -453,7 +512,28 @@ export function useFileHandler(instanceId?: string) {
       }
     }
   }, [])
+  const retryPublication = () => {
+    const next = publicationIntent(useAppStore.getState())
+    if (
+      attempt?.stage !== 'retry' ||
+      !next ||
+      next.revision !== attempt.intent.revision
+    )
+      return
+    if (!dismiss()) return
+    const { file, handle } = attempt.candidate
+    void select(file, next, ++intent.current, handle)
+  }
   return {
+    notice: attempt && {
+      attempt,
+      dismiss,
+      checkRoom,
+      checkedBytes,
+      retry: retryPublication,
+    },
+    publish,
+    onlineSelection,
     getGeneration,
     openQueuedFile,
     pending,
@@ -465,16 +545,14 @@ export function useFileHandler(instanceId?: string) {
     interrupted:
       !!retryIntent &&
       publication?.revision === retryIntent.revision &&
-      publication.requestId !== retryIntent.requestId,
-    retryFile,
+      (source?.retryRequired ||
+        publication.requestId !== retryIntent.requestId),
+    retryFile: onlineSelection.publishing ? undefined : retryFile,
     publishPreview,
     videoUrl: source?.url ?? null,
     cachedFileHandle,
     fileObject: source?.file ?? null,
-    fileIdentity:
-      source?.verification.status === 'ready'
-        ? source.verification.identity
-        : null,
+    fileIdentity,
     isReading: source?.verification.status === 'reading',
     verificationFailed: source?.verification.status === 'failed',
     isP2PVideo: source?.received ?? false,

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   ClientToServerEvents,
+  IceTrace,
   Reply,
   ServerToClientEvents,
 } from '@local-party/shared'
@@ -179,7 +180,77 @@ function negotiated() {
   return r
 }
 
-it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 3 秒且不会覆盖新轮次', () => {
+it('直连摘要仅交给传输对端，过滤地址、未协商轮次、越权上报和越界统计', () => {
+  const { host, guest, sent, peer, room } = negotiated()
+  const id = 't-guest'
+  const address = '2001:db8::1'
+  const attempt = {
+    round: 0,
+    families: ['IPv6', address],
+    protocols: ['UDP'],
+    peaks: { tested: 1, responded: 0, succeeded: 0, address },
+    address,
+  } as const
+  const ready = {
+    ms: 73,
+    round: 0,
+    local: { family: 'IPv6', kind: 'host', address },
+    remote: { kind: 'srflx', address },
+    protocol: 'UDP',
+    address,
+  } as const
+  const trace = {
+    attempts: [attempt],
+    ready,
+    firstChunkMs: 85,
+    address,
+  } as unknown as IceTrace
+  host('report_ice_trace', id, trace)
+  const item = trace.attempts[0]!
+  peer('other')('report_ice_trace', id, trace)
+  for (const attempts of [
+    [{ ...item, round: 1 }],
+    [item, item],
+    [{ ...item, peaks: { tested: 1, responded: 2, succeeded: 0 } }],
+  ])
+    guest('report_ice_trace', id, { ...trace, attempts })
+  expect(activeTransfers.get(id)?.receiverTrace).toBeUndefined()
+  expect(activeTransfers.get(id)?.senderTrace?.firstChunkMs).toBeUndefined()
+  guest('report_ice_trace', id, trace)
+  expect(JSON.stringify(activeTransfers.get(id))).not.toContain(address)
+  expect(sent).not.toHaveBeenCalled()
+  guest('end_transfer', id, { status: 'completed' })
+  const summaries = sent.mock.calls.filter(
+    ([, event]) => event === 'transfer_ended',
+  )
+  expect(summaries.map(([to]) => to)).toEqual(['host', 'guest'])
+  expect(summaries[0]![4].peer).toEqual({
+    attempts: [
+      {
+        round: 0,
+        families: ['IPv6'],
+        protocols: ['UDP'],
+        peaks: { tested: 1, responded: 0, succeeded: 0 },
+      },
+    ],
+    ready: {
+      ms: 73,
+      round: 0,
+      local: { family: 'IPv6', kind: 'host' },
+      remote: { kind: 'srflx' },
+      protocol: 'UDP',
+    },
+    firstChunkMs: 85,
+  })
+  expect(summaries[1]![4].peer.firstChunkMs).toBeUndefined()
+  expect(JSON.stringify(sent.mock.calls)).not.toContain(address)
+  expect(JSON.stringify(room.messages)).not.toContain('attempts')
+  expect(JSON.stringify(screening(room).transfers.recent)).not.toContain(
+    'attempts',
+  )
+})
+
+it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 8 秒且不会覆盖新轮次', () => {
   vi.useFakeTimers()
   const { host, guest, sent, peer } = negotiated()
   const id = 't-guest'
@@ -226,7 +297,7 @@ it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候�
   const previous = { ...current, round: 1 }
   host('send_ice_candidate', id, current)
   sent.mockClear()
-  vi.advanceTimersByTime(2999)
+  vi.advanceTimersByTime(7_999)
   host('send_ice_candidate', id, previous)
   guest('send_ice_candidate', id, previous)
   expect(sent).toHaveBeenCalledTimes(2)
@@ -446,19 +517,19 @@ it('建连失败按首轮 offer 计时，重叠候选归原轮次，重试原因
     restart,
   )
   guest('send_transfer_description', id, { ...restart, type: 'answer' })
-  vi.advanceTimersByTime(12_000)
+  vi.advanceTimersByTime(7_000)
   host('send_transfer_description', id, {
     ...restart,
     round: 2,
     overlap: true,
     restartReason: 'private' as never,
   })
-  vi.advanceTimersByTime(150)
+  vi.advanceTimersByTime(4_150)
   guest('send_ice_candidate', id, { ...candidate, round: 1 })
   host('send_ice_candidate', id, { ...candidate, round: 2 })
   expect(screening(room).live(false).tasks[0]?.diagnosis?.retryAt).toEqual([
     start + 25_000,
-    start + 37_000,
+    start + 32_000,
   ])
   expect(JSON.stringify(activeTransfers.get(id))).not.toContain('private')
   guest('end_transfer', id, {
@@ -470,9 +541,9 @@ it('建连失败按首轮 offer 计时，重叠候选归原轮次，重试原因
   const card = JSON.stringify(room.messages)
   expect(card).toContain('首轮 +0 · 发送端 20–50 / 接收端 未见')
   expect(card).toContain(
-    '第 1 次重试 +25000（仍在收集，已到等待上限） · 发送端 未见 / 接收端 37150',
+    '第 1 次重试 +25000（仍在收集，已到等待上限） · 发送端 未见 / 接收端 36150',
   )
-  expect(card).toContain('第 2 次重试 +37000 · 发送端 37150 / 接收端 未见')
+  expect(card).toContain('第 2 次重试 +32000 · 发送端 36150 / 接收端 未见')
   expect(card).not.toContain('private')
 })
 

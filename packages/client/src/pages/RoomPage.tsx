@@ -1,6 +1,13 @@
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { subtitleFormat } from '@/features/subtitle/subtitle'
-import { useCallback, useRef, useState, useMemo, memo } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useMemo,
+  memo,
+} from 'react'
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
@@ -16,6 +23,11 @@ import {
 } from '@local-party/shared'
 import { useShallow } from 'zustand/react/shallow'
 import { playbackIdentity } from '@/features/player/videoIdentity'
+import {
+  canPublish,
+  publicationIntent,
+  type Publication,
+} from '@/features/player/localMedia'
 import { useRoomLogic } from '@/features/room/useRoomLogic'
 import { useFileHandler } from '@/features/player/useFileHandler'
 import { isVideoFile } from '@/features/player/videoFiles'
@@ -34,9 +46,11 @@ import {
 import { SharePicker } from '@/features/transfer/SharePicker'
 import { ShareContext } from '@/features/transfer/shareContext'
 import { StageFrame } from '@/features/player/StageFrame'
+import { FilePublicationNotice } from '@/features/player/FilePublicationNotice'
 import { VideoStage } from '@/features/player/VideoStage'
 import { RoomHeader } from '@/features/room/RoomHeader'
 import { InitialSelection } from '@/features/player/InitialSelection'
+import { OnlineSelection } from '@/features/player/onlineSelection'
 import { SourcePicker } from '@/features/player/SourcePicker'
 import { useSourcePicker } from '@/features/player/useSourcePicker'
 import { Recommendations } from '@/features/chat/Recommendation'
@@ -127,9 +141,8 @@ const ActiveRoom = memo(function ActiveRoom({
   } = useRoomLayout()
   const arrivals = useArrivals()
   const [leaving, setLeaving] = useState(false)
-  const [sharing, setSharing] = useState(false)
+  const [sharing, setSharing] = useState<Publication>(null)
   const navigate = useNavigate()
-  const users = useAppStore(s => s.users)
   const leave = useAppStore(s => s.leaveRoom)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hostFile = useAppStore(s => roomFile(s.media))
@@ -141,6 +154,9 @@ const ActiveRoom = memo(function ActiveRoom({
   )
   const {
     publication,
+    notice,
+    onlineSelection,
+    publish,
     retryFile,
     interrupted,
     publishPreview,
@@ -166,12 +182,14 @@ const ActiveRoom = memo(function ActiveRoom({
     videoUrl: localUrl,
     setVideoFile,
   } = useFileHandler(instanceId)
+  const { publishing } = onlineSelection
+  const replacingFile = !!notice?.attempt.candidate
   const {
     active: picker,
     open: openPicker,
     paste,
     close: closePicker,
-  } = useSourcePicker(publication, fileIdentity)
+  } = useSourcePicker(publication, fileIdentity, replacingFile)
   const identity = useAppStore(
     useShallow(s => playbackIdentity(s.media, fileIdentity)),
   )
@@ -183,7 +201,7 @@ const ActiveRoom = memo(function ActiveRoom({
       : null
     : localUrl
   const { followState, triggerResync, streamStatus, retryStream } =
-    useVideoSync(videoRef, publication, identity)
+    useVideoSync(videoRef, interrupted ? null : publication, identity, publish)
   const {
     subtitle,
     subtitleName,
@@ -205,7 +223,9 @@ const ActiveRoom = memo(function ActiveRoom({
       ).focus()
   }
   const start = useAppStore(s => s.quickStart)
-  const previewDisabled = !!picker || !!pending || !!start
+  const authorized = useAppStore(s => !!publicationIntent(s))
+  const previewDisabled =
+    !authorized || !!notice || !!picker || !!pending || !!start
   const queue = useUpNext(isHost, canShare ? fileObject : null)
   const upNext =
     isHost && queue.items.length > 0 ? (
@@ -234,12 +254,22 @@ const ActiveRoom = memo(function ActiveRoom({
       pickFile,
     ],
   )
+  if (sharing && !canShare) setSharing(null)
+  useLayoutEffect(() => {
+    if (!sharing) return
+    // A handoff and return may both arrive before React's next render.
+    const check = () => {
+      if (!canPublish(sharing, useAppStore.getState())) setSharing(null)
+    }
+    check()
+    return useAppStore.subscribe(check)
+  }, [sharing])
   const share = useCallback(
     (quick: User | null) => {
       if (!canShare || !fileObject) return
       openChat()
       if (quick) p2p.actions.shareFile(fileObject, quick)
-      else setSharing(true)
+      else setSharing(publicationIntent(useAppStore.getState()))
     },
     [fileObject, canShare, p2p, openChat],
   )
@@ -262,7 +292,7 @@ const ActiveRoom = memo(function ActiveRoom({
         if (online && !isHost)
           return void toast.error('只有房主可以更换在线影片')
         closePicker()
-        if (isHost && hostFile && !localUrl && !privatePicker)
+        if (isHost && hostFile && !canShare && !privatePicker)
           void setVideoFile(file, null)
         else void setVideoFile(file)
       } else toast.error('请选择视频文件')
@@ -274,21 +304,20 @@ const ActiveRoom = memo(function ActiveRoom({
       isHost,
       closePicker,
       hostFile,
-      localUrl,
+      canShare,
       privatePicker,
     ],
   )
 
   const replacing = hasVideo || !!(pending?.publication && hostFile)
   const requiredVideo =
-    (!isHost || !publication) &&
     !isReading &&
     !verificationFailed &&
     hostFile &&
     !sameFile(fileIdentity, hostFile)
       ? hostFile.fileName
       : undefined
-  return (
+  const room = (
     <ShareContext.Provider value={shareContext}>
       <ClientUpdateNotice
         hasActive={p2p.actions.hasActive}
@@ -309,7 +338,10 @@ const ActiveRoom = memo(function ActiveRoom({
         />
         <div className={`room-body ${sidebarOpen ? 'sidebar-open' : ''}`}>
           <section className="cinema-main">
-            <StageFrame onFileDrop={handleFileDrop} busy={!!start || !!pending}>
+            <StageFrame
+              onFileDrop={handleFileDrop}
+              busy={!!start || !!pending || replacingFile}
+            >
               <ArrivalContext value={arrivals}>
                 <VideoStage
                   ref={videoRef}
@@ -320,6 +352,7 @@ const ActiveRoom = memo(function ActiveRoom({
                   streamStatus={streamStatus}
                   retryStream={retryStream}
                   requiredVideo={requiredVideo}
+                  selectionDisabled={isHost && (!authorized || replacingFile)}
                   isReading={isReading}
                   verificationFraction={
                     fileObject?.size ? verifiedBytes / fileObject.size : 0
@@ -334,7 +367,7 @@ const ActiveRoom = memo(function ActiveRoom({
                   onCancelVerification={cancelVerification}
                   verificationFailed={verificationFailed}
                   onRetryFile={retryFile}
-                  interrupted={interrupted}
+                  interrupted={interrupted && !publishing}
                   followState={followState}
                   triggerResync={triggerResync}
                   cachedFileHandle={cachedFileHandle}
@@ -370,6 +403,13 @@ const ActiveRoom = memo(function ActiveRoom({
                 />
               )}
             </StageFrame>
+            {notice && (
+              <FilePublicationNotice
+                notice={notice}
+                authorized={authorized}
+                title={hostFile?.fileName ?? online?.title}
+              />
+            )}
             <WaitingForHost />
             {hasVideo && !requiredVideo && (
               <VideoActions
@@ -386,6 +426,7 @@ const ActiveRoom = memo(function ActiveRoom({
                 subtitleName={subtitleName}
                 onSubtitle={handleUploadSubtitle}
                 onRemoveSubtitle={removeSubtitle}
+                changeDisabled={replacingFile}
                 onChange={isHost ? changeFilm : pickFile}
                 onPublishPreview={publishPreview}
                 onShare={share}
@@ -438,7 +479,8 @@ const ActiveRoom = memo(function ActiveRoom({
                 <p className="file-disclosure my-4 text-sm leading-relaxed">
                   {pending.publication ? (
                     <>
-                      {replacing && '换片将重置房间进度和字幕，结束当前分享。'}
+                      {replacing &&
+                        '新影片验证成功并放入房间后，将重置进度和字幕，结束当前分享。'}
                       验证后成员可见文件名、大小和校验值。视频仅在另行分享并被接受后直传。
                       {isHost && '加入待播只在本页保留文件。'}
                     </>
@@ -446,6 +488,9 @@ const ActiveRoom = memo(function ActiveRoom({
                     '打开本地文件将取消当前接收。文件信息仅在本机比对。'
                   )}
                 </p>
+                {publishing && (
+                  <p role="status">正在确认上一部影片，请稍后重新选片。</p>
+                )}
                 <div className="file-confirm-actions bg-panel sticky bottom-0 flex flex-wrap justify-end gap-2">
                   <button
                     className="rounded-xl border px-4 py-2"
@@ -470,6 +515,7 @@ const ActiveRoom = memo(function ActiveRoom({
                   )}
                   <button
                     className="bg-accent text-on-accent rounded-xl px-4 py-2"
+                    disabled={publishing}
                     onClick={pending.confirm}
                   >
                     {replacing ? '确认更换' : '确认打开'}
@@ -479,19 +525,14 @@ const ActiveRoom = memo(function ActiveRoom({
             )}
           </OverlayPresence>
           <OverlayPresence>
-            {sharing && hostFile && isHost && canShare && (
+            {sharing && canShare && hostFile && (
               <SharePicker
-                users={users.filter(
-                  user =>
-                    user.id !== useAppStore.getState().hostId &&
-                    !user.awaitingReceipt,
-                )}
                 file={hostFile}
                 onShare={targets => {
                   p2p.actions.shareFile(fileObject, targets)
-                  setSharing(false)
+                  setSharing(null)
                 }}
-                onCancel={() => setSharing(false)}
+                onCancel={() => setSharing(null)}
               />
             )}
           </OverlayPresence>
@@ -529,6 +570,7 @@ const ActiveRoom = memo(function ActiveRoom({
       </main>
     </ShareContext.Provider>
   )
+  return <OnlineSelection value={onlineSelection}>{room}</OnlineSelection>
 })
 
 function WaitingForHost() {

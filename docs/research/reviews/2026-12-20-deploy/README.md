@@ -1,8 +1,8 @@
 # 单机发布与 SQLite 续看
 
-以下为实施前的原始调研，行为和测试变更见[提案 0012](../../../proposals/0012-deploy-recovery.md#实施与待验)。
+以下为实施前的原始调研，行为和测试变更见[提案 0013](../../../proposals/0013-deploy-recovery.md#实施与待验)。
 
-2026-12-20，基于 `master` 的 `3bf9437`。[确认的方向](../../../decisions/README.md#管理与发布) · [提案与验收](../../../proposals/0012-deploy-recovery.md) · [现行发布流程](../../../DEPLOYMENT_GUIDE.md#从推送到上线)
+2026-12-20，基于 `master` 的 `3bf9437`。[确认的方向](../../../decisions/README.md#管理与发布) · [提案与验收](../../../proposals/0013-deploy-recovery.md) · [现行发布流程](../../../DEPLOYMENT_GUIDE.md#从推送到上线)
 
 **建议日常发布等空闲，急需上线时手动强制更新。两种方式共用一套脚本。** 空闲发布通过延后切换保护正在看的用户。强制更新会断开连接，可以借助现有 SQLite 和客户端重连，让大家回到原场次、原影片和接近中断前的位置。这两项可以独立交付，当前版本还没有自动补发和跨进程回房能力。
 
@@ -102,4 +102,4 @@ pnpm --filter @local-party/server exec vitest run app.test.ts authHandler.test.t
 pnpm --filter @local-party/client exec vitest run roomRequests.test.ts
 ```
 
-上述实验验证了旧版的中断行为。[实施复测](../../../proposals/0012-deploy-recovery.md#实施与待验)另列。未连接生产主机，也未测量容器替换和代理的不可用时长。预发布环境可持续请求 `/local-party/`，分别记录首次失败、页面恢复、容器内 `canCreateRoom=true`、两端重新入房和实际续播的时刻。详见[验收场景](../../../proposals/0012-deploy-recovery.md#验收场景)。
+上述实验验证了旧版的中断行为。[实施复测](../../../proposals/0013-deploy-recovery.md#实施与待验)另列。未连接生产主机，也未测量容器替换和代理的不可用时长。预发布环境可持续请求 `/local-party/`，分别记录首次失败、页面恢复、容器内 `canCreateRoom=true`、两端重新入房和实际续播的时刻。详见[验收场景](../../../proposals/0013-deploy-recovery.md#验收场景)。

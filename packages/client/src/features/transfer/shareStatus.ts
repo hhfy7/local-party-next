@@ -32,6 +32,7 @@ function feedback(
   // These observations belong to this tab, never to the room message.
   const details = [
     failed && remoteDetails,
+    view?.iceDetails,
     view?.wakeLock && '屏幕常亮 · ' + view.wakeLock,
     view?.localDetails,
   ]

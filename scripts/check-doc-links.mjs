@@ -59,6 +59,11 @@ async function sources(project) {
 
 problems.push(
   ...checkEvents({
+    singleFileClientEvents: [
+      'send_transfer_offer',
+      'publish_file',
+      'select_video',
+    ],
     shared: await readFile('packages/shared/src/types.ts', 'utf8'),
     server: await sources('server'),
     client: await sources('client'),
