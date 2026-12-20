@@ -1,0 +1,213 @@
+--- a/e2e/fixtures/udp-network.ts
++++ b/e2e/fixtures/udp-network.ts
+@@ -38,6 +38,14 @@
+   lost = { host: 0, guest: 0 }
+   constructor(public policy: Policy) {}
+
++  // Restrict useful peer traffic to one designated mapping generation.
++  private silentRound(index: number) {
++    return (
++      (process.env.LAB_MODE === 'tail' && index !== 2) ||
++      (process.env.LAB_MODE === 'middle' && index !== 1)
++    )
++  }
++
+   private async bind() {
+     const socket = createSocket('udp4')
+     this.sockets.push(socket)
+@@ -55,12 +63,13 @@
+       urls.push('stun:' + ip + ':' + silent.address().port)
+     }
+     const sink = await this.bind()
++    const bad = await this.bind()
+     // Two STUN services see different guest mappings. The first is
+     // unreachable. The host admits the second after sending to it.
+     if (side === 'guest' && this.policy === 'slow') {
+       const first = await this.bind()
+       first.on('message', (packet, remote) =>
+-        first.send(binding(packet, sink.address().port), remote.port, ip),
++        first.send(binding(packet, bad.address().port), remote.port, ip),
+       )
+       urls.push('stun:' + ip + ':' + first.address().port)
+     }
+@@ -94,10 +103,18 @@
+           this.forward(side, index, data, remote.port),
+         )
+         if (side === 'guest' && this.policy === 'slow') {
++          if (this.silentRound(index)) return
+           this.timers.push(
+-            setTimeout(() => {
+-              stun.send(binding(packet, socket.address().port), port, ip)
+-            }, 21000),
++            setTimeout(
++              () => {
++                stun.send(binding(packet, socket.address().port), port, ip)
++              },
++              process.env.LAB_MODE === 'tail'
++                ? 10000
++                : process.env.LAB_MODE === 'middle'
++                  ? 11000
++                  : 21000,
++            ),
+           )
+           return
+         }
+@@ -121,6 +138,7 @@
+     else source.data++
+     if (
+       this.policy === 'blocked' ||
++      this.silentRound(index) ||
+       (this.policy === 'one-way' && to === 'host') ||
+       (this.policy === 'recover' && index === 0) ||
+       (this.policy === 'slow' && to === 'host' && !target.checks)
+--- /dev/null
++++ b/e2e/specs/ab.spec.ts
+@@ -0,0 +1,148 @@
++import { test, expect } from '@playwright/test'
++import { createHash } from 'node:crypto'
++import { readFileSync } from 'node:fs'
++import { controlIce, observations } from '../fixtures/controlled-ice'
++import { UdpNetwork } from '../fixtures/udp-network'
++import { RoomHelper } from '../fixtures/room-helper'
++import { sizedVideo } from '../fixtures/sized-video'
++
++// Observational probe. A timeout is an outcome, not a regression expectation.
++const history = [
++  'open-small',
++  'open-large',
++  'tail',
++  'blocked',
++  'slow',
++  'open-repeat',
++  'open-again',
++]
++const alternatives = ['tail', 'middle', 'slow', 'open-small']
++for (const mode of process.env.ICE_HISTORY ? history : alternatives) {
++  test('cross-check ' + mode, async ({ browser }) => {
++    test.setTimeout(100000)
++    const net = new UdpNetwork(
++      mode === 'blocked'
++        ? 'blocked'
++        : mode === 'tail' || mode === 'middle' || mode === 'slow'
++          ? 'slow'
++          : 'open',
++    )
++    process.env.LAB_MODE = mode
++    const file =
++      mode === 'open-large'
++        ? await sizedVideo(130)
++        : await sizedVideo(3, 3657755 - 3 * 1024 ** 2)
++    const expected = createHash('sha256')
++      .update(readFileSync(file.path))
++      .digest('hex')
++    const host = await RoomHelper.open(browser),
++      guest = await RoomHelper.open(browser)
++    try {
++      const { url } = await host.createRoom('房主用户')
++      await host.injectVideoFile(file.path, 40000)
++      await guest.joinRoom(url, '成员')
++      await controlIce(host.page, await net.config('host', true))
++      await controlIce(guest.page, await net.config('guest', false))
++      await guest.page.evaluate(() => {
++        const marks = {
++          starts: [] as number[],
++          connected: [] as number[],
++          channels: [] as number[],
++          accept: 0,
++          first: undefined as number | undefined,
++        }
++        Object.assign(window, { lab: marks })
++        window.addEventListener(
++          'click',
++          () => {
++            marks.accept = performance.now()
++          },
++          { once: true, capture: true },
++        )
++        const at = () => Math.round(performance.now() - marks.accept)
++        const Peer = window.RTCPeerConnection
++        window.RTCPeerConnection = class extends Peer {
++          constructor(...args: ConstructorParameters<typeof Peer>) {
++            super(...args)
++            this.addEventListener('iceconnectionstatechange', () => {
++              if (
++                this.iceConnectionState === 'connected' ||
++                this.iceConnectionState === 'completed'
++              )
++                marks.connected.push(at())
++            })
++            this.addEventListener('datachannel', ({ channel }) => {
++              marks.channels.push(at())
++              channel.addEventListener('message', ({ data }) => {
++                if (typeof data !== 'string') marks.first ??= at()
++              })
++            })
++          }
++          override async setRemoteDescription(d: RTCSessionDescriptionInit) {
++            marks.starts.push(at())
++            await super.setRemoteDescription(d)
++          }
++        }
++      })
++      await host.shareVideo()
++      await guest.acceptTransfer()
++      const done = host.page.getByText('2/2 可播放')
++      const failed = guest.page.getByText(/两台设备暂时无法直连/).first()
++      await Promise.race([
++        done.waitFor({ timeout: 70000 }),
++        failed.waitFor({ timeout: 70000 }),
++      ])
++      const ok = await done.isVisible()
++      const marks = await guest.page.evaluate(() => {
++        const { starts, connected, channels, first } = (
++          window as Window & {
++            lab: {
++              starts: number[]
++              connected: number[]
++              channels: number[]
++              first?: number
++            }
++          }
++        ).lab
++        return { starts, connected, channels, first }
++      })
++      const peers = await observations(guest.page)
++      let verified = false
++      if (ok) {
++        const hash = await guest.page
++          .locator('video')
++          .evaluate(async (v: HTMLVideoElement) => {
++            const buffer = await (await fetch(v.src)).arrayBuffer()
++            const digest = await crypto.subtle.digest('SHA-256', buffer)
++            return [...new Uint8Array(digest)]
++              .map(n => n.toString(16).padStart(2, '0'))
++              .join('')
++          })
++        verified = hash === expected
++      }
++      console.log(
++        'OBS ' +
++          JSON.stringify({
++            mode,
++            size: file.size,
++            ok,
++            verified,
++            marks,
++            guest: peers.flat(),
++            host: (await observations(host.page)).flat(),
++            packets: [net.stats('host'), net.stats('guest')],
++          }),
++      )
++      if (ok) {
++        expect(verified).toBe(true)
++        expect(marks.first).toBeGreaterThan(0)
++      }
++      if (mode.startsWith('open-')) expect(ok).toBe(true)
++      if (mode === 'blocked') expect(ok).toBe(false)
++    } finally {
++      net.close()
++      await Promise.all([host.page.close(), guest.page.close()])
++      await file.cleanup()
++    }
++  })
++}
