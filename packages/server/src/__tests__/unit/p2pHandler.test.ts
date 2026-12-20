@@ -179,7 +179,7 @@ function negotiated() {
   return r
 }
 
-it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 3 秒且不会覆盖新轮次', () => {
+it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 8 秒且不会覆盖新轮次', () => {
   vi.useFakeTimers()
   const { host, guest, sent, peer } = negotiated()
   const id = 't-guest'
@@ -226,7 +226,7 @@ it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候�
   const previous = { ...current, round: 1 }
   host('send_ice_candidate', id, current)
   sent.mockClear()
-  vi.advanceTimersByTime(2999)
+  vi.advanceTimersByTime(7_999)
   host('send_ice_candidate', id, previous)
   guest('send_ice_candidate', id, previous)
   expect(sent).toHaveBeenCalledTimes(2)
@@ -446,19 +446,19 @@ it('建连失败按首轮 offer 计时，重叠候选归原轮次，重试原因
     restart,
   )
   guest('send_transfer_description', id, { ...restart, type: 'answer' })
-  vi.advanceTimersByTime(12_000)
+  vi.advanceTimersByTime(7_000)
   host('send_transfer_description', id, {
     ...restart,
     round: 2,
     overlap: true,
     restartReason: 'private' as never,
   })
-  vi.advanceTimersByTime(150)
+  vi.advanceTimersByTime(4_150)
   guest('send_ice_candidate', id, { ...candidate, round: 1 })
   host('send_ice_candidate', id, { ...candidate, round: 2 })
   expect(screening(room).live(false).tasks[0]?.diagnosis?.retryAt).toEqual([
     start + 25_000,
-    start + 37_000,
+    start + 32_000,
   ])
   expect(JSON.stringify(activeTransfers.get(id))).not.toContain('private')
   guest('end_transfer', id, {
@@ -470,9 +470,9 @@ it('建连失败按首轮 offer 计时，重叠候选归原轮次，重试原因
   const card = JSON.stringify(room.messages)
   expect(card).toContain('首轮 +0 · 发送端 20–50 / 接收端 未见')
   expect(card).toContain(
-    '第 1 次重试 +25000（仍在收集，已到等待上限） · 发送端 未见 / 接收端 37150',
+    '第 1 次重试 +25000（仍在收集，已到等待上限） · 发送端 未见 / 接收端 36150',
   )
-  expect(card).toContain('第 2 次重试 +37000 · 发送端 37150 / 接收端 未见')
+  expect(card).toContain('第 2 次重试 +32000 · 发送端 36150 / 接收端 未见')
   expect(card).not.toContain('private')
 })
 

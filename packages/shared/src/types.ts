@@ -508,7 +508,8 @@ export interface ClientToServerEvents {
   end_transfer: (id: string, result: TransferResult) => void
 }
 
-export const ICE_OVERLAP_MS = 3_000
+// Keep forwarding the first retry's candidates while both transports race.
+export const ICE_OVERLAP_MS = 8_000
 
 // Diagnostic only. The server strips this field before forwarding an offer.
 export type IceRestartReason =

@@ -211,10 +211,10 @@ describe('TransferSession', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
-  async function raceSender() {
+  async function startFirstRetry() {
     vi.useFakeTimers()
     const context = setup('send')
-    const { session, socket } = context
+    const { session } = context
     session.queue()
     await session.startSending()
     const first = Peer.last
@@ -224,8 +224,14 @@ describe('TransferSession', () => {
       sdp: 'a=end-of-candidates\r\n',
     })
     await vi.advanceTimersByTimeAsync(15_000)
+    return { ...context, first }
+  }
+
+  async function raceSender() {
+    const context = await startFirstRetry()
+    const { session, socket, first } = context
     await session.applyDescription({ type: 'answer', round: 1, sdp: 'primary' })
-    await vi.advanceTimersByTimeAsync(11_999)
+    await vi.advanceTimersByTimeAsync(6_999)
     expect(Peer.last).toBe(first)
     await vi.advanceTimersByTimeAsync(1)
     const last = Peer.last
@@ -248,7 +254,7 @@ describe('TransferSession', () => {
       round: 2,
       sdp: 'parallel',
     })
-    return { ...context, first, last }
+    return { ...context, last }
   }
 
   it.each([true, false])(
@@ -289,9 +295,9 @@ describe('TransferSession', () => {
     },
   )
 
-  it('重叠期间候选按轮次交付，3 秒后释放旧连接，最后一轮不重置总期限', async () => {
+  it('重叠期间候选按轮次交付，8 秒后释放旧连接，最后一轮不重置总期限', async () => {
     const { session, first, last, socket } = await raceSender()
-    await vi.advanceTimersByTimeAsync(2999)
+    await vi.advanceTimersByTimeAsync(7_999)
     for (const round of [0, 1, 2])
       await session.addCandidate({ ...candidate, round })
     expect(first.addIceCandidate).toHaveBeenCalledOnce()
@@ -400,6 +406,38 @@ describe('TransferSession', () => {
     session.settle({ status: 'cancelled' })
   })
 
+  it('提前检查时尚未收到 answer，迟到的应答仍可在原连接上完成协商', async () => {
+    const { session, first: peer } = await startFirstRetry()
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(peer.createOffer).toHaveBeenCalledTimes(2)
+    await session.applyDescription({ type: 'answer', round: 1, sdp: 'late' })
+    expect(peer.remoteDescription?.sdp).toBe('late')
+    selectSender(peer.channel)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(Peer.last).toBe(peer)
+    expect(peer.createOffer).toHaveBeenCalledTimes(2)
+    expect(session.view.phase).toBe('transferring')
+    session.settle({ status: 'cancelled' })
+  })
+
+  it('无法创建备用连接时，不提前作废原路径，满 12 秒才在原连接上重启', async () => {
+    const { session, first } = await startFirstRetry()
+    await session.applyDescription({ type: 'answer', round: 1, sdp: 'primary' })
+    const unavailable = vi.fn(function () {
+      throw new Error('无法创建连接')
+    })
+    vi.stubGlobal('RTCPeerConnection', unavailable)
+    await vi.advanceTimersByTimeAsync(11_999)
+    expect(unavailable).toHaveBeenCalledOnce()
+    expect(first.createOffer).toHaveBeenCalledTimes(2)
+    expect(first.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(first.createOffer).toHaveBeenCalledTimes(3)
+    expect(first.createOffer).toHaveBeenLastCalledWith({ iceRestart: true })
+    expect(first.createDataChannel).toHaveBeenCalledOnce()
+    session.settle({ status: 'cancelled' })
+  })
+
   it('中途断线只重启选定通道，不切换写入路径', async () => {
     vi.useFakeTimers()
     const { session } = setup('send')
@@ -410,9 +448,11 @@ describe('TransferSession', () => {
     selectSender(peer.channel)
     peer.iceConnectionState = 'failed'
     peer.oniceconnectionstatechange?.()
-    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(0)
     await session.applyDescription({ type: 'answer', round: 1, sdp: 'restart' })
-    await vi.advanceTimersByTimeAsync(12_000)
+    await vi.advanceTimersByTimeAsync(11_999)
+    expect(peer.createOffer).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
     expect(Peer.last).toBe(peer)
     expect(peer.createOffer).toHaveBeenCalledTimes(3)
     expect(peer.createDataChannel).toHaveBeenCalledOnce()
@@ -778,7 +818,7 @@ describe('TransferSession', () => {
       session.settle({ status: 'cancelled' })
     },
   )
-  it('双方早已有映射但仍在收集时，保留首轮到第 25 秒并为末轮留下 8 秒', async () => {
+  it('双方有映射但仍在收集时，保留首轮到第 25 秒，末轮从第 32 秒等到第 45 秒', async () => {
     vi.useFakeTimers()
     const { session, socket } = setup('send')
     session.queue()
@@ -797,11 +837,22 @@ describe('TransferSession', () => {
       't1',
       expect.objectContaining({ round: 1, restartReason: 'gatherLimit' }),
     )
-    await vi.advanceTimersByTimeAsync(12_000)
-    expect(peer.createOffer).toHaveBeenCalledTimes(3)
-    await vi.advanceTimersByTimeAsync(7_999)
-    expect(session.view.phase).toBe('connecting')
+    await session.applyDescription({ type: 'answer', round: 1, sdp })
+    await vi.advanceTimersByTimeAsync(6_999)
+    expect(Peer.last).toBe(peer)
     await vi.advanceTimersByTimeAsync(1)
+    const last = Peer.last
+    expect(last).not.toBe(peer)
+    await session.applyDescription({ type: 'answer', round: 2, sdp })
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(peer.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(peer.close).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(session.view.phase).toBe('connecting')
+    expect(last.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.close).toHaveBeenCalledOnce()
     expect(socket.emit).toHaveBeenLastCalledWith(
       'end_transfer',
       't1',
@@ -829,7 +880,11 @@ describe('TransferSession', () => {
       expect(peer.createOffer).toHaveBeenCalledOnce()
       await vi.advanceTimersByTimeAsync(1)
       expect(peer.createOffer).toHaveBeenCalledTimes(2)
-      await vi.advanceTimersByTimeAsync(12_000)
+      // Without an answer there is no negotiated path to keep in parallel.
+      await vi.advanceTimersByTimeAsync(11_999)
+      expect(Peer.last).toBe(peer)
+      expect(peer.createOffer).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
       expect(peer.createOffer).toHaveBeenCalledTimes(3)
       await vi.advanceTimersByTimeAsync(8000)
       expect(socket.emit).toHaveBeenLastCalledWith(
@@ -1056,6 +1111,42 @@ describe('TransferSession', () => {
       session.settle({ status: 'cancelled' })
     },
   )
+  it('浏览器移除失败候选对后保留本轮统计和原采样时间，不沿用到下一轮', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer } = await startReceiver()
+    await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
+    const pair = {
+      type: 'candidate-pair',
+      requestsSent: 4,
+      responsesReceived: 0,
+      requestsReceived: 2,
+    }
+    Object.assign(peer, {
+      getStats: vi
+        .fn()
+        .mockResolvedValueOnce(new Map([[1, pair]]))
+        .mockResolvedValue(new Map()),
+    })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'report_ice_status',
+      't1',
+      expect.objectContaining({
+        round: 0,
+        sampleAgeMs: 5_000,
+        checks: { tested: 1, responded: 0, succeeded: 0, incoming: 1 },
+      }),
+    )
+    await session.applyDescription({ round: 1, type: 'offer', sdp: 'restart' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(socket.emit).toHaveBeenLastCalledWith('report_ice_status', 't1', {
+      round: 1,
+      ice: 'checking',
+      rejected: 0,
+      errors: [],
+    })
+    session.settle({ status: 'cancelled' })
+  })
   it('统计迟到不覆盖下一轮，也不把缺少字段算作零回应', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()

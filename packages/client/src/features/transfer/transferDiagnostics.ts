@@ -124,6 +124,7 @@ export function inspectTransfer(
 
 // Count paths, not packets. A missing counter does not mean zero responses.
 export function summarizeChecks(stats: RTCStatsReport): IceStatus['checks'] {
+  let hasPair = false
   let incoming = 0
   let hasIncoming = true
   let tested = 0
@@ -131,6 +132,7 @@ export function summarizeChecks(stats: RTCStatsReport): IceStatus['checks'] {
   let succeeded = 0
   for (const stat of stats.values()) {
     if (stat.type !== 'candidate-pair') continue
+    hasPair = true
     if (stat.state === 'succeeded') succeeded++
     if (stat.requestsSent == null || stat.responsesReceived == null)
       return undefined
@@ -142,6 +144,9 @@ export function summarizeChecks(stats: RTCStatsReport): IceStatus['checks'] {
       if (stat.responsesReceived > 0) responded++
     }
   }
+  // Chromium may discard failed pairs before the connection deadline.
+  // An empty report must not erase the last sample for this round.
+  if (!hasPair) return undefined
   return {
     tested,
     responded,
