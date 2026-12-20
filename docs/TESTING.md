@@ -79,7 +79,7 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 单独验证[协议检查器](../scripts/contracts.mjs)和文档锚点检查时，运行 `node --test scripts/check-contracts.test.mjs`。
 
-运行 `node --test scripts/lsp.test.mjs` 可用项目源码复测 [TypeScript 查询脚本](../scripts/lsp.mjs)，覆盖跨包引用、路径别名、同名符号、类型与调用层级。脚本按次启动本地 TypeScript 服务，查询已保存的文件。[命令示例](../AGENTS.md#搜索代码)
+运行 `node --test scripts/lsp.test.mjs` 复测 [TypeScript 查询脚本](../scripts/lsp.mjs)。测试在临时工作区验证不同包名和嵌套源码目录的自动加载，再用项目源码对照声明和使用处的跨包引用、调用方、同名符号及输出截断。调整包结构、路径别名或升级 TypeScript 后可复跑。查询只读已保存的文件，用法见 `node scripts/lsp.mjs --help`。[漏报复现与查询边界](research/reviews/2026-12-20-lsp.md)
 
 ## 本地后台调试
 

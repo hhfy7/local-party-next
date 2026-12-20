@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import { relative, resolve } from 'node:path'
+import { globSync, readFileSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -11,12 +11,14 @@ node scripts/lsp.mjs def|refs|hover|callers|callees 文件 符号名
 node scripts/lsp.mjs def|refs|hover|callers|callees 文件:行:列
 
 symbols 默认列出大纲，带关键词可搜成员、导入和局部符号。
-符号名支持 类名.方法名。行、列从 1 开始，列按 UTF-16 计算。
-refs 含声明。callers / callees 显示一层调用，@ 后是调用行。
+按名查询支持 symbols 能找到的限定名，如 User.id、PlaybackClock.start。
+查使用处或未列出的内联类型字段时用 文件:行:列，行列从 1 开始，列按 UTF-16 计算。
+refs 含声明。callers / callees 只显示一层静态调用，@ 后是调用方文件中的行号。
+字符串事件名或经回调、store 转发的调用可能需要结合 rg 和源码追踪。
 默认最多 30 条，--limit N 调整。--deps 包含 node_modules 中的被调用方。
 
 node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
-node scripts/lsp.mjs def packages/client/src/main.tsx:8:1`
+node scripts/lsp.mjs def packages/client/src/main.tsx initializeTheme`
 
 // Content-Length 按字节计算，一次读取可能跨帧或截断多字节字符。
 async function* messages(stream) {
@@ -164,6 +166,20 @@ function compare(a, b) {
   )
 }
 
+// 根项目不一定能解析各包的路径别名。打开一份源码，让 TS 加载该包的 tsconfig。
+function packageSources() {
+  return globSync('packages/*/tsconfig.json', { cwd: root }).map(config => {
+    const cwd = resolve(root, dirname(config))
+    const [source] = globSync('src/**/*.{ts,tsx,mts,cts}', {
+      cwd,
+      exclude: ['**/__tests__/**', '**/*.{d,test,spec}.{ts,tsx,mts,cts}'],
+    })
+    if (!source)
+      throw new Error(`${config} 对应的 src 下找不到 TypeScript 源码`)
+    return pathToFileURL(resolve(cwd, source)).href
+  })
+}
+
 async function query(
   request,
   open,
@@ -190,7 +206,9 @@ async function query(
     }
     const matches = symbols.filter(s => s.name === name || s.label === name)
     if (!matches.length)
-      throw new Error(`找不到符号 ${name}，请用 symbols 或 文件:行:列 定位`)
+      throw new Error(
+        `符号列表中没有 ${name}，请用 symbols 查看名称或用 文件:行:列 定位`,
+      )
     if (matches.length > 1) {
       const choices = render(
         matches,
@@ -209,8 +227,11 @@ async function query(
   const defs = (await request('textDocument/definition', params)) ?? []
   if (command === 'def') return render(defs.sort(compare), snippet)
 
-  // 从消费方查询 shared 时，打开定义文件以加载其所属项目及其他包的引用。
-  for (const target of new Set(defs.map(d => d.uri))) {
+  const targets = new Set(defs.map(d => d.uri))
+  if (command === 'refs' || command === 'callers') {
+    for (const source of packageSources()) targets.add(source)
+  }
+  for (const target of targets) {
     if (target !== uri && !target.includes('/node_modules/')) open(target)
   }
   if (command === 'refs') {

@@ -7,12 +7,14 @@
 
 ## 搜索代码
 
-按任务选工具。用 `rg` 查文本、配置和 Socket 事件名。查跨文件引用和调用方、改接口或重命名时，优先用 TypeScript LSP。直接用 Node 运行查询脚本，更多用法见 `node scripts/lsp.mjs --help`。
+追踪 TypeScript 符号或评估改动影响时，优先考虑项目的 LSP 脚本。`def` 从使用处定位定义，`refs` 跨包查引用并区分同名字段，`callers` 按调用方列出调用行。
 
 ```sh
-rg -nw transfer_host packages -t ts
+node scripts/lsp.mjs refs packages/shared/src/types.ts User.id --limit 5
 node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
 ```
+
+查文本、配置或 `transfer_host` 这类 Socket 事件名用 `rg`。已知位置可直接读源码，遇到回调或 store 转发时可沿注册和赋值处继续追踪。更多用法见 `node scripts/lsp.mjs --help`。
 
 ## 项目资料
 
