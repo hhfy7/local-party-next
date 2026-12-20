@@ -1,5 +1,5 @@
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
@@ -7,7 +7,7 @@ import { prepareCoverTransition } from '@/features/chat/coverTransition'
 import { useAppStore } from '@/stores/useAppStore'
 import { allowChatCovers } from '@/utils/storage'
 import { canPublish, publicationIntent } from './localMedia'
-import { selectFromLink } from './onlineSelection'
+import { OnlineSelection, selectFromLink } from './onlineSelection'
 import {
   describeMovie,
   movieLink,
@@ -45,6 +45,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
         if (
           state.media.revision !== prev.media.revision ||
           state.hostId !== prev.hostId ||
+          state.requestId !== prev.requestId ||
           !state.connected
         ) {
           setMode(null)
@@ -66,6 +67,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
     [disabled],
   )
 
+  if (mode && disabled) setMode(null)
   if (!next) return null
   const count = queue.items.length
   const { title, detail } = describeMovie(next)
@@ -91,7 +93,7 @@ export function UpNext({ queue, openFile, disabled }: Props) {
         待播 <b>{count}</b>
       </button>
       <OverlayPresence>
-        {mode && (
+        {mode && !disabled && (
           <QueuePanel
             queue={queue}
             openFile={openFile}
@@ -206,6 +208,7 @@ function QueuePanel({
   ended: boolean
   close: () => void
 }) {
+  const { selectVideo } = useContext(OnlineSelection)
   const connected = useAppStore(
     s => s.connected && s.currentUser?.id === s.socket?.id,
   )
@@ -230,11 +233,12 @@ function QueuePanel({
     setError('')
     try {
       if (next.kind === 'file') {
-        // Check the saved file before withdrawing the current room video.
+        // Keep the queue open if the file is no longer readable.
         await next.file.slice(0, 1).arrayBuffer()
         if (!list.current || !canPublish(intent, useAppStore.getState())) return
         close()
-        void openFile(next.file, next.handle, intent)
+        const result = await openFile(next.file, next.handle, intent)
+        if (result === 'same') queue.remove(next)
         return
       }
       const link = movieLink(next)
@@ -242,7 +246,9 @@ function QueuePanel({
         list.current?.firstElementChild ?? null,
         link,
       )
-      const selected = await selectFromLink(link).finally(clearCover)
+      const selected = await selectFromLink(selectVideo, link).finally(
+        clearCover,
+      )
       if (!selected) return
       if (!selected.success) return setError(selected.error)
       queue.remove(next)

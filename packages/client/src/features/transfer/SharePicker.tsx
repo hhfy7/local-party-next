@@ -1,10 +1,9 @@
 import './share-card.css'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import {
   MAX_PARALLEL_TRANSFERS,
   MAX_SHARE_RECIPIENTS,
-  activeShareFor,
-  isMatched,
   type FileIdentity,
   type User,
 } from '@local-party/shared'
@@ -13,26 +12,48 @@ import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { formatFileSize } from '@/utils/fileHelpers'
+import { sameRecipient, shareEligibility } from './shareEligibility'
 
 export function SharePicker({
-  users,
   file,
   onShare,
   onCancel,
 }: {
-  users: User[]
   file: FileIdentity
   onShare: (targets: string[]) => void
   onCancel: () => void
 }) {
-  const media = useAppStore(s => s.media)
-  const matched = (u: User) => isMatched(u, media)
-  const messages = useAppStore(s => s.messages)
-  const busy = (user: User) => !!activeShareFor(messages, user.clientId)
-  const [selected, setSelected] = useState<string[]>([])
-  const targets = users
-    .filter(u => selected.includes(u.id) && !matched(u) && !busy(u))
-    .map(u => u.id)
+  const room = useAppStore(
+    useShallow(({ users, hostId, media, messages }) => ({
+      users,
+      hostId,
+      media,
+      messages,
+    })),
+  )
+  const members = room.users
+    .map(user => ({ user, status: shareEligibility(user, room) }))
+    .filter(member => member.status !== 'unavailable')
+  const [selected, setSelected] = useState<User[]>([])
+  // React may batch losing and regaining eligibility into a single render.
+  // Remove a choice as soon as the room revokes it, even briefly.
+  useEffect(
+    () =>
+      useAppStore.subscribe(state => {
+        setSelected(previous => {
+          const next = previous.filter(peer =>
+            state.users.some(
+              user =>
+                sameRecipient(user, peer) &&
+                shareEligibility(user, state) === 'eligible',
+            ),
+          )
+          return next.length === previous.length ? previous : next
+        })
+      }),
+    [],
+  )
+  const targets = selected.map(user => user.id)
   return (
     <Dialog sheet title="分享影片" onCancel={onCancel}>
       <div className="share-picker">
@@ -52,12 +73,12 @@ export function SharePicker({
             每次选择 1–{MAX_SHARE_RECIPIENTS} 位接收成员
           </legend>
           <div className="grid gap-1.5">
-            {!users.length && (
+            {!members.length && (
               <p className="text-muted text-sm" role="status">
                 暂无可邀请的成员
               </p>
             )}
-            {users.map(user => {
+            {members.map(({ user, status }) => {
               const checked = targets.includes(user.id)
               return (
                 <label className="share-member" key={user.clientId}>
@@ -67,9 +88,9 @@ export function SharePicker({
                   <bdi className="min-w-0 flex-1 text-sm font-semibold">
                     {user.username}
                   </bdi>
-                  {busy(user) ? (
+                  {status === 'busy' ? (
                     <StatusBadge>已有邀请</StatusBadge>
-                  ) : matched(user) ? (
+                  ) : status === 'matched' ? (
                     <StatusBadge tone="ready">已匹配</StatusBadge>
                   ) : (
                     <input
@@ -82,8 +103,8 @@ export function SharePicker({
                       onChange={e =>
                         setSelected(
                           e.target.checked
-                            ? [...targets, user.id]
-                            : targets.filter(id => id !== user.id),
+                            ? [...selected, user]
+                            : selected.filter(peer => peer.id !== user.id),
                         )
                       }
                     />

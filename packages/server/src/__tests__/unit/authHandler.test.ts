@@ -74,12 +74,14 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
     socket,
     handler,
     user,
-    create: (data: Partial<Create> = {}) =>
-      perform(callback =>
-        handler('create_room')(
-          { ...user, roomName: '房间', requestId: randomUUID(), ...data },
-          callback,
-        ),
+    create: (data: Partial<Create> = {}, received = true) =>
+      perform(
+        callback =>
+          handler('create_room')(
+            { ...user, roomName: '房间', requestId: randomUUID(), ...data },
+            callback,
+          ),
+        received,
       ),
     join: (roomId: string, data: Partial<Join> = {}, received = true) =>
       perform(
@@ -174,10 +176,13 @@ describe('认证和席位规则', () => {
       ),
     ).toBeUndefined()
   })
-  it('席位独立检查连接身份和空房接管', () => {
+  it('空房只有原房主带回本人凭据才可恢复，连接仍须对应本人', () => {
     const user = buildMockUser()
-    const room = buildMockRoom()
-    expect(allocateSeat(room, user)).toMatchObject({ host: true, reset: true })
+    const room = buildMockRoom({ hostMemberId: user.clientId })
+    expect(allocateSeat(room, user)).toMatchObject({ restoringHost: false })
+    expect(allocateSeat(room, user, true)).toMatchObject({
+      restoringHost: true,
+    })
     room.users.push(user)
     expect(allocateSeat(room, { ...user, clientId: 'other' })).toMatchObject({
       code: 'identity_conflict',
@@ -225,6 +230,35 @@ describe('创建与进入', () => {
     const { room, created } = fixture('1234')
     expect(room.password).toBe('1234')
     expect(created).not.toHaveProperty('password')
+  })
+  it('建房者未确认不能清聊或踢人，确认后才能行使权限', () => {
+    const io = createMockServer()
+    const host = browser(io, 'host')
+    const created = success(host.create({}, false))
+    const guest = browser(io, 'guest')
+    success(guest.join(created.roomId))
+    guest.handler('send_message')({ id: 'hi', content: '你好' }, vi.fn())
+    const room = roomStore.getRoom(created.roomId)
+    host.handler('clear_chat_history')()
+    expect(room?.messages).toMatchObject([{ content: '你好' }])
+    expect(host.kick('guest')).toMatchObject({ code: 'forbidden' })
+    host.handler('room_received')(created.requestId, true)
+    host.handler('clear_chat_history')()
+    expect(room?.messages).toEqual([])
+    expect(host.kick('guest').success).toBe(true)
+  })
+  it('临时席位无法改名或创建免密邀请', () => {
+    const { guest, room } = fixture('1234')
+    const pending = success(guest.join(room.id, { password: '1234' }, false))
+    const rename = vi.fn()
+    guest.handler('update_nickname')('新名字', rename)
+    expect(rename).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false }),
+    )
+    expect(guest.invite(room.id)).toMatchObject({ code: 'forbidden' })
+    guest.handler('room_received')(pending.requestId, true)
+    expect(room.users[1]?.username).toBe('guest')
+    expect(guest.invite(room.id).success).toBe(true)
   })
   it.each(['123', 'ab12'])('拒绝不合规密码 %s', password => {
     expect(
@@ -442,6 +476,29 @@ describe('P1-04 超时和 P1-05 退出', () => {
     guest.leave(renewed.requestId)
     expect(room.users.map(user => user.id)).toEqual(['host'])
   })
+  it('接收端用同一连接重新加入，确认后才能继续响应先前的分享邀请', () => {
+    const { room, host, guest } = fixture()
+    const session = success(guest.join(room.id))
+    resetMedia(room, { kind: 'file', file: film })
+    host.handler('send_transfer_offer')(
+      {
+        name: film.fileName,
+        size: film.fileSize,
+        sha256: film.fileHash,
+        type: 'video/mp4',
+      },
+      room.media.revision,
+      [{ receiverId: guest.socket.id, id: 'offer' }],
+      vi.fn(),
+    )
+    const pending = success(guest.join(room.id, { session }, false))
+    guest.handler('accept_transfer')('offer')
+    expect(activeTransfers.get('offer')?.phase).toBe('invited')
+    guest.handler('room_received')(pending.requestId, true)
+    guest.handler('accept_transfer')('offer')
+    expect(activeTransfers.get('offer')?.phase).toBe('active')
+    guest.handler('end_transfer')('offer', { status: 'completed' })
+  })
   it('新凭据未能落盘且回执丢失时，原凭据可恢复这次中断的请求', () => {
     const { room, io, guest } = fixture('1234')
     const first = success(guest.join(room.id, { password: '1234' }))
@@ -520,11 +577,10 @@ describe('恢复、替换、移交和清理', () => {
       c = browser(io, 'c'),
       d = browser(io, 'd')
     for (const peer of [b, c, d]) success(peer.join(room.id))
-    host.handler('publish_file')({
-      requestId: created.requestId,
-      revision: 0,
-      file: film,
-    })
+    host.handler('publish_file')(
+      { requestId: created.requestId, revision: 0, file: film },
+      vi.fn(),
+    )
     for (const batch of [
       ['guest', 'b'],
       ['c', 'd'],
@@ -613,23 +669,24 @@ describe('恢复、替换、移交和清理', () => {
   })
   it('保护期结束后其他成员接管空房，首次快照不继承旧影片和进度', () => {
     const { host, guest, room, created } = fixture()
-    host.handler('publish_file')({
-      requestId: created.requestId,
-      revision: 0,
-      file: film,
-    })
+    host.handler('publish_file')(
+      { requestId: created.requestId, revision: 0, file: film },
+      vi.fn(),
+    )
     const { revision } = room.media
     host.disconnect()
     vi.advanceTimersByTime(60_000)
     expect(room.media.source).toEqual({ kind: 'file', file: film })
     const joined = success(guest.join(room.id))
-    expect(joined.hostId).toBe('guest')
+    expect(joined.hostId).toBe('')
     expect(joined.media).toEqual({
-      revision: revision + 1,
+      revision,
       source: null,
       playback: null,
       subtitle: null,
     })
+    expect(room.hostId).toBe('guest')
+    expect(room.media).toEqual({ ...joined.media, revision: revision + 1 })
   })
   it('替换只影响本人，轮换凭据后旧标签不能抢回或删除新连接', () => {
     const { room, host, guest, io, created } = fixture()
@@ -744,6 +801,110 @@ describe('恢复、替换、移交和清理', () => {
   })
 })
 
+describe('空房接管以最终确认为准', () => {
+  function interrupted(at: number) {
+    const state = fixture()
+    const { room, host } = state
+    resetMedia(room, { kind: 'file', file: film })
+    host.handler('playback_command')({
+      revision: 1,
+      kind: 'seek',
+      state: 'paused',
+      timestamp: 8,
+      rate: 1.5,
+    })
+    room.subtitleBytes = Buffer.from('track')
+    room.media.subtitle = { name: 'a.vtt', size: 5, version: 'v', gzip: false }
+    host.disconnect()
+    vi.advanceTimersByTime(at)
+    return state
+  }
+  for (const at of [59_999, 60_000, 60_001]) {
+    it.each(['断线', '超时'])(
+      at + ' 毫秒占座后%s，原房主仍可恢复影片、进度及字幕',
+      outcome => {
+        const { room, host, guest, created, io } = interrupted(at)
+        const pending = success(guest.join(room.id, {}, false))
+        vi.advanceTimersByTime(100)
+        if (outcome === '断线') guest.disconnect()
+        vi.advanceTimersByTime(10_000)
+        guest.handler('room_received')(pending.requestId, true)
+        expect(room.users).toHaveLength(0)
+        const back = success(
+          browser(io, 'back').join(room.id, {
+            ...host.user,
+            session: created,
+          }),
+        )
+        expect(room.hostId).toBe('back')
+        expect(back.media).toMatchObject({
+          revision: 1,
+          source: { file: film },
+          playback: { timestamp: 8, rate: 1.5 },
+          subtitle: { version: 'v' },
+        })
+        expect(room.subtitleBytes?.toString()).toBe('track')
+      },
+    )
+  }
+  it('等待中原房主先确认，同版本的原片广播给曾收到空白视图的访客', () => {
+    const { room, host, created, io, guest } = interrupted(60_000)
+    const pending = success(guest.join(room.id, {}, false))
+    expect(pending.media.source).toBeNull()
+    expect(room.hostId).toBe('')
+    expect(room.hostMemberId).toBe(host.user.clientId)
+    const back = success(
+      browser(io, 'back').join(room.id, {
+        ...host.user,
+        session: created,
+      }),
+    )
+    guest.handler('room_received')(pending.requestId, true)
+    expect(room.hostId).toBe('back')
+    expect(back.media.source).toMatchObject({ file: film })
+    expect(back.media.revision).toBe(pending.media.revision)
+    expect(io.to(room.id).emit).toHaveBeenCalledWith(
+      'media_updated',
+      back.media,
+    )
+  })
+  it('多人待确认，先确认的访客接管一次，原房主的迟到确认不抢回房间', () => {
+    const { room, host, created, io, guest } = interrupted(59_999)
+    const earlier = success(guest.join(room.id, {}, false))
+    expect(earlier.media.source).toMatchObject({ file: film })
+    vi.advanceTimersByTime(1)
+    const back = browser(io, 'back')
+    const pending = success(
+      back.join(
+        room.id,
+        {
+          ...host.user,
+          session: created,
+        },
+        false,
+      ),
+    )
+    const next = browser(io, 'next')
+    const latest = success(next.join(room.id, {}, false))
+    expect(latest.media.source).toBeNull()
+    next.handler('room_received')(latest.requestId, true)
+    expect(room.hostId).toBe('next')
+    expect(room.media.source).toBeNull()
+    expect(room.media.revision).toBe(2)
+    expect(room.subtitleBytes).toBeUndefined()
+    expect(io.to(room.id).emit).toHaveBeenCalledWith(
+      'media_updated',
+      room.media,
+    )
+    resetMedia(room, { kind: 'file', file: film })
+    back.handler('room_received')(pending.requestId, true)
+    guest.handler('room_received')(earlier.requestId, true)
+    expect(room.hostId).toBe('next')
+    expect(room.media.revision).toBe(3)
+    expect(room.media.source).toMatchObject({ file: film })
+  })
+})
+
 describe('回房保护和手动移交', () => {
   it.each([2, 7])(
     '%i 人房第 59 秒回房，无人可越权，新连接不受旧退出影响',
@@ -793,11 +954,14 @@ describe('回房保护和手动移交', () => {
     const pending = success(
       refresh.join(room.id, { ...host.user, session: created }, false),
     )
-    refresh.handler('publish_file')({
-      revision: 0,
-      requestId: pending.requestId,
-      file: film,
-    })
+    const ack = vi.fn()
+    refresh.handler('publish_file')(
+      { requestId: pending.requestId, revision: 0, file: film },
+      ack,
+    )
+    expect(ack).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ success: false, code: 'forbidden' }),
+    )
     expect(room.media.source).toBeNull()
     refresh.disconnect()
     vi.advanceTimersByTime(59_999)
@@ -871,11 +1035,10 @@ describe('回房保护和手动移交', () => {
   })
   it('临界时刻仅原房主正在回房，回执过期后没有其他确认成员仍按空房恢复', () => {
     const { room, host, created, io } = fixture()
-    host.handler('publish_file')({
-      requestId: created.requestId,
-      revision: 0,
-      file: film,
-    })
+    host.handler('publish_file')(
+      { requestId: created.requestId, revision: 0, file: film },
+      vi.fn(),
+    )
     host.disconnect()
     vi.advanceTimersByTime(59_999)
     const back = browser(io, 'back')
@@ -947,11 +1110,10 @@ describe('回房保护和手动移交', () => {
     const { room, host, guest, created, io } = fixture()
     const joined = success(guest.join(room.id))
     success(browser(io, 'other').join(room.id))
-    host.handler('publish_file')({
-      requestId: created.requestId,
-      revision: 0,
-      file: film,
-    })
+    host.handler('publish_file')(
+      { requestId: created.requestId, revision: 0, file: film },
+      vi.fn(),
+    )
     const request = { instanceId: room.instanceId, revision: 1 }
     const ready = {
       matched: true,

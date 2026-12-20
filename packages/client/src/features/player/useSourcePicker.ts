@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { roomFile, sameFile, type FileIdentity } from '@local-party/shared'
-import type { Publication } from './localMedia'
+import { publicationIntent, type Publication } from './localMedia'
 import {
   inputUrl,
   pickerLink,
@@ -11,28 +11,24 @@ import { useAppStore } from '@/stores/useAppStore'
 export function useSourcePicker(
   publication: Publication = null,
   file: FileIdentity | null = null,
+  disabled = false,
 ) {
-  const hostId = useAppStore(s =>
-    s.currentUser?.id === s.hostId ? s.hostId : null,
+  const requestId = useAppStore(s =>
+    disabled ? null : (publicationIntent(s)?.requestId ?? null),
   )
   const revision = useAppStore(s => s.media.revision)
-  // The host can start a new draft while the current local preview is
-  // withdrawing its predecessor or waiting for its own publication.
+  // A new draft can survive the first preview becoming the room film.
   const scope = useAppStore(s => {
     const media = s.media
     if (publication && publication.requestId === s.requestId) {
       const offset = media.revision - publication.revision
-      if (
-        offset === -1 ||
-        offset === 0 ||
-        (offset === 1 && sameFile(file, roomFile(media)))
-      )
+      if (offset === 0 || (offset === 1 && sameFile(file, roomFile(media))))
         return publication
     }
     return media.revision
   })
   const [draft, setDraft] = useState<{
-    hostId: string
+    requestId: string
     scope: typeof scope
     messageId: string | undefined
     link: string | undefined
@@ -49,7 +45,7 @@ export function useSourcePicker(
       ),
   )
   const active =
-    draft && available && draft.hostId === hostId && draft.scope === scope
+    draft && available && draft.requestId === requestId && draft.scope === scope
       ? {
           link: draft.link,
           messageId: draft.messageId,
@@ -59,24 +55,26 @@ export function useSourcePicker(
       : null
   const open = useCallback(
     (link?: string, messageId?: string) => {
-      if (hostId) setDraft({ hostId, scope, link, messageId })
+      if (requestId) setDraft({ requestId, scope, link, messageId })
     },
-    [hostId, scope],
+    [requestId, scope],
   )
   const paste = useCallback(() => {
-    if (hostId)
+    if (requestId)
       setDraft({
-        hostId,
+        requestId,
         scope,
         messageId: undefined,
         link: '',
         clipboard: readVideoClipboard(),
       })
-  }, [hostId, scope])
+  }, [requestId, scope])
   const close = useCallback(() => setDraft(null), [])
   if (draft && !active) setDraft(null)
   const starting = useAppStore(s => !!s.quickStart)
-  useVideoPaste(!!hostId && !active && !starting, link => open(inputUrl(link)))
+  useVideoPaste(!!requestId && !active && !starting, link =>
+    open(inputUrl(link)),
+  )
   return { active, open, paste, close }
 }
 

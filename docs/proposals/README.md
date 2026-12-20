@@ -17,6 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
+| 0012 | [房间状态一致性与中断恢复](0012-room-consistency.md) | 已合入，单测与浏览器专项通过，真机待验 | [复测结果与真机待验项](0012-room-consistency.md#交付记录) |
 | 0011 | [建房到开播的交互与样式重设计](0011-screening-interaction.md) | 连播、连续点按与多人进房已录屏复核，手机真机待验 | [统一研究](../research/reviews/2026-12-19-screening/README.md) · [动效复测](0011-screening-interaction.md#连播与多人互动复测) |
 | 0010 | [首页选片与双人快捷分享](0010-quick-start.md) | V2，已合入，真机待验 | [桌面和手机验收](0010-quick-start.md#验收) |
 | 0009 | [回房、房主移交与原片恢复](0009-room-recovery.md) | V1，已合入，真机待验 | [身份、权限与恢复验收](0009-room-recovery.md#验收) |

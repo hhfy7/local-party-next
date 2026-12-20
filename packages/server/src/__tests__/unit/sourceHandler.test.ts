@@ -478,6 +478,29 @@ describe('在线选片权限与版本', () => {
       success: true,
     })
   })
+  it('临时席位不能发起在线选片、上报就绪或刷新播放地址', async () => {
+    const { host, guest, room, owner, member, fetch, identify } = setup()
+    const choice = await identify()
+    expect(await owner.request('select_video', choice)).toEqual({
+      success: true,
+    })
+    const { revision } = room.media
+    host.awaitingReceipt = true
+    guest.awaitingReceipt = true
+    fetch.mockClear()
+    expect(await owner.request('identify_video', link)).toMatchObject({
+      success: false,
+      code: 'forbidden',
+    })
+    member.send('online_ready', { revision, duration: 20 })
+    expect(guest.playbackStatus).toBe('loading')
+    expect(
+      await member.request('refresh_stream', { revision, version: 1 }),
+    ).toMatchObject({
+      success: false,
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
   it('仅向固定接口请求选定分 P，拒绝迟到的文件和就绪事件，禁止在线片文件传输', async () => {
     const { owner, member, room, host, guest, fetch, identify } = setup()
     const choice = await identify()
@@ -490,17 +513,17 @@ describe('在线选片权限与版本', () => {
     ])
     expect(host.playbackStatus).toBe('loading')
     const revision = room.media.revision
-    owner.send('publish_file', {
-      requestId: 'current',
-      file: null,
-      revision: choice.revision,
+    const command = { requestId: 'current', file: film, revision }
+    expect(
+      await owner.request('publish_file', {
+        ...command,
+        revision: choice.revision,
+      }),
+    ).toMatchObject({ success: false, code: 'invalid_media' })
+    expect(await member.request('publish_file', command)).toMatchObject({
+      success: false,
+      code: 'forbidden',
     })
-    owner.send('publish_file', {
-      requestId: 'current',
-      file: film,
-      revision: choice.revision,
-    })
-    member.send('publish_file', { requestId: 'current', file: null, revision })
     member.send('online_ready', { revision: choice.revision, duration: 20 })
     expect(guest.playbackStatus).toBe('loading')
     member.send('online_ready', { revision, duration: 20 })
@@ -658,6 +681,24 @@ describe('在线选片权限与版本', () => {
       stream: { version: 2 },
     })
     expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('刷新期间同一连接离房重入，旧席位拿不到地址，其他成员仍可复用结果', async () => {
+    const { owner, guest, room, member, identify } = setup()
+    await owner.request('select_video', await identify())
+    const data = { revision: room.media.revision, version: 1 }
+    const pending = member.request('refresh_stream', data)
+    const current = owner.request('refresh_stream', data)
+    roomStore.removeMember(room, guest.id)
+    roomStore.addMember(room, { ...guest })
+    expect(await pending).toMatchObject({
+      success: false,
+      code: 'invalid_media',
+    })
+    expect(await current).toMatchObject({
+      success: true,
+      stream: { version: 2 },
+    })
   })
 
   it('同一故障共用一次刷新，旧地址复用最新结果，过期请求不会回写新片', async () => {

@@ -11,6 +11,7 @@ import toast from 'react-hot-toast'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { emptyMedia, type ShareMessage, type User } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
+import { verifyVideoFrame } from '@/features/player/verifyVideoFrame'
 import { RoomPage } from './RoomPage'
 
 const host = { id: 'host', clientId: 'a', roomId: 'ABCDE', username: '甲' }
@@ -35,6 +36,9 @@ const invitation: ShareMessage = {
   state: { status: 'offered' },
 }
 const emit = vi.fn()
+vi.mock('@/features/player/verifyVideoFrame', () => ({
+  verifyVideoFrame: vi.fn(async () => {}),
+}))
 vi.mock('@/features/player/videoIdentity', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/player/videoIdentity')>()),
   readVideoIdentity: vi.fn(async (file: File) => ({
@@ -263,11 +267,15 @@ it('P1-02 / P1-03 拖入文件待首帧后发布，双人分享一键邀请，�
   expect(video).toHaveAttribute('src', 'blob:movie.mp4')
   expect(sent('publish_file')).toHaveLength(0)
   showFrame()
-  expect(emit).toHaveBeenCalledWith('publish_file', {
-    requestId: 'entered',
-    file: film,
-    revision: 0,
-  })
+  expect(emit).toHaveBeenCalledWith(
+    'publish_file',
+    {
+      requestId: 'entered',
+      file: film,
+      revision: 0,
+    },
+    expect.any(Function),
+  )
   act(() => useAppStore.setState({ media }))
   await drop('next.mp4')
   fireEvent.click(button('返回'))
@@ -306,39 +314,254 @@ it('本机首片发布晚到时保留换片输入，真正换片后撤销草稿'
   expect(screen.queryByLabelText('选片')).not.toBeInTheDocument()
 })
 
-it('房主确认拖入的新片后撤回原片，等新版本的首帧就绪再发布', async () => {
+it('换片仅提交一次，确认新片前保留原播放器，旧回执不影响新状态', async () => {
+  await openFilm()
+  const current = document.querySelector('video')!
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  const file = { ...film, fileName: 'new.mp4', fileSize: 2 }
+  expect(sent('publish_file')).toEqual([
+    [
+      'publish_file',
+      {
+        requestId: 'entered',
+        revision: 2,
+        file,
+      },
+      expect.any(Function),
+    ],
+  ])
+  expect(current).toHaveAttribute('src', 'blob:movie.mp4')
+  expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:movie.mp4')
+  act(() =>
+    useAppStore.setState({
+      media: { ...emptyMedia(3), source: { kind: 'file', file } },
+    }),
+  )
+  act(() => {
+    sent('publish_file')[0]![2](new Error('timeout'))
+  })
+  expect(screen.queryByText(/核对/)).toBeNull()
+  expect(document.querySelector('video')).toHaveAttribute('src', 'blob:new.mp4')
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:movie.mp4')
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(1)
+})
+
+it('候选验证期间移交再归还，旧结果不能换片', async () => {
+  await openFilm()
+  let finish!: () => void
+  vi.mocked(verifyVideoFrame).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve
+      }),
+  )
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  act(() => {
+    useAppStore.setState({ hostId: member.id })
+    useAppStore.setState({ hostId: host.id })
+  })
+  await act(async () => finish())
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+})
+
+it('未收到广播或回执时先核对，回房仍是原片可放弃，不自动补发', async () => {
   await openFilm()
   await drop('new.mp4', '22')
-  expect(screen.getByRole('dialog')).toHaveTextContent('new.mp4')
-  expect(sent('publish_file')).toHaveLength(0)
   await confirmReplacement()
-  expect(emit).toHaveBeenCalledWith('publish_file', {
-    requestId: 'entered',
-    revision: 2,
-    file: null,
+  act(() => {
+    sent('publish_file')[0]![2](new Error('timeout'))
   })
-  fireEvent.click(button('换片'))
-  act(() => useAppStore.setState({ media: emptyMedia(3) }))
-  expect(screen.getByRole('region', { name: '选片' })).toBeVisible()
+  expect(button('核对房间影片')).toBeEnabled()
+  act(() => useAppStore.setState({ requestId: 'next' }))
+  expect(screen.getByText(/房间仍是/)).toHaveTextContent('movie.mp4')
+  fireEvent.click(button('放弃换片'))
+  expect(screen.queryByText(/房间仍是/)).toBeNull()
   expect(sent('publish_file')).toHaveLength(1)
-  showFrame()
-  expect(sent('publish_file')).toHaveLength(2)
-  const file = { ...film, fileName: 'new.mp4', fileSize: 2 }
-  expect(emit).toHaveBeenCalledWith('publish_file', {
-    requestId: 'entered',
-    revision: 3,
-    file,
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+})
+
+it('回执成功但本机未见广播，主动核对只读当前片，迟到回执无效', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  act(() => {
+    sent('publish_file')[0]![2](null, {
+      success: true,
+      changed: true,
+      revision: 3,
+    })
   })
-  // Even the expected revision cannot keep a draft over a different file.
+  fireEvent.click(button('核对房间影片'))
+  expect(sent('request_media')).toEqual([
+    ['request_media', 'entered', expect.any(Function)],
+  ])
+  const file = { ...film, fileName: 'new.mp4', fileSize: 2 }
+  act(() => {
+    useAppStore.setState({
+      media: { ...emptyMedia(3), source: { kind: 'file', file } },
+    })
+    sent('request_media')[0]![2](null, { success: true, revision: 3 })
+  })
+  expect(document.querySelector('video')).toHaveAttribute('src', 'blob:new.mp4')
+  expect(screen.queryByText(/核对房间影片/)).toBeNull()
+  expect(sent('publish_file')).toHaveLength(1)
+})
+
+it('发布后断线，接任者保留了新片，原房主回房只匹配已验证的副本', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  act(() => useAppStore.setState({ connected: false }))
+  const file = { ...film, fileName: 'new.mp4', fileSize: 2 }
   act(() =>
+    useAppStore.setState({
+      connected: true,
+      requestId: 'returned',
+      hostId: member.id,
+      media: { ...emptyMedia(4), source: { kind: 'file', file } },
+    }),
+  )
+  expect(document.querySelector('video')).toHaveAttribute('src', 'blob:new.mp4')
+  showFrame()
+  expect(sent('report_file_match').pop()?.[1]).toMatchObject({
+    revision: 4,
+    matched: true,
+    status: 'ready',
+  })
+  act(() => useAppStore.setState({ hostId: host.id, media: emptyMedia(5) }))
+  expect(screen.queryByRole('button', { name: '放入房间' })).toBeNull()
+  expect(sent('publish_file')).toHaveLength(1)
+})
+
+it('版本被拒绝时先核对，房间已换成其他片则结束旧操作，旧确认不能覆盖新片', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  act(() => {
+    sent('publish_file')[0]![2](null, {
+      success: false,
+      code: 'invalid_media',
+      error: '版本已过期',
+    })
+  })
+  expect(screen.queryByText(/房间仍是/)).toBeNull()
+  fireEvent.click(button('核对房间影片'))
+  act(() => {
     useAppStore.setState({
       media: {
         ...emptyMedia(4),
-        source: { kind: 'file', file: { ...file, fileHash: 'b'.repeat(64) } },
+        source: {
+          kind: 'file',
+          file: { ...film, fileName: 'C.mp4', fileHash: 'c'.repeat(64) },
+        },
       },
-    }),
+    })
+    sent('request_media')[0]![2](null, { success: true, revision: 4 })
+  })
+  expect(screen.getByText('继续看《C》')).toBeVisible()
+  expect(screen.queryByText('重新确认换片')).toBeNull()
+  expect(sent('publish_file')).toHaveLength(1)
+})
+
+it.each(['invalid_input', 'forbidden'])(
+  '换片因 %s 被拒绝时结束本次尝试，不给出重发旧请求的按钮',
+  async code => {
+    await openFilm()
+    await drop('new.mp4', '22')
+    await confirmReplacement()
+    act(() => {
+      sent('publish_file')[0]![2](null, {
+        success: false,
+        code,
+        error: '本次选择无效',
+      })
+    })
+    expect(toast.error).toHaveBeenCalledWith('本次选择无效')
+    expect(screen.queryByText('重新确认换片')).toBeNull()
+    expect(document.querySelector('video')).toHaveAttribute(
+      'src',
+      'blob:movie.mp4',
+    )
+    expect(sent('publish_file')).toHaveLength(1)
+  },
+)
+
+it('超时后核对仍未送达，只有核对成功才给出重新确认', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  act(() => {
+    sent('publish_file')[0]![2](new Error('timeout'))
+  })
+  fireEvent.click(button('核对房间影片'))
+  act(() => {
+    sent('request_media')[0]![2](new Error('timeout'))
+  })
+  expect(screen.queryByText('重新确认换片')).toBeNull()
+  fireEvent.click(button('核对房间影片'))
+  act(() => {
+    sent('request_media')[1]![2](null, { success: true, revision: 2 })
+  })
+  expect(button('重新确认换片')).toBeEnabled()
+  expect(sent('publish_file')).toHaveLength(1)
+})
+
+it('离线返回的文件选择器与离线拖入都不能覆盖接任者手上的原片', async () => {
+  await openFilm()
+  const input = fileInput()
+  const pick = vi.spyOn(input, 'click')
+  fireEvent.click(button('换片'))
+  fireEvent.click(button('打开本地视频'))
+  expect(pick).toHaveBeenCalledOnce()
+  act(() => useAppStore.setState({ connected: false }))
+  fireEvent.change(input, { target: { files: [new File(['22'], 'late.mp4')] } })
+  await drop('offline.mp4', '22')
+  expect(button('换片')).toBeDisabled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:movie.mp4')
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
   )
-  expect(screen.queryByRole('region', { name: '选片' })).toBeNull()
+})
+
+it('离线恢复入口不可更换原片，回房后只能确认本次选择', async () => {
+  useAppStore.setState({ media })
+  enter()
+  act(() => useAppStore.setState({ connected: false }))
+  expect(button('更换影片')).toBeDisabled()
+  expect(button('重新打开原文件')).toBeDisabled()
+  act(() => useAppStore.setState({ connected: true, requestId: 'again' }))
+  expect(button('更换影片')).toBeEnabled()
+  fireEvent.click(button('更换影片'))
+  await drop('other.mp4', '22')
+  expect(screen.getByRole('dialog')).toHaveTextContent('other.mp4')
+  act(() => useAppStore.setState({ requestId: 'third' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
+it('待播里改了名字的同片只消费当前条目，不释放原播放器', async () => {
+  await openFilm()
+  await drop('copy.mp4')
+  fireEvent.click(button('加入待播'))
+  fireEvent.click(button('待播 1'))
+  await act(async () => {
+    fireEvent.click(button('确认换片'))
+  })
+  expect(screen.queryByRole('button', { name: '待播 1' })).toBeNull()
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:movie.mp4')
 })
 
 it('拖入后房间已换片，旧确认不能撤回新片，首帧就绪也不能覆盖新片', async () => {
@@ -428,10 +651,11 @@ const recommendation = {
   },
 } as const
 
-it.each(['清聊', '移交房主', '分 P 已失效'])(
+it.each(['清聊', '移交房主', '分 P 已失效', '首片开始发布'])(
   '推荐放入房间时%s，不使用迟到或不匹配的候选',
   async reason => {
     enter()
+    if (reason === '首片开始发布') await openPreview()
     act(() => useAppStore.setState({ messages: [recommendation] }))
     let reply: (value: unknown) => void
     const ack = vi.fn().mockImplementationOnce(
@@ -448,6 +672,7 @@ it.each(['清聊', '移交房主', '分 P 已失效'])(
       'https://www.bilibili.com/video/' + videoId + '/',
     )
     await act(async () => {
+      if (reason === '首片开始发布') showFrame()
       if (reason === '清聊') useAppStore.setState({ messages: [] })
       if (reason === '移交房主') useAppStore.setState({ hostId: member.id })
       reply({
@@ -462,10 +687,197 @@ it.each(['清聊', '移交房主', '分 P 已失效'])(
     })
     if (reason === '分 P 已失效')
       expect(screen.getByRole('alert')).toHaveTextContent('分集已不可用')
+    else if (reason === '首片开始发布')
+      expect(sent('publish_file')).toHaveLength(1)
     else expect(screen.queryByRole('button', { name: '放入房间' })).toBeNull()
-    expect(ack).toHaveBeenCalledOnce()
+    expect(ack.mock.calls.map(([event]) => event)).not.toContain('select_video')
   },
 )
+
+async function openPreview() {
+  await drop('first.mp4')
+  await act(async () => {
+    fireEvent.click(button('确认打开'))
+  })
+}
+
+async function checkUnpublishedPreview() {
+  enter()
+  await openPreview()
+  showFrame()
+  act(() => {
+    sent('publish_file')[0]![2](new Error('timeout'))
+  })
+  fireEvent.click(button('核对房间影片'))
+  act(() => {
+    sent('request_media')[0]![2](null, { success: true, revision: 0 })
+  })
+  expect(button('重试')).toBeEnabled()
+}
+
+it('核对未送达后经历交接，可以主动将保留的预览放入空房', async () => {
+  await checkUnpublishedPreview()
+  act(() => useAppStore.setState({ hostId: member.id, media: emptyMedia(1) }))
+  act(() => useAppStore.setState({ hostId: host.id, media: emptyMedia(2) }))
+  expect(sent('publish_file')).toHaveLength(1)
+  fireEvent.click(button('放入房间'))
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(2)
+  expect(sent('publish_file')[1]![1]).toMatchObject({ revision: 2 })
+})
+
+it('已核对首片未送达，可以直接改选另一部，不必先取消重试', async () => {
+  await checkUnpublishedPreview()
+  await drop('other.mp4', '22')
+  expect(button('确认更换')).toBeEnabled()
+  await confirmReplacement()
+  showFrame()
+  expect(sent('publish_file').map(([, data]) => data.file.fileName)).toEqual([
+    'first.mp4',
+    'other.mp4',
+  ])
+})
+
+it('核对首片未送达后再次重连，只保留可用的重试入口', async () => {
+  await checkUnpublishedPreview()
+  act(() => useAppStore.setState({ connected: false }))
+  act(() => useAppStore.setState({ connected: true, requestId: 'back' }))
+  expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1)
+  await act(async () => {
+    fireEvent.click(button('重试'))
+  })
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(2)
+  expect(sent('publish_file')[1]![1]).toMatchObject({
+    requestId: 'back',
+    revision: 0,
+  })
+})
+
+it('待播在一次渲染内交接又归还仍然清空，普通重连则保留', async () => {
+  await openFilm()
+  await drop('queue.mp4', '22')
+  fireEvent.click(button('加入待播'))
+  act(() => useAppStore.setState({ connected: false }))
+  act(() => useAppStore.setState({ connected: true, requestId: 'back' }))
+  expect(button('待播 1')).toBeEnabled()
+  act(() => {
+    useAppStore.setState({
+      hostId: member.id,
+      media: { ...media, revision: 3 },
+    })
+    useAppStore.setState({ hostId: host.id, media: { ...media, revision: 4 } })
+  })
+  expect(screen.queryByRole('button', { name: '待播 1' })).toBeNull()
+})
+
+it('同连接同版本重新入房必须关闭私下选片', async () => {
+  await openFilm()
+  fireEvent.click(button('换片'))
+  expect(screen.getByLabelText('选片')).toBeVisible()
+  act(() => useAppStore.setState({ requestId: 'next' }))
+  expect(screen.queryByLabelText('选片')).toBeNull()
+})
+
+it('同连接同版本重新入房必须撤销推荐换片的旧确认', async () => {
+  await openFilm()
+  act(() => useAppStore.setState({ messages: [recommendation] }))
+  const card = within(screen.getByRole('article', { name: '影片推荐' }))
+  fireEvent.click(card.getByRole('button', { name: '换片' }))
+  expect(card.getByRole('button', { name: '确认换片' })).toBeEnabled()
+  act(() => useAppStore.setState({ requestId: 'last' }))
+  expect(card.queryByRole('button', { name: '确认换片' })).toBeNull()
+})
+
+it.each(['失败前', '失败后'])(
+  '在线选片先提交，本地首帧在%s到达，只允许手动重试首片',
+  async when => {
+    enter()
+    await openPreview()
+    let finish!: (value: unknown) => void
+    const selected = new Promise(resolve => {
+      finish = resolve
+    })
+    const ack = vi.fn().mockImplementation(async (event: string) => {
+      if (event === 'select_video') return selected
+      if (event !== 'identify_video') return Date.now()
+      return {
+        success: true,
+        candidate: {
+          candidateId: 'candidate',
+          provider: recommendation.provider,
+          videoId,
+          parts: [recommendation.state.video.part],
+        },
+      }
+    })
+    useAppStore.getState().socket!.emitWithAck = ack
+    act(() => useAppStore.setState({ messages: [recommendation] }))
+    await act(async () => {
+      fireEvent.click(button('放入房间'))
+    })
+    expect(ack).toHaveBeenCalledWith('select_video', expect.any(Object))
+    if (when === '失败前') showFrame()
+    expect(sent('publish_file')).toHaveLength(0)
+    await act(async () =>
+      finish({ success: false, code: 'busy', error: '稍后再试' }),
+    )
+    if (when === '失败后') showFrame()
+    expect(sent('publish_file')).toHaveLength(0)
+    await act(async () => {
+      fireEvent.click(button('重试'))
+    })
+    showFrame()
+    expect(sent('publish_file')).toHaveLength(1)
+  },
+)
+
+async function openChatPicker() {
+  enter()
+  await openPreview()
+  const first = recommendation.state.video.part
+  const ack = vi.fn().mockResolvedValue({
+    success: true,
+    candidate: {
+      candidateId: 'preview',
+      provider: recommendation.provider,
+      videoId,
+      title: '推荐',
+      partLabel: '分 P',
+      selectedPartId: 'p1',
+      parts: [first, { ...first, id: 'p2', label: 'P2' }],
+    },
+  })
+  useAppStore.getState().socket!.emitWithAck = ack
+  act(() => useAppStore.setState({ messages: [recommendation] }))
+  fireEvent.click(button('选集'))
+  const card = within(screen.getByRole('article', { name: '影片推荐' }))
+  const commit = await card.findByRole('button', { name: '放入房间' })
+  return { card, commit, ack }
+}
+
+it('首片预览时从聊天选集提交失败，保留原选集和失败原因', async () => {
+  const { card, commit, ack } = await openChatPicker()
+  ack.mockResolvedValueOnce({ success: false, code: 'busy', error: '稍后再试' })
+  await act(async () => {
+    fireEvent.click(commit)
+  })
+  expect(card.getByRole('alert')).toHaveTextContent('稍后再试')
+  expect(commit).toBeEnabled()
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(0)
+})
+
+it('首片首帧迟到，已打开的聊天选集也要等房间确认才能提交', async () => {
+  const { card, commit, ack } = await openChatPicker()
+  showFrame()
+  expect(sent('publish_file')).toHaveLength(1)
+  expect(commit).toBeDisabled()
+  fireEvent.click(commit)
+  expect(ack.mock.calls.map(([event]) => event)).not.toContain('select_video')
+  act(() => useAppStore.setState({ media: { ...media, revision: 1 } }))
+  expect(await card.findByRole('button', { name: '换片' })).toBeEnabled()
+})
 
 it('聊天推荐不能覆盖换片草稿，清除原消息后关闭对应预览', async () => {
   await openFilm()
@@ -623,6 +1035,49 @@ it('房主拖入损坏的字幕时显示行号，保留原片和原字幕', asyn
     'sync_subtitle',
     expect.anything(),
   )
+})
+
+it.each([
+  ['断线并恢复', { connected: false }, { connected: true, requestId: 'back' }],
+  ['本次入房发生变化', { requestId: 'again' }, {}],
+  ['保留同片的移交再归还', { hostId: member.id }, { hostId: host.id }],
+  ['同片版本变化', { media: { ...media, revision: 3 } }, {}],
+] as const)(
+  '分享面板在%s后不会沿用旧确认，重新打开可发起新邀请',
+  async (_, change, recover) => {
+    await openFilm()
+    const third = { ...member, id: 'third', clientId: 'c', username: '丙' }
+    act(() => useAppStore.setState({ users: [host, member, third] }))
+    fireEvent.click(button('分享影片给成员'))
+    fireEvent.click(screen.getByLabelText('邀请 丙'))
+    act(() => useAppStore.setState(change))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => useAppStore.setState(recover))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sent('send_transfer_offer')).toHaveLength(0)
+    fireEvent.click(button('分享影片给成员'))
+    expect(screen.getByLabelText('邀请 丙')).not.toBeChecked()
+    fireEvent.click(screen.getByLabelText('邀请 丙'))
+    fireEvent.click(button(/邀请 1 位成员/))
+    expect(sent('send_transfer_offer')).toHaveLength(1)
+    expect(sent('send_transfer_offer')[0]?.[3]).toMatchObject([
+      { receiverId: third.id },
+    ])
+  },
+)
+
+it('连续收到移交和归还也必须关闭之前的分享面板', async () => {
+  await openFilm()
+  const third = { ...member, id: 'third', clientId: 'c', username: '丙' }
+  act(() => useAppStore.setState({ users: [host, member, third] }))
+  fireEvent.click(button('分享影片给成员'))
+  fireEvent.click(screen.getByLabelText('邀请 丙'))
+  act(() => {
+    useAppStore.setState({ hostId: member.id })
+    useAppStore.setState({ hostId: host.id })
+  })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(sent('send_transfer_offer')).toHaveLength(0)
 })
 
 it('房主已勾选的成员在确认前匹配成功，邀请名单立即剔除该成员', async () => {
@@ -786,6 +1241,7 @@ it('首页确认的原片在发布前重新入房，必须手动重试才可使�
     [
       'publish_file',
       expect.objectContaining({ requestId: 'rejoined', revision: 0 }),
+      expect.any(Function),
     ],
   ])
 })

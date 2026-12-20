@@ -13,9 +13,11 @@ type Room = ReturnType<typeof useAppStore.getState>
 export function publicationIntent(state: Room) {
   const { socket, currentUser, hostId, instanceId, requestId, media } = state
   if (
+    !state.connected ||
     !socket?.connected ||
     !requestId ||
     !currentUser ||
+    currentUser.awaitingReceipt ||
     currentUser.id !== socket.id ||
     currentUser.id !== hostId
   )
@@ -47,21 +49,18 @@ export function canPublish(
   )
 }
 
-// Withdraw once a replacement actually opens, never when the picker is cancelled.
-export function beginReplacement(
-  intent: Publication,
-  hadFile: boolean,
-): Publication {
-  const state = useAppStore.getState()
-  if (!canPublish(intent, state)) return null
-  if (!state.media.source || (!hadFile && state.media.source.kind === 'file'))
-    return intent
-  state.socket?.emit('publish_file', {
-    requestId: intent.requestId,
-    revision: intent.revision,
-    file: null,
-  })
-  return { ...intent, revision: intent.revision + 1 }
+export type PublishFile = (
+  intent: NonNullable<Publication>,
+  file: FileIdentity,
+) => void
+
+export function hasDecodedFrame(video: HTMLVideoElement) {
+  return (
+    video.readyState >= 2 &&
+    hasVideoPicture(video) &&
+    Number.isFinite(video.duration) &&
+    video.duration > 0
+  )
 }
 
 // A browser can decode just the audio track of an unsupported MP4, fire
@@ -89,6 +88,7 @@ export function observeLocalFile(
   video: HTMLVideoElement | null,
   file: FileIdentity | null,
   intent: Publication,
+  publish: PublishFile,
 ) {
   let published = false
   let decoded = false
@@ -97,9 +97,11 @@ export function observeLocalFile(
     const state = useAppStore.getState()
     const { socket, currentUser, media } = state
     if (
+      !state.connected ||
       !socket?.connected ||
       currentUser?.id !== socket.id ||
       !currentUser ||
+      currentUser.awaitingReceipt ||
       media.source?.kind === 'online'
     )
       return
@@ -109,27 +111,10 @@ export function observeLocalFile(
     // Applying the paused room position can lower readyState before the
     // queued loadeddata event runs. A seek does not erase a decoded frame.
     if (video?.error) decoded = false
-    else if (
-      video &&
-      video.readyState >= 2 &&
-      hasVideoPicture(video) &&
-      Number.isFinite(video.duration) &&
-      video.duration > 0
-    )
-      decoded = true
-    if (
-      !matches &&
-      !published &&
-      file &&
-      decoded &&
-      canPublish(intent, state)
-    ) {
+    else if (video && hasDecodedFrame(video)) decoded = true
+    if (!target && !published && file && decoded && canPublish(intent, state)) {
       published = true
-      socket.emit('publish_file', {
-        requestId: intent.requestId,
-        revision,
-        file,
-      })
+      publish(intent, file)
       return
     }
     if (!target) return
@@ -137,7 +122,7 @@ export function observeLocalFile(
       matches && video
         ? matchReport(revision, video, decoded)
         : { revision, matched: false }
-    const key = socket.id + JSON.stringify(report)
+    const key = state.requestId + JSON.stringify(report)
     if (lastReport === key) return
     lastReport = key
     socket.emit('report_file_match', report)
@@ -145,6 +130,10 @@ export function observeLocalFile(
   const unsubscribe = useAppStore.subscribe((state, previous) => {
     if (
       state.currentUser?.id !== previous.currentUser?.id ||
+      state.currentUser?.awaitingReceipt !==
+        previous.currentUser?.awaitingReceipt ||
+      state.requestId !== previous.requestId ||
+      state.media.source?.kind !== previous.media.source?.kind ||
       state.media.revision !== previous.media.revision ||
       state.connected !== previous.connected
     )

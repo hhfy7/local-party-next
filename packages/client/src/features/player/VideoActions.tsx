@@ -7,16 +7,17 @@ import {
   type ReactNode,
 } from 'react'
 import {
-  activeShareFor,
   MAX_TRANSFER_BYTES,
   canPlay,
   formatDuration,
-  isMatched,
   type FollowState,
   type OnlineVideo,
   type User,
 } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
+import { useShallow } from 'zustand/react/shallow'
+import { shareEligibility } from '@/features/transfer/shareEligibility'
+import { publicationIntent } from './localMedia'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
@@ -43,6 +44,7 @@ interface Props {
   onRemoveSubtitle: () => void
   onSubtitle: (file: File) => void
   onSave: (file: File) => void
+  changeDisabled?: boolean
   onChange: () => void
   onPublishPreview?: (() => void) | undefined
   onShare: (quick: User | null) => void
@@ -173,20 +175,12 @@ function ShareAction({
   size: number
   onShare: Props['onShare']
 }) {
-  const target = useAppStore(
-    s =>
-      s.connected &&
-      s.users.find(
-        peer =>
-          peer.id !== s.hostId &&
-          !peer.awaitingReceipt &&
-          !isMatched(peer, s.media) &&
-          !activeShareFor(s.messages, peer.clientId),
-      ),
+  const intent = useAppStore(useShallow(publicationIntent))
+  const target = useAppStore(s =>
+    s.users.find(peer => shareEligibility(peer, s) === 'eligible'),
   )
   const pair = useAppStore(s => s.users.length === 2)
-  const revision = useAppStore(s => s.media.revision)
-  if (!target) return null
+  if (!intent || !target) return null
   if (size > MAX_TRANSFER_BYTES)
     return (
       <span className="share-limit text-muted text-xs">直传上限 8 GiB</span>
@@ -205,9 +199,9 @@ function ShareAction({
         分享影片
       </Button>
     )
-  // Remount if the person or film changes between pointer down and click.
+  // A press must still refer to the same room, person and film at click.
   const key = JSON.stringify([
-    revision,
+    intent,
     target.id,
     target.clientId,
     target.username,
@@ -417,6 +411,7 @@ export function VideoActions({
   onRemoveSubtitle,
   onSave,
   onChange,
+  changeDisabled,
   onPublishPreview,
   onShare,
 }: Props) {
@@ -432,6 +427,7 @@ export function VideoActions({
       s.currentUser.playbackStatus !== 'failed' &&
       !canPlay(s.currentUser, s.media),
   )
+  const authorized = useAppStore(s => !!publicationIntent(s))
   const allowSubtitles = host && online?.player !== 'youtube'
   const revision = useAppStore(s => s.media.revision)
   const tools = useEpisodeCaption(online?.series)
@@ -468,7 +464,7 @@ export function VideoActions({
             <SubtitlePicker
               name={subtitleName}
               onSelect={onSubtitle}
-              disabled={!online && !canShare}
+              disabled={!authorized || (!online && !canShare)}
             />
           )}
           {allowSubtitles && subtitleName && (
@@ -476,6 +472,7 @@ export function VideoActions({
               className="media-tool remove-subtitle-tool"
               title="移除字幕"
               aria-label="移除字幕"
+              disabled={!authorized}
               onClick={onRemoveSubtitle}
             >
               <ControlIcon name="close" />
@@ -491,7 +488,11 @@ export function VideoActions({
             </button>
           )}
           {(host || !online) && (
-            <button className="media-tool replace-tool" onClick={onChange}>
+            <button
+              className="media-tool replace-tool"
+              disabled={changeDisabled || (host && !authorized)}
+              onClick={onChange}
+            >
               <ControlIcon name="replace" />
               换片
             </button>

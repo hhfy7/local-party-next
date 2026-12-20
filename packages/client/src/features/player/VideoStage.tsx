@@ -51,6 +51,7 @@ interface VideoStageProps {
   streamStatus: StreamStatus
   retryStream: () => void
   requiredVideo?: string | undefined
+  selectionDisabled?: boolean
   isReading: boolean
   verificationFraction: number
   verificationText: string
@@ -79,6 +80,7 @@ export const VideoStage = memo(function VideoStage({
   streamStatus,
   retryStream,
   requiredVideo,
+  selectionDisabled = false,
   isReading,
   verificationText,
   verificationFraction,
@@ -160,7 +162,7 @@ export const VideoStage = memo(function VideoStage({
     <div role="status" className="playback-notice verification-notice">
       <span>
         {interrupted
-          ? '连接已恢复，影片还未放入房间'
+          ? '影片还未放入房间'
           : mediaError?.url === videoUrl
             ? mediaError.message
             : verificationFailed
@@ -184,7 +186,12 @@ export const VideoStage = memo(function VideoStage({
       ) : (
         <>
           {onRetryFile && <button onClick={onRetryFile}>重试</button>}
-          <button onClick={hasRoomFile ? onReopen : onPick}>重新选择</button>
+          <button
+            disabled={selectionDisabled}
+            onClick={hasRoomFile ? onReopen : onPick}
+          >
+            重新选择
+          </button>
         </>
       )}
     </div>
@@ -203,6 +210,7 @@ export const VideoStage = memo(function VideoStage({
             onChange={onChange}
             onPick={onPick}
             requiredVideo={requiredVideo}
+            disabled={selectionDisabled}
             onLink={onLink}
           />
         )}

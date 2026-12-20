@@ -16,7 +16,7 @@ import {
   roomSnapshot,
 } from '../../state/roomAdmission'
 import { publicUser } from '../../state/publicUser'
-import { resetMedia } from '../../state/media'
+import { snapshotMedia } from '../../state/media'
 import { endTransferOnLeave, rejoinTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { log, roomFields, logRejections } from '../../logger'
@@ -164,6 +164,9 @@ export const registerAuthHandlers = (
           room.hostId = socket.id
           paused = undefined
           io.to(room.id).emit('host_updated', socket.id)
+          // Concurrent guests admitted after expiry saw an empty snapshot.
+          if (!protection && room.media.source)
+            io.to(room.id).emit('media_updated', snapshotMedia(room))
         }
         delete member.awaitingReceipt
         io.to(room.id).emit('user_updated', publicUser(member))
@@ -356,13 +359,6 @@ export const registerAuthHandlers = (
 
       roomStore.cancelCleanup(room.id)
       const restoringHost = replacingHost || seat.restoringHost
-      if (seat.host && !restoringHost) {
-        roomStore.cancelHostProtection(room.id)
-        if (seat.reset) resetMedia(room, null)
-        room.hostId = socket.id
-        room.hostMemberId = member.clientId
-        io.to(room.id).emit('host_updated', socket.id)
-      }
       if (room.media.source?.kind === 'online') {
         member.matchedRevision = room.media.revision
         member.playbackStatus = 'loading'
@@ -385,12 +381,12 @@ export const registerAuthHandlers = (
 
   socket.on('update_nickname', (nickname, callback) => {
     if (typeof callback !== 'function') return
-    const room = roomStore.findRoomByUserSocketId(socket.id)
-    const user = room?.users.find(member => member.id === socket.id)
-    if (!room || !user) {
+    const member = roomStore.findConfirmedMember(socket.id)
+    if (!member) {
       callback({ success: false, code: 'not_connected', error: '房间尚未连接' })
       return
     }
+    const { room, user } = member
     const name = normalizeNickname(nickname)
     if (!name) {
       callback({
@@ -413,7 +409,7 @@ export const registerAuthHandlers = (
     const roomId = data?.roomId
     // 只有房内的用户可以生成 Token
     const room = findRoomByCode(roomId)
-    if (!room || !room.users.some(u => u.id === socket.id)) {
+    if (!room || roomStore.findConfirmedMember(socket.id)?.room !== room) {
       callback({ success: false, code: 'forbidden', error: '无权操作' })
       return
     }
@@ -429,16 +425,9 @@ export const registerAuthHandlers = (
 
   socket.on('transfer_host', (data, ack) => {
     if (typeof ack !== 'function') return
-    const room = roomStore.findRoomByUserSocketId(socket.id)
+    const { room, user: host } = roomStore.findConfirmedMember(socket.id) ?? {}
     const reply = logRejections('transfer_host', room, ack)
-    const host = room?.users.find(user => user.id === socket.id)
-    if (
-      !room ||
-      !host ||
-      host.awaitingReceipt ||
-      room.hostId !== socket.id ||
-      screening(room).closing
-    )
+    if (!room || !host || room.hostId !== socket.id)
       return reply({
         success: false,
         code: 'forbidden',
@@ -491,7 +480,10 @@ export const registerAuthHandlers = (
     }
 
     // 2. 验证是否为房主
-    if (room.hostId !== socket.id) {
+    if (
+      room.hostId !== socket.id ||
+      !roomStore.findConfirmedMember(socket.id)
+    ) {
       callback({
         success: false,
         code: 'forbidden',

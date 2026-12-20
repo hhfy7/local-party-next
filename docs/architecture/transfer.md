@@ -4,9 +4,13 @@
 
 ## 邀请和排队
 
-[transferInbox](../../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。如果设备写入器还在关闭时断线，先重入也会通知对端结束这次传输，等本机写入完成后再单独判定是否已保存。[本机结果](../../packages/client/src/features/transfer/transferOutcome.ts)以设备文件关闭成功且回读长度相符为保存成功的条件。回读异常时提示先检查目标文件，长度不符时提示写入不完整。两种情况均保留用户文件，不交付播放器。[卡片状态](../../packages/client/src/features/transfer/shareStatus.ts)同时保留本机错误与不同的房间结果，断线或取消不会掩盖保存故障。经确认交付后，[useFileHandler](../../packages/client/src/features/player/useFileHandler.ts) 管理释放。仅房主换片也清理原接收资源，接任保留同一文件时继续持有。
+[transferInbox](../../packages/client/src/features/transfer/transferInbox.ts) 在房间页面加载前保存本人的定向邀请，聊天卡不能单独授权。[TransferSession](../../packages/client/src/features/transfer/TransferSession.ts) 只结算一次。[FileSender](../../packages/client/src/features/transfer/FileSender.ts) 管理分片和窗口，[FileReceiver](../../packages/client/src/features/transfer/FileReceiver.ts) 串行写入、验证并关闭写入器。提交到用户文件和房间确认分开，断线时等待在途提交判明本机保存结果。如果设备写入器还在关闭时断线，先重入也会通知对端结束这次传输，等本机写入完成后再单独判定是否已保存。[本机结果](../../packages/client/src/features/transfer/transferOutcome.ts)以设备文件关闭成功且回读长度相符为保存成功的条件。回读异常时提示先检查目标文件，长度不符时提示写入不完整。两种情况均保留用户文件，不交付播放器。[卡片状态](../../packages/client/src/features/transfer/shareStatus.ts)同时保留本机错误与不同的房间结果，断线或取消不会掩盖保存故障。经确认交付后，[useFileHandler](../../packages/client/src/features/player/useFileHandler.ts) 管理释放。在接收端，房间切换到其他影片时释放原副本。接任房主保留同一文件、离线或[验证换片候选](room.md#本地发布与恢复)期间仍可持有和保存原副本。
 
-双人房的快捷邀请携带当前接收者的连接、稳定身份与昵称。点击和服务端收件时分别核对成员数、身份、是否已匹配及活动邀请，目标变化不改发。多人房保留选人确认。房主每批邀请一至两位未匹配成员，可在上一批等待应答或传输时继续发起下一批，每个成员独立确认，服务端按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
+快捷邀请、[选人面板](../../packages/client/src/features/transfer/SharePicker.tsx)、失败卡再次邀请和发送前复核共用[接收资格](../../packages/client/src/features/transfer/shareEligibility.ts)。只有已确认入房、还没匹配本片且没有活动分享的其他成员可选。双人快捷邀请另核对人数、接收者连接、稳定身份与昵称，目标变化不改发。
+
+多人面板按房主本次入房、连接和影片版本持有选择。断线、移交、重新入房或版本变化会关闭面板。某位成员失去资格、换连接或改名时只撤销其勾选，即使马上恢复也须重新选择。关闭面板不取消已发出的邀请或正在传输的任务。
+
+房主每批邀请一至两位成员，可在上一批等待应答或传输时继续发起下一批。服务端[核对整批资格](../COMMUNICATION_PROTOCOL.md#webrtc-文件)后逐人邀请，按接受顺序分配最多两个发送槽位后才建立 WebRTC。两端使用 STUN 发现候选地址，浏览器通过 ICE 尝试直连。项目没有 TURN 中继，影片不经过业务服务器。若代理、UDP 限制或 NAT 规则导致所有路径都不可用，可以换网络重试或各自打开同一文件。
 
 [分享卡](../../packages/client/src/features/transfer/ShareCard.tsx)按接收者展示。普通邀请、排队和建连只显示所处阶段。续传时接收者的进度环先显示已暂存比例，传输中按接收端已写入或发送端收到的确认计算进度，确认成功前最多显示 99%。发送完成后等接收结果，收齐时提示校验与保存。停传、切回前台或连接恢复后，等新进度再估算速度与剩余时间。历史消息和切换聊天面板不重播完成勾。房主侧的传输、排队人数独立于私有待播部数。
 

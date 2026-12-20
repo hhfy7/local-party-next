@@ -66,38 +66,73 @@ export function registerSyncHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) {
-  const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
-  socket.on('publish_file', data => {
-    const room = currentRoom()
+  const currentMember = () => roomStore.findConfirmedMember(socket.id)
+  socket.on('publish_file', (data, ack) => {
+    if (typeof ack !== 'function') return
+    const { room, user: host } = currentMember() ?? {}
+    const reply = logRejections('publish_file', room, ack)
     if (
       !room ||
+      !host ||
       room.hostId !== socket.id ||
-      data?.revision !== room.media.revision ||
-      !data.requestId ||
+      !data?.requestId ||
       room.resumeTokens.get(room.hostMemberId)?.requestId !== data.requestId
     )
-      return
-    if (data.file !== null && !validIdentity(data.file)) return
-    const old = roomFile(room.media)
-    if (!data.file && !room.media.source) return
-    if (data.file && sameFile(data.file, old)) return
-    const file = data.file && {
-      fileName: data.file.fileName,
-      fileSize: data.file.fileSize,
-      fileHash: data.file.fileHash,
-    }
+      return reply({
+        success: false,
+        code: 'forbidden',
+        error: '只有当前房主可以选片',
+      })
+    if (data.revision !== room.media.revision)
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '房间影片已变化，请重新选择',
+      })
+    if (!validIdentity(data.file))
+      return reply({
+        success: false,
+        code: 'invalid_input',
+        error: '视频文件信息无效，请重新选择',
+      })
+    if (sameFile(data.file, roomFile(room.media)))
+      return reply({
+        success: true,
+        changed: false,
+        revision: room.media.revision,
+      })
+
+    const { fileName, fileSize, fileHash } = data.file
     invalidateTransfers(io, room.id)
-    resetMedia(room, file && { kind: 'file', file })
-    const host = room.users.find(member => member.id === socket.id)!
+    resetMedia(room, { kind: 'file', file: { fileName, fileSize, fileHash } })
     screening(room).media(host, true)
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     for (const member of room.users)
       io.to(room.id).emit('user_updated', publicUser(member))
+    reply({ success: true, changed: true, revision: room.media.revision })
+  })
+
+  socket.on('request_media', (requestId, ack) => {
+    if (typeof ack !== 'function') return
+    const member = currentMember()
+    if (
+      !member ||
+      !requestId ||
+      member.room.resumeTokens.get(member.user.clientId)?.requestId !==
+        requestId
+    )
+      return ack({
+        success: false,
+        code: 'forbidden',
+        error: '入房请求已失效，请重新进入房间',
+      })
+    const media = snapshotMedia(member.room)
+    socket.emit('media_updated', media)
+    ack({ success: true, revision: media.revision })
   })
 
   socket.on('report_file_match', data => {
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
+    const { room, user } = currentMember() ?? {}
     if (
       !room ||
       !user ||
@@ -123,8 +158,7 @@ export function registerSyncHandlers(
 
   socket.on('update_follow_state', data => {
     const status = data?.status
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
+    const { room, user } = currentMember() ?? {}
     if (
       !room ||
       data?.revision !== room.media.revision ||
@@ -153,25 +187,22 @@ export function registerSyncHandlers(
   })
 
   socket.on('playback_command', command => {
-    const room = currentRoom()
-    if (!room || room.hostId !== socket.id || !validCommand(command)) return
+    const { room, user } = currentMember() ?? {}
+    if (!room || !user || room.hostId !== socket.id || !validCommand(command))
+      return
     const playback = recordPlayback(room, command)
     if (!playback) return
     screening(room).playback.hostUpdate()
     io.to(room.id).emit('playback_updated', playback)
     if (playback.kind !== 'heartbeat')
       log('media.playback', {
-        ...roomFields(
-          room,
-          room.users.find(u => u.id === room.hostId),
-        ),
+        ...roomFields(room, user),
         revision: playback.revision,
         sequence: playback.sequence,
         action: playback.kind,
         state: playback.state,
       })
     if (!['play', 'pause', 'seek'].includes(command.kind)) return
-    const user = room.users.find(member => member.id === socket.id)
     const content =
       command.kind === 'play'
         ? '开始了播放'
@@ -181,7 +212,7 @@ export function registerSyncHandlers(
     appendMessage(io, room, {
       type: 'system',
       kind: 'playback',
-      ...(user && { username: user.username }),
+      username: user.username,
       content,
     })
   })
@@ -192,9 +223,8 @@ export function registerSyncHandlers(
 
   socket.on('sync_subtitle', (data, ack) => {
     if (typeof ack !== 'function') return
-    const room = currentRoom()
+    const { room, user: owner } = currentMember() ?? {}
     const reply = logRejections('sync_subtitle', room, ack)
-    const owner = room?.users.find(user => user.id === socket.id)
     const invalid = () =>
       reply({
         success: false,
@@ -204,7 +234,6 @@ export function registerSyncHandlers(
     if (
       !room ||
       !owner ||
-      owner.awaitingReceipt ||
       room.hostId !== socket.id ||
       !room.media.source ||
       (room.media.source.kind === 'online' &&
@@ -217,25 +246,21 @@ export function registerSyncHandlers(
     reply({ success: true, version: result.version })
     if (!result.done) return
     const subtitle = room.media.subtitle
-    const user = room.users.find(member => member.id === socket.id)
     io.to(room.id).emit('media_updated', snapshotMedia(room))
     appendMessage(io, room, {
       type: 'system',
       kind: 'subtitle',
-      ...(user && { username: user.username }),
+      username: owner.username,
       content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
   })
 
   socket.on('read_subtitle', (data, ack) => {
     if (typeof ack !== 'function') return
-    const room = currentRoom()
-    const member = room?.users.find(user => user.id === socket.id)
+    const { room } = currentMember() ?? {}
     const offset = data?.offset
     if (
       !room ||
-      !member ||
-      member.awaitingReceipt ||
       !room.subtitleBytes ||
       data?.revision !== room.media.revision ||
       data.version !== room.media.subtitle?.version ||

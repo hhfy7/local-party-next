@@ -150,6 +150,14 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 3. 点自己的名字直接编辑，Esc 退出后焦点回到名字。房主点「移交」在同一行确认，换片后旧确认失效。检查手机清聊和移除贴底，桌面居中，取消后焦点回到原按钮。
 4. 暂停在同一位置发出邀请，拒绝后重发。卡片按接收者、时间和同秒顺序区分。用键盘打开合并标记时，播报的卡片应是屏幕滚到并获得焦点的那一笔，播放位置不变。接收者只有一处接受和拒绝入口。
 
+## 房间状态与中断恢复
+
+对应[需求 0012 的操作组合](proposals/0012-room-consistency.md#验收)。执行 `pnpm test room-recovery.spec.ts`。用真实文件和独立浏览器上下文检查另一端的影片、字幕、位置、邀请和发送次数。分别在发送前断开、服务端已换片后截断下行、仅丢弃一条媒体广播。最后一种应只补读一次，原连接保持可用。另测首片广播延迟、资格短暂失效、接任后断线保留未另存的直传副本。
+
+- 客户端执行 `pnpm --filter @local-party/client exec vitest run RoomPage.test.tsx SourcePicker.test.tsx UpNext.test.tsx localMedia.test.ts useFileHandler.test.ts verifyVideoFrame.test.ts VideoActions.test.tsx ShareCard.test.tsx useP2PManager.test.ts`。模拟选择器迟回、首帧不足、取消、旧回执和同一批次内交接又归还。在[房间页面回归](../packages/client/src/pages/RoomPage.test.tsx)中交换链接识别、在线提交和本地首帧的先后顺序，核对只发送一笔写入。另测核对首片未送达后再次重连或直接改选、同连接重入及接任者保留新片时原房主回房。
+- 服务端执行 `pnpm --filter @local-party/server exec vitest run authHandler.test.ts syncHandler.test.ts sourceHandler.test.ts`。控制时钟跑保护期到期前后 1 毫秒和确认超时，核对签收顺序、权限、版本和字幕正文。真实一分钟保护期另跑 `pnpm test screening-transfer.spec.ts -g '双人房手机房主断线超时'`。
+- 真机复测时让原影片持续播放，确认更换一部较大的本地视频，分别取消、后台切回和验证到出画。检查原片、进度、分享和保存入口。单独记录手机能否在播放原片时解码候选首帧，浏览器模拟视口不能验证设备解码器与内存上限。
+
 ## 从建房到开播的验收
 
 [提案 0011](proposals/0011-screening-interaction.md#验收) · [界面规范](DESIGN.md) · [19 种窗口与改名对照](research/reviews/2026-12-19-screening/README.md#正式客户端复测)

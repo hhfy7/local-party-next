@@ -6,6 +6,7 @@ import {
 } from '@local-party/shared'
 import type { VideoLink } from '@local-party/shared/videoLinks'
 import { playFeedback } from '@/components/ui/motion'
+import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 export interface QueuedFile {
@@ -117,6 +118,17 @@ export function describeMovie(item: QueuedMovie) {
 export function useUpNext(isHost: boolean, publishedFile: File | null) {
   const nextId = useRef(0)
   const [items, setItems] = useState<QueueEntry[]>([])
+  // A handover and its reversal can be batched into a single render.
+  useLayoutEffect(() => {
+    if (!isHost) return
+    return useAppStore.subscribe((state, previous) => {
+      if (
+        previous.currentUser?.id === previous.hostId &&
+        state.currentUser?.id !== state.hostId
+      )
+        setItems([])
+    })
+  }, [isHost])
   // The button remounts when the stage becomes a player. Only a new
   // addition to the host's actual list should draw attention to it.
   const trigger = useRef<HTMLButtonElement>(null)

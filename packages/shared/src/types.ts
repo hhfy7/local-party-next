@@ -437,11 +437,14 @@ export interface ClientToServerEvents {
     reply: (result: { success: boolean }) => void,
   ) => void
   retry_recommendation: (id: string) => void
-  publish_file: (data: {
-    requestId: string
-    revision: number
-    file: FileIdentity | null
-  }) => void
+  publish_file: (
+    data: { requestId: string; revision: number; file: FileIdentity },
+    reply: (result: Reply<{ revision: number; changed: boolean }>) => void,
+  ) => void
+  request_media: (
+    requestId: string,
+    reply: (result: Reply<{ revision: number }>) => void,
+  ) => void
   report_file_match: (data: FileMatch) => void
   preview_video: (
     input: string,

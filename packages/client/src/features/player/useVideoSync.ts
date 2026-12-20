@@ -1,4 +1,8 @@
-import { observeLocalFile, type Publication } from './localMedia'
+import {
+  observeLocalFile,
+  type Publication,
+  type PublishFile,
+} from './localMedia'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { FollowState } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
@@ -10,6 +14,7 @@ export function useVideoSync(
   videoRef: RefObject<HTMLVideoElement | null>,
   publication: Publication,
   identity: PlaybackIdentity | null,
+  publish: PublishFile,
 ) {
   const socket = useAppStore(s => s.socket)
   const [followState, setFollowState] = useState<FollowState>('unmatched')
@@ -27,8 +32,9 @@ export function useVideoSync(
       videoRef.current,
       identity?.file ?? null,
       publication,
+      publish,
     )
-  }, [identity, videoRef, publication])
+  }, [identity, videoRef, publication, publish])
 
   useEffect(() => {
     const video = videoRef.current

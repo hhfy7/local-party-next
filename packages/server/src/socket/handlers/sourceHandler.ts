@@ -64,6 +64,12 @@ export function registerSourceHandlers(
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) {
   const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
+  const currentMember = () => roomStore.findConfirmedMember(socket.id)
+  // A socket may leave and rejoin the same room before the provider replies.
+  function stillJoined(room: RoomState, user: RoomMember) {
+    const current = currentMember()
+    return current?.room === room && current.user === user
+  }
   let request = 0
   let selecting = false
   // A failing provider must not exhaust another provider's selection budget.
@@ -109,11 +115,9 @@ export function registerSourceHandlers(
 
   socket.on('identify_video', async (input, reply) => {
     if (typeof reply !== 'function') return
-    const room = currentRoom()
-    if (!room || room.hostId !== socket.id) return reply(forbidden)
+    const { room, user: host } = currentMember() ?? {}
+    if (!room || !host || room.hostId !== socket.id) return reply(forbidden)
     if (selecting) return reply(busy)
-    const host = room.users.find(user => user.id === socket.id)
-    if (!host) return reply(forbidden)
     const generation = ++request
     const revision = room.media.revision
     discardCandidate(host)
@@ -126,8 +130,7 @@ export function registerSourceHandlers(
     )
     const current = () =>
       generation === request &&
-      room.users.includes(host) &&
-      currentRoom() === room &&
+      stillJoined(room, host) &&
       room.hostId === socket.id &&
       room.media.revision === revision
     try {
@@ -255,13 +258,11 @@ export function registerSourceHandlers(
 
   socket.on('select_video', async (data, reply) => {
     if (typeof reply !== 'function') return
-    const room = currentRoom()
-    if (!room || room.hostId !== socket.id) return reply(forbidden)
-    const host = room.users.find(user => user.id === socket.id)
-    const choice = host?.candidate
+    const { room, user: host } = currentMember() ?? {}
+    if (!room || !host || room.hostId !== socket.id) return reply(forbidden)
+    const choice = host.candidate
     if (
       !choice ||
-      !host ||
       choice.id !== data?.candidateId ||
       choice.expires <= Date.now() ||
       choice.revision !== data.revision ||
@@ -276,7 +277,7 @@ export function registerSourceHandlers(
         error: '请重新选择分集',
       })
     const current = () =>
-      currentRoom() === room &&
+      stillJoined(room, host) &&
       room.hostId === socket.id &&
       room.media.revision === choice.revision &&
       choice.expires > Date.now() &&
@@ -295,8 +296,7 @@ export function registerSourceHandlers(
 
   socket.on('series_control', async (data, reply) => {
     if (typeof reply !== 'function') return
-    const room = currentRoom()
-    const host = room?.users.find(user => user.id === socket.id)
+    const { room, user: host } = currentMember() ?? {}
     if (!room || !host || room.hostId !== socket.id) return reply(forbidden)
     const { source, revision, playback } = room.media
     const entries = room.stream?.playlist
@@ -338,7 +338,7 @@ export function registerSourceHandlers(
       })
     // Stopping, seeking back, leaving and changing films all invalidate an in-flight load.
     const current = () =>
-      currentRoom() === room &&
+      stillJoined(room, host) &&
       room.hostId === socket.id &&
       room.media.revision === revision &&
       room.media.playback?.sequence === data.sequence &&
@@ -362,8 +362,7 @@ export function registerSourceHandlers(
   })
 
   socket.on('online_ready', data => {
-    const room = currentRoom()
-    const user = room?.users.find(u => u.id === socket.id)
+    const { room, user } = currentMember() ?? {}
     if (
       !room ||
       !user ||
@@ -390,11 +389,12 @@ export function registerSourceHandlers(
 
   socket.on('refresh_stream', async (data, reply) => {
     if (typeof reply !== 'function') return
-    const room = currentRoom()
+    const { room, user } = currentMember() ?? {}
     const source = room?.media.source
     const session = room?.stream
     if (
       !room ||
+      !user ||
       !session ||
       source?.kind !== 'online' ||
       source.player !== 'native' ||
@@ -436,7 +436,7 @@ export function registerSourceHandlers(
       session.pending = pending
     }
     const outcome = await session.pending
-    if (currentRoom() !== room || room.media.revision !== revision)
+    if (!stillJoined(room, user) || room.media.revision !== revision)
       return reply(stale)
     reply(outcome)
   })

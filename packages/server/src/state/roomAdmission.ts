@@ -143,7 +143,7 @@ export function allocateSeat(room: RoomState, member: User, resuming = false) {
       error: '放映室正在维护，请稍后加入',
     } as const
   const restoringHost =
-    resuming && protection?.expectedHostClientId === member.clientId
+    resuming && !room.hostId && room.hostMemberId === member.clientId
   const duplicate = room.users.find(user => user.clientId === member.clientId)
   const reserved =
     protection &&
@@ -165,20 +165,7 @@ export function allocateSeat(room: RoomState, member: User, resuming = false) {
       code: 'identity_conflict',
       error: '当前连接身份已变更，请重新连接',
     } as const
-  const replacingHost = duplicate?.id === room.hostId
-  const host =
-    replacingHost || restoringHost || (!protection && !room.users.length)
-  return {
-    success: true,
-    duplicate,
-    host,
-    restoringHost,
-    reset:
-      host &&
-      !replacingHost &&
-      !restoringHost &&
-      room.hostMemberId !== member.clientId,
-  } as const
+  return { success: true, duplicate, restoringHost } as const
 }
 
 export function roomSnapshot(
@@ -203,7 +190,12 @@ export function roomSnapshot(
       return peer
     }),
     history: room.messages,
-    media: snapshotMedia(room),
+    // Hide the previous owner's film while an empty room awaits a receipt.
+    // Its revision must still accept the owner's same-version restoration.
+    media:
+      hostId || hostTransferTimers.has(room.id)
+        ? snapshotMedia(room)
+        : emptyMedia(room.media.revision),
     resumeToken,
   }
 }

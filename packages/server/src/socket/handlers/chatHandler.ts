@@ -39,7 +39,7 @@ export function registerChatHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) {
-  const currentRoom = () => roomStore.findRoomByUserSocketId(socket.id)
+  const currentMember = () => roomStore.findConfirmedMember(socket.id)
   function update(room: RoomState, message: RecommendationMessage) {
     room.messages = mergeChatMessage(room.messages, message)
     io.to(room.id).emit('receive_message', message)
@@ -95,12 +95,9 @@ export function registerChatHandlers(
 
   socket.on('send_message', (data, reply) => {
     if (typeof reply !== 'function') return
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
+    const member = currentMember()
     if (
-      !room ||
-      !user ||
-      user.awaitingReceipt ||
+      !member ||
       !data ||
       typeof data.content !== 'string' ||
       containsInviteToken(data.content) ||
@@ -108,6 +105,7 @@ export function registerChatHandlers(
       !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
     )
       return reply({ success: false })
+    const { room, user } = member
     const link =
       data.recommendation === undefined
         ? null
@@ -151,16 +149,11 @@ export function registerChatHandlers(
   })
 
   socket.on('retry_recommendation', id => {
-    const room = currentRoom()
-    const user = room?.users.find(member => member.id === socket.id)
-    const message = room?.messages.find(m => m.id === id)
-    if (
-      !room ||
-      !user ||
-      user.awaitingReceipt ||
-      message?.type !== 'recommendation' ||
-      message.state.status !== 'failed'
-    )
+    const member = currentMember()
+    if (!member) return
+    const { room, user } = member
+    const message = room.messages.find(m => m.id === id)
+    if (message?.type !== 'recommendation' || message.state.status !== 'failed')
       return
     const link = retries.get(message)
     if (!link) return
@@ -173,7 +166,7 @@ export function registerChatHandlers(
   })
 
   socket.on('clear_chat_history', () => {
-    const room = currentRoom()
+    const room = currentMember()?.room
     if (!room || room.hostId !== socket.id) return
     room.messages = room.messages.filter(isActiveShare)
     io.to(room.id).emit('chat_cleared')

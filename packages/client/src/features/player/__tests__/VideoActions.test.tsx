@@ -16,6 +16,9 @@ function setup() {
   useAppStore.setState({
     currentUser: host,
     hostId: host.id,
+    socket: { id: host.id, connected: true } as AppState['socket'],
+    requestId: 'entered',
+    instanceId: 'session',
     users: [host, guest],
     connected: true,
     media: {
@@ -169,6 +172,21 @@ it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分�
   )
   expect(share()).toBeEnabled()
 })
+it('新入房请求使旧快捷分享失效，连接与成员身份不一致时不能发起邀请', () => {
+  const { props } = setup()
+  const direct = screen.getByRole('button', { name: '分享给成员 · 5 B' })
+  act(() => useAppStore.setState({ requestId: 'next' }))
+  expect(direct).not.toBeInTheDocument()
+  fireEvent.click(direct)
+  expect(props.onShare).not.toHaveBeenCalled()
+  act(() =>
+    useAppStore.setState({
+      socket: { id: 'unknown', connected: true } as AppState['socket'],
+    }),
+  )
+  expect(screen.queryByRole('button', { name: /^分享/ })).toBeNull()
+})
+
 it('双人快捷分享绑定单一成员，第三人即使已匹配也要恢复选人确认', () => {
   const { props, rerender } = setup()
   const direct = screen.getByRole('button', { name: '分享给成员 · 5 B' })

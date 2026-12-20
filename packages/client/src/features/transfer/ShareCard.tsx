@@ -11,12 +11,13 @@ import {
 import { useStore } from 'zustand'
 import {
   activeShareFor,
-  isMatched,
   formatDuration,
   type ShareMessage,
 } from '@local-party/shared'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
+import { publicationIntent } from '@/features/player/localMedia'
+import { shareEligibility } from './shareEligibility'
 import { formatFileSize } from '@/utils/fileHelpers'
 import { canChooseDestination, MEMORY_TRANSFER_LIMIT } from './FileReceiver'
 import { useResume } from './useResume'
@@ -159,18 +160,13 @@ export const ShareCard = memo(function ShareCard({
       message.state.status !== 'failed' ||
       !context.matchesVideo ||
       s.media.revision !== message.revision ||
-      !s.connected ||
-      !s.currentUser ||
-      s.currentUser.id !== s.hostId ||
-      activeShareFor(s.messages, message.recipientClientId)
+      !publicationIntent(s)
     )
       return
     return s.users.find(
       user =>
-        !user.awaitingReceipt &&
         user.clientId === message.recipientClientId &&
-        user.id !== s.hostId &&
-        !isMatched(user, s.media),
+        shareEligibility(user, s) === 'eligible',
     )?.id
   })
   const order = useAppStore(s => {

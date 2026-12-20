@@ -110,4 +110,12 @@ export const roomStore = {
     const id = membership.get(socketId)
     return id ? rooms.get(id) : undefined
   },
+
+  findConfirmedMember(socketId: string) {
+    const room = roomStore.findRoomByUserSocketId(socketId)
+    const user = room?.users.find(member => member.id === socketId)
+    if (!room || !user || user.awaitingReceipt || screening(room).closing)
+      return
+    return { room, user }
+  },
 }

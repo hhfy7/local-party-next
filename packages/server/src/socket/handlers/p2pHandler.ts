@@ -41,7 +41,7 @@ export const registerP2PHandlers = (
   socket: Socket<ClientToServerEvents, ServerToClientEvents>,
 ) => {
   const currentSession = (id: string) => {
-    const room = roomStore.findRoomByUserSocketId(socket.id)
+    const room = roomStore.findConfirmedMember(socket.id)?.room
     if (!room) return
     const transfer = activeTransfers.get(id)
     if (
@@ -66,10 +66,9 @@ export const registerP2PHandlers = (
 
   socket.on('send_transfer_offer', (file, revision, targets, ack) => {
     if (typeof ack !== 'function') return
-    const room = roomStore.findRoomByUserSocketId(socket.id)
+    const { room, user: host } = roomStore.findConfirmedMember(socket.id) ?? {}
     const reply = logRejections('send_transfer_offer', room, ack)
-    const host = room?.users.find(user => user.id === socket.id)
-    if (!room || !host || host.awaitingReceipt || socket.id !== room.hostId)
+    if (!room || !host || socket.id !== room.hostId)
       return reply({
         success: false,
         code: 'forbidden',
