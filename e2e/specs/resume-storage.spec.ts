@@ -190,6 +190,9 @@ for (const disk of [true, false]) {
     expect(await checkpoint(page)).toMatchObject({ bytes: 3 * MiB, disk })
     await interrupt(page)
     if (disk) expect(await diskBytes(page)).toBe(4 * MiB)
+    const dialog = await showStorage(page)
+    await expect(dialog).toContainText(`占用约 ${disk ? 4 : 3} MB`)
+    await dialog.getByRole('button', { name: '关闭' }).click()
     expect(await open(page, true)).toBe(3 * MiB)
     await interrupt(page)
     if (disk) expect(await diskBytes(page)).toBe(3 * MiB)
@@ -364,4 +367,190 @@ test('P2P 0005 进度库不可用时保留单页接收能力，续传不得悄�
       { scope, id },
     ),
   ).rejects.toThrow(/无法读取本机暂存/)
+})
+
+async function showStorage(page: Page) {
+  const entry = page.getByText('本机临时存储', { exact: true })
+  await expect(entry).toBeHidden()
+  await page.getByRole('button', { name: '入房后会自动上报什么？' }).click()
+  const dialog = page.getByRole('dialog', { name: '数据与隐私' })
+  await expect(dialog.getByText('清理临时文件')).toBeHidden()
+  await entry.click()
+  await expect(dialog.getByText('重新统计')).toBeVisible()
+  return dialog
+}
+
+for (const disk of [true, false]) {
+  test(`P2P 0005 本机临时存储 ${disk ? '桌面 OPFS' : '手机宽度 IndexedDB'} 查占用、取消与确认清理 @files`, async ({
+    page,
+  }) => {
+    if (!disk) {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator.storage, 'getDirectory', {
+          value: undefined,
+        })
+      })
+    }
+    await page.goto('/')
+    await open(page)
+    await append(page)
+    await interrupt(page)
+    const saved = await checkpoint(page)
+    const dialog = await showStorage(page)
+    await expect(dialog).toContainText('视频暂存占用约 1 MB，其中 1 MB 可清理')
+    const clean = dialog.getByText('清理临时文件')
+    await clean.click()
+    await expect(dialog).toContainText('预计释放约 1 MB')
+    await expect(dialog).toContainText('未收完的视频需要从头接收')
+    await dialog.getByText('取消').click()
+    expect(await checkpoint(page)).toEqual(saved)
+    await clean.click()
+    await dialog.getByText('确认清理').click()
+    await expect(dialog).toContainText('已清理约 1 MB')
+    await expect(dialog).toContainText('视频暂存占用约 0 B，其中 0 B 可清理')
+    await expect(clean).toBeDisabled()
+    expect(await checkpoint(page)).toBeUndefined()
+    if (disk) expect(await diskBytes(page)).toBeNull()
+    else
+      expect(
+        await page.evaluate(async id => {
+          const path = '/src/features/transfer/resumeStore.ts'
+          return (await (await import(path)).blocks(id)).length
+        }, id),
+      ).toBe(0)
+  })
+}
+
+test('P2P 0005 本机临时存储确认期间另一页恢复，跳过占用和已推进的暂存 @files', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/')
+  await open(page)
+  await append(page)
+  await interrupt(page)
+  const peer = await context.newPage()
+  await peer.goto('/')
+  const dialog = await showStorage(page)
+  const clean = dialog.getByText('清理临时文件')
+  const confirm = dialog.getByText('确认清理')
+  await clean.click()
+  expect(await open(peer, true)).toBe(MiB)
+  await confirm.click()
+  await expect(dialog).toContainText('已跳过')
+  await expect(dialog).toContainText('视频暂存占用约 1 MB，其中 0 B 可清理')
+  await expect(clean).toBeDisabled()
+  await interrupt(peer)
+  await dialog.getByText('重新统计').click()
+  await clean.click()
+  await open(peer, true)
+  await append(peer)
+  await interrupt(peer)
+  await confirm.click()
+  await expect(dialog).toContainText('已跳过')
+  await expect(dialog).toContainText('视频暂存占用约 2 MB，其中 2 MB 可清理')
+  expect(await diskBytes(page)).toBe(2 * MiB)
+})
+
+test('P2P 0005 本机临时存储删除失败保留记录，无法判断锁时不显示假零值 @files', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await open(page)
+  await append(page)
+  await interrupt(page)
+  const saved = await checkpoint(page)
+  const dialog = await showStorage(page)
+  await page.evaluate(() => {
+    FileSystemDirectoryHandle.prototype.removeEntry = async () => {
+      throw new DOMException('Busy', 'NoModificationAllowedError')
+    }
+  })
+  await dialog.getByText('清理临时文件').click()
+  await dialog.getByText('确认清理').click()
+  await expect(dialog).toContainText('1 项清理失败')
+  await expect(dialog).toContainText('其中 1 MB 可清理')
+  expect(await checkpoint(page)).toEqual(saved)
+  await page.evaluate(() => {
+    navigator.locks.query = async () => {
+      throw new DOMException('Disabled', 'SecurityError')
+    }
+  })
+  await dialog.getByText('重新统计').click()
+  await expect(dialog).toContainText('无法读取')
+  await expect(dialog).not.toContainText('占用约')
+  await expect(dialog.getByText('清理临时文件')).toBeDisabled()
+})
+
+test('P2P 0005 本机临时存储只清理识别出的闲置文件，保留其他文件和偏好 @files', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    const dir = await (
+      await navigator.storage.getDirectory()
+    ).getDirectoryHandle('local-party-transfers', { create: true })
+    for (const name of [
+      'b'.repeat(32),
+      'resume-' + 'd'.repeat(32),
+      'saved.mp4',
+    ]) {
+      const stream = await (
+        await dir.getFileHandle(name, { create: true })
+      ).createWritable()
+      await stream.write(new Uint8Array(1024))
+      await stream.close()
+    }
+    localStorage.setItem('test-pref', 'keep')
+  })
+  const dialog = await showStorage(page)
+  await expect(dialog).toContainText(
+    '可读取的视频暂存占用约 1 KB，其中 1 KB 可清理',
+  )
+  await expect(dialog).toContainText('无法读取')
+  await dialog.getByText('清理临时文件').click()
+  await expect(dialog).not.toContainText('未收完的视频')
+  await dialog.getByText('确认清理').click()
+  await expect(dialog).toContainText('已清理约 1 KB')
+  await expect(dialog.getByText('清理临时文件')).toBeDisabled()
+  expect(
+    await page.evaluate(async () => {
+      const dir = await (
+        await navigator.storage.getDirectory()
+      ).getDirectoryHandle('local-party-transfers')
+      const names = []
+      for await (const name of dir.keys()) names.push(name)
+      return { names: names.sort(), pref: localStorage.getItem('test-pref') }
+    }),
+  ).toEqual({ names: ['resume-' + 'd'.repeat(32), 'saved.mp4'], pref: 'keep' })
+})
+
+test('P2P 0005 双击清理按钮右侧也不能触发确认删除 @files', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory()
+    const dir = await root.getDirectoryHandle('local-party-transfers', {
+      create: true,
+    })
+    const stream = await (
+      await dir.getFileHandle('d'.repeat(32), { create: true })
+    ).createWritable()
+    await stream.write(new Uint8Array(1024))
+    await stream.close()
+  })
+  const dialog = await showStorage(page)
+  const clean = dialog.getByRole('button', { name: '清理临时文件' })
+  const box = (await clean.boundingBox())!
+  await clean.dblclick({ position: { x: box.width - 23, y: box.height / 2 } })
+  const cancel = dialog.getByRole('button', { name: '取消' })
+  if (await cancel.isVisible()) await cancel.click()
+  await expect(clean).toBeEnabled()
+  await expect(dialog).toContainText('其中 1 KB 可清理')
+  await clean.click()
+  await expect(cancel).toBeFocused()
+  const confirm = await dialog
+    .getByRole('button', { name: '确认清理' })
+    .boundingBox()
+  expect(confirm!.x).toBeGreaterThan(box.x + box.width)
 })

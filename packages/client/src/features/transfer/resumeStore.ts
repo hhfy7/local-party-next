@@ -141,6 +141,9 @@ async function write(change: (tx: IDBTransaction) => void) {
   })
 }
 
+export const listResumes = () =>
+  read<ResumeRecord[]>('files', store => store.getAll())
+
 export function findResume(scope: ResumeScope) {
   return read<ResumeRecord | undefined>('files', store => store.get(key(scope)))
 }
@@ -183,21 +186,26 @@ export function rewind(record: ResumeRecord) {
   })
 }
 
-async function diskDirectory() {
+export const temporaryLockName = (id: string) => `local-party-transfer:${id}`
+export const isTemporaryId = (id: string) => /^[a-f0-9]{32}$/.test(id)
+
+export async function diskDirectory(create = true) {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(
     'local-party-transfers',
-    { create: true },
+    { create },
   )
 }
 
 function diskName(id: string) {
   // Separate namespace from the non-resumable writable stream cleaner.
-  if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的暂存文件')
+  if (!isTemporaryId(id)) throw new Error('无效的暂存文件')
   return 'resume-' + id
 }
 
 export async function diskFile(record: ResumeRecord, create: boolean) {
-  return (await diskDirectory()).getFileHandle(diskName(record.id), { create })
+  return (await diskDirectory(create)).getFileHandle(diskName(record.id), {
+    create,
+  })
 }
 
 // Avoid offering a missing file. This only checks the first segment's
@@ -236,17 +244,16 @@ export async function eraseResume(record: ResumeRecord) {
   })
 }
 
+export const resumeLockName = (scope: ResumeScope) =>
+  temporaryLockName('resume:' + key(scope))
+
 export function lockResume(scope: ResumeScope) {
   return new Promise<(() => void) | null>((resolve, reject) => {
     void navigator.locks
-      .request(
-        'local-party-transfer:resume:' + key(scope),
-        { ifAvailable: true },
-        lock => {
-          if (!lock) return resolve(null)
-          return new Promise<void>(release => resolve(release))
-        },
-      )
+      .request(resumeLockName(scope), { ifAvailable: true }, lock => {
+        if (!lock) return resolve(null)
+        return new Promise<void>(release => resolve(release))
+      })
       .catch(reject)
   })
 }
@@ -260,6 +267,21 @@ export function onResumeChange(handler: () => void) {
   return () => updates.removeEventListener('change', handler)
 }
 
+// Other tabs need only a signal to re-read their own cards, never file details.
+let channel: BroadcastChannel | undefined
+function changeChannel() {
+  try {
+    return new BroadcastChannel('local-party-resume-removed')
+  } catch {
+    return undefined
+  }
+}
+
+export function notifyRemoved() {
+  notifyResume()
+  channel?.postMessage(null)
+}
+
 export async function discardResume(record: ResumeRecord) {
   const unlock = await lockResume(record)
   if (!unlock) return false
@@ -270,13 +292,13 @@ export async function discardResume(record: ResumeRecord) {
     return true
   } finally {
     unlock()
-    notifyResume()
+    notifyRemoved()
   }
 }
 
 async function sweep(remove: (record: ResumeRecord) => boolean) {
   if (!supportsResume()) return
-  const records = await read<ResumeRecord[]>('files', s => s.getAll())
+  const records = await listResumes()
   let next = Infinity
   for (const record of records) {
     if (!remove(record)) {
@@ -343,6 +365,8 @@ export function startResumeCleanup() {
       })
       .catch(() => {})
   }
+  channel = changeChannel()
+  if (channel) channel.onmessage = notifyResume
   const unsubscribe = onResumeChange(schedule)
   window.addEventListener('pageshow', schedule)
   document.addEventListener('visibilitychange', schedule)
@@ -352,6 +376,8 @@ export function startResumeCleanup() {
     clearTimeout(timer)
     window.removeEventListener('pageshow', schedule)
     document.removeEventListener('visibilitychange', schedule)
+    channel?.close()
+    channel = undefined
     unsubscribe()
   }
 }

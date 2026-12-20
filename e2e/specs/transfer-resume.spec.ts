@@ -164,6 +164,22 @@ for (const storage of ['OPFS', 'IndexedDB']) {
         })
       expect(actual).toBe(hash.digest('hex'))
       console.log(storage, wire)
+      await guest.page.getByRole('button', { name: /^成员 ·/ }).click()
+      const notice = guest.page.getByText('场次与诊断说明')
+      const storageEntry = guest.page.getByText('本机临时存储', { exact: true })
+      await expect(storageEntry).toBeHidden()
+      await notice.click()
+      const clean = guest.page.getByRole('button', { name: '清理临时文件' })
+      await expect(clean).toBeHidden()
+      await storageEntry.click()
+      await expect(
+        guest.page.getByText('视频暂存占用约 132 MB，其中 0 B 可清理。'),
+      ).toBeVisible()
+      await expect(clean).toBeDisabled()
+      await expect(guest.page.locator('video')).toHaveJSProperty('paused', true)
+      await notice.click()
+      await notice.click()
+      await expect(clean).toBeHidden()
     } finally {
       await context.close()
       await host.page.close()
@@ -568,6 +584,93 @@ test('P2P 0005 误后退保留暂存，被房主移除后自动清除 @files', a
     await expect.poll(() => countRecords(guest.page)).toBe(0)
   } finally {
     await guest.page.close()
+    await host.page.close()
+    await cleanup()
+  }
+})
+
+test('P2P 0005 从首页清理本机临时存储，另一页的邀请立即回到普通接收 @files', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000)
+  const { path, size, cleanup } = await sizedVideo(129)
+  const host = await RoomHelper.open(browser)
+  const context = await browser.newContext()
+  const guest = new RoomHelper(await context.newPage())
+  try {
+    const { url } = await host.createRoom('房主用户')
+    await guest.joinRoom(url, '成员')
+    await host.injectVideoFile(path)
+    await watchWire(host.page)
+    await holdProgress(guest.page)
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    await pausedAfter(guest.page)
+    await guest.page.reload()
+    const offer = card(guest.page)
+    await expect(offer).toContainText('本机已暂存', { timeout: 20_000 })
+    await host.page
+      .getByRole('button', { name: '重新分享当前视频' })
+      .last()
+      .click()
+    await expect(offer).toContainText('继续接收')
+    const home = await context.newPage()
+    await home.goto('/')
+    await home.getByRole('button', { name: '入房后会自动上报什么？' }).click()
+    await home.getByText('本机临时存储').click()
+    await home.getByRole('button', { name: '清理临时文件' }).click()
+    await home.getByRole('button', { name: '确认清理' }).click()
+    await expect(home.getByText(/已清理约/)).toBeVisible()
+    await expect(
+      offer.getByRole('button', { name: '接受', exact: true }),
+    ).toBeVisible()
+    await expect(offer).not.toContainText('继续接收')
+    await guest.acceptTransfer()
+    await expect(offer.getByRole('status')).toHaveText('视频传输完成', {
+      timeout: 60_000,
+    })
+    expect(
+      await host.page.evaluate(() => Reflect.get(window, 'transfers').at(-1)),
+    ).toEqual({ offset: 0, sent: size, consistent: true })
+    // Keep an export open through player teardown. Use a sandbox destination
+    // outside the transfer directory, without touching the user's file system.
+    await guest.page.evaluate(() => {
+      Object.defineProperty(window, 'showSaveFilePicker', {
+        value: async () => {
+          const root = await navigator.storage.getDirectory()
+          const file = await root.getFileHandle('saved.mp4', { create: true })
+          await new Promise<void>(finishExport =>
+            Object.assign(window, { finishExport }),
+          )
+          return file
+        },
+      })
+    })
+    await guest.page.getByRole('button', { name: '保存视频' }).click()
+    await guest.page.waitForFunction(
+      () => !!Reflect.get(window, 'finishExport'),
+    )
+    await guest.page.getByRole('button', { name: '离开房间' }).click()
+    await guest.page
+      .getByRole('button', { name: '入房后会自动上报什么？' })
+      .click()
+    await guest.page.getByText('本机临时存储').click()
+    await expect(
+      guest.page.getByText(/视频暂存占用约 129 MB，其中 0 B 可清理/),
+    ).toBeVisible()
+    await expect(guest.page.getByText('清理临时文件')).toBeDisabled()
+    await guest.page.evaluate(() => Reflect.get(window, 'finishExport')())
+    await expect.poll(() => countRecords(guest.page)).toBe(0)
+    await guest.page.getByText('重新统计').click()
+    await expect(guest.page.getByText(/视频暂存占用约 0 B/)).toBeVisible()
+    expect(
+      await guest.page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory()
+        return (await (await root.getFileHandle('saved.mp4')).getFile()).size
+      }),
+    ).toBe(size)
+  } finally {
+    await context.close()
     await host.page.close()
     await cleanup()
   }

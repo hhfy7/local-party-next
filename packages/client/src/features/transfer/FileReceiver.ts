@@ -1,5 +1,10 @@
 import { resumeSink, ResumeUnavailable, type ResumeRequest } from './resumeSink'
-import { canOpenResumeStore } from './resumeStore'
+import {
+  canOpenResumeStore,
+  diskDirectory,
+  temporaryLockName,
+  isTemporaryId,
+} from './resumeStore'
 import { TransferActivity } from './transferSamples'
 import { cleanIndexedTransfers, indexedSink } from './indexedSink'
 import { createSHA256, type IHasher } from 'hash-wasm'
@@ -48,12 +53,10 @@ function memorySink(info: TransferFileInfo): Sink {
   }
 }
 
-const lockName = (id: string) => `local-party-transfer:${id}`
-
 async function holdEntry(id: string): Promise<() => void> {
   return new Promise((resolve, reject) => {
     void navigator.locks
-      .request(lockName(id), async () => {
+      .request(temporaryLockName(id), async () => {
         let release!: () => void
         const lifetime = new Promise<void>(done => {
           release = done
@@ -72,14 +75,13 @@ export async function cleanTemporaryTransfers() {
 
 async function cleanDiskTransfers() {
   if (!navigator.storage?.getDirectory || !navigator.locks) return
-  const root = await navigator.storage.getDirectory()
-  const directory = await root.getDirectoryHandle('local-party-transfers')
+  const directory = await diskDirectory(false)
   // An exclusive Web Lock lives as long as the staged or playable file. A browser
   // crash drops its lock, so a later transfer can clean abandoned entries safely.
   for await (const entry of directory.values()) {
-    if (entry.kind !== 'file' || !/^[a-f0-9]{32}$/.test(entry.name)) continue
+    if (entry.kind !== 'file' || !isTemporaryId(entry.name)) continue
     await navigator.locks.request(
-      lockName(entry.name),
+      temporaryLockName(entry.name),
       { ifAvailable: true },
       async lock => {
         if (lock) await directory.removeEntry(entry.name).catch(() => {})
@@ -91,10 +93,7 @@ async function cleanDiskTransfers() {
 async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
   if (!navigator.storage?.getDirectory || !navigator.locks)
     throw new Error('此浏览器不支持大文件安全暂存，请在双方分别打开同一视频')
-  const root = await navigator.storage.getDirectory()
-  const directory = await root.getDirectoryHandle('local-party-transfers', {
-    create: true,
-  })
+  const directory = await diskDirectory()
   const name = id
   const unlock = await holdEntry(name)
   const cleanup = async () => {
