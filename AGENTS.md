@@ -7,14 +7,16 @@
 
 ## 搜索代码
 
-追踪 TypeScript 符号或评估改动影响时，优先考虑项目的 LSP 脚本。`def` 从使用处定位定义，`refs` 跨包查引用并区分同名字段，`callers` 按调用方列出调用行。
+追踪 TypeScript 符号或评估改动影响时，优先考虑项目的 LSP 脚本。`def` 从使用处定位定义，`refs` 跨包查引用并区分同名字段，`callers` 按调用方列出调用行。更多用法见 `node scripts/lsp.mjs --help`。
 
 ```sh
 node scripts/lsp.mjs refs packages/shared/src/types.ts User.id --limit 5
 node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
 ```
 
-查文本、配置或 `transfer_host` 这类 Socket 事件名用 `rg`。已知位置可直接读源码，遇到回调或 store 转发时可沿注册和赋值处继续追踪。更多用法见 `node scripts/lsp.mjs --help`。
+查文本、配置或 `transfer_host` 这类 Socket 事件名用 `rg`。已知位置可直接读源码，遇到回调或 store 转发时可沿注册和赋值处继续追踪。
+
+根据已有查询结果缩小阅读范围，优先核对仍可能改变结论的疑点。证据充分后，避免重复搜索和无关阅读。
 
 ## 项目资料
 
