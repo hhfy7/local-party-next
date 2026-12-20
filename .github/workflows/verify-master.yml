@@ -12,8 +12,10 @@ jobs:
       verify: ${{ steps.decide.outputs.verify }}
     steps:
       - id: decide
+        env:
+          FULL_CI: ${{ contains(github.event.head_commit.message, '[full ci]') }}
         run: |
-          if (( GITHUB_RUN_NUMBER % 3 == 0 )); then
+          if (( GITHUB_RUN_NUMBER % 3 == 0 )) || [[ "$FULL_CI" == true ]]; then
             echo "verify=true" >> "$GITHUB_OUTPUT"
           else
             echo "verify=false" >> "$GITHUB_OUTPUT"

@@ -230,8 +230,10 @@ test('暂停后手机入房，自动或点击加载画面，保持静音暂停�
     await new RoomHelper(guest).joinRoom(url, name, true)
     return guest
   }
-  const automatic = await join('自动加载', false)
-  const manual = await join('手动加载', true)
+  const [automatic, manual] = await Promise.all([
+    join('自动加载', false),
+    join('手动加载', true),
+  ])
   try {
     const load = manual.getByRole('button', { name: '点击加载画面' })
     await expect(load).toBeVisible()
@@ -262,8 +264,7 @@ test('暂停后手机入房，自动或点击加载画面，保持静音暂停�
     for (const guest of [automatic, manual])
       await expect(guest.locator('video')).toHaveJSProperty('paused', false)
   } finally {
-    await automatic.close()
-    await manual.close()
+    await Promise.all([automatic.close(), manual.close()])
   }
 })
 
@@ -284,8 +285,10 @@ test('哔哩哔哩网络：房主首个 CDN 请求一直无响应时只换址一
       await pending.promise
       await route.abort()
     })
-    await new RoomHelper(member).joinRoom(url, '成员丙')
-    await identify(page)
+    await Promise.all([
+      new RoomHelper(member).joinRoom(url, '成员丙'),
+      identify(page),
+    ])
     await page.getByRole('button', { name: '放入房间' }).click()
     await expect(page.getByText('1/2 可播放')).toBeVisible()
     expect(addresses.size).toBe(1)

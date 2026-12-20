@@ -6,43 +6,41 @@
 
 测试使用项目固定版本的 Chromium；所有浏览器 E2E 使用项目固定的完整 Chromium 无头模式。默认单 worker，避免并行的多人解码与性能测试互相影响稳定播放采样。服务端与客户端使用专用测试端口 4310、4311，独立启动及关闭，不接触已开启的开发房间。
 
-| 命令                               | 验证                                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm lint`                        | 文档入口、提案登记、相对路径与锚点、双向 Socket 声明／发送／监听／文档检查、Oxlint、TypeScript、Shell 语法 |
-| `pnpm typecheck`                   | TypeScript 7 检查 shared、前后端、构建与测试配置、单元测试和 E2E                                      |
-| `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
-| `pnpm test:quick`                  | 全量单测及四条 `@quick` 浏览器回归，单 worker，含小文件真实 WebRTC 直传                                 |
-| `pnpm test:resume`                 | 续传相关单测与[浏览器存储故障回归](testing/transfer.md#断点续传)，不发送整部大文件                         |
-| `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
-| `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
-| `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                                      |
-| `pnpm test:p2p-network`            | [本地 UDP 网络回归](testing/transfer.md#本地-udp-网络回归)，原生与房间对照，真实 ICE、双向和单向丢包、迟到映射、恢复与文件校验 |
-| `pnpm test --grep P2P --workers=1` | 真实 DataChannel，小文件完整性、取消重试、128–516 MiB 存储、导出校验、多成员排队及释放                 |
-| `pnpm test`                        | 全部 E2E                                                                                               |
-| `pnpm perf:screening`              | 生产首页首屏、提交到候场、确认文件到解码与首帧，见[改造对照](PERFORMANCE.md#动效实现) |
-| `pnpm perf:room`                   | 构建后运行生产页面的性能探针，见 [性能规范](PERFORMANCE.md)                                            |
+## 选择验证范围
 
-按改动范围选择验证。只改文档可运行 `node scripts/check-doc-links.mjs` 并核对相关内容。局部改动可运行相关 Vitest 文件，需要快速回归时用 `pnpm test:quick` 检查[断线只恢复一个席位](../e2e/specs/room-session.spec.ts)、[双端跟播和暂停](../e2e/specs/lifecycle.spec.ts)、[桌面端直传字节一致](../e2e/specs/p2p.spec.ts)和[管理关房回执丢失](../e2e/specs/admin.spec.ts)。只重跑这四条可用 `pnpm test --grep @quick --workers=1`。完整验收仍执行 `pnpm verify`。
+| 常用入口 | 实际执行 |
+| --- | --- |
+| `pnpm verify` | 本地全量。静态检查、全部单测、全部默认浏览器用例（含长耗时边界和真实传输）、生产构建和生产冒烟。 |
+| `pnpm verify quick` | 静态检查、全部单测、四条 `@quick`，覆盖[断线恢复](../e2e/specs/room-session.spec.ts)、[双端跟播](../e2e/specs/lifecycle.spec.ts)、[真实直传](../e2e/specs/p2p.spec.ts)和[管理关房](../e2e/specs/admin.spec.ts)。 |
+| `pnpm verify edge` | 一次执行下列五组边界单测和短流程。按包合并单测文件，浏览器取所选场景并集。 |
+| `pnpm verify edge resume` | 只看[续传、过期和清理](testing/transfer.md#断点续传)。也可将 `resume` 换成 `storage`（存储与分片）、`network`（UDP 与候选）、`room`（入房回执）或 `bilibili`（失败重试）。 |
+| `pnpm verify bilibili` | [在线点播专项](testing/online.md)，含相关单测和排除 YouTube 的在线浏览器用例。 |
+
+- 在任一入口末尾加 `--list` 预览步骤、单测范围和浏览器清单，不启动服务。完整验证只启动一次测试服务，已包含 quick、edge 和离线专项的默认用例，无需再跑这些入口。
+- `pnpm verify edge --slow` 追加真实等待、断网恢复、多人排队、大文件直传和中断续传。也可按组追加，如 `pnpm verify edge resume --slow`。快速路径用可控时钟和小分段检查状态，长路径保留实际超时、真实通道、字节数和整片校验。
+- `pnpm verify --large` 在全量基础上追加四条 GiB 级测试，预留至少 20 GiB 磁盘。`edge`、`edge resume`、`edge storage` 也可加 `--large`，与 `--slow` 独立。默认和 CI 都不生成 GiB 样片。真实平台、性能探针和 Docker 环境仍按需另测。
+- 只跑浏览器用 `pnpm test`，可接文件、`--grep`、`--ui` 或 `--repeat-each`。例如 `pnpm test p2p-network.spec.ts` 复测[本地 UDP](testing/transfer.md#本地-udp-网络回归)，`pnpm test --grep P2P` 跑全部直传，`pnpm test --grep-invert P2P` 排除直传。
+- 只跑一层可用 `pnpm lint`、`pnpm typecheck`、`pnpm test:unit`、`pnpm test:coverage` 或 `pnpm build`。只改文档可用 `node scripts/check-doc-links.mjs`。生产页面测量见[性能探针](PERFORMANCE.md)。
 
 ## GitHub Actions
 
-[主分支计数](../.github/workflows/verify-master.yml)只监听 `master` 的 push。每次推送计一次，同一次推送含多个提交也只计一次。工作流运行序号能被 3 整除时执行[完整测试](../.github/workflows/verify.yml)。重跑沿用原序号。`work` 推送、面向 `master` 或 `work` 的 PR 和手动运行 Verify 都执行完整测试，不参与计数。
+[主分支计数](../.github/workflows/verify-master.yml)只监听 `master` 的 push。一次推送计一次，重跑沿用原序号。序号能被 3 整除时执行[完整测试](../.github/workflows/verify.yml)。在本次推送最后一条提交消息中写入 `[full ci]` 可要求当次执行，同次最多跑一轮，不重置计数。`work` 推送、面向 `master` 或 `work` 的 PR 和手动运行 Verify 都执行完整测试，不参与计数。同一 PR 更新时取消过期的验证。
 
-完整测试并行运行三组检查，最多使用八台运行机。每台只运行一个 Playwright worker，避免争用端口和干扰播放采样。本地 `pnpm verify` 仍按顺序执行。
+完整测试最多使用八台运行机。`verify` 执行 lint、[分组核对](../scripts/check-test-groups.mjs)、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单测、生产和容器两种构建与冒烟。浏览器任务按[耗时](PERFORMANCE.md#流水线分组与耗时)分配，每台只开一个 worker。可用 `pnpm verify ci resume` 复跑单台完整分组，其他任务替换末尾的名称。
 
-- `verify` 执行 lint、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单元测试、生产构建与冒烟、容器构建与冒烟。
-- `e2e` 把常规浏览器测试分成四片。分母取自矩阵大小。例如 `pnpm test:no-p2p --workers=1 --shard=3/4` 只跑第三片。
-- `p2p` 按场景分工，三组并行。复现单组时在仓库根目录执行下表命令。
-
-| 命令 | 覆盖范围 |
+| 任务 | 主要内容 |
 | --- | --- |
-| `pnpm run test:p2p:network` | 本地 UDP、关房、分片和暂存边界。只跑 UDP 对照仍用 `pnpm test:p2p-network` |
-| `pnpm run test:p2p:ice` | 候选丢失、最后两次尝试重叠、断线恢复和失败后重新分享 |
-| `pnpm run test:p2p:files` | 文件完整性、权限、存储、保存、多人排队与接收确认 |
+| network | 本地 UDP、管理和传输边界 |
+| ice | 连接与恢复、移除、生命周期、性能 |
+| files | 分享与真实传输、存储、排队和文件校验 |
+| resume | 暂存与续传、放映直传、在线片源管理 |
+| room | 权限、多人房间、会话和字幕 |
+| online | 在线点播与同步 |
+| screening | 影院、移动布局、选片放映与播放控制 |
 
-新增直传用例保留标题中的 `P2P`。在用例或所属组标题末尾用 `@ice` 或 `@files` 标明场景。没有标签的归入 network，误用双标签时只进 ice。调整分组时给各命令追加 `--list`，按文件和完整标题检查三份清单互不重复且合起来与 `pnpm test --grep P2P --list` 一致。[分组实测](PERFORMANCE.md#流水线分组与耗时)
+新增测试文件时核对[分组规则](../scripts/verification.mjs)。直传标题保留 `P2P`，`p2p.spec.ts` 用 `@ice` 或 `@files` 区分场景。执行 `node scripts/check-test-groups.mjs`，逐条比较七组与默认 Playwright 清单，遗漏、重复、空组或大文件档位覆盖默认用例都会失败。
 
-单个任务失败时其余任务继续，按任务名、分片编号或场景名上传失败现场。[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)独立执行，测试失败不会触发回滚。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
+单个任务失败时其余任务继续，按任务名上传失败现场。[自动部署](DEPLOYMENT_GUIDE.md#从推送到上线)独立执行，测试失败不会触发回滚。移动布局测试以可触达、焦点、视口几何与功能断言为准，截图仅用于诊断。
 
 ## 依赖维护
 
@@ -78,7 +76,7 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 ## 单测与覆盖率
 
-`pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。
+`pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。语句、分支、函数和行覆盖率各自至少 70%。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。
 
 共享规则在服务端的 Node 环境中直接测试。要单看这些测试及服务端其他用例命中的共享源码，可运行 `pnpm --filter @local-party/server test:coverage --coverage.allowExternal --coverage.include="../shared/src/**/*.ts" --coverage.reportsDirectory=node_modules/.cache/coverage-shared`。两端都会调用共享代码，合并统计时须按源码位置取并集。
 

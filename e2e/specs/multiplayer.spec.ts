@@ -27,14 +27,18 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     const host = await newMember()
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(file)
-    const members = []
-    for (let i = 1; i <= 6; i++) {
+    const join = async (i: number) => {
       const member = await newMember()
       await member.joinRoom(url, `成员${i}`, true)
       await expect(
         member.page.getByRole('textbox', { name: '聊天消息' }),
       ).toBeVisible()
-      members.push(member)
+      return member
+    }
+    // 每次只开两个页面，保证有未匹配成员早于成员 3 进房，最后再验证满房。
+    const members = []
+    for (let i = 1; i <= 6; i += 2) {
+      members.push(...(await Promise.all([join(i), join(i + 1)])))
     }
     await expect(host.page.getByRole('article')).toHaveCount(7)
     await expect(host.page.getByText('7 人在线', { exact: true })).toBeVisible()

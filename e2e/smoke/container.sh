@@ -9,6 +9,7 @@ printf '%s' "$password" | node scripts/admin-key.mjs verify
 volume=$(docker volume create)
 id=
 cleanup() {
+  wait # Reap the isolated disk test even if container startup fails.
   if [[ -n "$id" ]]; then docker rm -f "$id" >/dev/null; fi
   docker volume rm "$volume" >/dev/null
 }
@@ -53,35 +54,17 @@ for (const action of ['drain', 'resume']) {
 }
 JS
 
-SMOKE_ADMIN_PASSWORD="$password" SMOKE_BASE_URL="$base/local-party/" pnpm smoke:production
+SMOKE_ADMIN_PASSWORD="$password" SMOKE_BASE_URL="$base/local-party/" node e2e/smoke/production.mjs
 
 # Recreate the container, verify the screening created by the browser survived.
 docker stop "$id" >/dev/null
 docker rm "$id" >/dev/null
 id=
-start
-SMOKE_ADMIN_PASSWORD="$password" node --input-type=module - "$base" <<'JS'
-import assert from 'node:assert/strict'
-const base = process.argv[2]
-const login = await fetch(base + '/api/admin/login', {
-  method: 'POST',
-  headers: { Origin: base, 'Content-Type': 'application/json', 'X-Local-Party': 'admin' },
-  body: JSON.stringify({password: process.env.SMOKE_ADMIN_PASSWORD}),
-})
-assert.equal(login.status, 200)
-const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] }
-const response = await fetch(base + '/api/admin/history', {headers})
-assert.equal(response.status, 200)
-assert.ok((await response.json()).rows.some(row => row.peak === 2 && row.reason === 'interrupted'))
-for (const path of ['/local-party/data/local-party.sqlite', '/data/local-party.sqlite', '/local-party/.env'])
-  assert.equal((await fetch(base + path)).status, 404)
-console.log('SQLite history survived container recreation')
-JS
 
 # Keep this exercise confined to a small, throwaway filesystem with a hard limit.
 docker run --rm -i --pull never --read-only --network none \
   --tmpfs /app/data:rw,uid=1000,gid=1000,mode=0700,size=2m \
-  "local-party-next:$tag" node --input-type=module - <<'JS'
+  "local-party-next:$tag" node --input-type=module - <<'JS' &
 import assert from 'node:assert/strict'
 import { statfsSync, unlinkSync, writeFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -128,4 +111,27 @@ try {
 } finally {
   await journal.close()
 }
+JS
+recovery=$!
+
+# Only the recreated server needs the persistent volume. Start it while
+# the isolated disk test runs, and propagate either failure.
+start
+wait "$recovery"
+SMOKE_ADMIN_PASSWORD="$password" node --input-type=module - "$base" <<'JS'
+import assert from 'node:assert/strict'
+const base = process.argv[2]
+const login = await fetch(base + '/api/admin/login', {
+  method: 'POST',
+  headers: { Origin: base, 'Content-Type': 'application/json', 'X-Local-Party': 'admin' },
+  body: JSON.stringify({password: process.env.SMOKE_ADMIN_PASSWORD}),
+})
+assert.equal(login.status, 200)
+const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] }
+const response = await fetch(base + '/api/admin/history', {headers})
+assert.equal(response.status, 200)
+assert.ok((await response.json()).rows.some(row => row.peak === 2 && row.reason === 'interrupted'))
+for (const path of ['/local-party/data/local-party.sqlite', '/data/local-party.sqlite', '/local-party/.env'])
+  assert.equal((await fetch(base + path)).status, 404)
+console.log('SQLite history survived container recreation')
 JS

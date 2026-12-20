@@ -709,6 +709,33 @@ describe('在线影片换址', () => {
     success: true,
     stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
   }
+  it('哔哩哔哩网络：房主暂停预载时首个 CDN 无响应，只换址一次，第二个地址无首帧则等待手动重试', async () => {
+    const { video, socket, streamStatus } = setup(true, online)
+    video.readyState = 0
+    socket.emitWithAck.mockImplementation(async event =>
+      event === 'refresh_stream' ? replacement : undefined,
+    )
+    const refreshes = () =>
+      socket.emitWithAck.mock.calls.filter(
+        ([name]) => name === 'refresh_stream',
+      )
+    // 第 2 秒首次采样。无进展满 15 秒后的首次心跳在第 18 秒。
+    await vi.advanceTimersByTimeAsync(17999)
+    expect(refreshes()).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(video.src).toBe(replacement.stream.url)
+    expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+    await vi.advanceTimersByTimeAsync(14999)
+    expect(streamStatus).toHaveBeenLastCalledWith('refreshing')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(streamStatus).toHaveBeenLastCalledWith('failed')
+    await vi.advanceTimersByTimeAsync(18000)
+    expect(refreshes()).toEqual([
+      ['refresh_stream', { revision: 1, version: 1 }],
+    ])
+    expect(video.play).not.toHaveBeenCalled()
+  })
+
   it.each([true, false])(
     '哔哩哔哩网络：跳转后持续缺帧，只对本端换址，房主 %s',
     async host => {

@@ -12,8 +12,8 @@
 
 ### 离线网络专项
 
-- `pnpm test:bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，`pnpm verify` 和 CI 已经分别通过单测和非 P2P 浏览器测试执行，无需重复调用专项命令。
-- `pnpm test:bilibili:stress` 在独立房间重复三轮首个请求挂起、单端手动重试、双端 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
+- `pnpm verify bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，`pnpm verify` 和 CI 已经分别通过单测和非 P2P 浏览器测试执行，无需重复调用专项命令。
+- `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败' --repeat-each=3` 在独立房间重复三轮首个请求挂起、单端手动重试、双端 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
 - [片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)对识别、取址和换址注入 429、503、无效 JSON 和超时，核对失败保留原片、允许重试，七人同时换址只产生一次模拟上游调用。[控制器测试](../../packages/client/src/features/player/playback/PlaybackController.test.ts)以可控时钟验证跳转后停滞、慢速下载、离线恢复、重复错误、暂停和片尾。重复 100 次相同错误不会重复上报本次故障。
 - [浏览器回归](../../e2e/specs/online-video.bilibili.spec.ts)挂起房主首个 CDN 请求，检查换址一次、健康成员保留原地址、两端真实解码且进度差小于 0.5 秒。管理页验证自动与手动恢复分类、平均用时及历史不含媒体标识或播放位置。
 
@@ -39,7 +39,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 旧版复现时两端均已就绪。时长为零导致上报被拒是在受控测试中复现，未取得用户手机的媒体事件记录。真机需对照系统浏览器与 Chrome，检查房间可播放人数、画面控件及实际进度。
 
-仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `pnpm test:bilibili:live`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴选片」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mjs https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
+仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `node e2e/smoke/bilibili.mjs`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴选片」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mjs https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
 
 2026-12-13 用生产构建从「粘贴选片」输入调研两条 BV 详情页。两个 Chromium 会话都能解码 1280 × 720 视频与音频，同步暂停后拖到约 82%，均收到新的 206 分段响应并恢复播放。`BV1wLyTzHEHN` 首次未在 60 秒内双端就绪，复测通过，恢复后取样约 972 秒。`BV1Uqga6eEDk` 恢复后取样约 693 秒。首次失败未捕获明确的外部响应原因。上述播放结果与[真实短域跳转和详情验证](../proposals/0004-video-sharing.md#平台实测与边界)分开记录。
 

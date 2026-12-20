@@ -8,6 +8,11 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# Superseded PR heads can stop. Keep master, work and manual checks independent.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -20,6 +25,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: node scripts/check-test-groups.mjs
       - run: bash e2e/smoke/deploy-guards.sh
       - run: pnpm test:coverage
       - run: pnpm test:install --no-shell
@@ -43,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        group: [network, ice, files, resume, room, online, screening]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -53,35 +59,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:install --no-shell
-      - run: pnpm test:no-p2p --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: pnpm verify ci ${{ matrix.group }}
       - run: test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-results-e2e-${{ matrix.shard }}
-          path: test-results/
-          if-no-files-found: ignore
-
-  p2p:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [network, ice, files]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:install --no-shell
-      - run: pnpm run test:p2p:${{ matrix.group }}
-      - run: test -z "$(git status --porcelain)"
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-results-p2p-${{ matrix.group }}
+          name: playwright-results-${{ matrix.group }}
           path: test-results/
           if-no-files-found: ignore

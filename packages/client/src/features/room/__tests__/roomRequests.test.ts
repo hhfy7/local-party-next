@@ -207,6 +207,35 @@ describe('P1-04 房间请求生命周期', () => {
     success(1)
     expect(await current).toMatchObject({ success: true })
   })
+  it('同场重新入房后收到超时请求的成功回执，不替换新凭据也不退出', async () => {
+    const { join, socket, pending, success } = connect()
+    const old = join()
+    expect(socket.timeout).toHaveBeenCalledWith(8000)
+    pending(0).reply(new Error('timeout'))
+    expect(await old).toMatchObject({ success: false, code: 'timeout' })
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'leave_room',
+      pending(0).requestId,
+    )
+    expect(getLastRoom()).toBeNull()
+
+    const current = join()
+    success(1)
+    expect(await current).toMatchObject({ success: true })
+    success(0, { instanceId: 'instance-1' })
+    const session = { instanceId: 'instance-1', resumeToken: 'token-1' }
+    expect(useAppStore.getState()).toMatchObject({
+      ...session,
+      requestId: pending(1).requestId,
+    })
+    expect(getRoomSession('ROOM1')).toEqual(session)
+    expect(socket.emit).toHaveBeenCalledTimes(4)
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'room_received',
+      pending(1).requestId,
+      true,
+    )
+  })
   it('旧连接的确认不能写入房间或向新连接发出退出', async () => {
     const { create, socket, success } = connect()
     const old = create()

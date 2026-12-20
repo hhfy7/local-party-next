@@ -18,7 +18,6 @@ for (const stage of ['预确认', '最终回执']) {
       stage +
       ' 下行延迟 8.45 秒，放弃的请求不占座、不落盘、不误退后来加入的房间',
     async ({ page, browser }) => {
-      const { roomId, url } = await new RoomHelper(page).createRoom('放映员')
       const guest = await browser.newPage()
       try {
         let upgraded = false
@@ -45,7 +44,10 @@ for (const stage of ['预确认', '最终回执']) {
             } else ws.send(packet)
           })
         })
-        await openHome(guest, '迟到的访客')
+        const [{ roomId, url }] = await Promise.all([
+          new RoomHelper(page).createRoom('放映员'),
+          openHome(guest, '迟到的访客'),
+        ])
         await expect.poll(() => upgraded).toBe(true)
         await enterFromHome(guest, roomId)
         await expect.poll(() => delayed).toBe(true)
@@ -79,7 +81,6 @@ test('@quick P1-04 入房快照已保存，发送最终确认时断线，重连�
   page,
   browser,
 }) => {
-  const { roomId } = await new RoomHelper(page).createRoom('放映员')
   const guest = await browser.newPage()
   let upgraded = false
   let dropped = false
@@ -100,7 +101,10 @@ test('@quick P1-04 入房快照已保存，发送最终确认时断线，重连�
         server.send(packet)
       })
     })
-    await openHome(guest, '来宾')
+    const [{ roomId }] = await Promise.all([
+      new RoomHelper(page).createRoom('放映员'),
+      openHome(guest, '来宾'),
+    ])
     await expect.poll(() => upgraded).toBe(true)
     await enterFromHome(guest, roomId)
     await expect.poll(() => dropped).toBe(true)

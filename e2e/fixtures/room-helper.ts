@@ -9,6 +9,10 @@ export class RoomHelper {
     return new RoomHelper(await browser.newPage())
   }
 
+  static openPair(browser: Browser) {
+    return Promise.all([RoomHelper.open(browser), RoomHelper.open(browser)])
+  }
+
   readonly page: Page
 
   constructor(page: Page) {

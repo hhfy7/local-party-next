@@ -1,17 +1,17 @@
 import { rtcBrowserArgs } from '../fixtures/rtc-browser.ts'
 import { chromium, test, expect, type Browser } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { createReadStream, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { RoomHelper } from '../fixtures/room-helper'
-import { sizedVideo } from '../fixtures/sized-video'
+import { sizedVideo, testVideo as videoPath } from '../fixtures/sized-video'
+import {
+  verifyDownload,
+  verifySavedFile,
+  videoSha256,
+} from '../fixtures/transfer-hash'
 
-const videoPath = fileURLToPath(
-  new URL('../test-assets/small-video.mp4', import.meta.url),
-)
-const expectedHash = createHash('sha256')
-  .update(readFileSync(videoPath))
-  .digest('hex')
+const original = readFileSync(videoPath)
+const expectedHash = createHash('sha256').update(original).digest('hex')
 
 async function withRoom(
   browser: Browser,
@@ -21,11 +21,18 @@ async function withRoom(
   const viewport = mobile
     ? { width: 390, height: 844 }
     : { width: 1280, height: 800 }
-  const first = await browser.newContext({ viewport, hasTouch: mobile })
-  const second = await browser.newContext({ viewport, hasTouch: mobile })
+  const options = { viewport, hasTouch: mobile }
+  const [first, second] = await Promise.all([
+    browser.newContext(options),
+    browser.newContext(options),
+  ])
   try {
-    const host = new RoomHelper(await first.newPage())
-    const guest = new RoomHelper(await second.newPage())
+    const [hostPage, guestPage] = await Promise.all([
+      first.newPage(),
+      second.newPage(),
+    ])
+    const host = new RoomHelper(hostPage)
+    const guest = new RoomHelper(guestPage)
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(videoPath)
     await guest.joinRoom(url, '成员', true)
@@ -98,8 +105,7 @@ test('P2P 双人分享核对昵称和大小，第三人加入时恢复选人，�
 test('P2P 浏览器拒绝错误候选后，后续有效地址仍能完成直传 @ice', async ({
   browser,
 }) => {
-  const host = new RoomHelper(await browser.newPage())
-  const guest = new RoomHelper(await browser.newPage())
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     // Inject a malformed candidate ahead of the real one on the same socket.
     let injected = false
@@ -156,8 +162,7 @@ test('P2P 首轮候选丢失后自动重启 ICE，同一笔分享完成 @ice', a
   browser,
 }) => {
   test.setTimeout(80_000)
-  const host = new RoomHelper(await browser.newPage())
-  const guest = new RoomHelper(await browser.newPage())
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     const rounds: number[] = []
     for (const { page } of [host, guest]) {
@@ -198,8 +203,7 @@ for (const winningRound of [1, 2]) {
     browser,
   }) => {
     test.setTimeout(75_000)
-    const host = new RoomHelper(await browser.newPage())
-    const guest = new RoomHelper(await browser.newPage())
+    const [host, guest] = await RoomHelper.openPair(browser)
     const offers: number[] = []
     try {
       for (const { page } of [host, guest]) {
@@ -307,8 +311,7 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
   }) => {
     test.setTimeout(70_000)
     const { path, cleanup } = await sizedVideo(8)
-    const host = new RoomHelper(await browser.newPage())
-    const guest = new RoomHelper(await browser.newPage())
+    const [host, guest] = await RoomHelper.openPair(browser)
     const interrupted = interruption === '房主的房间网络' ? host : guest
     const other = interrupted === host ? guest : host
     try {
@@ -482,8 +485,7 @@ test('P2P 房间先收到成功卡，接收确认迟到时仍只交付一次 @fi
   browser,
 }) => {
   test.setTimeout(75_000)
-  const host = new RoomHelper(await browser.newPage())
-  const guest = new RoomHelper(await browser.newPage())
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     let release: (() => void) | undefined
     await guest.page.routeWebSocket(/socket\.io/, socket => {
@@ -565,17 +567,7 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
           await expect(video).toHaveAttribute('src', /^blob:/, {
             timeout: 60_000,
           })
-          const hash = await video.evaluate(
-            async (element: HTMLVideoElement) => {
-              const bytes = await (
-                await fetch(element.currentSrc || element.src)
-              ).arrayBuffer()
-              const digest = await crypto.subtle.digest('SHA-256', bytes)
-              return [...new Uint8Array(digest)]
-                .map(byte => byte.toString(16).padStart(2, '0'))
-                .join('')
-            },
-          )
+          const hash = await videoSha256(guest.page)
           expect(hash).toBe(expectedHash)
           await expect(
             host.page
@@ -741,10 +733,10 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
   })
 })
 
-const sizes =
-  process.env.P2P_LARGE === '1' ? [1024, 4096] : [128, 129, 130, 132, 256, 516]
+const sizes = [128, 129, 130, 132, 256, 516]
+if (process.env.P2P_LARGE === '1') sizes.push(1024, 4096)
 for (const mib of sizes) {
-  test(`P2P ${mib}MiB 文件完整校验及存储边界，换片后释放 @files`, async ({
+  test(`P2P ${mib}MiB 文件完整校验及存储边界，换片后释放 @files${mib > 516 ? ' @large' : ''}`, async ({
     browser,
   }) => {
     const budget = mib > 516 ? 15 * 60_000 : 240_000
@@ -842,15 +834,17 @@ for (const mib of sizes) {
       } else await member.acceptTransfer()
       if (mib === 129) {
         for (const stage of ['准备存储', '传输']) {
-          for (const peer of [guest, host]) {
-            const card = peer.getByRole('region', { name: '文件传输' }).last()
-            await expect(card).toContainText('临时存储空间不足')
-            await card.getByText('传输详情').click()
-            await expect(card).toContainText(
-              `接收端 · ${stage} · 已确认 0 / ${size} B`,
-            )
-            await expect(card).toContainText('接收端版本')
-          }
+          await Promise.all(
+            [guest, host].map(async peer => {
+              const card = peer.getByRole('region', { name: '文件传输' }).last()
+              await expect(card).toContainText('临时存储空间不足')
+              await card.getByText('传输详情').click()
+              await expect(card).toContainText(
+                `接收端 · ${stage} · 已确认 0 / ${size} B`,
+              )
+              await expect(card).toContainText('接收端版本')
+            }),
+          )
           await host
             .getByRole('button', { name: '重新分享当前视频' })
             .last()
@@ -951,13 +945,7 @@ for (const mib of sizes) {
       if (mib === 256) {
         const downloading = guest.waitForEvent('download')
         await guest.getByRole('button', { name: '保存视频' }).click()
-        const exported = await downloading
-        const digest = async (file: string) => {
-          const hash = createHash('sha256')
-          for await (const chunk of createReadStream(file)) hash.update(chunk)
-          return hash.digest('hex')
-        }
-        expect(await digest((await exported.path())!)).toBe(await digest(path))
+        await verifyDownload(path, await downloading)
         // The download URL keeps its source alive for this document's lifetime.
         await guest.reload()
         await expect(
@@ -1022,21 +1010,7 @@ for (const mib of sizes) {
         ).toBe(false)
       } else await guest.locator('#hidden-file-input').setInputFiles(videoPath)
       await expect.poll(stored).toEqual([])
-      if (mib === 130) {
-        const destination = await guest.evaluate(async () => {
-          const handle = await (
-            await navigator.storage.getDirectory()
-          ).getFileHandle('chosen.mp4')
-          const bytes = await (await handle.getFile()).arrayBuffer()
-          return Array.from(
-            new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
-            byte => byte.toString(16).padStart(2, '0'),
-          ).join('')
-        })
-        const hash = createHash('sha256')
-        for await (const chunk of createReadStream(path)) hash.update(chunk)
-        expect(destination).toBe(hash.digest('hex'))
-      }
+      if (mib === 130) await verifySavedFile(path, guest, 'chosen.mp4')
       if (mib === 129 || mib === 130) {
         const admin = await browser.newPage()
         try {
@@ -1094,8 +1068,8 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
 }) => {
   test.setTimeout(180_000)
   const { path, cleanup } = await sizedVideo(64)
-  const host = new RoomHelper(await browser.newPage())
-  const guests = await Promise.all([
+  const [host, ...guests] = await Promise.all([
+    RoomHelper.open(browser),
     RoomHelper.open(browser),
     RoomHelper.open(browser),
     RoomHelper.open(browser),
@@ -1104,8 +1078,9 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
   try {
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(path)
-    for (const [i, guest] of guests.entries())
-      await guest.joinRoom(url, `成员${i + 1}`, true)
+    await Promise.all(
+      guests.map((guest, i) => guest.joinRoom(url, `成员${i + 1}`, true)),
+    )
     await expect(host.page.getByRole('article')).toHaveCount(5)
     await host.openSharePicker()
     const picker = host.page.getByRole('dialog', { name: '分享影片' })
@@ -1127,14 +1102,16 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
     await picker.getByLabel('邀请 成员3').check()
     await picker.getByLabel('邀请 成员4').check()
     await picker.getByRole('button', { name: '邀请 2 位成员' }).click()
-    for (const guest of guests) {
-      await expect(
-        guest.page.getByRole('log').getByRole('region', { name: '文件传输' }),
-      ).toHaveCount(4)
-      await expect(
-        guest.page.getByRole('button', { name: '接受', exact: true }),
-      ).toHaveCount(1)
-    }
+    await Promise.all(
+      guests.map(async guest => {
+        await expect(
+          guest.page.getByRole('log').getByRole('region', { name: '文件传输' }),
+        ).toHaveCount(4)
+        await expect(
+          guest.page.getByRole('button', { name: '接受', exact: true }),
+        ).toHaveCount(1)
+      }),
+    )
     await guests[3].page
       .getByRole('button', { name: '拒绝', exact: true })
       .click()
@@ -1181,8 +1158,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
 test('P2P 接收过程中主动换片使旧传输结果失效 @files', async ({ browser }) => {
   test.setTimeout(120_000)
   const { path, cleanup } = await sizedVideo(132)
-  const host = new RoomHelper(await browser.newPage())
-  const guest = new RoomHelper(await browser.newPage())
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(path)
@@ -1206,7 +1182,7 @@ test('P2P 接收过程中主动换片使旧传输结果失效 @files', async ({ 
           return bytes.byteLength
         }),
       )
-      .toBe(readFileSync(videoPath).byteLength)
+      .toBe(original.byteLength)
   } finally {
     await Promise.all([host.page.close(), guest.page.close()])
     await cleanup()
@@ -1218,8 +1194,7 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
 }) => {
   test.setTimeout(180_000)
   const { path, cleanup } = await sizedVideo(129)
-  const host = new RoomHelper(await browser.newPage())
-  const guest = new RoomHelper(await browser.newPage())
+  const [host, guest] = await RoomHelper.openPair(browser)
   let connectionCount = 0
   let interruptedAt = 0
   try {
@@ -1280,21 +1255,7 @@ test('P2P P1-07 目标文件已提交后断线，重连仍说明本机已保存�
     await expect(card).toContainText('自行打开')
     await expect(card).not.toContainText('传输失败')
     await expect(guest.page.locator('video[src^="blob:"]')).toHaveCount(0)
-    const saved = await guest.page.evaluate(async () => {
-      const handle = await (
-        await navigator.storage.getDirectory()
-      ).getFileHandle('saved.mp4')
-      const digest = await crypto.subtle.digest(
-        'SHA-256',
-        await (await handle.getFile()).arrayBuffer(),
-      )
-      return Array.from(new Uint8Array(digest), n =>
-        n.toString(16).padStart(2, '0'),
-      ).join('')
-    })
-    const hash = createHash('sha256')
-    for await (const chunk of createReadStream(path)) hash.update(chunk)
-    expect(saved).toBe(hash.digest('hex'))
+    await verifySavedFile(path, guest.page, 'saved.mp4')
     const reopen = card.getByRole('button', { name: '打开同一文件' })
     await reopen.click()
     await expect(

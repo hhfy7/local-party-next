@@ -53,8 +53,10 @@ try {
     404,
   )
   assert.equal((await fetch(new URL('app.cjs', base))).status, 404)
-  const host = await browser.newPage(),
-    member = await browser.newPage()
+  const [host, member] = await Promise.all([
+    browser.newPage(),
+    browser.newPage(),
+  ])
   const errors = []
   for (const page of [host, member])
     page.on('pageerror', error => errors.push(error.message))
@@ -137,7 +139,6 @@ try {
     await expect(host.locator('iframe')).toHaveCount(0)
     await expect(member.getByRole('alert')).toHaveCount(0)
     assert.deepEqual(youtubeRequests, [])
-    await verifyDelayedOffer(browser, base)
   }
   const build = await host.evaluate(() => window.getAppVersion())
   assert.match(build.buildTime, /\+08:00$/)
@@ -146,8 +147,13 @@ try {
     assert.equal(build.commitHash, process.env.SMOKE_COMMIT)
     assert.equal(build.dirty, false)
   }
+  // The two recovery paths use isolated pages and rooms. Neither needs to
+  // wait for the other's reconnect, and the container only runs the first.
+  await Promise.all([
+    verifyClientUpdate(browser, base, build.buildTime),
+    server && verifyDelayedOffer(browser, base),
+  ])
   assert.deepEqual(errors, [])
-  await verifyClientUpdate(browser, base, build.buildTime)
   console.log(
     JSON.stringify(
       {

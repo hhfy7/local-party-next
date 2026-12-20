@@ -1,5 +1,8 @@
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import {
+  fileSha256,
+  verifyDownload,
+  videoSha256,
+} from '../fixtures/transfer-hash'
 import { rtcBrowserArgs } from '../fixtures/rtc-browser.ts'
 import { chromium, expect, test, type Page } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
@@ -63,7 +66,7 @@ async function pausedAfter(page: Page, start = 0) {
   const committed = () =>
     page.evaluate(() => Number(Reflect.get(window, 'committed') ?? 0))
   await expect
-    .poll(committed, { timeout: 20_000 })
+    .poll(committed, { timeout: 20_000, intervals: [100, 150, 250] })
     .toBeGreaterThan(start + 3 * MiB)
   return committed()
 }
@@ -194,20 +197,11 @@ for (const storage of ['OPFS', 'IndexedDB']) {
         Reflect.get(window, 'transfers').at(-1),
       )
       expect(wire).toEqual({ offset, sent: size - offset, consistent: true })
-      const hash = createHash('sha256')
-      for await (const chunk of createReadStream(path)) hash.update(chunk)
-      const actual = await guest.page
-        .locator('video')
-        .evaluate(async (video: HTMLVideoElement) => {
-          const digest = await crypto.subtle.digest(
-            'SHA-256',
-            await (await fetch(video.src)).arrayBuffer(),
-          )
-          return Array.from(new Uint8Array(digest), byte =>
-            byte.toString(16).padStart(2, '0'),
-          ).join('')
-        })
-      expect(actual).toBe(hash.digest('hex'))
+      const [source, actual] = await Promise.all([
+        fileSha256(path),
+        videoSha256(guest.page),
+      ])
+      expect(actual).toBe(source)
       console.log(storage, wire)
       await guest.page.getByRole('button', { name: /^成员 ·/ }).click()
       const notice = guest.page.getByText('场次与诊断说明')
@@ -226,8 +220,7 @@ for (const storage of ['OPFS', 'IndexedDB']) {
       await notice.click()
       await expect(clean).toBeHidden()
     } finally {
-      await context.close()
-      await host.page.close()
+      await Promise.all([context.close(), host.page.close()])
       await cleanup()
     }
   })
@@ -270,8 +263,7 @@ test('P2P 0005 邀请前暂存已被浏览器清理，分享卡直接提供普�
 }) => {
   test.setTimeout(90_000)
   const { path, size, cleanup } = await sizedVideo(129)
-  const host = await RoomHelper.open(browser)
-  const guest = await RoomHelper.open(browser)
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     const { url } = await host.createRoom('房主用户')
     await guest.joinRoom(url, '成员')
@@ -310,8 +302,7 @@ test('P2P 0005 邀请前暂存已被浏览器清理，分享卡直接提供普�
     await offer.getByRole('button', { name: '取消传输' }).click()
     await expect.poll(() => countRecords(guest.page)).toBe(0)
   } finally {
-    await host.page.close()
-    await guest.page.close()
+    await Promise.all([host.page.close(), guest.page.close()])
     await cleanup()
   }
 })
@@ -321,8 +312,7 @@ test('P2P 0005 房主刷新后核对原件再邀请，拒绝保留进度，接�
 }) => {
   test.setTimeout(75_000)
   const { path, cleanup } = await sizedVideo(129)
-  const host = await RoomHelper.open(browser)
-  const guest = await RoomHelper.open(browser)
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     const { url } = await host.createRoom('房主用户')
     await guest.joinRoom(url, '成员')
@@ -377,8 +367,7 @@ test('P2P 0005 房主刷新后核对原件再邀请，拒绝保留进度，接�
     ).toBeVisible()
     await expect(card(guest.page)).not.toContainText('继续接收')
   } finally {
-    await guest.page.close()
-    await host.page.close()
+    await Promise.all([guest.page.close(), host.page.close()])
     await cleanup()
   }
 })
@@ -388,8 +377,7 @@ test('P2P 0005 取消、从头接收和主动离房不再保留旧进度 @files'
 }) => {
   test.setTimeout(90_000)
   const { path, cleanup } = await sizedVideo(129)
-  const host = await RoomHelper.open(browser)
-  const guest = await RoomHelper.open(browser)
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     await guest.page.setViewportSize({ width: 320, height: 568 })
     const { url } = await host.createRoom('房主用户')
@@ -435,8 +423,7 @@ test('P2P 0005 取消、从头接收和主动离房不再保留旧进度 @files'
     await guest.page.getByRole('button', { name: '离开房间' }).click()
     await expect.poll(() => countRecords(guest.page)).toBe(0)
   } finally {
-    await host.page.close()
-    await guest.page.close()
+    await Promise.all([host.page.close(), guest.page.close()])
     await cleanup()
   }
 })
@@ -450,7 +437,7 @@ const largeTransfers =
     : []
 for (const { gib, extra, after } of largeTransfers) {
   const name = gib + ' GiB' + (extra ? ' + 1 B' : '')
-  test(`P2P 0005 ${name} 影片在 ${after} GiB 后刷新，只传剩余内容并核对导出文件 @files`, async ({
+  test(`P2P 0005 ${name} 影片在 ${after} GiB 后刷新，只传剩余内容并核对导出文件 @files @large`, async ({
     browser,
   }) => {
     test.setTimeout(32 * 60_000)
@@ -538,17 +525,10 @@ for (const { gib, extra, after } of largeTransfers) {
         timeout: 60_000,
       })
       await guest.page.getByRole('button', { name: '保存视频' }).click()
-      const download = await downloading
-      const hash = async (file: string) => {
-        const digest = createHash('sha256')
-        for await (const chunk of createReadStream(file)) digest.update(chunk)
-        return digest.digest('hex')
-      }
-      expect(await hash((await download.path())!)).toBe(await hash(path))
+      await verifyDownload(path, await downloading)
     } finally {
       await cdp.detach()
-      await host.page.close()
-      await profile.close()
+      await Promise.all([host.page.close(), profile.close()])
       await cleanup()
     }
   })
@@ -559,15 +539,19 @@ test('P2P 0005 两名成员并行接收，一人刷新再中断，另一人独�
 }) => {
   test.setTimeout(120_000)
   const { path, cleanup } = await sizedVideo(129)
-  const host = await RoomHelper.open(browser)
-  const first = await RoomHelper.open(browser)
-  const second = await RoomHelper.open(browser)
+  const [host, first, second] = await Promise.all([
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+    RoomHelper.open(browser),
+  ])
   const firstCard = (page: Page) =>
     page.getByRole('region', { name: /文件传输，分享给 成员甲/ }).last()
   try {
     const { url } = await host.createRoom('房主用户')
-    await first.joinRoom(url, '成员甲')
-    await second.joinRoom(url, '成员乙')
+    await Promise.all([
+      first.joinRoom(url, '成员甲'),
+      second.joinRoom(url, '成员乙'),
+    ])
     await host.injectVideoFile(path)
     await host.openSharePicker()
     const picker = host.page.getByRole('dialog', { name: '分享影片' })
@@ -622,8 +606,7 @@ test('P2P 0005 误后退保留暂存，被房主移除后自动清除 @files', a
 }) => {
   test.setTimeout(60_000)
   const { path, cleanup } = await sizedVideo(129)
-  const host = await RoomHelper.open(browser)
-  const guest = await RoomHelper.open(browser)
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     const { url } = await host.createRoom('房主用户')
     await guest.joinRoom(url, '成员')
@@ -643,8 +626,7 @@ test('P2P 0005 误后退保留暂存，被房主移除后自动清除 @files', a
     await host.page.getByRole('button', { name: '确认移除' }).click()
     await expect.poll(() => countRecords(guest.page)).toBe(0)
   } finally {
-    await guest.page.close()
-    await host.page.close()
+    await Promise.all([guest.page.close(), host.page.close()])
     await cleanup()
   }
 })
@@ -730,8 +712,7 @@ test('P2P 0005 从首页清理本机临时存储，另一页的邀请立即回�
       }),
     ).toBe(size)
   } finally {
-    await context.close()
-    await host.page.close()
+    await Promise.all([context.close(), host.page.close()])
     await cleanup()
   }
 })
