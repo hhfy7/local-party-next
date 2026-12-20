@@ -27,6 +27,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 ## 跨模块协作
 
+**多人协作的设计目标**　无论合法操作按什么顺序发生，即使中途断网或更换房主，房间数据也应保持一致，只有获授权的人能改变房间。各端应让用户看懂房间已确认的状态、本机尚未完成的操作，以及异常后可以安全采取的下一步。[多人房间恢复研究](research/reviews/2026-12-20-room-state-recovery.md)用换片和分享案例说明这一目标，文中的改进与四层验证方案仍待评估。
+
 - [房间与身份](architecture/room.md)负责入房、恢复和房主移交。浏览器持有设备凭据，服务端确认成员资格和当前媒体版本。[会话协议](COMMUNICATION_PROTOCOL.md#房间会话)
 - [播放器](architecture/playback.md)按房主快照跟随。房间决定播放目标，设备保留自己的暂停和静音选择。[暂停的取舍](decisions/README.md#观影与暂停)
 - [在线选片](architecture/sources.md)区分聊天推荐、房主预览与确认换片。换址沿用当前播放会话，故障端独立恢复。[点播协议](COMMUNICATION_PROTOCOL.md#在线点播)
