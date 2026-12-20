@@ -21,6 +21,7 @@ import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
 import { SeriesBanner } from './SeriesBanner'
 import { usePlayerFullscreen } from './usePlayerFullscreen'
+import { PlayerCurtain } from './PlayerCurtain'
 import { PlayerControls } from './PlayerControls'
 import { SubtitleTrack } from './SubtitleTrack'
 import { hasVideoPicture } from './localMedia'
@@ -424,9 +425,12 @@ export const VideoPlayer = memo(function VideoPlayer({
       >
         {subtitle && <SubtitleTrack key={subtitle.name} subtitle={subtitle} />}
       </video>
-      <div className="player-curtain" aria-hidden="true">
-        <div className="curtain-art" />
-      </div>
+      <PlayerCurtain
+        video={mediaRef}
+        session={sessionKey}
+        source={src}
+        ready={frameReady}
+      />
       <div
         className="player-picture"
         aria-hidden="true"
@@ -548,6 +552,7 @@ export const VideoPlayer = memo(function VideoPlayer({
           ))}
       </div>
       <PlayerControls
+        betweenEpisodes={frame.reveal === 'episode' && !frameReady}
         playerRef={container}
         mediaRef={mediaRef}
         rate={isHost ? localRate : roomRate}

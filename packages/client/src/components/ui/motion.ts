@@ -4,6 +4,15 @@ export function motionAllowed() {
   return !document.hidden && !reduced?.matches
 }
 
+export function observeMotion(change: () => void) {
+  document.addEventListener('visibilitychange', change)
+  reduced?.addEventListener('change', change)
+  return () => {
+    document.removeEventListener('visibilitychange', change)
+    reduced?.removeEventListener('change', change)
+  }
+}
+
 // A short cue belongs to the visible change that triggered it. Drop it if
 // the page is hidden or motion is turned off, including during a delay.
 export function playFeedback(
@@ -21,15 +30,13 @@ export function playFeedback(
   const animation = element.animate(frames, timing)
   function release() {
     animation.onfinish = animation.oncancel = null
-    document.removeEventListener('visibilitychange', stop)
-    reduced?.removeEventListener('change', stop)
+    unobserve()
   }
   function stop() {
     release()
     animation.cancel()
   }
-  document.addEventListener('visibilitychange', stop)
-  reduced?.addEventListener('change', stop)
+  const unobserve = observeMotion(stop)
   animation.onfinish = animation.oncancel = release
   return stop
 }

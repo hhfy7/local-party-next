@@ -696,3 +696,21 @@ it('只在确认身份后把房主排到第一位，归还时不复用旧确认�
   expect(rows()[0]).toBe(original)
   expect(screen.queryByRole('button', { name: '确认移交' })).toBeNull()
 })
+
+it('到场时没有看聊天，或中途切走，切回不会补上上一轮迎客提示', () => {
+  const guests = [guest]
+  const view = (tab: 'chat' | 'users', arrivals: User[]) => (
+    <RoomPanel open tab={tab} arrivals={arrivals} onTabChange={vi.fn()} />
+  )
+  const { container, rerender } = render(view('users', []))
+  const banner = () => container.querySelector('.panel-arrival')
+  rerender(view('users', guests))
+  rerender(view('chat', guests))
+  expect(banner()).toBeNull()
+  const fresh = [{ ...guest, id: 'third', clientId: 'third', username: '小星' }]
+  rerender(view('chat', fresh))
+  expect(banner()).toHaveTextContent('小星来了')
+  rerender(view('users', fresh))
+  rerender(view('chat', fresh))
+  expect(banner()).toBeNull()
+})

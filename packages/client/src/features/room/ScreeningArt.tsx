@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useContext,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -9,11 +8,16 @@ import {
 } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { useScreeningScene } from './screeningScenes'
-import { ArrivalContext, useSceneHandoff, useSceneMotion } from './sceneMotion'
+import { useSceneHandoff, useSceneMotion } from './sceneMotion'
+import { useCompanion } from './useCompanion'
+import { burst, starWake } from './skyFeedback'
 import './screening-art.css'
 
+const hold = { click: 2200, hover: 1200, focus: 900, input: 900 }
+type Cue = keyof typeof hold
+
 export interface SkyRef {
-  respond: () => void
+  respond: (length: number, cue: 'focus' | 'input') => void
 }
 
 function Gull() {
@@ -76,6 +80,31 @@ function glitter(water: boolean) {
 const glints = glitter(true)
 const stars = glitter(false)
 
+// Ninety specks in six small drifting groups on the photographic scenes.
+const dust = Array.from({ length: 6 }, (_, n) => (
+  <svg
+    key={n}
+    className="sky-dust"
+    viewBox="0 0 200 160"
+    style={{
+      left: (n % 3) * 33 + '%',
+      top: (n < 3 ? 0 : 46) + '%',
+      animationDelay: -n * 2.3 + 's',
+    }}
+  >
+    {Array.from({ length: 15 }, (_, i) => (
+      <circle
+        key={i}
+        fill="#ffe19d"
+        cx={(i * 71 + n * 57) % 200}
+        cy={(i * 37 + n * 43) % 160}
+        r={0.7 + (i % 4) * 0.5}
+        opacity={0.4 + (i % 3) * 0.3}
+      />
+    ))}
+  </svg>
+))
+
 function Seascape() {
   return (
     <>
@@ -105,12 +134,9 @@ export function ScreeningArt({
   const { frame, image, lead } = useSceneHandoff(entry, scene.id, moving)
   const [shown, setShown] = useState(scene)
   const previous = useRef<HTMLImageElement>(null)
-  const companion = useRef<HTMLDivElement>(null)
-  const pulse = useRef<HTMLSpanElement>(null)
-  const steer = useRef<((x: number, y: number, flash: boolean) => void) | null>(
-    null,
-  )
-  const step = useRef(0)
+  const pulses = useRef<HTMLDivElement>(null)
+  const trace = useRef<HTMLDivElement>(null)
+  const steer = useRef<((x: number, y: number, cue: Cue) => void) | null>(null)
   const together = useAppStore(
     s =>
       !entry &&
@@ -118,11 +144,9 @@ export function ScreeningArt({
         u => !u.awaitingReceipt && u.clientId !== s.currentUser?.clientId,
       ),
   )
-  const arrivals = useContext(ArrivalContext)
-  const seen = useRef(arrivals)
   const seaside = scene.id === 'day'
   const night = scene.id === 'night'
-  const trail = useRef<HTMLSpanElement>(null)
+  const photo = !seaside && !night
   const idle = useRef(0)
   // A room may wait for minutes. Pause the ambient CSS animations in place
   // after a full sweep, so new activity can resume them without a jump.
@@ -154,88 +178,50 @@ export function ScreeningArt({
   useImperativeHandle(
     ref,
     () => ({
-      respond() {
-        // This cue is connected only to the nickname field. Neither its value
-        // nor any information from the password field is needed.
-        const n = ++step.current
+      respond(length, cue) {
+        // Only the nickname length reaches the sky, never the field contents.
         steer.current?.(
-          0.73 + 0.09 * Math.sin(n * 0.6),
-          0.32 + 0.045 * Math.cos(n),
-          false,
+          0.68 + 0.22 * Math.min(1, length / 10),
+          0.36 + 0.07 * Math.cos(length),
+          cue,
         )
       },
     }),
     [],
   )
 
-  useLayoutEffect(() => {
-    const friend = companion.current
-    const fresh = arrivals !== seen.current && arrivals.length > 0
-    seen.current = arrivals
-    if (
-      !fresh ||
-      !moving ||
-      !friend?.animate ||
-      !friend.getClientRects().length
-    )
-      return
-    wake()
-    const flight = friend.animate(
-      [
-        {
-          transform: 'translate(56cqw, -3cqh) rotate(-16deg) scale(.3)',
-          opacity: 0,
-        },
-        {
-          transform: 'translate(25cqw, -13cqh) rotate(-10deg) scale(.64)',
-          opacity: 1,
-          offset: 0.36,
-        },
-        {
-          transform: 'translate(6cqw, -7cqh) rotate(15deg) scale(.92)',
-          offset: 0.72,
-        },
-        { transform: 'none', opacity: 1 },
-      ],
-      {
-        id: 'companion-arrival',
-        duration: 930,
-        easing: 'cubic-bezier(.25,.52,.32,1)',
-      },
-    )
-    return () => flight.cancel()
-  }, [arrivals, moving, wake])
+  const companion = useCompanion(moving, wake)
 
   useLayoutEffect(() => {
     const screen = frame.current?.parentElement
     const sprite = lead.current
-    const light = pulse.current
+    const light = pulses.current
     if (!moving || !screen || !sprite || !light) return
     wake()
     let rest: number | undefined
     let raf = 0
-    let flash: Animation | undefined
-    let streak: Animation | undefined
     const beam = screen.querySelector<HTMLElement>('.beacon span')
     const flock = sprite.querySelector<HTMLElement>('.sky-flock')
-    const traces = screen.querySelectorAll<HTMLElement>('.sky-trace')
+    const tail = trace.current && flock && starWake(trace.current, flock)
     let level: number | undefined
     let bearing = 0
     const returnHome = () => {
       sprite.style.removeProperty('transform')
-      traces.forEach(trace => trace.style.removeProperty('transform'))
       bearing = 0
       beam?.style.removeProperty('rotate')
       flock?.style.removeProperty('rotate')
       screen.removeAttribute('data-steering')
     }
-    const move = (x: number, y: number, press: boolean) => {
-      const left = Math.min(0.82, Math.max(0.12, x))
+    const move = (x: number, y: number, cue: Cue, bounds?: DOMRect) => {
+      const left = Math.min(
+        cue === 'focus' || cue === 'input' ? 0.9 : 0.82,
+        Math.max(0.12, x),
+      )
       const top = Math.min(0.57, Math.max(0.16, y))
       if (beam && flock) {
         // Aim at the moving bird in screen pixels even when the photo is
         // cropped. Read geometry before changing any of the transforms.
-        const box = screen.getBoundingClientRect()
+        const box = bounds ?? screen.getBoundingClientRect()
         const lamp = beam.parentElement!.getBoundingClientRect()
         const px = box.left + left * box.width
         const py = box.top + top * box.height
@@ -257,40 +243,17 @@ export function ScreeningArt({
         )
       }
       wake()
-      screen.dataset.steering = ''
+      if (!screen.hasAttribute('data-steering')) screen.dataset.steering = ''
       const point = 'translate(' + left * 100 + 'cqw,' + top * 100 + 'cqh)'
       sprite.style.transform = point
-      traces.forEach(trace => {
-        trace.style.transform = point
-      })
+      tail?.follow(230)
       window.clearTimeout(rest)
-      rest = window.setTimeout(returnHome, 1000)
-      if (!press || !light.animate) return
-      const line = trail.current
-      if (line?.animate) {
-        line.style.left = x * 100 + '%'
-        line.style.top = y * 100 + '%'
-        streak?.cancel()
-        streak = line.animate(
-          [
-            { transform: 'translate(16%, -25%) scaleX(.35)', opacity: 0 },
-            { transform: 'none', opacity: 1, offset: 0.22 },
-            { transform: 'translate(-26%, 20%) scaleX(.08)', opacity: 0 },
-          ],
-          { duration: 1080, easing: 'ease-out' },
-        )
-      }
-      light.style.left = x * 100 + '%'
-      light.style.top = y * 100 + '%'
-      flash?.cancel()
-      flash = light.animate(
-        [
-          { opacity: 0, transform: 'scale(.12)' },
-          { opacity: 1, transform: 'scale(.42)', offset: 0.18 },
-          { opacity: 0, transform: 'scale(1.2)' },
-        ],
-        { duration: 980, easing: 'ease-out' },
-      )
+      rest = window.setTimeout(() => {
+        returnHome()
+        tail?.follow(900)
+      }, hold[cue])
+      if (cue === 'click' || cue === 'focus')
+        burst(light, x, y, night && cue === 'click')
     }
     steer.current = move
     const target = (event: MouseEvent) => {
@@ -316,7 +279,8 @@ export function ScreeningArt({
           move(
             (event.clientX - box.left) / box.width,
             (event.clientY - box.top) / box.height,
-            press,
+            press ? 'click' : 'hover',
+            box,
           )
       }
       if (press) respond()
@@ -331,12 +295,12 @@ export function ScreeningArt({
       window.clearTimeout(rest)
       window.clearTimeout(level)
       window.clearTimeout(idle.current)
-      flash?.cancel()
-      streak?.cancel()
+      tail?.stop()
+      light.replaceChildren()
       returnHome()
       steer.current = null
     }
-  }, [moving, frame, lead, scene, wake])
+  }, [moving, frame, lead, scene, wake, night])
   return (
     <div
       ref={frame}
@@ -366,38 +330,25 @@ export function ScreeningArt({
           </>
         )}
       </div>
-      {night && moving && (
-        <div className="star-wake">
-          {[1, 2, 3, 4, 5].map(n => (
-            <span
-              className="sky-trace"
-              key={n}
-              style={{
-                transitionDuration: 230 + n * 70 + 'ms',
-                opacity: (6 - n) * 0.13,
-              }}
-            >
-              <i />
-            </span>
-          ))}
-        </div>
-      )}
+      {photo && dust}
+      {night && moving && <div ref={trace} className="star-wake" />}
       <div className="sky-lead" ref={lead}>
         <div className="sky-flock">
-          <div className="sky-sprite">{seaside ? <Gull /> : <span />}</div>
-          {together && (
-            <div className="sky-companion" ref={companion}>
-              <div className="sky-sprite">{seaside ? <Gull /> : <span />}</div>
+          <div className="sky-sprite">{night ? <span /> : <Gull />}</div>
+          {photo && (
+            <div className="sky-sprite sky-wing">
+              <Gull />
             </div>
           )}
+          {together && (
+            <div className="sky-companion" ref={companion}>
+              <div className="sky-sprite">{night ? <span /> : <Gull />}</div>
+            </div>
+          )}
+          {together && <span className="sky-visitors" />}
         </div>
       </div>
-      {night && (
-        <span className="sky-trail" ref={trail}>
-          <i />
-        </span>
-      )}
-      <span className="sky-pulse" ref={pulse} />
+      <div ref={pulses} />
       {shown !== scene && (
         <img
           key={scene.id}

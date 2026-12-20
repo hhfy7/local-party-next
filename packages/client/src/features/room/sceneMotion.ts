@@ -7,18 +7,8 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react'
-import { motionAllowed } from '@/components/ui/motion'
+import { motionAllowed, observeMotion } from '@/components/ui/motion'
 import { useScene } from './screeningScenes'
-
-const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-function observeMotion(change: () => void) {
-  document.addEventListener('visibilitychange', change)
-  reduced?.addEventListener('change', change)
-  return () => {
-    document.removeEventListener('visibilitychange', change)
-    reduced?.removeEventListener('change', change)
-  }
-}
 
 export function useSceneMotion() {
   const enabled = useSyncExternalStore(observeMotion, motionAllowed)
@@ -67,8 +57,48 @@ function fadeIntoCurtain(frame: HTMLElement, plane: HTMLElement) {
       duration: 320,
       easing: 'ease-out',
     })
-    fade.onfinish = fade.oncancel = () => still.remove()
+    function stop() {
+      fade.onfinish = fade.oncancel = null
+      fade.cancel()
+      unobserve()
+      still.remove()
+    }
+    const unobserve = observeMotion(stop)
+    fade.onfinish = fade.oncancel = stop
   })
+}
+
+function watchHandoff(
+  node: HTMLElement,
+  id: string,
+  main: Animation,
+  ...companions: (Animation | undefined)[]
+) {
+  const stop = () => {
+    main.onfinish = main.oncancel = null
+    main.cancel()
+    for (const animation of companions) animation?.cancel()
+    window.removeEventListener('resize', stop)
+    window.visualViewport?.removeEventListener('resize', stop)
+    window.removeEventListener('pointerdown', stop, true)
+    window.removeEventListener('keydown', stop, true)
+  }
+  window.addEventListener('resize', stop)
+  window.visualViewport?.addEventListener('resize', stop)
+  window.addEventListener('pointerdown', stop, true)
+  window.addEventListener('keydown', stop, true)
+  main.onfinish = main.oncancel = stop
+  // StrictMode reattaches effects to the same nodes. The route change
+  // is consumed once, so only stop if the scene actually went away.
+  return () =>
+    queueMicrotask(() => {
+      if (
+        !node.isConnected ||
+        node.dataset.scene !== id ||
+        node.dataset.motion !== 'true'
+      )
+        stop()
+    })
 }
 
 // Carry geometry only through the route change. The new controls are
@@ -122,14 +152,23 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
     const box = node.getBoundingClientRect()
     const still = plane.getBoundingClientRect()
     const mark = sprite.getBoundingClientRect()
+    if (!box.width || !still.width || !old.frame.width) return
     if (
-      !box.width ||
-      !still.width ||
-      !old.frame.width ||
       Math.abs(old.frame.top - box.top) > 40 ||
       Math.abs(old.frame.left - box.left) > 40
-    )
-      return
+    ) {
+      // A short screen can scroll the entire old scene out of view on
+      // submit. Fade only the new art, keeping all controls stationary.
+      const fade = node.animate(
+        { opacity: [0.35, 1] },
+        {
+          id: 'scene-fade',
+          duration: 160,
+          easing: 'ease-out',
+        },
+      )
+      return watchHandoff(node, id, fade)
+    }
     const right = Math.max(0, box.width - old.frame.width)
     const bottom = Math.max(0, box.height - old.frame.height)
     // Move the overflow edge and compensate inside it. Transforming both
@@ -172,31 +211,7 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
       )
     const actions = enter('.lobby-actions', 45, 'lobby-actions-in')
     const panel = enter('.cinema-room-panel', 85, 'room-panel-in')
-    const stop = () => {
-      crop.cancel()
-      fit.cancel()
-      glide.cancel()
-      actions?.cancel()
-      panel?.cancel()
-      window.removeEventListener('resize', stop)
-      window.removeEventListener('pointerdown', stop, true)
-      window.removeEventListener('keydown', stop, true)
-    }
-    window.addEventListener('resize', stop)
-    window.addEventListener('pointerdown', stop, true)
-    window.addEventListener('keydown', stop, true)
-    crop.onfinish = stop
-    // StrictMode reattaches effects to the same nodes. The route change
-    // is consumed once, so only stop if the scene actually went away.
-    return () =>
-      queueMicrotask(() => {
-        if (
-          !node.isConnected ||
-          node.dataset.scene !== id ||
-          node.dataset.motion !== 'true'
-        )
-          stop()
-      })
+    return watchHandoff(node, id, crop, fit, glide, actions, panel)
   }, [entry, id, motion, savedRef])
   return { frame, image, lead }
 }

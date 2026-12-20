@@ -126,8 +126,7 @@
   background: radial-gradient(closest-side, #ffffd9eb, #ffda8500);
 }
 
-.sky-lead,
-.sky-trace {
+.sky-lead {
   position: absolute;
   inset: 0 auto auto 0;
   transform: translate(39cqw, 31cqh);
@@ -173,7 +172,7 @@
     40% 40%
   );
 }
-.screening-art:not([data-scene='day']) .sky-sprite {
+.screening-art[data-scene='night'] .sky-sprite {
   background: radial-gradient(
     closest-side,
     #ffe8bc,
@@ -181,7 +180,7 @@
     transparent
   );
 }
-.screening-art:not([data-scene='day']) .sky-companion .sky-sprite {
+.screening-art[data-scene='night'] .sky-companion .sky-sprite {
   background: radial-gradient(
     closest-side,
     #c9e8ff,
@@ -189,17 +188,42 @@
     transparent
   );
 }
-.screening-art:not([data-scene='day'], [data-scene='night'])
-  .sky-flock
-  > .sky-sprite {
-  opacity: 0;
-}
-[data-steering] .screening-art .sky-flock > .sky-sprite {
-  opacity: 1;
-}
-.sky-trace i {
+.sky-dust {
   position: absolute;
-  width: clamp(2px, 0.4cqw, 5px);
+  width: 33.333%;
+  opacity: 0.58;
+}
+.screening-art:not([data-scene='day'], [data-scene='night']) {
+  .sky-sprite {
+    width: clamp(18px, 3.6cqw, 42px);
+    color: #fff9de;
+    filter: drop-shadow(0 1px 2px #482719a3);
+  }
+  .sky-flock::before {
+    content: '';
+    position: absolute;
+    translate: -50% -50%;
+    width: 48cqw;
+    aspect-ratio: 1;
+    background: radial-gradient(closest-side, #ffd68b4d, transparent);
+  }
+  .sky-wing {
+    left: 4cqw;
+    top: -3cqh;
+    scale: 0.85;
+  }
+}
+.star-wake {
+  position: absolute;
+  inset: 0;
+}
+.sky-burst {
+  position: absolute;
+}
+.sky-trace {
+  position: absolute;
+  translate: -50% -50%;
+  width: clamp(3px, 0.55cqw, 5px);
   aspect-ratio: 1;
   border-radius: 50%;
   background: #ffe1b4;
@@ -247,6 +271,27 @@
     transparent
   );
 }
+.sky-pulse::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.2%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff3d4;
+  box-shadow:
+    4cqw 1cqw #fff1ca,
+    1cqw 4cqw #ffdeaa,
+    -5cqw -2cqw #fff9d7,
+    -2cqw -7cqw #fff,
+    0 -5cqw #fff,
+    4cqw -5cqw #ffefcb,
+    5cqw -2cqw #ffe6a5,
+    -3cqw 3cqw white,
+    -6cqw 1cqw #ffe6a5,
+    3cqw 5cqw white;
+}
 .sky-pulse::after {
   content: '';
   position: absolute;
@@ -292,8 +337,7 @@
   .eclipse-rim {
     animation: rim-light 9s ease-in-out infinite alternate;
   }
-  .sky-lead,
-  .sky-trace {
+  .sky-lead {
     transition: transform 900ms cubic-bezier(0.25, 0.6, 0.35, 1);
   }
   .sky-sprite {
@@ -302,12 +346,19 @@
   .sky-flock {
     transition: rotate 200ms ease-out;
   }
-  .sky-flock,
-  .sky-trace i {
+  .sky-flock {
     animation: drift 11s ease-in-out infinite alternate;
   }
-  .sky-trace:nth-child(even) i {
-    animation-delay: -0.17s;
+  .sky-dust {
+    animation-name: rising-dust;
+    animation-duration: 12s;
+    animation-iteration-count: infinite;
+  }
+  .sky-dust:nth-child(even) {
+    animation-duration: 9s;
+  }
+  .sky-wing {
+    animation: ride-air 5s ease-in-out infinite alternate;
   }
   .sky-sprite path:first-child {
     animation: flap 5.6s ease-in-out infinite;
@@ -319,6 +370,7 @@
   .sky-companion .sky-sprite {
     animation: ride-air 4s ease-in-out infinite alternate;
   }
+  .sky-wing path:is(:first-child, :nth-child(2)),
   .sky-companion path:is(:first-child, :nth-child(2)) {
     animation-delay: -1.6s;
   }
@@ -358,6 +410,26 @@
   }
   39% {
     opacity: 1;
+  }
+}
+@keyframes rising-dust {
+  0% {
+    transform: translate(-2cqw, 10cqh);
+    opacity: 0;
+  }
+  32% {
+    opacity: 0.88;
+  }
+  60% {
+    transform: translate(2cqw, -2cqh);
+    opacity: 0.42;
+  }
+  78% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-1cqw, -10cqh);
+    opacity: 0;
   }
 }
 @keyframes horizon {

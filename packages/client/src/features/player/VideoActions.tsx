@@ -20,11 +20,12 @@ import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
-import { playFeedback } from '@/components/ui/motion'
+import { observeMotion, playFeedback } from '@/components/ui/motion'
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { SubtitlePicker } from '@/features/subtitle/SubtitlePicker'
 import { memberPlayback, playableCount } from '@/features/room/memberPlayback'
 import { formatFileSize } from '@/utils/fileHelpers'
+import './episode-caption.css'
 
 interface Props {
   upNext?: ReactNode
@@ -331,6 +332,78 @@ function FilmInfo({
   )
 }
 
+// Leave the live label and its hit target in place. The outgoing line is
+// decorative only, with no second heading or stale text for screen readers.
+function changeLine(line: HTMLElement, before: string, id: string) {
+  if (!before || line.textContent === before) return
+  const stop = playFeedback(
+    line,
+    [
+      { opacity: 0, transform: 'translateY(6px)' },
+      { opacity: 0.16, offset: 0.23 },
+      { opacity: 1, transform: 'none' },
+    ],
+    { id, duration: 160, easing: 'ease-out' },
+  )
+  if (!stop) return
+
+  const old = document.createElement('span')
+  old.className = 'episode-out'
+  old.setAttribute('aria-hidden', 'true')
+  old.dataset.label = before
+  old.style.font = getComputedStyle(line).font
+  old.style.top = line.offsetTop + 'px'
+  if (line.classList.contains('stage-source'))
+    old.style.maxWidth = line.offsetWidth + 'px'
+  function remove() {
+    unobserve()
+    old.remove()
+  }
+  const unobserve = observeMotion(remove)
+  old.onanimationcancel = old.onanimationend = remove
+  line.parentElement?.append(old)
+  return () => {
+    stop()
+    remove()
+  }
+}
+
+// Keep just two strings between episodes. The media controls and open
+// details still reset with each revision, including during a handover.
+function useEpisodeCaption(series: OnlineVideo['series']) {
+  const tools = useRef<HTMLElement>(null)
+  const previous = useRef<{
+    start: number
+    index: number
+    title: string
+    source: string
+  } | null>(null)
+  const start = series?.startRevision
+  const index = series?.index
+  useLayoutEffect(() => {
+    const last = previous.current
+    previous.current = null
+    if (start === undefined || index === undefined) return
+    const title = tools.current?.querySelector<HTMLElement>('.stage-heading h2')
+    const source = tools.current?.querySelector<HTMLElement>('.stage-source')
+    if (!title || !source) return
+    previous.current = {
+      start,
+      index,
+      title: title.textContent,
+      source: source.textContent,
+    }
+    if (last?.start !== start || last.index === index) return
+    const stopTitle = changeLine(title, last.title, 'episode-title-in')
+    const stopSource = changeLine(source, last.source, 'episode-source-in')
+    return () => {
+      stopTitle?.()
+      stopSource?.()
+    }
+  }, [start, index])
+  return tools
+}
+
 export function VideoActions({
   upNext,
   playback,
@@ -358,8 +431,9 @@ export function VideoActions({
   )
   const allowSubtitles = host && online?.player !== 'youtube'
   const revision = useAppStore(s => s.media.revision)
+  const tools = useEpisodeCaption(online?.series)
   return (
-    <section aria-label="视频操作" className="media-tools">
+    <section ref={tools} aria-label="视频操作" className="media-tools">
       <FilmInfo key={revision} online={online} file={file}>
         {!host &&
           playback &&
@@ -368,6 +442,9 @@ export function VideoActions({
           playback.followState !== 'blocked' && <LoadingHelp />}
       </FilmInfo>
       <div
+        // A local publish acknowledgement also bumps the revision. Keep its
+        // original change button mounted so the picker can return focus.
+        key={online?.series ? 'controls-' + revision : undefined}
         className="media-tool-scroll"
         onFocus={event => {
           // Browsers may leave a partially visible button clipped when tabbing.

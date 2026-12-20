@@ -396,7 +396,7 @@ const ActiveRoom = memo(function ActiveRoom({
             {hasVideo && !requiredVideo && (
               <VideoActions
                 upNext={upNext}
-                key={onlineKey ?? videoUrl}
+                key={online?.series?.startRevision ?? onlineKey ?? videoUrl}
                 playback={
                   videoUrl && !streamStatus
                     ? { videoRef, followState, triggerResync }

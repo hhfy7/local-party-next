@@ -389,3 +389,60 @@ test('触屏切换画面外控件保留连播和进度，空闲后仍可操作',
     await phone.close()
   }
 })
+
+test('连播慢载保留上一集画面和时间，下一集解码后同步交还时间轴', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await offline(page)
+  await serveVideo(page)
+  const gate = Promise.withResolvers<void>()
+  await page.route('https://test.bilivideo.com/202/**', async route => {
+    await gate.promise
+    await route.fallback()
+  })
+  await new RoomHelper(page).createRoom('小林')
+  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByLabel('视频链接').fill(seriesLink)
+  await page.getByRole('button', { name: '从头连播' }).click()
+  const video = page.locator('video')
+  const clock = page.locator('.player-clock')
+  const slider = page.getByRole('slider', { name: '播放进度' })
+  const still = page.locator('.episode-still')
+  const captions = await page.evaluateHandle(() => {
+    const completed: string[] = []
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args)
+      if (animation.id.startsWith('episode-'))
+        animation.addEventListener('finish', () => completed.push(animation.id))
+      return animation
+    }
+    return completed
+  })
+  await expect(video).toHaveJSProperty('paused', false)
+  const original = await video.evaluateHandle(el => {
+    const v = el as HTMLVideoElement
+    v.currentTime = v.duration - 0.7
+    return v
+  })
+  try {
+    await expect(video).toHaveAttribute('src', /\.com\/202\//)
+    await expect(page.locator('.stage-heading h2')).toHaveText('山间的来信')
+    await expect(still).toBeVisible()
+    await expect(slider).toBeDisabled()
+    await expect(clock).toHaveText(/00:(29|30)\s*\/\s*00:30/)
+    await expect
+      .poll(() => captions.evaluate(ids => ids.sort()))
+      .toEqual(['episode-source-in', 'episode-title-in'])
+    await expect(page.locator('.episode-out')).toHaveCount(0)
+    await expect(still).toBeVisible()
+  } finally {
+    gate.resolve()
+  }
+  await expect(video).toHaveJSProperty('paused', false)
+  expect(await video.evaluate((el, prev) => el === prev, original)).toBe(true)
+  await expect(still).toHaveCount(0)
+  await expect(slider).toBeEnabled()
+  await expect(clock).toHaveText(/00:0\d\s*\/\s*00:30/)
+})

@@ -1,0 +1,30 @@
+.episode-out {
+  position: absolute;
+  left: 0;
+  max-width: calc(100% - 19px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  animation: episode-out 90ms ease-out;
+}
+.episode-out::before {
+  content: attr(data-label);
+}
+@keyframes episode-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-5px);
+  }
+}
+
+/* Keep the stop control steady through consecutive loading messages. Only
+   the change to the next title calls for a new entrance inside the banner. */
+.playback-notice.series-banner[data-continuing='true'],
+.series-banner span[data-next='false'] {
+  animation: none;
+}

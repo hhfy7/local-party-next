@@ -57,6 +57,14 @@
   pointer-events: none;
   isolation: isolate;
 }
+.episode-still {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  object-fit: contain;
+  background: black;
+  z-index: 1;
+}
 .player-curtain::before,
 .player-curtain::after {
   content: '';

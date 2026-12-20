@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -12,10 +13,12 @@ import { formatDuration } from '@local-party/shared'
 import { ShareMarkers } from './ShareMarkers'
 
 export function PlayerTimeline({
+  betweenEpisodes = false,
   playerRef,
   mediaRef,
   canSeek,
 }: {
+  betweenEpisodes?: boolean
   canSeek: boolean
   playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
@@ -24,7 +27,10 @@ export function PlayerTimeline({
   const [preview, setPreview] = useState<number | null>(null)
   const sliderRef = useRef<HTMLInputElement>(null)
   const pointer = useRef<number | null>(null)
-  useEffect(() => {
+  // Keep the old frame and its clock together. Never seek the new file
+  // using the previous duration while waiting for the decoder.
+  useLayoutEffect(() => {
+    if (betweenEpisodes) return
     const video = mediaRef.current
     if (!video) return
     const update = () =>
@@ -38,7 +44,7 @@ export function PlayerTimeline({
     return () => {
       for (const name of events) video.removeEventListener(name, update)
     }
-  }, [mediaRef])
+  }, [mediaRef, betweenEpisodes])
 
   const position = (event: PointerEvent<HTMLInputElement>) => {
     const { left, width } = event.currentTarget.getBoundingClientRect()
@@ -65,7 +71,7 @@ export function PlayerTimeline({
   )
 
   useEffect(() => {
-    if (!canSeek) return
+    if (!canSeek || betweenEpisodes) return
     const player = playerRef.current
     const slider = sliderRef.current
     const video = mediaRef.current
@@ -148,7 +154,7 @@ export function PlayerTimeline({
       listeners.abort()
       reset()
     }
-  }, [playerRef, mediaRef, seek, cancel, canSeek])
+  }, [playerRef, mediaRef, seek, cancel, canSeek, betweenEpisodes])
 
   const time = preview ?? clock.time
   return (
@@ -174,7 +180,7 @@ export function PlayerTimeline({
             min={0}
             max={clock.duration}
             step="any"
-            disabled={!clock.duration}
+            disabled={betweenEpisodes || !clock.duration}
             value={time}
             onPointerDown={event => {
               if (!event.isPrimary || event.button !== 0) return

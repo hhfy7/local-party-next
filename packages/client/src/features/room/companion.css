@@ -1,0 +1,38 @@
+/* Travel with the local flock, including when the pointer changes course. */
+.sky-visitors {
+  position: absolute;
+  translate: -50% -50%;
+  opacity: 0;
+  width: clamp(38px, 8cqw, 84px);
+  aspect-ratio: 1;
+  background: radial-gradient(
+    closest-side,
+    #fffde2 3%,
+    #ffae4780 31%,
+    transparent
+  );
+}
+.sky-visitors::before,
+.sky-visitors::after {
+  content: '';
+  position: absolute;
+  inset: 20%;
+  background: #fffbe4;
+  clip-path: polygon(
+    50% 0,
+    59% 41%,
+    100% 50%,
+    59% 59%,
+    50% 100%,
+    41% 59%,
+    0 50%,
+    41% 41%
+  );
+}
+.sky-visitors::after {
+  scale: 0.48;
+  translate: 86% -55%;
+}
+[data-scene='day'] .sky-visitors {
+  filter: drop-shadow(0 1px 2px #18426dbb);
+}

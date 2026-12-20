@@ -274,3 +274,53 @@ test('候场迎客在画面留白处收尾，移交后两个席位换位，归�
     await peer.page.close()
   }
 })
+
+test('第三位进房时单独发光汇入，身边的伙伴不中断，离开成员页不补欢迎', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  })
+  const { url } = await new RoomHelper(page).createRoom('小林')
+  const peer = await RoomHelper.open(browser)
+  const third = await RoomHelper.open(browser)
+  try {
+    await peer.joinRoom(url, '阿禾', true)
+    const companion = page.locator('.sky-companion')
+    await expect(companion).toBeAttached()
+    await expect(page.locator('.panel-arrival')).toHaveCount(0)
+    await page.getByRole('button', { name: '成员 · 2' }).tap()
+    const flight = await companion.evaluateHandle(friend => {
+      const seen = { disappeared: false, lit: false, finished: false }
+      const sample = () => {
+        if (!friend.isConnected || Number(getComputedStyle(friend).opacity) < 1)
+          seen.disappeared = true
+        const glint = friend.parentElement?.querySelector('.sky-visitors')
+        if (glint && Number(getComputedStyle(glint).opacity) > 0.5)
+          seen.lit = true
+        if (seen.lit && !glint?.getAnimations().length) seen.finished = true
+        if (!seen.finished) requestAnimationFrame(sample)
+      }
+      sample()
+      return seen
+    })
+    await third.joinRoom(url, '月白', true)
+    await expect(page.getByRole('article', { name: '月白' })).toBeVisible()
+    await page.getByRole('button', { name: '聊天', exact: true }).tap()
+    await expect(page.locator('.panel-arrival')).toHaveCount(0)
+    await expect
+      .poll(() => flight.evaluate(f => f))
+      .toEqual({
+        disappeared: false,
+        lit: true,
+        finished: true,
+      })
+    await expect(page.locator('.sky-visitors')).toHaveCSS('opacity', '0')
+  } finally {
+    await third.page.close()
+    await peer.page.close()
+  }
+})

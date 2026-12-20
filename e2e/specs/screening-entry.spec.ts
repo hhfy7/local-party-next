@@ -238,6 +238,59 @@ test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保�
   }
 })
 
+test('星蚀保留最近四次落点，星尾沿实际飞行轨迹淡出，昵称聚焦不发射流星', async ({
+  page,
+}) => {
+  await page.emulateMedia({
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  const picture = page.locator('.entry-art')
+  const nick = page.getByLabel('你的昵称')
+  await nick.focus()
+  await expect(picture.locator('.sky-pulse')).toHaveCount(1)
+  await expect(picture.locator('.sky-trail')).toHaveCount(0)
+  await nick.fill('小林')
+  const lead = picture.locator('.sky-lead')
+  const first = await lead.getAttribute('style')
+  await nick.fill('小林在这里')
+  expect(await lead.getAttribute('style')).not.toBe(first)
+  await nick.fill('小林')
+  expect(await lead.getAttribute('style')).toBe(first)
+  const points = await picture.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    for (const x of [0.7, 0.5, 0.6, 0.4, 0.15])
+      el.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          clientX: box.x + x * box.width,
+          clientY: box.y + 60,
+        }),
+      )
+    return [...el.querySelectorAll<HTMLElement>('.sky-burst')].map(node =>
+      Math.round(parseFloat(node.style.left)),
+    )
+  })
+  expect(points).toEqual([50, 60, 40, 15])
+  await expect(picture.locator('.sky-trail')).toHaveCount(4)
+  await expect
+    .poll(() =>
+      picture
+        .locator('.sky-trace')
+        .evaluateAll(
+          nodes =>
+            new Set(
+              nodes.map(node => Math.round(node.getBoundingClientRect().x)),
+            ).size,
+        ),
+    )
+    .toBeGreaterThan(1)
+  await expect(picture.locator('.sky-burst')).toHaveCount(0)
+  await expect(lead).not.toHaveAttribute('style', /translate/)
+  await expect(picture.locator('.sky-trace')).toHaveCount(0)
+})
+
 test('夜场轻点一次只在本机回应，减少动效和强制颜色保留创建与邀请入口', async ({
   browser,
 }) => {

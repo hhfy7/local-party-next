@@ -274,7 +274,7 @@ test('同一分集的公开推荐在两端衔接，重复推荐不推断来源�
   }
 })
 
-test('片源慢于封面时保留暗下来的海报，首帧揭幕再清理', async ({ page }) => {
+async function holdFirstFrame(page: Page) {
   let release!: () => void
   const gate = new Promise<void>(resolve => {
     release = resolve
@@ -283,31 +283,58 @@ test('片源慢于封面时保留暗下来的海报，首帧揭幕再清理', as
     await gate
     await serveRange(route)
   })
-  await new RoomHelper(page).createRoom('小林')
-  await recommend(page, link)
-  await cards(page)
-    .locator('img')
-    .evaluate((img: HTMLImageElement) => img.decode())
-  const poster = page.locator('.curtain-art canvas')
-  try {
-    await cards(page).getByRole('button', { name: '放入房间' }).click()
-    await expect.poll(async () => (await motion(page)).landed).toBe(1)
-    await expect(page.locator('.cover-transition')).toHaveCount(0)
-    await expect(poster).toHaveCount(1, { timeout: 1000 })
-    const opacity = await poster.evaluate(el =>
-      Number(getComputedStyle(el).opacity),
-    )
-    expect(opacity).toBeGreaterThan(0.2)
-    expect(opacity).toBeLessThan(0.6)
-  } finally {
-    release()
-  }
-  await expect(page.locator('.cinema-player')).toHaveAttribute(
-    'data-frame-ready',
-    'true',
+  return release
+}
+
+for (const until of ['首帧揭幕', '开启减少动效', '页面隐藏']) {
+  test(
+    '片源慢于封面时保留暗下来的海报，' + until + '后清理',
+    async ({ page }) => {
+      const release = await holdFirstFrame(page)
+      const poster = page.locator('.curtain-art canvas')
+      try {
+        await new RoomHelper(page).createRoom('小林')
+        await recommend(page, link)
+        await cards(page)
+          .locator('img')
+          .evaluate((img: HTMLImageElement) => img.decode())
+        await cards(page).getByRole('button', { name: '放入房间' }).click()
+        await expect.poll(async () => (await motion(page)).landed).toBe(1)
+        await expect(page.locator('.cover-transition')).toHaveCount(0)
+        await expect(poster).toHaveCount(1, { timeout: 1000 })
+        const opacity = await poster.evaluate(el =>
+          Number(getComputedStyle(el).opacity),
+        )
+        expect(opacity).toBeGreaterThan(0.2)
+        expect(opacity).toBeLessThan(0.6)
+        if (until === '开启减少动效') {
+          await page.emulateMedia({ reducedMotion: 'reduce' })
+          await expect(poster).toHaveCount(0, { timeout: 1000 })
+          await page.emulateMedia({ reducedMotion: 'no-preference' })
+        }
+        if (until === '页面隐藏') {
+          await page.evaluate(() => {
+            Object.defineProperty(document, 'hidden', {
+              configurable: true,
+              value: true,
+            })
+            document.dispatchEvent(new Event('visibilitychange'))
+            Reflect.deleteProperty(document, 'hidden')
+            document.dispatchEvent(new Event('visibilitychange'))
+          })
+          await expect(poster).toHaveCount(0, { timeout: 1000 })
+        }
+      } finally {
+        release()
+      }
+      await expect(page.locator('.cinema-player')).toHaveAttribute(
+        'data-frame-ready',
+        'true',
+      )
+      await expect(poster).toHaveCount(0)
+    },
   )
-  await expect(poster).toHaveCount(0)
-})
+}
 
 test('封面展开途中仍清晰，播放操作立即撤掉转场，影片继续', async ({ page }) => {
   await serveVideo(page)

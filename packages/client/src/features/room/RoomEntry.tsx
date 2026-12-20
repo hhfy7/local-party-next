@@ -260,10 +260,12 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
             autoComplete="nickname"
             placeholder="例如: Jack"
             value={name}
-            onFocus={() => sky.current?.respond()}
+            onFocus={e =>
+              sky.current?.respond(e.currentTarget.value.length, 'focus')
+            }
             onChange={e => {
               setName(e.target.value)
-              sky.current?.respond()
+              sky.current?.respond(e.currentTarget.value.length, 'input')
             }}
           />
         </label>

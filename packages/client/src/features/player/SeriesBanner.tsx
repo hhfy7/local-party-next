@@ -211,11 +211,16 @@ export function SeriesBanner({
   return (
     <div
       className="playback-notice series-banner"
+      data-continuing={series.startRevision !== revision}
       data-error={failed}
       data-ordinary={ordinary}
       data-quiet={!visible && ordinary}
     >
-      <span key={message} role="status" title={message}>
+      <span
+        role="status"
+        title={message}
+        data-next={nearEnd && !!nextTitle && !ended && !waiting && ready}
+      >
         {message}
       </span>
       {host && nextTitle && (

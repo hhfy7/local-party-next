@@ -4,6 +4,7 @@ import type {
   RecommendationMessage,
 } from '@local-party/shared'
 import type { VideoLink } from '@local-party/shared/videoLinks'
+import { motionAllowed, observeMotion } from '@/components/ui/motion'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import './coverTransition.css'
 
@@ -70,7 +71,7 @@ function animateCover(
     latest.requestId !== state.requestId ||
     latest.media.revision !== state.media.revision ||
     !latest.connected ||
-    document.hidden
+    !motionAllowed()
   )
     return
   const stage = document.querySelector('.video-stage-active, .youtube-stage')
@@ -113,41 +114,30 @@ function animateCover(
     '.cinema-player[data-reveal="opening"][data-frame-ready="false"] .curtain-art',
   )
   const projection = curtain && document.createElement('canvas')
+  let projected: Animation | undefined
   if (curtain && projection) {
     projection.className = 'cover-projection'
     projection.width = canvas.width
     projection.height = canvas.height
     projection.getContext('2d')?.drawImage(canvas, 0, 0)
     curtain.append(projection)
-    projection.animate(frames, duration)
+    projected = projection.animate(frames, duration)
   }
   const animation = canvas.animate(frames, { id: 'cover-to-stage', duration })
   const controller = new AbortController()
-  let landed = false
   function stop() {
     animation.onfinish = animation.oncancel = null
     animation.cancel()
-    // The floating copy always leaves the page after the flight. When the
-    // decoder is still loading, leave a dim, static poster on the curtain.
-    if (
-      projection &&
-      curtain &&
-      landed &&
-      (curtain.closest('[data-frame-ready="false"]') ||
-        curtain.getAnimations().length)
-    ) {
-      const clear = () => {
-        projection.remove()
-        curtain.removeEventListener('transitionend', clear)
-        curtain.removeEventListener('transitioncancel', clear)
-      }
-      curtain.addEventListener('transitionend', clear)
-      curtain.addEventListener('transitioncancel', clear)
-    } else projection?.remove()
+    projected?.cancel()
     layer.remove()
     controller.abort()
+    projection?.remove()
+    curtain?.removeEventListener('transitionend', stop)
+    curtain?.removeEventListener('transitioncancel', stop)
+    unobserve()
     unsubscribe()
   }
+  const unobserve = observeMotion(stop)
   const unsubscribe = useAppStore.subscribe(s => {
     if (
       !s.connected ||
@@ -160,7 +150,6 @@ function animateCover(
     'pointerdown',
     'keydown',
     'wheel',
-    'visibilitychange',
     'fullscreenchange',
     'play',
   ]) {
@@ -176,8 +165,21 @@ function animateCover(
     signal: controller.signal,
   })
   animation.onfinish = () => {
-    landed = true
-    stop()
+    if (
+      !projection ||
+      !curtain?.isConnected ||
+      !motionAllowed() ||
+      (!curtain.closest('[data-frame-ready="false"]') &&
+        !curtain.getAnimations().length)
+    )
+      return stop()
+    // While waiting for the first frame, unrelated input should no longer
+    // erase the dim poster. Keep watching the media and motion preference:
+    // hiding the curtain can prevent the transition events entirely.
+    controller.abort()
+    layer.remove()
+    curtain.addEventListener('transitionend', stop)
+    curtain.addEventListener('transitioncancel', stop)
   }
   animation.oncancel = stop
 }
@@ -221,9 +223,8 @@ export function watchCoverTransitions() {
     if (
       source?.kind !== 'online' ||
       (source.series && source.series.startRevision !== media.revision) ||
-      document.hidden ||
       document.fullscreenElement ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      !motionAllowed()
     )
       return
     const link = {

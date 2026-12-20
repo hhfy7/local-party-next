@@ -5,6 +5,7 @@ import { PlayerTimeline } from './PlayerTimeline'
 import toast from 'react-hot-toast'
 
 type Props = {
+  betweenEpisodes: boolean
   playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
   rate: number
@@ -54,6 +55,7 @@ function toggleCaptions(track?: TextTrack) {
 }
 
 export function PlayerControls({
+  betweenEpisodes,
   playerRef,
   mediaRef,
   rate,
@@ -123,6 +125,7 @@ export function PlayerControls({
       )}
       <div className="player-controls" role="group" aria-label="播放控制">
         <PlayerTimeline
+          betweenEpisodes={betweenEpisodes}
           playerRef={playerRef}
           mediaRef={mediaRef}
           canSeek={isHost}

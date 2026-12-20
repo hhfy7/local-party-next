@@ -10,6 +10,7 @@ export function useArrivals(): readonly User[] {
     const seen = new Set(useAppStore.getState().users.map(u => u.clientId))
     let timer: number | undefined
     let showing: User[] = []
+    let started = 0
     function clear() {
       if (!showing.length) return
       window.clearTimeout(timer)
@@ -33,24 +34,32 @@ export function useArrivals(): readonly User[] {
         seen.add(user.clientId)
         return currentUser?.clientId !== user.clientId
       })
+      // Retire a stale batch before incorporating a new confirmation in
+      // the same snapshot. A renamed or disconnected seat never counts twice.
+      if (
+        showing.some(
+          a => !users.some(u => u.id === a.id && u.username === a.username),
+        )
+      )
+        clear()
       if (
         added.length &&
         !document.hidden &&
         socket?.connected &&
         currentUser?.id === socket.id
       ) {
-        showing = added
-        setArrivals(added)
-        window.clearTimeout(timer)
-        timer = window.setTimeout(clear, 2300)
-      } else if (
-        showing.some(
-          a => !users.some(u => u.id === a.id && u.username === a.username),
-        )
-      ) {
-        // Withdraw a stale cue. Replacing it with a shorter non-empty array
-        // would replay the arrival in the scene.
-        clear()
+        // Keep the first arrival immediate. Confirmations in the same
+        // entrance share its greeting, without restarting its animation.
+        const now = performance.now()
+        if (showing.length && now - started < 900) {
+          showing = [...showing, ...added]
+        } else {
+          showing = added
+          started = now
+          window.clearTimeout(timer)
+          timer = window.setTimeout(clear, 2300)
+        }
+        setArrivals(showing)
       }
     })
     return () => {

@@ -128,26 +128,6 @@ export function RoomPanel({
   }
   const arrival =
     arrivals.length > 1 ? arrivals.length + ' 位朋友' : arrivals[0]?.username
-  const welcome = useRef<HTMLSpanElement>(null)
-  // Animate the arrival event, never a later switch back to chat.
-  useLayoutEffect(() => {
-    if (!arrivals.length) return
-    return playFeedback(
-      welcome.current,
-      [
-        { opacity: 0, transform: 'translateY(6px)' },
-        { opacity: 1, transform: 'none', offset: 0.13 },
-        { opacity: 1, transform: 'none', offset: 0.82 },
-        { opacity: 0, transform: 'translateY(-5px)' },
-      ],
-      {
-        id: 'welcome-friend',
-        duration: 2050,
-        easing: 'ease-in-out',
-        fill: 'forwards',
-      },
-    )
-  }, [arrivals])
   const meter = ready === null ? count : ready + '/' + count
   const lastMeter = useRef(meter)
   useLayoutEffect(() => {
@@ -270,14 +250,8 @@ export function RoomPanel({
             />
           ) : (
             <div className="panel-summary">
-              {tab === 'chat' && arrival && (
-                <span
-                  ref={welcome}
-                  className="panel-arrival"
-                  aria-hidden="true"
-                >
-                  <span>{arrival}</span>来了
-                </span>
+              {tab === 'chat' && (!sideBySide || open) && (
+                <Welcome batch={arrivals[0]?.clientId} label={arrival} />
               )}
               {ready !== null ? (
                 <span className="text-ready">
@@ -319,5 +293,56 @@ export function RoomPanel({
       </div>
       <ChatPanel />
     </aside>
+  )
+}
+
+// Stay mounted while the chat can show a greeting. Its opening snapshot
+// belongs to the previous tab, closed sidebar or higher-priority notice.
+function Welcome({
+  batch,
+  label,
+}: {
+  batch: string | undefined
+  label: string | undefined
+}) {
+  const [initial] = useState(batch)
+  const welcome = useRef<HTMLSpanElement>(null)
+  const from = useRef(0)
+  useLayoutEffect(() => {
+    const node = welcome.current
+    if (!node || !batch || batch === initial) {
+      from.current = 0
+      return
+    }
+    // Ease only the entrance and exit. The long hold shouldn't delay the name.
+    const easing = 'cubic-bezier(.2,.8,.25,1)'
+    const stop = playFeedback(
+      node,
+      [
+        {
+          opacity: from.current,
+          transform: from.current ? 'none' : 'translateY(5px)',
+          easing,
+        },
+        { opacity: 1, transform: 'none', offset: 0.14 },
+        { opacity: 1, transform: 'none', offset: 0.78, easing },
+        { opacity: 0, transform: 'translateY(-4px)' },
+      ],
+      { id: 'welcome-friend', duration: 2050, fill: 'forwards' },
+    )
+    if (!stop) return
+    return () => {
+      // A new group may arrive before the preceding greeting has left.
+      from.current = node.isConnected
+        ? Number(getComputedStyle(node).opacity)
+        : 0
+      stop()
+    }
+  }, [batch, initial])
+  if (!label || batch === initial) return null
+  return (
+    <span ref={welcome} className="panel-arrival" aria-hidden="true">
+      <span>{label}</span>来了
+    </span>
   )
 }

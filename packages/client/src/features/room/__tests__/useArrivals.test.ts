@@ -85,3 +85,22 @@ it('反馈期间播放变化保留同一提示，更名和离开撤下旧称呼'
   update({ users: [me, guest] })
   expect(result.current).toEqual([])
 })
+
+it('短时连续确认合为一组，更晚的朋友单独提示，离开的席位不计入新一组', () => {
+  const { result } = renderHook(useArrivals)
+  const fourth = { ...guest, id: 'fourth', clientId: 'fourth' }
+  const fifth = { ...guest, id: 'fifth', clientId: 'fifth' }
+  update({ users: [me, guest] })
+  act(() => {
+    vi.advanceTimersByTime(300)
+  })
+  update({ users: [me, guest, third] })
+  expect(result.current).toEqual([guest, third])
+  act(() => {
+    vi.advanceTimersByTime(950)
+  })
+  update({ users: [me, guest, third, fourth] })
+  expect(result.current).toEqual([fourth])
+  update({ users: [me, guest, third, fifth] })
+  expect(result.current).toEqual([fifth])
+})
