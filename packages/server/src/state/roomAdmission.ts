@@ -16,7 +16,7 @@ import { roomStore, hostTransferTimers } from './roomStore'
 
 type Join = Parameters<ClientToServerEvents['join_room']>[0]
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
-const BAN_MS = 5 * 60_000
+export const BAN_MS = 5 * 60_000
 
 // Reserve a number only while its durable creation is in flight. During
 // shutdown, the admission handler must get to close a cancelled creation.

@@ -128,10 +128,21 @@ async function verifyBrowser() {
       v.currentTime = 8
       v.playbackRate = 1.25
     })
-    await expect
-      .poll(() => gv.evaluate(v => v.currentTime))
-      .toBeGreaterThanOrEqual(8)
-    await expect(gv).toHaveJSProperty('playbackRate', 1.25)
+    // A seek can expose 8s before the decoder actually resumes. Require both
+    // clocks to advance before measuring an interruption during playback.
+    for (const video of [hv, gv]) {
+      await expect
+        .poll(() =>
+          video.evaluate(
+            v =>
+              !v.seeking &&
+              !v.paused &&
+              v.currentTime > 8.5 &&
+              v.playbackRate === 1.25,
+          ),
+        )
+        .toBe(true)
+    }
     const before = await hv.evaluate(v => v.currentTime)
     await first.stop()
     const second = launch(port)
@@ -167,7 +178,7 @@ async function measureSnapshots() {
   const journal = new Journal(file)
   await journal.start()
   try {
-    const [room] = journal.restored
+    const [{ snapshot: room }] = journal.restored
     for (let i = 1; i <= 1440; i++) {
       room.media.playback.timestamp = i * 5
       room.media.playback.sampledAt += 5000

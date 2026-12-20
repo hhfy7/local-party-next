@@ -1,16 +1,27 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
 import { logRef } from '../../logger'
-import { capture } from '../../state/recovery'
+import { capture, checkpointRooms, restoreRoom } from '../../state/recovery'
+import { screening } from '../../sessions/screening'
 import { restoreRooms } from '../../state/roomLifecycle'
 import { authorizeJoin } from '../../state/roomAdmission'
 import { roomStore } from '../../state/roomStore'
 import { database } from '../../storage/database'
-import type { Journal } from '../../storage/journal'
-import { buildMockRoom, createMockServer } from '../utils/testUtils'
+import { openJournal } from '../../storage/journal'
+import {
+  buildMockRoom,
+  buildMockUser,
+  createMockServer,
+} from '../utils/testUtils'
 
 const files: string[] = []
 afterEach(() => {
@@ -32,10 +43,83 @@ function fixture() {
     hostMemberId: 'host',
   })
   const saved = capture(room)
-  run({ kind: 'create', change: { session: saved.summary } })
+  const { summary } = screening(room)
+  run({ kind: 'create', change: { session: summary } })
   run({ kind: 'checkpoint', rooms: [saved] })
-  return { file, run, saved }
+  return { file, run, saved, summary }
 }
+
+it.each(['missing', 'wrong'])(
+  '有效快照的密钥 %s 时启动失败，放回原密钥后仍可恢复',
+  async failure => {
+    const { file, run } = fixture()
+    run({ kind: 'stop' })
+    const key = file + '.room-key'
+    renameSync(key, key + '.original')
+    if (failure === 'wrong') writeFileSync(key, Buffer.alloc(32))
+    const start = async () => {
+      const journal = await openJournal(file)
+      await journal.close()
+    }
+    await expect(start()).rejects.toMatchObject({ code: 'room_snapshot' })
+    if (failure === 'missing') expect(existsSync(key)).toBe(false)
+    renameSync(key + '.original', key)
+    const retry = await openJournal(file)
+    try {
+      expect(retry.restored).toHaveLength(1)
+    } finally {
+      await retry.close()
+    }
+  },
+)
+
+it('恢复后首个事件保留快照之后已提交的场次统计', async () => {
+  const { file, run, summary, saved } = fixture()
+  const stats = { peak: 3, together: Date.now(), gap: 1 }
+  run({ kind: 'save', changes: [{ session: { ...summary, ...stats } }] })
+  run({ kind: 'stop' })
+  const journal = await openJournal(file)
+  try {
+    restoreRooms(
+      createMockServer() as unknown as Parameters<typeof restoreRooms>[0],
+      journal,
+    )
+    const room = roomStore.getRoom(saved.id)!
+    screening(room).event('returned', 'host')
+    roomStore.deleteRoom(room.id)
+    const history = await journal.history({
+      selected: summary.sessionId,
+      from: 0,
+      to: Number.MAX_SAFE_INTEGER,
+      offset: 0,
+    })
+    expect(history.selected).toMatchObject(stats)
+  } finally {
+    await journal.close()
+  }
+})
+
+it('空房保存失败会重试，成功后定时检查不重复写入', async () => {
+  const journal = await openJournal(':memory:')
+  const room = roomStore.createRoom(buildMockRoom({ writer: journal }))
+  try {
+    await screening(room).create()
+    roomStore.scheduleCleanup(room.id)
+    const writes = vi.spyOn(journal, 'checkpoint').mockResolvedValueOnce(false)
+    expect(await checkpointRooms(journal)).toBe(false)
+    expect(await checkpointRooms(journal)).toBe(true)
+    expect(await checkpointRooms(journal)).toBe(true)
+    expect(writes).toHaveBeenCalledTimes(2)
+    roomStore.cancelCleanup(room.id)
+    roomStore.addMember(room, buildMockUser())
+    await checkpointRooms(journal)
+    await checkpointRooms(journal)
+    expect(writes).toHaveBeenCalledTimes(4)
+  } finally {
+    roomStore.deleteRoom(room.id)
+    await journal.close()
+  }
+})
 
 it('暂停和候场刷新有效期，空房到期时间不随保存推迟', () => {
   const room = roomStore.createRoom(buildMockRoom())
@@ -56,10 +140,12 @@ it('同场覆盖写入，启动清理过期场次且保留历史', () => {
   run({ kind: 'stop' })
   const next = database(file)
   expect(next({ kind: 'start' })).toMatchObject([
-    { name: 'new', password: '4321' },
+    { snapshot: { name: 'new', password: '4321' } },
   ])
   next({ kind: 'stop' })
   vi.advanceTimersByTime(300000)
+  // An expired snapshot must not require an obsolete key on startup.
+  renameSync(file + '.room-key', file + '.old-key')
   const expired = database(file)
   expect(expired({ kind: 'start' })).toEqual([])
   expired({ kind: 'stop' })
@@ -72,12 +158,10 @@ it('同场覆盖写入，启动清理过期场次且保留历史', () => {
 })
 
 it('关房立即删除，迟到的快照不能重新创建已关闭场次', () => {
-  const { file, run, saved } = fixture()
+  const { file, run, saved, summary } = fixture()
   run({
     kind: 'save',
-    changes: [
-      { session: { ...saved.summary, reason: 'admin', ended: Date.now() } },
-    ],
+    changes: [{ session: { ...summary, reason: 'admin', ended: Date.now() } }],
   })
   run({ kind: 'checkpoint', rooms: [saved] })
   run({ kind: 'stop' })
@@ -146,18 +230,16 @@ it('恢复仅重建身份与暂停位置，禁入和密码仍有效，不把离�
   const saved = capture(room)
   expect(JSON.stringify(saved)).not.toContain('signed-url')
   vi.advanceTimersByTime(10000)
-  restoreRooms(
-    createMockServer() as unknown as Parameters<typeof restoreRooms>[0],
-    { ...room.writer, restored: [saved] } as unknown as Journal,
-  )
-  const restored = roomStore.getRoom(room.id)!
+  const summary = screening(room).summary
+  expect(saved).not.toHaveProperty('summary')
+  const restored = restoreRoom({ snapshot: saved, summary }, room.writer)
   expect(restored.media.playback).toMatchObject({
     timestamp: 105,
     rate: 1.25,
     state: 'paused',
     sequence: 5,
   })
-  expect(logRef(restored)).toBe(saved.summary.roomLogRef)
+  expect(logRef(restored)).toBe(summary.roomLogRef)
   expect(restored.users).toEqual([])
   expect(restored.stream?.cid).toBe(42)
   const input = {

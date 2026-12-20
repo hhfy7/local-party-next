@@ -117,6 +117,9 @@ export function memoryWriter() {
   const changes: Change[] = []
   return {
     changes,
+    async checkpoint() {
+      return true
+    },
     create(change: Change) {
       changes.push(change)
     },

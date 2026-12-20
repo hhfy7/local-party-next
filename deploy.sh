@@ -24,7 +24,9 @@ exec 9>"$state/local-party-deploy.lock"
 if [[ "$mode" == pending ]]; then
     flock -n 9 || exit 0
 else
-    flock -n 9 || { echo "已有部署正在执行" >&2; exit 1; }
+    # A watcher can be checking an obsolete ticket when a newer push arrives.
+    # Wait for that check, then pull and validate the requested commit under lock.
+    flock 9
 fi
 force=${ALLOW_ACTIVE_ROOMS:-0}
 [[ "$force" =~ ^[01]$ ]] || { echo "ALLOW_ACTIVE_ROOMS 仅支持 0 或 1" >&2; exit 2; }

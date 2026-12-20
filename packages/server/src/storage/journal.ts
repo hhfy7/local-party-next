@@ -1,4 +1,4 @@
-import type { RoomSnapshot } from '../state/recovery'
+import type { RestoredRoom, RoomSnapshot } from '../state/recovery'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -14,7 +14,13 @@ type Pending = {
 }
 class StorageError extends Error {
   constructor(readonly code: string) {
-    super(code === 'schema' ? '数据库版本不匹配' : '记录服务不可用')
+    super(
+      code === 'room_snapshot'
+        ? '无法恢复房间快照，请检查原数据卷和密钥'
+        : code === 'schema'
+          ? '数据库版本不匹配'
+          : '记录服务不可用',
+    )
   }
 }
 export class Journal {
@@ -104,7 +110,7 @@ export class Journal {
       throw failure
     }
   }
-  restored: RoomSnapshot[] = []
+  restored: RestoredRoom[] = []
   async checkpoint(rooms: RoomSnapshot[]) {
     if (!rooms.length) return true
     if (!this.writable) return false
@@ -119,7 +125,7 @@ export class Journal {
   }
   async start() {
     try {
-      this.restored = await this.request<RoomSnapshot[]>({ kind: 'start' })
+      this.restored = await this.request<RestoredRoom[]>({ kind: 'start' })
     } catch (error) {
       this.closing = true
       await this.worker.terminate()

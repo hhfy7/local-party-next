@@ -211,7 +211,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 ## 管理与存储回归
 
-- 运行 `bash e2e/smoke/deploy-guards.sh` 用本地 Git 和 Docker 替身复核排队、切换前有人进房、过时提交、快照失败及回滚。运行 `pnpm build` 后用 [双端复测](../e2e/smoke/room-restart.mjs) 。执行 `node e2e/smoke/room-restart.mjs` 检查正常停服、观众先回、凭据轮换、快照覆盖和备份隔离。加 `--size` 连续写入 1440 次并比较库大小，加 `--crash` 模拟进程被杀，加 `--browser` 用两页真实播放本地样片，检查重连暂停、倍速、位置及再次跟播。[存储单测](../packages/server/src/__tests__/unit/recovery.test.ts)覆盖关房、权限和过期。
+- 运行 `bash e2e/smoke/deploy-guards.sh` 用本地 Git 和 Docker 替身复核排队、切换前有人进房、过时提交、快照失败及回滚。安装了 `flock` 的环境还会复测旧任务持锁检查时新提交到达。运行 `pnpm build` 后执行[双端复测](../e2e/smoke/room-restart.mjs) `node e2e/smoke/room-restart.mjs` 检查正常停服、观众先回、凭据轮换、快照覆盖和备份隔离。加 `--size` 连续写入 1440 次并比较库大小，加 `--crash` 模拟进程被杀，加 `--browser` 用两页真实播放本地样片，等两端都完成跳转且进度向前推进再重启，检查重连暂停、倍速、位置及再次跟播。[存储单测](../packages/server/src/__tests__/unit/recovery.test.ts)覆盖关房、权限、过期、原密钥恢复、历史统计保留和空房跳过重复保存。
 
 - [登录保护](../packages/server/src/__tests__/unit/adminLogin.test.ts)覆盖禁用状态、来源检查、可信代理、并发、滚动失败窗口、IP 隔离、封禁到期与会话过期。浏览器用专用口令和内存库，不读取部署代理设置。容器测试 `pnpm smoke container <镜像标签>` 用一次性口令验证登录，检查邀请封面可读，重建容器再查原卷恢复的房间峰值和在线人数，结束时清理该卷。另启无网络、根目录只读的测试容器，在限额 2 MiB 的临时文件系统内验证 SQLite 空间不足的分类、自动恢复和补写顺序。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
 

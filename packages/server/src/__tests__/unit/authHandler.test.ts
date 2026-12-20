@@ -95,25 +95,22 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
       handler('generate_invite_token')({ roomId }, ack)
       return itemAt(ack.mock.calls, 0)[0]
     },
-    kick: (targetUserId: string) => {
-      const ack = vi.fn<(reply: Reply) => void>()
-      handler('kick_user')({ targetUserId }, ack)
-      return itemAt(ack.mock.calls, 0)[0]
-    },
+    kick: (targetUserId: string) =>
+      new Promise<Reply>(resolve =>
+        handler('kick_user')({ targetUserId }, resolve),
+      ),
     handover: (
       targetUserId: string,
       { instanceId, revision }: { instanceId: string; revision: number },
       targetName = targetUserId,
       targetClientId = 'client-' + targetName,
-    ) => {
-      const ack = vi.fn<(reply: Reply) => void>()
-      handler('transfer_host')(
-        { instanceId, revision, targetUserId, targetName, targetClientId },
-        ack,
-      )
-      expect(ack).toHaveBeenCalledOnce()
-      return itemAt(ack.mock.calls, 0)[0]
-    },
+    ) =>
+      new Promise<Reply>(resolve =>
+        handler('transfer_host')(
+          { instanceId, revision, targetUserId, targetName, targetClientId },
+          resolve,
+        ),
+      ),
     disconnect: handler('disconnect'),
     leave: handler('leave_room'),
   }
@@ -747,14 +744,17 @@ describe('恢复、替换、移交和清理', () => {
 describe('回房保护和手动移交', () => {
   it.each([2, 7])(
     '%i 人房第 59 秒回房，无人可越权，新连接不受旧退出影响',
-    size => {
+    async size => {
       const { room, host, created, io, guest } = fixture()
       success(guest.join(room.id))
       for (let i = 2; i < size; i++) success(browser(io, 'p' + i).join(room.id))
       host.disconnect()
       vi.advanceTimersByTime(59_000)
       expect(
-        guest.handover('guest', { instanceId: room.instanceId, revision: 0 }),
+        await guest.handover('guest', {
+          instanceId: room.instanceId,
+          revision: 0,
+        }),
       ).toMatchObject({ code: 'forbidden' })
       expect(browser(io, 'spoof').join(room.id, host.user)).toMatchObject({
         code: 'identity_conflict',
@@ -915,35 +915,35 @@ describe('回房保护和手动移交', () => {
     vi.advanceTimersByTime(60_000)
     expect(room.hostId).toBe('guest')
   })
-  it('同一连接换身份后同名重入，旧移交确认失效', () => {
+  it('同一连接换身份后同名重入，旧移交确认失效', async () => {
     const { room, host, guest } = fixture()
     const first = success(guest.join(room.id))
     guest.leave(first.requestId)
     success(guest.join(room.id, { clientId: 'new' }))
     const request = { instanceId: room.instanceId, revision: 0 }
-    expect(host.handover('guest', request).success).toBe(false)
-    success(host.handover('guest', request, 'guest', 'new'))
+    expect((await host.handover('guest', request)).success).toBe(false)
+    success(await host.handover('guest', request, 'guest', 'new'))
   })
-  it('无片时只能移交给已确认的其他成员，归还后旧请求失效', () => {
+  it('无片时只能移交给已确认的其他成员，归还后旧请求失效', async () => {
     const { room, host, guest } = fixture()
     const request = { instanceId: room.instanceId, revision: 0 }
     const joining = success(guest.join(room.id, {}, false))
-    expect(host.handover('guest', request).success).toBe(false)
+    expect((await host.handover('guest', request)).success).toBe(false)
     guest.handler('room_received')(joining.requestId, true)
-    expect(host.handover('host', request).success).toBe(false)
+    expect((await host.handover('host', request)).success).toBe(false)
     expect(
-      host.handover('guest', { ...request, instanceId: 'old' }).success,
+      (await host.handover('guest', { ...request, instanceId: 'old' })).success,
     ).toBe(false)
-    success(host.handover('guest', request))
+    success(await host.handover('guest', request))
     expect(room.hostId).toBe('guest')
-    expect(host.handover('guest', request).success).toBe(false)
-    success(guest.handover('host', { ...request, revision: 1 }))
-    expect(host.handover('guest', request).success).toBe(false)
+    expect((await host.handover('guest', request)).success).toBe(false)
+    success(await guest.handover('host', { ...request, revision: 1 }))
+    expect((await host.handover('guest', request)).success).toBe(false)
     expect(room.hostId).toBe('host')
     expect(room.media.revision).toBe(2)
     expect(room.messages).toHaveLength(2)
   })
-  it('核对可播和连接，移交按共同进度暂停，保留字幕与倍速，仅结束旧分享', () => {
+  it('核对可播和连接，移交按共同进度暂停，保留字幕与倍速，仅结束旧分享', async () => {
     const { room, host, guest, created, io } = fixture()
     const joined = success(guest.join(room.id))
     success(browser(io, 'other').join(room.id))
@@ -960,18 +960,18 @@ describe('回房保护和手动移交', () => {
       duration: 100,
     } as const
     host.handler('report_file_match')(ready)
-    expect(host.handover('guest', request).success).toBe(false)
+    expect((await host.handover('guest', request)).success).toBe(false)
     guest.handler('report_file_match')({
       matched: true,
       revision: 1,
       status: 'failed',
     })
-    expect(host.handover('guest', request).success).toBe(false)
+    expect((await host.handover('guest', request)).success).toBe(false)
     guest.handler('report_file_match')(ready)
     const other = browser(io, 'changed')
     success(other.join(room.id, { ...guest.user, session: joined }))
     other.handler('report_file_match')(ready)
-    expect(host.handover('guest', request).success).toBe(false)
+    expect((await host.handover('guest', request)).success).toBe(false)
     host.handler('send_transfer_offer')(
       {
         name: film.fileName,
@@ -999,7 +999,8 @@ describe('回房保护和手动移交', () => {
     })
     room.playbackAt = performance.now() - 2000
     expect(
-      host.handover('changed', request, '旧昵称', 'client-guest').success,
+      (await host.handover('changed', request, '旧昵称', 'client-guest'))
+        .success,
     ).toBe(false)
     for (const status of [
       'offline',
@@ -1009,10 +1010,12 @@ describe('回房保护和手动移交', () => {
       'waiting',
     ] as const) {
       other.handler('update_follow_state')({ revision: 1, status })
-      expect(host.handover('changed', request, 'guest').success).toBe(false)
+      expect((await host.handover('changed', request, 'guest')).success).toBe(
+        false,
+      )
     }
     other.handler('update_follow_state')({ revision: 1, status: 'paused' })
-    success(host.handover('changed', request, 'guest'))
+    success(await host.handover('changed', request, 'guest'))
     expect(room.hostId).toBe('changed')
     expect(room.media.revision).toBe(2)
     expect(room.media.subtitle?.version).toBe('abc')
@@ -1090,7 +1093,8 @@ describe('昵称、邀请与移除', () => {
       success(guest.join(room.id))
       const pending = Promise.withResolvers<boolean>()
       room.writer.checkpoint = () => pending.promise
-      const ack = vi.fn<(reply: Reply) => void>()
+      const { promise, resolve } = Promise.withResolvers<Reply>()
+      const ack = vi.fn(resolve)
       if (event === 'kick_user')
         host.handler(event)({ targetUserId: guest.socket.id }, ack)
       else
@@ -1106,26 +1110,30 @@ describe('昵称、邀请与移除', () => {
         )
       expect(ack).not.toHaveBeenCalled()
       pending.resolve(false)
-      await pending.promise
-      expect(ack).toHaveBeenCalledWith(
-        expect.objectContaining({ code: 'storage_unavailable' }),
-      )
+      await expect(promise).resolves.toMatchObject({
+        code: 'storage_unavailable',
+      })
+      expect(ack).toHaveBeenCalledOnce()
     },
   )
-  it('仅允许房主移除其他已有成员', () => {
+  it('仅允许房主移除其他已有成员', async () => {
     const { room, guest, host } = fixture()
-    expect(guest.kick(host.socket.id)).toMatchObject({ code: 'room_missing' })
+    expect(await guest.kick(host.socket.id)).toMatchObject({
+      code: 'room_missing',
+    })
     success(guest.join(room.id))
-    expect(guest.kick(host.socket.id)).toMatchObject({ code: 'forbidden' })
-    expect(host.kick('unknown')).toMatchObject({ code: 'member_missing' })
-    expect(host.kick(host.socket.id)).toMatchObject({ code: 'forbidden' })
+    expect(await guest.kick(host.socket.id)).toMatchObject({
+      code: 'forbidden',
+    })
+    expect(await host.kick('unknown')).toMatchObject({ code: 'member_missing' })
+    expect(await host.kick(host.socket.id)).toMatchObject({ code: 'forbidden' })
   })
-  it('移除断开连接、撤销恢复资格且同网新人受限，持凭据者可正常恢复', () => {
+  it('移除断开连接、撤销恢复资格且同网新人受限，持凭据者可正常恢复', async () => {
     const { room, guest, host, io } = fixture()
     const peer = browser(io, 'peer')
     const peerSession = success(peer.join(room.id))
     success(guest.join(room.id))
-    expect(host.kick(guest.socket.id)).toEqual({ success: true })
+    expect(await host.kick(guest.socket.id)).toEqual({ success: true })
     expect(guest.socket.emit).toHaveBeenCalledWith(
       'kicked',
       '您已被房主移出房间',

@@ -435,10 +435,9 @@ export const registerAuthHandlers = (
   })
 
   function confirmChange(
-    saved: Promise<boolean> | undefined,
+    saved: Promise<boolean>,
     reply: (result: Reply) => void,
   ) {
-    if (!saved) return reply({ success: true })
     void saved.then(ok =>
       reply(
         ok

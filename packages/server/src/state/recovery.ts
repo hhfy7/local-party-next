@@ -1,4 +1,7 @@
 import type { RoomMedia, SessionSummary } from '@local-party/shared'
+import { logRef } from '../logger'
+import { loadEpisode } from '../sources/bilibili'
+import { BAN_MS } from './roomAdmission'
 import { screening } from '../sessions/screening'
 import { snapshotMedia } from './media'
 import type { RoomCredential, RoomState } from './RoomState'
@@ -21,8 +24,13 @@ export interface RoomSnapshot {
   recent: RoomState['bannedUsers']
   media: RoomMedia
   cid?: number
+}
+
+export interface RestoredRoom {
+  snapshot: RoomSnapshot
   summary: SessionSummary
 }
+
 export function capture(room: RoomState): RoomSnapshot {
   const now = Date.now()
   const protection = hostTransferTimers.get(room.id)
@@ -59,18 +67,98 @@ export function capture(room: RoomState): RoomSnapshot {
     credentials: [...credentials],
     lost: [...lost],
     bans: [...room.bannedClients],
-    recent: room.bannedUsers.filter(b => now - b.bannedAt < 300000),
+    recent: room.bannedUsers.filter(b => now - b.bannedAt < BAN_MS),
     media,
     ...(room.stream?.cid && { cid: room.stream.cid }),
-    summary: { ...screening(room).summary },
   }
 }
+
+// Empty rooms have a fixed expiry. Only skip writes after the corresponding
+// snapshot has committed, so a failed last departure is retried on the next tick.
+const savedEmptyUntil = new WeakMap<RoomState, number>()
+
+async function persist(writer: RoomState['writer'], rooms: RoomState[]) {
+  if (!rooms.length) return true
+  const empty = new Map<RoomState, number>()
+  for (const room of rooms) {
+    if (room.emptyUntil !== undefined) empty.set(room, room.emptyUntil)
+  }
+  if (!(await writer.checkpoint(rooms.map(capture)))) return false
+  for (const [room, until] of empty) {
+    if (room.emptyUntil === until) savedEmptyUntil.set(room, until)
+  }
+  return true
+}
+
 export function saveRoom(room: RoomState) {
-  if (
-    room.writer.checkpoint &&
-    roomStore.getRoom(room.id) === room &&
-    !screening(room).closing
+  if (roomStore.getRoom(room.id) !== room || screening(room).closing)
+    return Promise.resolve(false)
+  savedEmptyUntil.delete(room)
+  return persist(room.writer, [room])
+}
+
+export function checkpointRooms(writer: RoomState['writer']) {
+  const rooms = Object.values(roomStore.getAllRooms()).filter(
+    room =>
+      room.writer === writer &&
+      !screening(room).closing &&
+      (room.emptyUntil === undefined ||
+        savedEmptyUntil.get(room) !== room.emptyUntil),
   )
-    return room.writer.checkpoint([capture(room)])
-  return undefined
+  return persist(writer, rooms)
+}
+
+export function restoreRoom(
+  { snapshot: saved, summary }: RestoredRoom,
+  writer: RoomState['writer'],
+) {
+  const { media, cid } = saved
+  if (media.playback) {
+    media.playback = {
+      ...media.playback,
+      sequence: media.playback.sequence + 1,
+      sampledAt: Date.now(),
+      kind: 'restore',
+      state: media.playback.state === 'ended' ? 'ended' : 'paused',
+    }
+  }
+  const room = roomStore.createRoom({
+    writer,
+    id: saved.id,
+    instanceId: saved.instanceId,
+    name: saved.name,
+    ...(saved.password && { password: saved.password }),
+    users: [],
+    hostId: '',
+    hostMemberId: saved.hostMemberId,
+    messages: [],
+    media,
+    bannedClients: new Set(saved.bans),
+    bannedUsers: saved.recent,
+    resumeTokens: new Map(saved.credentials),
+    interruptedReceipts: new Map(saved.lost),
+    emptyUntil: saved.expires,
+  })
+  room.memberOrder = new Map(saved.order)
+  logRef(room, summary.roomLogRef)
+  Object.assign(screening(room).summary, summary)
+  const source = media.source
+  if (source?.kind === 'online' && source.player === 'native' && cid) {
+    // Fetch lazily on the first renewal. Starting the server must never
+    // depend on a third-party API or a saved, expiring CDN URL.
+    room.stream = {
+      cid,
+      attempts: [],
+      resolve: async () => {
+        const { selected } = await loadEpisode({
+          videoId: source.videoId,
+          part: source.part,
+          title: source.title,
+          cid,
+        })
+        return selected.resolve()
+      },
+    }
+  }
+  return room
 }

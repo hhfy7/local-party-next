@@ -26,8 +26,7 @@ export function database(file: string) {
     }
   }
   let cache: ReturnType<typeof snapshots>
-  function cleanup(now: number) {
-    cache.cleanup(now)
+  function cleanupHistory(now: number) {
     db.prepare(
       'DELETE FROM sessions WHERE COALESCE(ended,discovered) <= ?',
     ).run(now - 7 * day)
@@ -40,10 +39,10 @@ export function database(file: string) {
     )
     return transaction(() => {
       migrate(db)
-      cache = snapshots(db, file)
       const now = Date.now()
-      cleanup(now)
-      const rooms = cache.restore(now)
+      cleanupHistory(now)
+      cache = snapshots(db, file, now)
+      const rooms = cache.restore()
       db.exec(`UPDATE operations SET result='unknown' WHERE result='pending';
                UPDATE tasks SET status='interrupted' WHERE status NOT IN ${terminal};`)
       db.prepare(
@@ -137,7 +136,11 @@ export function database(file: string) {
           request.rooms.forEach(room => cache.save(room)),
         )
       case 'cleanup':
-        return transaction(() => cleanup(Date.now()))
+        return transaction(() => {
+          const now = Date.now()
+          cleanupHistory(now)
+          cache.cleanup(now)
+        })
       case 'probe':
         return transaction(() =>
           db.exec(`PRAGMA user_version=${schemaVersion}`),

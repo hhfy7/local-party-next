@@ -24,7 +24,9 @@ cd "$work/checkout"
 commit=$(git rev-parse HEAD)
 cmp "$root/deploy.sh" deploy.sh
 mkdir "$work/bin"
+has_flock=1
 if ! command -v flock >/dev/null; then
+    has_flock=0
     # macOS lacks flock. This is a single invocation test, not a lock test.
     printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/flock"
     chmod +x "$work/bin/flock"
@@ -55,6 +57,10 @@ case "$1 $2" in
         [[ "${!#}" != "${FAIL_STEP:-}" ]] || exit 1
         case "${!#}" in
           health)
+            if [[ -n "${CHECK_STARTED:-}" ]]; then
+                touch "$CHECK_STARTED"
+                "$REAL_SLEEP" 1
+            fi
             if [[ -n "${FAIL_ONCE:-}" && ! -e "$FAIL_ONCE" ]]; then
                 touch "$FAIL_ONCE"; exit 1
             fi
@@ -65,6 +71,7 @@ case "$1 $2" in
     *) echo "unexpected Docker command: $1 $2" >> "$ACTIONS"; exit 2 ;;
 esac
 STUB
+export REAL_SLEEP="$(command -v sleep)"
 # Advance the queued job explicitly so tests do not leave background processes.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/nohup"
 chmod +x "$work/bin/docker" "$work/bin/nohup"
@@ -110,10 +117,27 @@ TEST_ROOMS=0 DRAIN_ROOMS=1 check_guard raced-room 0 "$pre"$'\nhealth\ndrain\nres
 [[ -s "$queued" ]]
 git -C "$work/origin" commit -qm 'New upstream release' --allow-empty
 : > "$ACTIONS"
-TEST_ROOMS=0 ./deploy.sh pending
-[[ ! -s "$queued" && $(cat "$ACTIONS") == health ]]
-echo 'R1 stale release passed'
 latest=$(git -C "$work/origin" rev-parse HEAD)
+if [[ "$has_flock" == 1 ]]; then
+    # The old watcher owns the lock while the newer push reaches the server.
+    TEST_ROOMS=0 CHECK_STARTED="$work/check-started" ./deploy.sh pending &
+    watcher=$!
+    for _ in {1..200}; do
+        [[ ! -e "$work/check-started" ]] || break
+        "$REAL_SLEEP" 0.02
+    done
+    [[ -e "$work/check-started" ]]
+    status=0
+    DEPLOY_COMMIT="$latest" ./deploy.sh || status=$?
+    wait "$watcher"
+    [[ $status == 0 && $(cat "$queued") == "$latest "* ]]
+    [[ $(cat "$ACTIONS") == health$'\n'"$pre"$'\nhealth' ]]
+    echo 'R1 newer push survives pending check passed'
+else
+    TEST_ROOMS=0 ./deploy.sh pending
+    [[ ! -s "$queued" && $(cat "$ACTIONS") == health ]]
+fi
+echo 'R1 stale release passed'
 tag=$(git -C "$work/origin" rev-parse --short=7 HEAD)
 deploy="$pre"$'\ndrain\ncheckpoint\nup '"$tag"
 expected="$deploy"$'\nresume\nready\nprune'

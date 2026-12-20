@@ -8,7 +8,7 @@ type Level = (typeof levels)[number]
 const events = {
   'server.start_failed': [
     'error',
-    '服务初始化失败，请检查前端构建产物、SQLite 目录权限、版本和独占锁',
+    '服务初始化失败，请检查前端构建产物、SQLite 目录权限、版本、房间快照密钥和独占锁',
   ],
   'storage.unavailable': ['warn', '场次存储不可写，暂停建房与关房'],
   'storage.recovered': ['info', '场次存储已恢复，积压记录已补交'],

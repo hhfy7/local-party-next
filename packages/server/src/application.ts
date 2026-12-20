@@ -14,12 +14,8 @@ import { roomStore } from './state/roomStore'
 
 import { openJournal, databasePath } from './storage/journal'
 import { adminRouter } from './admin/router'
-import {
-  restoreRooms,
-  tick,
-  shutdownRooms,
-  checkpointRooms,
-} from './state/roomLifecycle'
+import { restoreRooms, tick, shutdownRooms } from './state/roomLifecycle'
+import { checkpointRooms } from './state/recovery'
 import { settleClosures } from './admin/rooms'
 
 // Build the same destination without copying arbitrary request text into HTML.

@@ -106,6 +106,8 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 
 **短期快照。** 同库的 `room_snapshots` 每场一行，覆盖保存[房间与播放状态](architecture/room.md#重启后恢复)。专用密钥文件 `local-party.sqlite.room-key` 首次启动时生成，权限 0600。保护整个数据目录，拿到库和密钥即可读取恢复数据。不要单独删除或替换密钥。快照不向管理历史开放，管理登录不会恢复。未过期快照需使用原卷及密钥才可恢复。
 
+若还有待恢复的快照，密钥缺失、错误或快照校验失败会中止启动，回滚本次数据库事务，日志记录 `room_snapshot`。请保留原数据目录，尽快核对卷挂载并放回匹配的密钥，再重启服务。此操作不会延长原有的 5 分钟有效期。启动时先排除过期、已结束和有未决关房记录的快照。仅当没有待恢复快照且密钥文件不存在时，才会生成新密钥。
+
 升级或迁移前确认房间空闲，记录镜像标签并停服。[备份脚本](../scripts/backup-admin.mjs)使用 SQLite 备份 API，从备份副本移除快照表，检查结构版本、完整性和外键，拒绝覆盖已有备份。下面的 Compose 示例先从停稳的容器导出整个目录，再用 Node.js 24 校验。直接启动时传入实际库文件和新备份路径即可。
 
 ```bash
@@ -129,7 +131,7 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 ## 从推送到上线
 
 1. 每次推送到 `master` 都触发 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。也可在 Actions 中选择 `master` 手动运行 Deploy。[完整测试](TESTING.md#github-actions)默认每三次推送运行一次，最后一条提交消息带 `[full ci]` 时也会运行。部署不等待测试结果。PR 和手动运行 Verify 都只验证。
-2. Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定触发部署的提交。脚本取得发布锁，检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。如果已有更新的提交，就跳过旧版本，避免旧任务覆盖新版本。
+2. Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定触发部署的提交。新发布会等待正在进行的检查或切换释放锁，取得锁后检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。如果已有更新的提交，就跳过旧版本，避免旧任务覆盖新版本。
 3. **服务器在本地重新构建镜像**，不依赖 CI 产物。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
 4. 推送及手动发布默认等空闲。手动运行 Deploy 可选 `idle` 或 `force`，服务器命令见[常用操作](#常用操作)。开关由 Bash 读取，写进 Compose 的 `.env` 不会生效。
 5. [Compose](../docker-compose.yml) 用本机镜像替换单个容器，同时检查 `/health` 和 `/local-party/`。失败时尝试恢复上一个单容器标签，保留有标签的历史镜像。切换期间连接会短暂中断。脚本还会恢复接入并检查能否建房。
@@ -138,7 +140,7 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 
 首次从没有快照功能的版本升级，先等空闲并在服务器快进到新脚本。旧版不能保存进度，回滚到旧版也不能恢复原场。不要用强制更新跨越不兼容的协议或数据版本。
 
-- **空闲发布**（默认）。活动房间含候场、待确认席位和房主保护期。有人时保留镜像并结束本次 SSH 操作，由服务器上的 `nohup` 任务每 60 秒检查一次。空闲时重新核对本地提交及远端 master，再短暂暂停建房并复查人数。若有人抢先建房就恢复接入继续等。等待期间不锁住部署，不自动转为强制。
+- **空闲发布**（默认）。活动房间含候场、待确认席位和房主保护期。有人时保留镜像并结束本次 SSH 操作，由服务器上的 `nohup` 任务每 60 秒检查一次。空闲时重新核对本地提交及远端 master，再短暂暂停建房并复查人数。若有人抢先建房就恢复接入继续等。两次检查之间释放锁。若检查时其他发布正在执行，后台任务跳过本轮。空闲模式不会自动转为强制。
 - **强制更新**。跳过等待，暂停建房，有活动房间时先调用容器内 `POST /maintenance/checkpoint`。保存失败则恢复接入并退出。正常停服再保存最终进度。新服务先恢复有效场次，再开放连接。恢复依赖原卷和密钥，播放暂停等待房主。聊天、字幕和传输连接不会恢复。
 - **待发记录**。Actions 输出“等待空闲”代表已排队。检查 `cat "$(git rev-parse --absolute-git-dir)/local-party.pending"` 查看提交和镜像标签，同目录的 `local-party-deploy.log` 记录后台结果。新发布取代旧申请，切换或执行回滚时撤销待发记录。回滚遇到有人会取消，不自动排队。用 `docker inspect -f '{{.Config.Image}}' local-party` 核对实际版本。
 - **故障恢复**。后台进程需要部署账户能在 SSH 结束后继续运行并有 Git 访问权限。健康或远端检查失败时保留待发记录，每 60 秒重查，避免临时网络故障使待发版本一直搁置。主机重启或会话被清理时，待发文件可能还在，重新执行 `./deploy.sh pending` 可复查一次，也可由同账户的定时任务定期调用。要重新排队用 `./deploy.sh`。切换失败后先排查再发布，避免反复切换。新服务收到 drain 后若一直没有 resume，120 秒后自动恢复接入。
@@ -265,7 +267,7 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
 
 | 事件 | 如何判断和处理 |
 | --- | --- |
-| `server.start_failed` | 数据库错误码包括 `schema`（结构版本）、`locked`（独占冲突）、`permission`、`open`、`readonly`、`full`、`io` 和 `corrupt`。先检查版本、卷、权限和剩余空间，保留原库。 |
+| `server.start_failed` | 数据库错误码包括 `room_snapshot`（检查原卷、密钥及快照）、`schema`（结构版本）、`locked`（独占冲突）、`permission`、`open`、`readonly`、`full`、`io` 和 `corrupt`。先检查版本、卷、权限和剩余空间，保留原库。 |
 | `storage.unavailable` | 首次失败记录 `action` 和错误分类。查看 `pendingWrites` 了解等待确认或补写的记录批数，每 3 秒自动尝试恢复。 |
 | `storage.backlog_dropped` | 本次故障首次丢弃批次时报警。查看 `dropped` 了解本次累计丢弃量，受影响场次历史可能不完整。 |
 | `storage.recovered` | 已完成探测与补写。`durationMs` 为故障毫秒数，`replayed`、`dropped` 为整个故障窗口的补交和丢弃批数。 |

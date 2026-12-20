@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { database } from './database'
+import { SnapshotError } from './snapshots'
 import { UnsupportedSchema } from './migrations'
 import type { Request } from './messages'
 
@@ -7,6 +8,7 @@ import type { Request } from './messages'
 // Never send an exception, path, SQL string or input data across this boundary.
 function category(error: unknown) {
   if (!(error instanceof Error)) return 'unknown'
+  if (error instanceof SnapshotError) return 'room_snapshot'
   if (error instanceof UnsupportedSchema) return 'schema'
   const { code, errcode } = error as NodeJS.ErrnoException & {
     errcode?: number

@@ -589,7 +589,7 @@ it('建房提交失败不离开原场，故障期间观影继续，恢复后标�
   expect(roomStore.activeRoomCount()).toBe(1)
   await journal.retry()
   expect(dashboard(journal).writable).toBe(true)
-  await shutdownRooms(io)
+  roomStore.deleteRoom(room.id)
   expect(
     await journal.history({
       ...filters,
@@ -597,7 +597,7 @@ it('建房提交失败不离开原场，故障期间观影继续，恢复后标�
       problem: 'playError',
     }),
   ).toMatchObject({
-    selected: { gap: 1, reason: 'interrupted' },
+    selected: { gap: 1, reason: 'empty' },
     rows: [{ sessionId: session.id }],
   })
 })
@@ -851,7 +851,7 @@ it('停服等待正在落库的建房完成，取消尚未公布的房间并写�
     },
     ack,
   )
-  const shutdown = shutdownRooms(io)
+  const shutdown = shutdownRooms(io, journal)
   await journal.history(filters)
   expect(ack).not.toHaveBeenCalled()
   release()
