@@ -31,6 +31,8 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 例如，成员持有同一文件并接任房主时，文件仍可用，媒体版本已经改变。上一次选片和分享勾选失效，旧传输结束。房主重新选中同一文件则保留全房进度、字幕和邀请。[状态约束与验收](proposals/0012-room-consistency.md) · [换片、交接与空房复核](research/reviews/2026-12-20-room-consistency/README.md)
 
+**操作规则放在哪里**　业务模块集中判断[选片授权](../packages/client/src/features/player/localMedia.ts)和[分享资格](../packages/client/src/features/transfer/shareEligibility.ts)，各入口复用判据，提交前重新核对，服务端独立鉴权。类型检查确保授权字段和资格结果都有对应处理，行为测试验证失效与恢复，协议脚本检查关键事件的发送位置。[如何检查遗漏](TESTING.md#操作约束)
+
 - [房间与身份](architecture/room.md)负责入房、恢复和房主移交。浏览器持有设备凭据，服务端确认成员资格和当前媒体版本。[会话协议](COMMUNICATION_PROTOCOL.md#房间会话)
 - [播放器](architecture/playback.md)按房主快照跟随。房间决定播放目标，设备保留自己的暂停和静音选择。[暂停的取舍](decisions/README.md#观影与暂停)
 - [在线选片](architecture/sources.md)区分聊天推荐、房主预览与确认换片。换址沿用当前播放会话，故障端独立恢复。[点播协议](COMMUNICATION_PROTOCOL.md#在线点播)

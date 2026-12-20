@@ -8,7 +8,7 @@
 
 ## 选择验证范围
 
-日常优先跑能覆盖改动风险的单测或单条浏览器用例。涉及多个模块且回归风险高、需要完整验收或用户明确要求时，才执行本地全量。下表按需选用，无需逐级执行。
+交付前按[项目指南](../AGENTS.md#验证改动)完成静态检查。开发时优先跑能覆盖改动风险的单测或单条浏览器用例。涉及多个模块且回归风险高、需要完整验收或用户明确要求时，才执行本地全量。下表按需选用，无需逐级执行。
 
 | 改动 | 优先验证 |
 | --- | --- |
@@ -31,7 +31,7 @@
 - `pnpm verify edge --slow` 追加真实等待、断网恢复、多人排队、大文件直传和中断续传。也可按组追加，如 `pnpm verify edge resume --slow`。快速路径用可控时钟和小分段检查状态，长路径保留实际超时、真实通道、字节数和整片校验。
 - `pnpm verify --large` 在全量基础上追加四条 GiB 级测试，预留至少 20 GiB 磁盘。`edge`、`edge resume`、`edge storage` 也可加 `--large`，与 `--slow` 独立。默认和 CI 都不生成 GiB 样片。真实平台、性能探针和 Docker 环境仍按需另测。
 - 只跑浏览器用 `pnpm test`，可接文件、`--grep`、`--ui` 或 `--repeat-each`。例如 `pnpm test p2p-network.spec.ts` 复测[本地 UDP](testing/transfer.md#本地-udp-网络回归)，`pnpm test --grep P2P` 跑全部直传，`pnpm test --grep-invert P2P` 排除直传。
-- 只跑一层可用 `pnpm lint`、`pnpm typecheck`、`pnpm test:unit`、`pnpm test:coverage` 或 `pnpm build`。只改文档可用 `node scripts/check-doc-links.mjs`。生产页面测量见[性能探针](PERFORMANCE.md)。
+- 只跑一层可用 `pnpm lint`、`pnpm typecheck`、`pnpm test:unit`、`pnpm test:coverage` 或 `pnpm build`。编辑文档时可用 `node scripts/check-doc-links.mjs` 快速预检。生产页面测量见[性能探针](PERFORMANCE.md)。
 
 ## GitHub Actions
 
@@ -80,6 +80,16 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 单独验证[协议检查器](../scripts/contracts.mjs)和文档锚点检查时，运行 `node --test scripts/check-contracts.test.mjs`。
 
 运行 `node --test scripts/lsp.test.mjs` 复测 [TypeScript 查询脚本](../scripts/lsp.mjs)。测试在临时工作区验证不同包名和嵌套源码目录的自动加载，再用项目源码对照声明和使用处的跨包引用、调用方、同名符号及输出截断。调整包结构、路径别名或升级 TypeScript 后可复跑。查询只读已保存的文件，用法见 `node scripts/lsp.mjs --help`。[漏报复现与查询边界](research/reviews/2026-12-20-lsp.md)
+
+## 操作约束
+
+新增状态时先明确它影响哪些操作，尤其是已经打开的面板和等待确认的请求。仅给用户或房间增加字段，类型检查无法推断这些关系。
+
+- [选片授权](../packages/client/src/features/player/__tests__/localMedia.test.ts)的每个字段都要有一条失效用例。逐项改变条件，确认旧选择不会发布。
+- [分享名单](../packages/client/src/features/transfer/SharePicker.tsx)逐项处理分享资格。复测失去资格又立即恢复时，旧勾选不会复活，其他合格成员的勾选仍保留。
+- [协议检查](../scripts/check-doc-links.mjs)要求 `publish_file`、`select_video`、`send_transfer_offer` 各自在一个客户端文件中直接发送。同文件可调用多次。脚本能定位第二个文件，无法证明每条路径都执行了权限判断。
+
+`pnpm lint` 覆盖上述类型与协议检查。单独复测行为可运行 `pnpm --filter @local-party/client exec vitest run localMedia.test.ts ShareCard.test.tsx RoomPage.test.tsx`。
 
 ## 本地后台调试
 

@@ -1,5 +1,5 @@
 import './share-card.css'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   MAX_PARALLEL_TRANSFERS,
@@ -13,6 +13,16 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { formatFileSize } from '@/utils/fileHelpers'
 import { sameRecipient, shareEligibility } from './shareEligibility'
+
+const controls = {
+  unavailable: null,
+  busy: <StatusBadge>已有邀请</StatusBadge>,
+  matched: <StatusBadge tone="ready">已匹配</StatusBadge>,
+  eligible: 'checkbox',
+} satisfies Record<
+  ReturnType<typeof shareEligibility>,
+  ReactElement | 'checkbox' | null
+>
 
 export function SharePicker({
   file,
@@ -32,8 +42,8 @@ export function SharePicker({
     })),
   )
   const members = room.users
-    .map(user => ({ user, status: shareEligibility(user, room) }))
-    .filter(member => member.status !== 'unavailable')
+    .map(user => ({ user, control: controls[shareEligibility(user, room)] }))
+    .filter(member => member.control !== null)
   const [selected, setSelected] = useState<User[]>([])
   // React may batch losing and regaining eligibility into a single render.
   // Remove a choice as soon as the room revokes it, even briefly.
@@ -78,7 +88,7 @@ export function SharePicker({
                 暂无可邀请的成员
               </p>
             )}
-            {members.map(({ user, status }) => {
+            {members.map(({ user, control }) => {
               const checked = targets.includes(user.id)
               return (
                 <label className="share-member" key={user.clientId}>
@@ -88,11 +98,7 @@ export function SharePicker({
                   <bdi className="min-w-0 flex-1 text-sm font-semibold">
                     {user.username}
                   </bdi>
-                  {status === 'busy' ? (
-                    <StatusBadge>已有邀请</StatusBadge>
-                  ) : status === 'matched' ? (
-                    <StatusBadge tone="ready">已匹配</StatusBadge>
-                  ) : (
+                  {control === 'checkbox' ? (
                     <input
                       type="checkbox"
                       aria-label={`邀请 ${user.username}`}
@@ -108,6 +114,8 @@ export function SharePicker({
                         )
                       }
                     />
+                  ) : (
+                    control
                   )}
                 </label>
               )

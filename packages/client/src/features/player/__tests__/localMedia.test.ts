@@ -1,7 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { emptyMedia } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
-import { publicationIntent, observeLocalFile } from '../localMedia'
+import {
+  publicationIntent,
+  observeLocalFile,
+  type Publication,
+} from '../localMedia'
 
 const file = { fileName: 'private.mp4', fileHash: 'a'.repeat(64), fileSize: 42 }
 const target = { kind: 'file' as const, file }
@@ -48,21 +52,32 @@ it.each(['before', 'after'])(
     expect(socket.emit).not.toHaveBeenCalled()
   },
 )
-it.each(['connection', 'request', 'instance', 'revision', 'role'])(
+
+const invalidations = {
+  connection(socket) {
+    socket.id = 'new'
+    useAppStore.setState({
+      hostId: 'new',
+      currentUser: { ...member, id: 'new' },
+    })
+  },
+  clientId: () =>
+    useAppStore.setState({ currentUser: { ...member, clientId: 'other' } }),
+  instanceId: () => useAppStore.setState({ instanceId: 'other' }),
+  requestId: () => useAppStore.setState({ requestId: 'next' }),
+  revision: () => useAppStore.setState({ media: emptyMedia(3) }),
+  role: () => useAppStore.setState({ hostId: 'c' }),
+} satisfies Record<
+  keyof NonNullable<Publication> | 'role',
+  (socket: ReturnType<typeof setup>['socket']) => void
+>
+
+it.each(Object.entries(invalidations))(
   'P1-02 原房主校验途中 %s 变化，不能沿用选片授权',
-  key => {
+  (_, change) => {
     const { video, socket, intent } = setup(true)
-    if (key === 'connection') {
-      socket.id = 'new'
-      useAppStore.setState({
-        hostId: 'new',
-        currentUser: { ...member, id: 'new' },
-      })
-    }
-    if (key === 'instance') useAppStore.setState({ instanceId: 'other' })
-    if (key === 'request') useAppStore.setState({ requestId: 'next' })
-    if (key === 'revision') useAppStore.setState({ media: emptyMedia(3) })
-    if (key === 'role') useAppStore.setState({ hostId: 'c' })
+    expect(intent).not.toBeNull()
+    change(socket)
     stop = observeLocalFile(video, file, intent, publish)
     expect(publish).not.toHaveBeenCalled()
     expect(socket.emit).not.toHaveBeenCalled()

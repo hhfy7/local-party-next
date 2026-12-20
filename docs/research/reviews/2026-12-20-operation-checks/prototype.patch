@@ -1,0 +1,232 @@
+diff --git a/packages/client/src/features/player/__tests__/localMedia.test.ts b/packages/client/src/features/player/__tests__/localMedia.test.ts
+--- a/packages/client/src/features/player/__tests__/localMedia.test.ts
++++ b/packages/client/src/features/player/__tests__/localMedia.test.ts
+@@ -1,7 +1,11 @@
+ import { afterEach, expect, it, vi } from 'vitest'
+ import { emptyMedia } from '@local-party/shared'
+ import { useAppStore, type AppState } from '@/stores/useAppStore'
+-import { publicationIntent, observeLocalFile } from '../localMedia'
++import {
++  publicationIntent,
++  observeLocalFile,
++  type Publication,
++} from '../localMedia'
+
+ const file = { fileName: 'private.mp4', fileHash: 'a'.repeat(64), fileSize: 42 }
+ const target = { kind: 'file' as const, file }
+@@ -48,21 +52,31 @@
+     expect(socket.emit).not.toHaveBeenCalled()
+   },
+ )
+-it.each(['connection', 'request', 'instance', 'revision', 'role'])(
++
++const invalidate = {
++  connection(socket) {
++    socket.id = 'new'
++    useAppStore.setState({
++      hostId: 'new',
++      currentUser: { ...member, id: 'new' },
++    })
++  },
++  clientId: () =>
++    useAppStore.setState({ currentUser: { ...member, clientId: 'other' } }),
++  instanceId: () => useAppStore.setState({ instanceId: 'other' }),
++  requestId: () => useAppStore.setState({ requestId: 'next' }),
++  revision: () => useAppStore.setState({ media: emptyMedia(3) }),
++  role: () => useAppStore.setState({ hostId: 'c' }),
++} satisfies Record<
++  keyof NonNullable<Publication> | 'role',
++  (socket: ReturnType<typeof setup>['socket']) => void
++>
++
++it.each(Object.entries(invalidate))(
+   'P1-02 原房主校验途中 %s 变化，不能沿用选片授权',
+-  key => {
++  (_, change) => {
+     const { video, socket, intent } = setup(true)
+-    if (key === 'connection') {
+-      socket.id = 'new'
+-      useAppStore.setState({
+-        hostId: 'new',
+-        currentUser: { ...member, id: 'new' },
+-      })
+-    }
+-    if (key === 'instance') useAppStore.setState({ instanceId: 'other' })
+-    if (key === 'request') useAppStore.setState({ requestId: 'next' })
+-    if (key === 'revision') useAppStore.setState({ media: emptyMedia(3) })
+-    if (key === 'role') useAppStore.setState({ hostId: 'c' })
++    change(socket)
+     stop = observeLocalFile(video, file, intent, publish)
+     expect(publish).not.toHaveBeenCalled()
+     expect(socket.emit).not.toHaveBeenCalled()
+diff --git a/packages/client/src/features/transfer/SharePicker.tsx b/packages/client/src/features/transfer/SharePicker.tsx
+--- a/packages/client/src/features/transfer/SharePicker.tsx
++++ b/packages/client/src/features/transfer/SharePicker.tsx
+@@ -1,5 +1,5 @@
+ import './share-card.css'
+-import { useEffect, useState } from 'react'
++import { useEffect, useState, type ReactElement } from 'react'
+ import { useShallow } from 'zustand/react/shallow'
+ import {
+   MAX_PARALLEL_TRANSFERS,
+@@ -13,6 +13,16 @@
+ import { Button, StatusBadge } from '@/components/ui/CinemaUI'
+ import { formatFileSize } from '@/utils/fileHelpers'
+ import { sameRecipient, shareEligibility } from './shareEligibility'
++
++const controls = {
++  unavailable: null,
++  busy: <StatusBadge>已有邀请</StatusBadge>,
++  matched: <StatusBadge tone="ready">已匹配</StatusBadge>,
++  eligible: 'checkbox',
++} satisfies Record<
++  ReturnType<typeof shareEligibility>,
++  ReactElement | 'checkbox' | null
++>
+
+ export function SharePicker({
+   file,
+@@ -32,8 +42,8 @@
+     })),
+   )
+   const members = room.users
+-    .map(user => ({ user, status: shareEligibility(user, room) }))
+-    .filter(member => member.status !== 'unavailable')
++    .map(user => ({ user, control: controls[shareEligibility(user, room)] }))
++    .filter(member => member.control !== null)
+   const [selected, setSelected] = useState<User[]>([])
+   // React may batch losing and regaining eligibility into a single render.
+   // Remove a choice as soon as the room revokes it, even briefly.
+@@ -78,7 +88,7 @@
+                 暂无可邀请的成员
+               </p>
+             )}
+-            {members.map(({ user, status }) => {
++            {members.map(({ user, control }) => {
+               const checked = targets.includes(user.id)
+               return (
+                 <label className="share-member" key={user.clientId}>
+@@ -88,11 +98,7 @@
+                   <bdi className="min-w-0 flex-1 text-sm font-semibold">
+                     {user.username}
+                   </bdi>
+-                  {status === 'busy' ? (
+-                    <StatusBadge>已有邀请</StatusBadge>
+-                  ) : status === 'matched' ? (
+-                    <StatusBadge tone="ready">已匹配</StatusBadge>
+-                  ) : (
++                  {control === 'checkbox' ? (
+                     <input
+                       type="checkbox"
+                       aria-label={`邀请 ${user.username}`}
+@@ -108,6 +114,8 @@
+                         )
+                       }
+                     />
++                  ) : (
++                    control
+                   )}
+                 </label>
+               )
+diff --git a/scripts/contracts.mjs b/scripts/contracts.mjs
+--- a/scripts/contracts.mjs
++++ b/scripts/contracts.mjs
+@@ -25,7 +25,7 @@
+
+ function calls(files, errors) {
+   let file
+-  const sent = new Set()
++  const sent = new Map()
+   const heard = new Set()
+   const visitor = new Visitor({
+     CallExpression(node) {
+@@ -45,14 +45,23 @@
+         return
+       }
+       if (method === 'on') heard.add(name)
+-      else sent.add(name)
++      else {
++        if (!sent.has(name)) sent.set(name, new Set())
++        sent.get(name).add(file.path ?? 'source.ts')
++      }
+     },
+   })
+   for (file of files) visitor.visit(parse(file.source, file.path))
+   return { sent, heard }
+ }
+
+-export function checkEvents({ shared, client, server, protocol }) {
++export function checkEvents({
++  shared,
++  client,
++  server,
++  protocol,
++  singleSender = [],
++}) {
+   const declarations = parse(shared)
+     .body.map(stmt =>
+       stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt,
+@@ -61,6 +70,14 @@
+   const errors = []
+   const browser = calls(client, errors)
+   const service = calls(server, errors)
++  for (const name of singleSender) {
++    const files = browser.sent.get(name)
++    if (!files) errors.push(`${name} 的单入口规则没有对应的客户端发送点`)
++    else if (files.size > 1)
++      errors.push(
++        `${name} 应从一个客户端文件发送，实际来自 ${[...files].sort().join('、')}`,
++      )
++  }
+   const documented = new Set(
+     Array.from(
+       protocol.matchAll(/`([a-z_]+)(?:\(.*?\))?`/g),
+@@ -76,7 +93,7 @@
+       declaration?.body.body.map(({ key }) => key.name ?? key.value),
+     )
+     if (!names.size) errors.push('缺少事件声明 ' + type)
+-    for (const name of new Set([...names, ...sent, ...heard])) {
++    for (const name of new Set([...names, ...sent.keys(), ...heard])) {
+       if (
+         ['connect', 'connection', 'disconnect', 'connect_error'].includes(name)
+       )
+diff --git a/scripts/check-doc-links.mjs b/scripts/check-doc-links.mjs
+--- a/scripts/check-doc-links.mjs
++++ b/scripts/check-doc-links.mjs
+@@ -59,6 +59,7 @@
+
+ problems.push(
+   ...checkEvents({
++    singleSender: ['send_transfer_offer', 'publish_file', 'select_video'],
+     shared: await readFile('packages/shared/src/types.ts', 'utf8'),
+     server: await sources('server'),
+     client: await sources('client'),
+diff --git a/scripts/check-contracts.test.mjs b/scripts/check-contracts.test.mjs
+--- a/scripts/check-contracts.test.mjs
++++ b/scripts/check-contracts.test.mjs
+@@ -141,3 +141,25 @@
+   ])
+   assert.deepEqual(unreachableDocs(links), ['docs/a.md', 'docs/b.md'])
+ })
++
++test('指定事件可在同一文件内多次发送，第二个文件或失效的规则需要复核', () => {
++  const input = {
++    ...wire({ shared, client, server, protocol }),
++    client: [
++      { path: 'room.ts', source: client + "; socket.emit('leave_room')" },
++    ],
++    singleSender: ['leave_room'],
++  }
++  assert.deepEqual(checkEvents(input), [])
++  input.client.push({
++    path: 'card.tsx',
++    source: "socket?.emitWithAck('leave_room')",
++  })
++  assert.deepEqual(checkEvents(input), [
++    'leave_room 应从一个客户端文件发送，实际来自 card.tsx、room.ts',
++  ])
++  assert.deepEqual(checkEvents({ ...input, singleSender: [] }), [])
++  assert.deepEqual(checkEvents({ ...input, singleSender: ['old'] }), [
++    'old 的单入口规则没有对应的客户端发送点',
++  ])
++})

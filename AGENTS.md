@@ -26,5 +26,5 @@ node scripts/lsp.mjs callers packages/shared/src/types.ts canTransferHostTo
 
 ## 验证改动
 
-- 按改动范围和回归风险选择最小充分验证。涉及测试、边界场景或专项回归时，查阅[测试与验收](docs/TESTING.md)。仅在跨模块高风险改动、完整验收或用户明确要求时执行 `pnpm verify`。
+- 交付前通过 `pnpm lint`，并按风险选择[回归测试](docs/TESTING.md)。仅在跨模块高风险改动、完整验收或用户明确要求时执行 `pnpm verify`。
 - 修改时间同步、P2P 状态机、权限或复杂状态逻辑时补单测。修复边界问题时先用回归测试复现。

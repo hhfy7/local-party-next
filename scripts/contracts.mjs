@@ -25,7 +25,7 @@ function localListener(target) {
 
 function calls(files, errors) {
   let file
-  const sent = new Set()
+  const sent = new Map()
   const heard = new Set()
   const visitor = new Visitor({
     CallExpression(node) {
@@ -45,14 +45,23 @@ function calls(files, errors) {
         return
       }
       if (method === 'on') heard.add(name)
-      else sent.add(name)
+      else {
+        if (!sent.has(name)) sent.set(name, new Set())
+        sent.get(name).add(file.path ?? 'source.ts')
+      }
     },
   })
   for (file of files) visitor.visit(parse(file.source, file.path))
   return { sent, heard }
 }
 
-export function checkEvents({ shared, client, server, protocol }) {
+export function checkEvents({
+  shared,
+  client,
+  server,
+  protocol,
+  singleFileClientEvents = [],
+}) {
   const declarations = parse(shared)
     .body.map(stmt =>
       stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt,
@@ -61,6 +70,14 @@ export function checkEvents({ shared, client, server, protocol }) {
   const errors = []
   const browser = calls(client, errors)
   const service = calls(server, errors)
+  for (const name of singleFileClientEvents) {
+    const files = browser.sent.get(name)
+    if (!files) errors.push(`${name} 的单入口规则没有对应的客户端发送点`)
+    else if (files.size > 1)
+      errors.push(
+        `${name} 应从一个客户端文件发送，实际来自 ${[...files].sort().join('、')}`,
+      )
+  }
   const documented = new Set(
     Array.from(
       protocol.matchAll(/`([a-z_]+)(?:\(.*?\))?`/g),
@@ -76,7 +93,7 @@ export function checkEvents({ shared, client, server, protocol }) {
       declaration?.body.body.map(({ key }) => key.name ?? key.value),
     )
     if (!names.size) errors.push('缺少事件声明 ' + type)
-    for (const name of new Set([...names, ...sent, ...heard])) {
+    for (const name of new Set([...names, ...sent.keys(), ...heard])) {
       if (
         ['connect', 'connection', 'disconnect', 'connect_error'].includes(name)
       )

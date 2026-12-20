@@ -394,6 +394,25 @@ it('A3 匹配但播放失败的成员仍不重复传片，已有邀请与并发�
   unmount()
 })
 
+it('待签收时隐藏接收者，签收后优先显示已有邀请，结束后显示匹配结果', () => {
+  const matched = { ...guest, matchedRevision: media.revision }
+  useAppStore.setState({
+    ...hostRoom,
+    users: [host, { ...matched, awaitingReceipt: true }],
+    messages: [message],
+  })
+  render(<SharePicker file={identity} onShare={vi.fn()} onCancel={vi.fn()} />)
+  expect(screen.getByText('暂无可邀请的成员')).toBeVisible()
+
+  act(() => useAppStore.setState({ users: [host, matched] }))
+  expect(screen.getByText('已有邀请')).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+
+  act(() => useAppStore.setState({ messages: [] }))
+  expect(screen.getByText('已匹配')).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
 it('成员身份或邀请资格短暂变化后须重新勾选且不影响另一人', () => {
   const other = { ...guest, id: 'other', clientId: 'other', username: '白' }
   const users = [host, guest, other]
