@@ -69,22 +69,29 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
   const memberId = useAppStore(s => s.currentUser?.clientId)
   const scroll = useRef<HTMLDivElement>(null)
   const feed = useRef<HTMLDivElement>(null)
-  const size = useRef({ width: 0, height: 0, top: 0 })
+  const size = useRef({ width: 0, height: 0, top: 0, content: 0 })
 
   const follow = useCallback(() => {
     const el = scroll.current
     if (!el) return
-    const { clientWidth: width, clientHeight: height, scrollTop: top } = el
+    const {
+      clientWidth: width,
+      clientHeight: height,
+      scrollTop: top,
+      scrollHeight: content,
+    } = el
     // A feed resize may run between a reader scrolling up and the scroll
-    // event. An unchanged viewport rules out clamping on rotation.
+    // event. Rotation or collapsing the old share card can also clamp
+    // scrollTop without the reader moving away from the bottom.
     if (
       width === size.current.width &&
       height === size.current.height &&
+      content >= size.current.content &&
       top < size.current.top &&
-      el.scrollHeight - top - height >= 48
+      content - top - height >= 48
     )
       followRef.current = false
-    size.current = { width, height, top }
+    size.current = { width, height, top, content }
     // These cards keep the controls or the report in view themselves.
     if (
       !followRef.current ||
@@ -93,7 +100,7 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
       )
     )
       return
-    el.scrollTop = el.scrollHeight
+    el.scrollTop = content
     size.current.top = el.scrollTop
   }, [followRef])
 
@@ -160,6 +167,8 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
         // Let the observer preserve the reader's position in that case.
         if (
           !el.clientHeight ||
+          // A delayed event from follow() can arrive after the new card grows.
+          el.scrollTop === size.current.top ||
           el.clientHeight !== size.current.height ||
           el.clientWidth !== size.current.width
         )

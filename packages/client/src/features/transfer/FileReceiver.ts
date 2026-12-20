@@ -1,3 +1,10 @@
+import { resumeSink, ResumeUnavailable, type ResumeRequest } from './resumeSink'
+import {
+  canOpenResumeStore,
+  diskDirectory,
+  temporaryLockName,
+  isTemporaryId,
+} from './resumeStore'
 import { TransferActivity } from './transferSamples'
 import { cleanIndexedTransfers, indexedSink } from './indexedSink'
 import { createSHA256, type IHasher } from 'hash-wasm'
@@ -20,9 +27,13 @@ export interface ReceivedVideo {
 }
 
 export interface Sink {
+  // Resumable sinks feed the shared hasher at durable segment boundaries.
+  // Other sinks leave hashing each incoming chunk to FileReceiver.
+  offset?: number
+  resumeExpiresAt?: number
   append: (bytes: ArrayBuffer) => Promise<number>
   finish: () => Promise<File>
-  dispose: () => Promise<void>
+  dispose: (keep?: boolean) => Promise<void>
 }
 
 function memorySink(info: TransferFileInfo): Sink {
@@ -43,12 +54,10 @@ function memorySink(info: TransferFileInfo): Sink {
   }
 }
 
-const lockName = (id: string) => `local-party-transfer:${id}`
-
 async function holdEntry(id: string): Promise<() => void> {
   return new Promise((resolve, reject) => {
     void navigator.locks
-      .request(lockName(id), async () => {
+      .request(temporaryLockName(id), async () => {
         let release!: () => void
         const lifetime = new Promise<void>(done => {
           release = done
@@ -67,14 +76,13 @@ export async function cleanTemporaryTransfers() {
 
 async function cleanDiskTransfers() {
   if (!navigator.storage?.getDirectory || !navigator.locks) return
-  const root = await navigator.storage.getDirectory()
-  const directory = await root.getDirectoryHandle('local-party-transfers')
+  const directory = await diskDirectory(false)
   // An exclusive Web Lock lives as long as the staged or playable file. A browser
   // crash drops its lock, so a later transfer can clean abandoned entries safely.
   for await (const entry of directory.values()) {
-    if (entry.kind !== 'file' || !/^[a-f0-9]{32}$/.test(entry.name)) continue
+    if (entry.kind !== 'file' || !isTemporaryId(entry.name)) continue
     await navigator.locks.request(
-      lockName(entry.name),
+      temporaryLockName(entry.name),
       { ifAvailable: true },
       async lock => {
         if (lock) await directory.removeEntry(entry.name).catch(() => {})
@@ -86,10 +94,7 @@ async function cleanDiskTransfers() {
 async function diskSink(info: TransferFileInfo, id: string): Promise<Sink> {
   if (!navigator.storage?.getDirectory || !navigator.locks)
     throw new Error('此浏览器不支持大文件安全暂存，请在双方分别打开同一视频')
-  const root = await navigator.storage.getDirectory()
-  const directory = await root.getDirectoryHandle('local-party-transfers', {
-    create: true,
-  })
+  const directory = await diskDirectory()
   const name = id
   const unlock = await holdEntry(name)
   const cleanup = async () => {
@@ -230,22 +235,52 @@ export class FileReceiver {
     private signal?: AbortSignal,
   ) {}
 
+  get initialOffset() {
+    return this.sink.offset
+  }
+
+  get resumeExpired() {
+    const deadline = this.sink.resumeExpiresAt
+    return deadline !== undefined && Date.now() >= deadline
+  }
+
   static async open(
     info: TransferFileInfo,
     id: string,
     destination?: FileSystemFileHandle,
     signal?: AbortSignal,
+    resume?: ResumeRequest,
   ) {
     const hash = await createSHA256()
-    signal?.throwIfAborted()
-    const sink = destination
-      ? await writableSink(info, destination).catch(error => {
-          throw deviceError(error)
-        })
-      : info.size <= MEMORY_TRANSFER_LIMIT
-        ? memorySink(info)
-        : await temporarySink(info, id)
-    return new FileReceiver(info, sink, hash, !!destination, signal)
+    // A cancelled continuation still has to revoke the selected checkpoint
+    // under its lock, even if the hash or store had not opened yet.
+    if (!resume?.decision || signal?.reason !== 'discard')
+      signal?.throwIfAborted()
+    let sink: Sink
+    if (destination) {
+      sink = await writableSink(info, destination).catch(error => {
+        throw deviceError(error)
+      })
+    } else if (info.size <= MEMORY_TRANSFER_LIMIT) {
+      sink = memorySink(info)
+    } else if (resume && (await canOpenResumeStore())) {
+      sink = await resumeSink(resume, info, id, hash, signal).catch(error => {
+        if (error instanceof ResumeUnavailable) throw error
+        throw storageError(error)
+      })
+    } else {
+      if (resume?.decision)
+        throw new ResumeUnavailable('无法读取本机暂存，请重新选择接收方式。')
+      sink = await temporarySink(info, id)
+    }
+    const receiver = new FileReceiver(info, sink, hash, !!destination, signal)
+    const offset = sink.offset ?? 0
+    receiver.processed =
+      receiver.queued =
+      receiver.received =
+      receiver.acknowledged =
+        offset
+    return receiver
   }
 
   get bytesReceived() {
@@ -362,7 +397,8 @@ export class FileReceiver {
       this.activity.set()
     }
     this.signal?.throwIfAborted()
-    this.hash.update(new Uint8Array(chunk))
+    if (this.initialOffset === undefined)
+      this.hash.update(new Uint8Array(chunk))
     this.processed += chunk.byteLength
     if (this.processed !== this.info.size) return
     clearTimeout(this.progressTimer)
@@ -394,11 +430,11 @@ export class FileReceiver {
     }
   }
 
-  private release = () => (this.cleanup ??= this.sink.dispose())
+  private release = (keep = false) => (this.cleanup ??= this.sink.dispose(keep))
 
-  async dispose() {
+  async dispose(keep = false) {
     clearTimeout(this.progressTimer)
     await this.writing
-    if (!this.handedOff) await this.release()
+    if (!this.handedOff) await this.release(keep)
   }
 }

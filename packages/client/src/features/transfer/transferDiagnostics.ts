@@ -69,8 +69,9 @@ export function inspectTransfer(
       channel?.readyState === 'closed'
     )
       return 'interrupted'
-    if (sender) return queued ? 'ack' : 'send'
-    if (!queued) return 'first_chunk'
+    const started = queued > (view.reused ?? 0)
+    if (sender) return started ? 'ack' : 'send'
+    if (!started) return 'first_chunk'
     return queued > (receiver?.bytesReceived ?? 0) ? 'write' : 'next_chunk'
   }
   const checkpoint = waitingFor()

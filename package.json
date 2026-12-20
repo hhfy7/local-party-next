@@ -22,6 +22,7 @@
     "test:bilibili:stress": "pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败' --repeat-each=3",
     "test:bilibili:live": "node e2e/smoke/bilibili.mjs",
     "test:quick": "pnpm test:unit && playwright test --grep @quick --workers=1",
+    "test:resume": "pnpm --filter @local-party/client exec vitest run resume.test.ts resumeCleanup.test.ts ResumeActions.test.tsx temporaryFiles.test.ts TemporaryStorage.test.tsx TransferSession.test.ts && playwright test resume-storage resume-cancel resume-cleanup --workers=1",
     "test:ui": "playwright test --ui",
     "test:install": "playwright install --with-deps chromium",
     "test:no-p2p": "playwright test --grep-invert P2P",

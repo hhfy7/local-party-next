@@ -665,6 +665,7 @@ export type Diagnostic = {
     }
   | {
       kind: 'receive'
+      reused?: number
       noWriteMs?: number
       arrived?: boolean
       committed?: boolean

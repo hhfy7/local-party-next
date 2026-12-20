@@ -12,6 +12,7 @@
 | `pnpm typecheck`                   | TypeScript 7 检查 shared、前后端、构建与测试配置、单元测试和 E2E                                      |
 | `pnpm test:unit`                   | 生命周期、播放策略、声明协议与状态、完整文件接收及权限                                                 |
 | `pnpm test:quick`                  | 全量单测及四条 `@quick` 浏览器回归，单 worker，含小文件真实 WebRTC 直传                                 |
+| `pnpm test:resume`                 | 续传相关单测与[浏览器存储故障回归](testing/transfer.md#断点续传)，不发送整部大文件                         |
 | `pnpm test:coverage`               | 执行相同的单元测试，分包检查语句、分支、函数和行覆盖率，每项至少 70%                                    |
 | `pnpm test:no-p2p`                 | 非传输 E2E：房间、播放、字幕、移动布局及性能不变量                                                     |
 | `pnpm build`                       | 各包生产构建，后端只生成包含依赖的 `dist/app.cjs`                                                      |
@@ -182,6 +183,8 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 - 传输：房主可连续向两批成员各发两份邀请，每人单独响应。接受、拒绝、取消、重新分享、断线、进度停止、成功的完整哈希确认；129 MiB 禁用 OPFS 和保存选择器、注入试写与传输时的配额错误并重试 IndexedDB；130 MiB 从系统选择器入口取消后重选，验证已选文件在换片后仍然完整，并测试校验失败保留原文件。自动化以真实 FileSystemFileHandle 代替操作系统的选择对话框；132/516 MiB 验证 OPFS；256 MiB 通过浏览器下载并独立比对导出文件的 SHA-256。换片或关闭文档后验证回收。传输中的聊天及播放保持可操作。
 - 设备：320px 短屏、手机、平板和桌面；标签切换、软键盘、安全区、横屏、触摸、键盘焦点、Escape、中文输入法和减少动态效果。
 - 浏览器与网络：利用浏览器自动化测试本地视频格式、后台恢复、文件系统权限、常用大小的文件和可控的连接中断与恢复；组合负载性能按[性能规范](PERFORMANCE.md)测量。同机 Chromium E2E 验证流程与字节完整性，移动视口、CPU 与网络模拟不代表所有设备或 NAT 环境的实际表现。不要求实体设备或跨公网测试。
+
+[中断后继续接收](testing/transfer.md#断点续传)用 `pnpm test --grep 'P2P 0005' --workers=1`，覆盖原卡与新邀请、实际续传字节、到期清理、分段损坏和暂存丢失。4 GiB 加 1 字节和 8 GiB 的续传为单独的大文件用例。
 
 额外的大文件档位可用 `P2P_LARGE=1 pnpm test --grep "P2P (1024|4096)MiB" --workers=1` 复测 1 GiB 和 4 GiB 加 1 字节。预留至少 10 GiB 本地磁盘。
 

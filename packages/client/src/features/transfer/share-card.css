@@ -145,7 +145,25 @@
 }
 .share-decision button {
   flex: 1;
+  white-space: nowrap;
   background: var(--raised);
+}
+.resume-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.resume-choices button {
+  flex: 1 1 auto;
+  min-width: max-content;
+}
+.resume-choices button:only-child {
+  flex: none;
+}
+.resume-choices .resume-confirm {
+  flex: none;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .share-decision .share-accept,
 .share-card .share-recover {
@@ -267,7 +285,7 @@
 }
 
 @media (hover: hover) {
-  .share-card button:hover {
+  .share-card button:where(:not(.resume-confirm)):hover {
     background: var(--accent-soft);
     color: var(--accent);
   }

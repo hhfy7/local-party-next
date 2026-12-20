@@ -741,9 +741,8 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
   })
 })
 
-const sizes = process.env.P2P_LARGE
-  ? [1024, 4096]
-  : [128, 129, 130, 132, 256, 516]
+const sizes =
+  process.env.P2P_LARGE === '1' ? [1024, 4096] : [128, 129, 130, 132, 256, 516]
 for (const mib of sizes) {
   test(`P2P ${mib}MiB 文件完整校验及存储边界，换片后释放 @files`, async ({
     browser,
@@ -897,9 +896,27 @@ for (const mib of sizes) {
       const stored = () =>
         guest.evaluate(async () => {
           if (!navigator.storage.getDirectory) {
-            return (await indexedDB.databases())
-              .filter(entry => entry.name?.startsWith('local-party-incoming-'))
-              .map(() => 'IndexedDB')
+            return new Promise<number[]>((resolve, reject) => {
+              const open = indexedDB.open('local-party-resume')
+              open.onerror = () => reject(open.error)
+              open.onsuccess = () => {
+                const db = open.result
+                const request = db
+                  .transaction('blocks')
+                  .objectStore('blocks')
+                  .getAll()
+                request.onerror = () => reject(request.error)
+                request.onsuccess = () => {
+                  const data = request.result as Blob[]
+                  resolve(
+                    data.length
+                      ? [data.reduce((sum, part) => sum + part.size, 0)]
+                      : [],
+                  )
+                }
+                db.close()
+              }
+            })
           }
           const root = await navigator.storage.getDirectory()
           let dir: FileSystemDirectoryHandle
@@ -917,9 +934,7 @@ for (const mib of sizes) {
           }
           return sizes
         })
-      expect(await stored()).toEqual(
-        mib === 128 || mib === 130 ? [] : mib === 129 ? ['IndexedDB'] : [size],
-      )
+      expect(await stored()).toEqual(mib === 128 || mib === 130 ? [] : [size])
       const receivedSize = await guest
         .locator('video')
         .evaluate(async (video: HTMLVideoElement) => {
@@ -950,16 +965,28 @@ for (const mib of sizes) {
         ).toBeVisible()
       }
       if (mib === 132) {
-        // P1-06: another tab cannot reclaim the playing file. A host-only
-        // change must release its lock, the backing file and the old Blob URL.
+        // P1-06: the player keeps the per-file writer lease and prevents
+        // orphan collection. Changing the movie must release both leases.
         const locks = () =>
-          guest.evaluate(
-            async () =>
-              (await navigator.locks.query()).held?.filter(lock =>
-                lock.name?.startsWith('local-party-transfer:'),
-              ).length,
+          guest.evaluate(async () =>
+            (await navigator.locks.query()).held?.filter(lock =>
+              lock.name?.startsWith('local-party-transfer:'),
+            ),
           )
-        expect(await locks()).toBe(1)
+        const held = await locks()
+        expect(held).toHaveLength(2)
+        expect(held).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: 'local-party-transfer:orphans',
+              mode: 'shared',
+            }),
+            expect.objectContaining({
+              name: expect.stringMatching(/^local-party-transfer:resume:/),
+              mode: 'exclusive',
+            }),
+          ]),
+        )
         const oldUrl = await guest.locator('video').getAttribute('src')
         const sibling = await profile.newPage()
         try {
@@ -980,7 +1007,7 @@ for (const mib of sizes) {
         await expect(
           guest.getByRole('button', { name: '保存视频' }),
         ).toHaveCount(0)
-        await expect.poll(locks).toBe(0)
+        await expect.poll(locks).toEqual([])
         expect(
           await guest.evaluate(async url => {
             try {

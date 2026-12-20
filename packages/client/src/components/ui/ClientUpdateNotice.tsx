@@ -43,9 +43,9 @@ export function ClientUpdateNotice({
           <Dialog sheet title="现在刷新？" onCancel={cancel}>
             <p className="text-sm leading-relaxed">
               {hasActive?.() &&
-                '刷新将中断当前分享，未传完的影片需要从头接收。'}
+                '刷新会中断当前分享。房主重新分享后，有效暂存可继续使用，其余需从头接收。'}
               {save &&
-                '本页暂存会失效，未另存影片需要重新分享。请等保存完成后再刷新。'}
+                '已收完但未另存的影片，刷新后需要重新分享。请等保存完成后再刷新。'}
             </p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <Button autoFocus onClick={cancel}>

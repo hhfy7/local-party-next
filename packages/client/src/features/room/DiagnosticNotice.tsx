@@ -1,6 +1,7 @@
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Dialog } from '@/components/ui/Dialog'
+import { TemporaryStorage } from '@/features/transfer/TemporaryStorage'
 import { useAppStore } from '@/stores/useAppStore'
 import { useState } from 'react'
 
@@ -39,6 +40,7 @@ function DiagnosticNotice() {
           天。主机运维人员可查看日志，按部署配置轮转。个人播放位置不写入历史和日志。
         </p>
       </section>
+      <TemporaryStorage />
     </div>
   )
 }
@@ -67,7 +69,9 @@ export function DiagnosticNoticeButton() {
             >
               <ControlIcon name="close" />
             </button>
-            <DiagnosticNotice />
+            <div className="-m-1 max-h-[calc(100dvh-8rem-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain p-1">
+              <DiagnosticNotice />
+            </div>
           </Dialog>
         )}
       </OverlayPresence>
@@ -78,6 +82,7 @@ export function DiagnosticNoticeButton() {
 export function SessionInfo() {
   const sessionId = useAppStore(s => s.instanceId)
   const nickname = useAppStore(s => s.currentUser?.username)
+  const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const value = sessionId ?? ''
   return (
@@ -99,11 +104,14 @@ export function SessionInfo() {
           <span>需站点管理口令</span>
         </a>
       )}
-      <details className="pb-2">
+      <details
+        className="pb-2"
+        onToggle={event => setOpen(event.currentTarget.open)}
+      >
         <summary className="min-h-11 cursor-pointer py-3">
           场次与诊断说明
         </summary>
-        <DiagnosticNotice />
+        {open && <DiagnosticNotice />}
         <label className="mt-2 block">
           场次编号 · {nickname}
           <input

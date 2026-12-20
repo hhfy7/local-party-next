@@ -1,3 +1,4 @@
+import type { ResumeScope } from '../resumeStore'
 import { report } from '@/features/room/diagnostics'
 import { FileReceiver, MEMORY_TRANSFER_LIMIT } from '../FileReceiver'
 vi.mock('@/features/room/diagnostics', () => ({ report: vi.fn() }))
@@ -50,7 +51,7 @@ class Peer {
   addIceCandidate = vi.fn()
   close = vi.fn()
 }
-function setup(direction: 'send' | 'receive') {
+function setup(direction: 'send' | 'receive', scope?: ResumeScope) {
   const socket = { connected: true, emit: vi.fn() }
   const file = new File(['123'], 'film.mp4')
   const view: TransferView = {
@@ -60,7 +61,7 @@ function setup(direction: 'send' | 'receive') {
     file: {
       name: file.name,
       type: file.type,
-      size: file.size,
+      size: scope ? MEMORY_TRANSFER_LIMIT + 1024 : file.size,
       sha256:
         'a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3',
     },
@@ -76,6 +77,8 @@ function setup(direction: 'send' | 'receive') {
     vi.fn(),
     received,
     end,
+    undefined,
+    scope,
   )
   return { session, socket, received, end }
 }
@@ -107,6 +110,65 @@ const candidate = {
 }
 
 describe('TransferSession', () => {
+  it.each([true, false])(
+    '续传接受前复核到期状态，不将待核验量上报为已接收，过期 %s',
+    async expired => {
+      const { session, socket } = setup('receive', {
+        instanceId: 'room',
+        receiver: 'guest',
+        sender: 'host',
+        revision: 1,
+      })
+      const dispose = vi.fn(async () => {})
+      const open = vi.spyOn(FileReceiver, 'open').mockResolvedValue({
+        resumeExpired: expired,
+        dispose,
+        bytesReceived: 1024,
+        initialOffset: 1024,
+      } as unknown as FileReceiver)
+      const accept = session.accept(false, {
+        id: 'a'.repeat(32),
+        transferId: 'old',
+        bytes: 2048,
+        action: 'continue',
+      })
+      expect(session.view).toMatchObject({
+        phase: 'preparing',
+        staged: 2048,
+        bytes: 0,
+      })
+      await accept
+      open.mockRestore()
+      if (expired) {
+        expect(dispose).toHaveBeenCalledOnce()
+        expect(socket.emit).not.toHaveBeenCalledWith('accept_transfer', 't1')
+        expect(session.view.phase).toBe('invited')
+        expect(session.view.reason).toContain('到期')
+        return
+      }
+      expect(socket.emit).toHaveBeenCalledWith('accept_transfer', 't1')
+      session.queue()
+      expect(session.view).toMatchObject({
+        phase: 'queued',
+        staged: 1024,
+        bytes: 0,
+      })
+      session.startReceiving()
+      expect(session.view).toMatchObject({
+        phase: 'connecting',
+        staged: 1024,
+        bytes: 0,
+      })
+      expect(report).toHaveBeenLastCalledWith(
+        expect.objectContaining({ step: 'connecting', bytes: 0 }),
+        1,
+      )
+      session.requestEnd({ status: 'cancelled' })
+      expect(dispose).toHaveBeenCalledOnce()
+      session.settle({ status: 'cancelled' })
+    },
+  )
+
   it('排队不报停滞，传输 15 秒未写入才上报，写入恢复和关闭后停止', async () => {
     vi.useFakeTimers()
     const { session } = setup('receive')

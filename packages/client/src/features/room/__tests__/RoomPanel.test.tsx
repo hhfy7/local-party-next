@@ -220,6 +220,33 @@ it('窗口缩小时前先触发滚动，列表仍然跟随最新消息', () => {
   expect(log.scrollTop).toBe(500)
 })
 
+it('短屏旧分享卡先收起，新邀请稍后读出暂存，仍跟随到操作区', () => {
+  panel()
+  const log = screen.getByRole('log')
+  let top = 0
+  let height = 300
+  Object.defineProperties(log, {
+    clientHeight: { value: 173 },
+    scrollHeight: { get: () => height },
+    scrollTop: {
+      get: () => top,
+      set: value => {
+        top = Math.min(value, height - log.clientHeight)
+      },
+    },
+  })
+  resize.get(log)!()
+  expect(top).toBe(127)
+  // The old card shrinks before the browser lays out the new invitation.
+  top = 0
+  height = 242
+  resize.get(log)!()
+  height = 336
+  fireEvent.scroll(log)
+  resize.get(log)!()
+  expect(top).toBe(163)
+})
+
 it('向上翻阅时新消息不强制滚到底部，重新接近底部后继续跟随', () => {
   panel()
   const log = screen.getByRole('log')

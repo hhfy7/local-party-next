@@ -61,9 +61,14 @@ test.describe('Authentication & Security', () => {
     const guest = await browser.newPage()
     try {
       await guest.goto(page.url())
+      const storage = guest.getByText('本机临时存储', { exact: true })
+      await expect(storage).toBeHidden()
       await guest
         .getByRole('button', { name: '入房后会自动上报什么？' })
         .click()
+      await expect(guest.getByText('清理临时文件')).toBeHidden()
+      await storage.click()
+      await expect(guest.getByText('清理临时文件')).toBeDisabled()
       await guest
         .getByRole('dialog')
         .getByRole('button', { name: '关闭' })

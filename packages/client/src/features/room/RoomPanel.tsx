@@ -289,7 +289,8 @@ export function RoomPanel({
           onInteract={() => switchTab('users')}
           ready={ready}
         />
-        <SessionInfo />
+        {/* A hidden pane must not reopen a previous cleanup confirmation. */}
+        <SessionInfo key={sideBySide && !open ? 'closed' : tab} />
       </div>
       <ChatPanel />
     </aside>

@@ -19,6 +19,9 @@ import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 import { canChooseDestination, MEMORY_TRANSFER_LIMIT } from './FileReceiver'
+import { useResume } from './useResume'
+import { supportsResume } from './resumeStore'
+import { ResumeActions } from './ResumeActions'
 import { ShareContext } from './shareContext'
 import { shareStatus } from './shareStatus'
 import { observations } from './transferDiagnostics'
@@ -59,7 +62,9 @@ function StorageHint({ size }: { size: number }) {
     <p className="text-muted text-xs">
       {available !== undefined && available < size
         ? `浏览器估计可用 ${formatFileSize(available)}，小于影片大小。${window.showSaveFilePicker ? '建议选择保存位置。' : '可以释放空间，或通过系统传送后在房间选片。'}`
-        : '普通接收需要足够的浏览器临时存储空间。'}
+        : supportsResume()
+          ? '普通接收使用浏览器暂存。支持续传时，中断后最多保留 30 分钟。'
+          : '当前浏览器仅支持本页接收，刷新后需要从头接收。'}
     </p>
   )
 }
@@ -191,7 +196,7 @@ export const ShareCard = memo(function ShareCard({
   const {
     phase,
     status,
-    percent,
+    percent: transferred,
     speed,
     canCancel,
     summary,
@@ -200,6 +205,8 @@ export const ShareCard = memo(function ShareCard({
     report,
     details,
   } = shareStatus(message, view, historical)
+  const checkpoint = useResume(message, phase)
+  const resume = checkpoint?.missing ? null : checkpoint
   const canOpen = useAppStore(
     s =>
       (phase === 'failed' || phase === 'saved' || phase === 'discarded') &&
@@ -217,8 +224,17 @@ export const ShareCard = memo(function ShareCard({
     // Keyboard activation removes its own button. Keep the next Tab in this card.
     if (event.detail === 0) card.current?.focus({ preventScroll: true })
   }
+  // While checking a prefix the total ring stays at the stored position.
+  // It only becomes transfer progress once the peers agree on the offset.
+  const staged =
+    phase === 'preparing' || phase === 'queued' || phase === 'connecting'
+      ? view?.staged
+      : resume?.bytes
+  const percent = staged
+    ? Math.min(99, Math.floor((100 * staged) / message.size))
+    : transferred
   const bytes =
-    view && percent !== undefined
+    view && transferred !== undefined
       ? (view.direction === 'send' ? '已确认 ' : '已写入 ') +
         formatFileSize(view.bytes) +
         ' / ' +
@@ -250,7 +266,11 @@ export const ShareCard = memo(function ShareCard({
           aria-live="off"
           aria-label={percent === undefined ? undefined : '文件传输进度'}
           aria-valuenow={percent}
-          aria-valuetext={bytes && percent + '%，' + bytes}
+          aria-valuetext={
+            staged
+              ? percent + '%，已暂存 ' + formatFileSize(staged)
+              : bytes && percent + '%，' + bytes
+          }
           aria-valuemin={percent === undefined ? undefined : 0}
           aria-valuemax={percent === undefined ? undefined : 100}
         >
@@ -310,32 +330,78 @@ export const ShareCard = memo(function ShareCard({
           </p>
         </div>
       </div>
-      {phase === 'invited' && (
-        <div className="share-decision" onClickCapture={retainFocus}>
-          {view?.reason && <p role="alert">{view.reason}</p>}
-          {message.size > MEMORY_TRANSFER_LIMIT && (
-            <StorageHint size={message.size} />
+      {phase === 'failed' && (
+        <div className="share-failure">
+          {summary && <p>{summary}</p>}
+          {interrupted && message.size <= MEMORY_TRANSFER_LIMIT && (
+            <p>重新分享会从头传输。</p>
           )}
-          {canChooseDestination(message.size) && (
+          {peer && (
             <button
-              className="mb-2 w-full"
-              onClick={() => actions.acceptTransfer(message.transferId, true)}
+              className="share-recover"
+              onClickCapture={retainFocus}
+              onClick={() => context.retry(peer)}
             >
-              选择保存位置并接收
+              重新分享当前视频
             </button>
           )}
-          <div className="flex gap-2">
-            <button
-              className="share-accept"
-              onClick={() => actions.acceptTransfer(message.transferId)}
-            >
-              接受
-            </button>
-            <button onClick={() => actions.rejectTransfer(message.transferId)}>
-              拒绝
-            </button>
-          </div>
         </div>
+      )}
+      {(phase === 'invited' || resume) && (
+        <div className="share-decision" onClickCapture={retainFocus}>
+          {phase === 'invited' && view?.reason && (
+            <p role="alert">{view.reason}</p>
+          )}
+          {checkpoint?.missing && !view?.reason && (
+            <p role="alert">本机暂存已丢失，请从头接收。</p>
+          )}
+          {resume === undefined ? (
+            <p className="share-hint">正在检查本机暂存…</p>
+          ) : resume ? (
+            <ResumeActions
+              key={JSON.stringify([
+                resume.id,
+                resume.transferId,
+                resume.bytes,
+                phase,
+              ])}
+              record={resume}
+              invitation={phase === 'invited' ? message.transferId : undefined}
+            />
+          ) : (
+            <>
+              {message.size > MEMORY_TRANSFER_LIMIT && (
+                <StorageHint size={message.size} />
+              )}
+              {canChooseDestination(message.size) && (
+                <button
+                  className="mb-2 w-full"
+                  onClick={() =>
+                    actions.acceptTransfer(message.transferId, true)
+                  }
+                >
+                  选择保存位置并接收
+                </button>
+              )}
+              <div className="flex gap-2">
+                <button
+                  className="share-accept"
+                  onClick={() => actions.acceptTransfer(message.transferId)}
+                >
+                  接受
+                </button>
+                <button
+                  onClick={() => actions.rejectTransfer(message.transferId)}
+                >
+                  拒绝
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {phase === 'preparing' && view?.reason && (
+        <p className="share-hint">{view.reason}</p>
       )}
       {phase === 'queued' && view && !view.recovery && (
         <p className="share-hint">
@@ -346,6 +412,12 @@ export const ShareCard = memo(function ShareCard({
       {bytes && (
         <p className="share-hint tabular-nums" aria-live="off">
           {bytes}
+        </p>
+      )}
+      {view && !!view.reused && (
+        <p className="share-hint tabular-nums" aria-live="off">
+          复用 {formatFileSize(view.reused)} · 本次新增{' '}
+          {formatFileSize(view.bytes - view.reused)}
         </p>
       )}
       {canCancel && view?.delay && view.recovery !== 'room' && (
@@ -377,21 +449,6 @@ export const ShareCard = memo(function ShareCard({
       )}
       {(phase === 'saved' || phase === 'discarded') && <p>{view?.reason}</p>}
       {fileError && <p>{fileError}</p>}
-      {phase === 'failed' && (
-        <div className="share-failure">
-          {summary && <p>{summary}</p>}
-          {interrupted && <p>重新分享会从头传输。</p>}
-          {peer && (
-            <button
-              className="share-recover"
-              onClickCapture={retainFocus}
-              onClick={() => context.retry(peer)}
-            >
-              重新分享当前视频
-            </button>
-          )}
-        </div>
-      )}
       {canOpen && context.openSameFile && (
         <button className="share-recover" onClick={context.openSameFile}>
           打开同一文件

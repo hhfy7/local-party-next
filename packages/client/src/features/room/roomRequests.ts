@@ -1,3 +1,4 @@
+import { forgetResumes } from '../transfer/resumeCleanup'
 import {
   ROOM_REQUEST_TIMEOUT,
   type ClientToServerEvents,
@@ -75,6 +76,9 @@ export function createRoomRequests(
       if (reason === 'back') socket.emit('leave_room', requestId, reason)
       else socket.emit('leave_room', requestId)
     }
+    const { instanceId } = get()
+    if (reason !== 'back' && instanceId && currentUser)
+      forgetResumes(instanceId, currentUser.clientId)
     reset(reason === 'back')
   }
 
@@ -141,8 +145,11 @@ export function createRoomRequests(
             (data.code === 'room_missing' ||
               data.code === 'session_ended' ||
               (!restoring && data.code === 'identity_conflict'))
-          )
+          ) {
             clearRoomSession(roomId, session)
+            if (data.code !== 'identity_conflict')
+              forgetResumes(session.instanceId, clientId)
+          }
           return resolve(data)
         }
         const user = data.users.find(member => member.id === connection)
@@ -272,7 +279,7 @@ export function createRoomRequests(
       set({ connected: false, connectionError: true, transferOffer: null })
     })
     socket.on('room_closed', (id, stopped) => {
-      const { roomId, instanceId, resumeToken } = get()
+      const { roomId, instanceId, resumeToken, currentUser } = get()
       if (
         get().socket !== socket ||
         id !== instanceId ||
@@ -281,6 +288,7 @@ export function createRoomRequests(
       )
         return
       clearRoomSession(roomId, { instanceId, resumeToken })
+      if (currentUser) forgetResumes(instanceId, currentUser.clientId)
       visit = undefined
       cancelRoomRequest()
       reset()
@@ -291,15 +299,17 @@ export function createRoomRequests(
       })
     })
     socket.on('kicked', (reason, cause) => {
-      const { roomId, instanceId, resumeToken } = get()
+      const { roomId, instanceId, resumeToken, currentUser } = get()
       if (
         cause === 'removed' &&
         get().socket === socket &&
         roomId &&
         instanceId &&
         resumeToken
-      )
+      ) {
         clearRoomSession(roomId, { instanceId, resumeToken })
+        if (currentUser) forgetResumes(instanceId, currentUser.clientId)
+      }
       if (get().socket !== socket) return
       visit = undefined
       cancelRoomRequest()

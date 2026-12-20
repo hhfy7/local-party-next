@@ -5,6 +5,8 @@ import {
   type TransferIceCandidate,
 } from '@local-party/shared'
 import { IceNegotiation } from './IceNegotiation'
+import { MEMORY_TRANSFER_LIMIT } from './FileReceiver'
+import { readOffset } from './resumeProtocol'
 import { RTC_CONFIG } from './rtcConfig'
 import type { TransferSocket } from './TransferSession'
 
@@ -15,7 +17,9 @@ interface Path {
 
 interface Callbacks {
   onSelected: () => void
-  onReady: (channel: RTCDataChannel) => void
+  onReady: (channel: RTCDataChannel, offset?: number) => void
+  fileSize: number
+  offset: number | undefined
   onRecovery: (recovering: boolean) => void
   onFailure: (reason: string) => void
   onStunError: (event: RTCPeerConnectionIceErrorEvent) => void
@@ -116,8 +120,15 @@ export class DirectConnection {
     }
     channel.onmessage = ({ data }) => {
       if (!this.live(path)) return
+      const offset = this.sender
+        ? this.callbacks.fileSize > MEMORY_TRANSFER_LIMIT
+          ? readOffset(data, this.callbacks.fileSize)
+          : undefined
+        : this.callbacks.offset
       if (
-        this.sender ? !this.selected || data !== 'ready' : data !== 'select'
+        this.sender
+          ? !this.selected || (data !== 'ready' && offset === undefined)
+          : data !== 'select'
       ) {
         this.failed(path, '文件通道确认无效，请重新分享')
         return
@@ -125,14 +136,14 @@ export class DirectConnection {
       if (!this.sender) {
         this.select(path)
         try {
-          channel.send('ready')
+          channel.send(offset === undefined ? 'ready' : 'ready:' + offset)
         } catch {
           this.failed(path, '无法确认文件通道，请重新分享')
           return
         }
       }
       // TransferSession takes ownership of subsequent ordered messages.
-      this.callbacks.onReady(channel)
+      this.callbacks.onReady(channel, offset)
     }
   }
 

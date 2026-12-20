@@ -15,20 +15,22 @@ function discard(name: string) {
   }
 }
 
-export async function cleanIndexedTransfers() {
-  if (!globalThis.indexedDB) return
-  // Deletion waits for an active owner's connection to close. A crashed tab releases it.
+export async function listIndexedTransfers() {
   const entries = await indexedDB.databases?.().catch(() => undefined)
   const names = entries
     ? entries.map(entry => entry.name)
     : Object.keys(localStorage)
-  for (const name of names) {
-    if (
-      name?.startsWith(prefix) &&
-      /^[a-f0-9]{32}$/.test(name.slice(prefix.length))
-    )
-      discard(name)
-  }
+  return names.filter(
+    (name): name is string =>
+      !!name?.startsWith(prefix) &&
+      /^[a-f0-9]{32}$/.test(name.slice(prefix.length)),
+  )
+}
+
+export async function cleanIndexedTransfers() {
+  if (!globalThis.indexedDB) return
+  // Deletion waits for an active owner's connection to close. A crashed tab releases it.
+  for (const name of await listIndexedTransfers()) discard(name)
 }
 
 export async function indexedSink(
