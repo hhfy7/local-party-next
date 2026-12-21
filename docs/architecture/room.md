@@ -59,7 +59,9 @@
 
 [放映室设计规范](../DESIGN.md)定义蓝白日场、蓝黑夜场、候场画面和播放界面的操作归属。日场与夜场共享语义变量（页面、面板、提升表面、文本、强调、状态和焦点），局部交互原语由 `CinemaUI` 提供。主题选择保存于设备的 `lp_theme`，自动模式响应系统变化。候场背景通过 `sessionStorage` 的 `lp_lobby_scene` 跟随当前标签，存储不可用时仍能在内存中切换。视频舞台始终使用暗色，切换主题不重挂载播放器、聊天或传输。
 
-[场景选择](../../packages/client/src/features/room/screeningScenes.ts)未指定时跟随解析后的明暗主题。明确选图后保留原标识，选择「随主题」时只清除该项。场景暂停仅在内存中。首页与候场共用 [ScreeningArt](../../packages/client/src/features/room/ScreeningArt.tsx)。空闲 16 秒后暂停环境动画，保留播放位置。画面指针和昵称交互可唤醒场景，五景也响应在场人数变化。手动关闭、后台、强制颜色或系统减少动效时停止。场景的指针和输入反馈只接收局部坐标、昵称聚焦和昵称长度，不接收密码或昵称原文，也不把互动发往房间。晴海的[点按余光](../../packages/client/src/features/room/skyFeedback.ts)在装饰层清理。其余四景按需载入[绘制模块](../../packages/client/src/features/room/landscape.ts)，画布与原图共用取景。每个场景只有一个[绘制循环](../../packages/client/src/features/room/landscapeMotion.ts)，两次重绘间隔至少 32 毫秒。静置清除帧请求，切换、关闭或卸载时同时清除定时器，迟到的模块不再启动绘制。画布或模块不可用时保留原图。
+[场景选择](../../packages/client/src/features/room/screeningScenes.ts)未指定时跟随解析后的明暗主题。明确选图后保留原标识，选择「随主题」时只清除该项。场景暂停仅在内存中。首页与候场共用 [ScreeningArt](../../packages/client/src/features/room/ScreeningArt.tsx)。空闲 16 秒后暂停环境动画，保留播放位置。画面指针和昵称交互可唤醒场景，五景也响应在场人数变化。手动关闭、后台、强制颜色或系统减少动效时停止。场景的指针和输入反馈只接收局部坐标、昵称聚焦和昵称长度，不接收密码或昵称原文，也不把互动发往房间。晴海的[点按余光](../../packages/client/src/features/room/skyFeedback.ts)在装饰层清理。
+
+其余四景按需载入[交互画面](../../packages/client/src/features/room/interactiveLandscape.ts)。[手势](../../packages/client/src/features/room/landscapeInput.ts)按原图坐标采样，波纹与扬沙最多留 12 个点，每点保留 1.48 秒。首页进入房间可带入余波，指针捕获留在原页面。波峰与船身使用同一条椭圆，围巾读取当前风向。环境、触点与同伴共用一个[绘制循环](../../packages/client/src/features/room/landscapeMotion.ts)，按住期间和最后一次引导结束后 1.5 秒内两次绘制间隔至少 15 毫秒，其余时间至少 32 毫秒。海岸在相邻快帧间复用水面底层，波纹和船随每次绘制更新。静置清除帧请求，切换、关闭或卸载时同时清除定时器，迟到的模块不再启动绘制。画布或模块不可用时保留原图。
 
 [转场](../../packages/client/src/features/room/sceneMotion.ts)只在同一次界面切换期间传递画框、底图和海鸟的几何信息，以及其他四景的时间、位置与强度等数值。画框展开时底图和画布一起反向平移并等比缩放，新画布从旧进度接续，不保留旧节点。新旧画框左边或顶边相差超过 40 像素时，只淡入新背景，避免从屏幕外拉回整张图。直接进入已有影片的房间不会留下等待重播的入场效果。图像或窗口不匹配、页面隐藏或用户减少动效时直接显示终态。
 

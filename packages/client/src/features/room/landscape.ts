@@ -318,12 +318,8 @@ function makeCoast({ c, halo, oval }: Brushes, weather: Weather): Draw {
   const shoal = new Path2D(
     'M0 449L164 399 215 380 310 364 346 354 372 358 405 359 459 358 434 342 400 342 374 321 338 309 340 300 589 299 640 291 1024 291V512H0Z',
   )
-  return (t, power, swell) => {
-    const sun = power * smooth((321 - weather.y) / 55)
-    const wind = power - sun
-    const shift = swell * 0.65 + sun
-    halo(719, 264, 101 + shift * 47, '#ffca64', 0.14 + 0.34 * shift)
-    halo(718, 284, 172, '#ffba5c', 0.07 + 0.2 * shift, 0.08)
+  let lastWater = -1
+  function water(t: number, wind: number, shift: number, swell: number) {
     const pixels = seaLight.data
     for (let row = 0; row < waterLayer.height; row++) {
       const z = row / waterLayer.height,
@@ -365,6 +361,19 @@ function makeCoast({ c, halo, oval }: Brushes, weather: Weather): Draw {
       }
     }
     ocean.putImageData(seaLight, 0, 0)
+  }
+  return (t, power, swell) => {
+    const sun = power * smooth((321 - weather.y) / 55)
+    const wind = power - sun
+    const shift = swell * 0.65 + sun
+    halo(719, 264, 101 + shift * 47, '#ffca64', 0.14 + 0.34 * shift)
+    halo(718, 284, 172, '#ffba5c', 0.07 + 0.2 * shift, 0.08)
+    // Reuse the wave field between fast gesture frames. The bright
+    // crests and reacting hulls are composited separately on every draw.
+    if (t - lastWater >= 1 / 24 - 0.001) {
+      lastWater = t
+      water(t, wind, shift, swell)
+    }
     c.save()
     c.clip(shoal)
     c.globalAlpha = 1

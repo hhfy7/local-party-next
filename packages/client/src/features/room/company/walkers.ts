@@ -1,7 +1,10 @@
 import type { Seat } from '../companyMotion'
 import { type Ink, type DrawCompany, ease, lerp, seed } from './brushes'
 const { sin, cos, PI, sqrt } = Math
-export function walkers({ ctx, line, dot, glow, path }: Ink): DrawCompany {
+export function walkers(
+  { ctx, line, dot, glow, path }: Ink,
+  breeze: (x: number) => number,
+): DrawCompany {
   // Both feet follow the slope. During each stance a foot stays on the ground
   // while the hip passes over it. Solve the knee from hip and ankle positions.
   const crest = (x: number) => 196 - (x - 600) * 0.225
@@ -15,6 +18,7 @@ export function walkers({ ctx, line, dot, glow, path }: Ink): DrawCompany {
     face: number,
     coat: string,
     scarf: string,
+    glance = 0,
   ) {
     ctx.save()
     ctx.translate(x, y)
@@ -41,37 +45,53 @@ export function walkers({ ctx, line, dot, glow, path }: Ink): DrawCompany {
       line(dx - 0.35, ay, dx + 1.1, ay, '#362625', 1.02)
     }
     ctx.translate(0, shoulder)
-    ctx.rotate(0.08 * travel + 0.023 * sin(t * 1.35 + x))
+    ctx.rotate(-glance * 0.12 + 0.08 * travel + 0.023 * sin(t * 1.35 + x))
     path('M-2 -.2 Q0 -1.3 1.8 .15 L2 3.6 L3 7.1Q0 7.8 -3.8 7L-2.3 4Z', coat)
     path('M-2 0Q-3.6 -.4 -3.45 1.8L-3.3 4.1L-1.9 4.5Z', '#47332a')
     line(0, -0.1, 0.15, -1.6, '#503528', 1.15)
+    ctx.save()
+    ctx.translate(-glance * 1.5, 0)
+    ctx.scale(1 - 0.4 * glance, 1)
     dot(0.35, -2.32, 1.47, 1.84, '#342a27')
     path(
       'M-1.19 -2Q-.65 -4.55 .79 -3.9L2 -2.45L2.15 -2.2L1.1 -2.3L.46 -1.65L-1.49 -1Z',
       '#382e29',
     )
+    ctx.restore()
     const arm = 2.9 * sin(PI * phase) * travel
     line(0.5, 0.4, 0.5 + arm * 0.31, 3.25, '#503930', 1.36)
     line(0.5 + arm * 0.31, 3.25, 1.3 + arm, 5.32, '#49342c', 1.14)
     line(-2.05, 0.17, -2.97, 5.6, '#ffba6087', 0.43)
     ctx.scale(face, 1)
-    const flutter = sin(t * 4.1 + x * 0.5) * 0.86
+    const wind = breeze(x)
+    const lift = Math.abs(wind)
+    const length = -9 + (wind > 0 ? 22 : 7) * wind
+    const f = sin(t * 5.3 + x * 0.13) * (0.76 + 1.25 * lift)
+    const tip = 0.6 + f - 5 * lift + 2.4 * Math.exp(-((length / 4) ** 2))
+    const mid = -1.6 + sin(t * 5.3 + x * 0.13 + 0.83) * (0.7 + lift) - 2 * lift
     path(
-      'M1.6 -.9Q-1 1 -4 -.8Q-7 ' +
-        (-2.2 + flutter) +
-        ' -10 ' +
-        (-0.9 + flutter) +
-        'Q-8.2 ' +
-        (-3 + flutter) +
-        ' -5.6 -2.2Q-2.5 -1.05 1.4 -2Z',
+      'M1 -1Q-1 0 -3 -.5 Q' +
+        length * 0.58 +
+        ' ' +
+        mid +
+        ' ' +
+        length +
+        ' ' +
+        tip +
+        ' Q' +
+        length * 0.65 +
+        ' ' +
+        (mid - 2.3) +
+        ' -2 -2.4L1 -2Z',
       scarf,
     )
     ctx.restore()
   }
   function ridge(t: number, p: number, leaving: boolean) {
-    const x = 624
-    path('M621 191L644 196L630 194L624 191Z', '#66311c55')
-    figure(x, crest(x) + 0.2, 1.02, t, 0, 0, -1, '#3c302b', '#a93e1e')
+    const x = 633
+    const glance = ease((p - 0.13) / 0.23) * (1 - ease((p - 0.72) / 0.25))
+    path('M630 189L664 197L640 194L633 188Z', '#66311c55')
+    figure(x, crest(x) + 0.2, 1.38, t, 0, 0, 1, '#372621', '#ab3115', glance)
     if (p <= 0) return
     const s = ease(p)
     const foot = 555 + 46 * s
@@ -79,13 +99,13 @@ export function walkers({ ctx, line, dot, glow, path }: Ink): DrawCompany {
     // Cover the lower body by the real crest until the climb is complete.
     ctx.save()
     ctx.clip(hillMask)
-    const behind = 22 * (1 - ease(p / 0.79))
+    const behind = 22.8 * (1 - ease(p / 0.64))
     figure(
       foot,
       crest(foot) + behind,
-      0.82 + 0.12 * s,
+      1.18 + 0.1 * s,
       t,
-      leaving ? 46 * (1 - s) : 46 * s,
+      leaving ? 36 * (1 - s) : 36 * s,
       walk,
       leaving ? -1 : 1,
       '#644032',

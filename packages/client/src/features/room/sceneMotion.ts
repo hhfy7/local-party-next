@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from 'react'
 import { motionAllowed, observeMotion } from '@/components/ui/motion'
-import type { Weather } from './landscape'
+import type { LandscapeState } from './interactiveLandscape'
 import { useScene } from './screeningScenes'
 
 const forcedColors = window.matchMedia?.('(forced-colors: active)')
@@ -35,7 +35,7 @@ export const ArrivalContext = createContext<Audience>({
 export interface SceneBounds {
   frame: DOMRect
   image: DOMRect
-  weather: Weather | null
+  weather: LandscapeState | null
   lead: DOMRect | undefined
   id: string
   viewportWidth: number
@@ -123,7 +123,7 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
   const frame = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLDivElement>(null)
   const lead = useRef<HTMLDivElement>(null)
-  const progress = useRef<Weather | null>(null)
+  const progress = useRef<LandscapeState | null>(null)
   useLayoutEffect(() => {
     const node = frame.current
     const plane = image.current

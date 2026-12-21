@@ -132,3 +132,12 @@ Chromium 端到端回归首轮 160/163 通过。三条单独复测均通过，�
 - [生产构建对照](../PERFORMANCE.md#七人候场与指针跟随)采用桌面与手机模拟窗口。手机真机仍需复核远景辨识度、持续触摸与耗电。
 
 本地复测通过生产构建、`pnpm lint`、758 项客户端单测，以及 Chromium 的 20 项候场、入房衔接与成员回归。浏览器复测命令为 `pnpm exec playwright test screening-entry.spec.ts screening-handoff.spec.ts screening-members.spec.ts`。
+
+### 四景跟手与入场衔接
+
+2026-12-21 · 按项目所有者确认的[手机与电脑试映](../research/reviews/2026-12-21-company/touch/README.md)接入首页与候场。原型单独保存在 `cea10ca`。正式房间根据真实成员确认触发到场，试映的定时加入、人数切换和重看只留在原型。晴海维持原样。
+
+- 手机按住风景再滑动，电脑直接移动鼠标。只要朋友在这期间加入，原有手势就能继续，松开后光、风和水各自收尾。第一位朋友到来时，结合[动效规则](../DESIGN.md#动效)观察近景变化和右上角的星蚀提示。
+- 对照[手势与到场回归](../TESTING.md#从建房到开播的验收)与[七人候场采样](../PERFORMANCE.md#四景跟手与入场衔接)。浏览器模拟可核对触点、画布和取景，真机上的手指遮挡、连续滑动感受和功耗仍待复核。
+
+本地复测通过 765 项客户端单测、330 项服务端单测和 30 项 Chromium 回归。复测命令为 `pnpm exec playwright test screening-entry.spec.ts screening-handoff.spec.ts screening-members.spec.ts mobile-safe-area.spec.ts --workers=1`。生产构建另在 390 × 844 触摸窗口逐景建房，滑动途中由第二个会话加入，再反向滑动并松手。四景均未收到手势取消，选片按钮仍可用。加入约 1.2 秒时，手机画面已能看到对面亮窗、山岬边的帆尖、坡后露出的旅人和向暖星靠近的冷星。

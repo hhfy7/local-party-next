@@ -123,11 +123,19 @@ export function windows({ ctx, glow }: Ink): DrawCompany {
     for (let i = tiles.length - 1; i >= 0; i--) {
       const { x, y, size, phase, dark, lit } = tiles[i]!
       const p = seats[i]!.progress
-      const warm = ease((p - 0.15) / 0.59)
+      // The nearest window is legible as the greeting appears. The
+      // distant homes keep their stagger, even on a group arrival.
+      const phaseIn = i === 1 ? 1 - (1 - p) ** 2.6 : p
+      const warm = ease((phaseIn - 0.15) / 0.59)
       const light = warm * (0.96 + 0.04 * sin(1.7 * t + phase))
       ctx.save()
       ctx.translate(x, y)
       glow(0, 1, 45 * size, 8 * size, '#142e26', 0.72)
+      if (i === 1 && p > 0) {
+        const spill = ease(p / 0.39)
+        glow(0, -1, 63, 25, '#ffb957', spill * 0.22)
+        glow(-3, 3, 27, 4, '#ffbd5c', spill * 0.4)
+      }
       if (i > 1) ctx.globalAlpha = 0.7
       ctx.drawImage(dark, -26, -29, 52, 36)
       if (light) {

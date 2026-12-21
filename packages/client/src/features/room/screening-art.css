@@ -83,8 +83,17 @@
 }
 /* Frame the lit edge, the full line of sailboats and the lower trail on
    narrower crops. The previous image uses the same focal point during fades. */
+:is(.screening-art, .scene-previous)[data-scene='mountains'] {
+  --focus-x: 60.8%;
+  --focus-y: 58%;
+}
+:is(.screening-art, .scene-previous)[data-scene='dune'] {
+  --focus-x: 60%;
+  --focus-y: 35%;
+}
 :is(.screening-art, .scene-previous)[data-scene='coast'] {
-  --focus-x: 80%;
+  --focus-x: 81.2%;
+  --focus-y: 59%;
 }
 .distant-gull {
   position: absolute;

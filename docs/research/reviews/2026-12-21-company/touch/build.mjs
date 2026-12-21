@@ -13,7 +13,7 @@ function embed(module, members) {
   const code = stripTypeScriptTypes(
     file(src + 'features/room/' + module + '.ts').toString(),
   )
-    .replace(/^import .*$/gm, '')
+    .replace(/^import [^'"]*from ['"][^'"]+['"];?/gm, '')
     .replace(/^export /gm, '')
   return (
     'const {' + members + '}=(()=>{' + code + '\nreturn {' + members + '}})()'
@@ -26,8 +26,11 @@ const player = [
   embed('company/brushes', 'brushes,ease,lerp,sat,seed'),
   embed('company/windows', 'windows'),
   embed('company/stars', 'stars'),
-  file('boats.js'),
-  file('ridge.js'),
+  embed('company/sails', 'sails'),
+  embed('company/walkers', 'walkers'),
+  embed('company/paint', 'companyPaint'),
+  embed('landscapeInput', 'landscapeInput,bell,limit,wavefront,foreshortening'),
+  embed('interactiveLandscape', 'interactiveLandscape'),
   file('weather.js'),
   file('player.js'),
 ].join('\n;\n')

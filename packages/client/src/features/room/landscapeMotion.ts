@@ -1,5 +1,9 @@
 import type { RefObject } from 'react'
-import type { Landscape, Weather } from './landscape'
+import type { Landscape } from './landscape'
+import type {
+  LandscapeState,
+  interactiveLandscape,
+} from './interactiveLandscape'
 import type { Audience } from './useArrivals'
 import { companyMotion } from './companyMotion'
 import type { DrawCompany } from './company/brushes'
@@ -10,7 +14,7 @@ export function landscapeMotion(
   art: HTMLElement,
   canvas: HTMLCanvasElement,
   scene: Landscape,
-  progress: RefObject<Weather | null>,
+  progress: RefObject<LandscapeState | null>,
   moving: boolean,
   entry: boolean,
 ) {
@@ -18,7 +22,8 @@ export function landscapeMotion(
   let idle: number | undefined
   let previous = 0
   let stopped = false
-  let painter: ReturnType<typeof import('./landscape').createLandscape>
+  let painter: ReturnType<typeof interactiveLandscape> | undefined
+  let held = false
   let pending: [number, number, number] | undefined
   const company = companyMotion(scene, 0)
   let people: DrawCompany | undefined
@@ -26,19 +31,26 @@ export function landscapeMotion(
   const ctx = typeof Path2D === 'undefined' ? null : canvas.getContext('2d')
   function paint(dt: number) {
     if (!ctx) return
-    if (painter) painter.paint(dt)
+    if (people) company.advance(dt)
+    if (painter) painter.paint(dt, held, company.seats[1]!.progress)
     else ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (people) {
-      company.advance(dt)
       ctx.save()
-      people(painter?.weather.time ?? 0, company.seats)
+      people(painter?.state.sky.time ?? 0, company.seats)
       ctx.restore()
     }
   }
   function draw(now: number) {
     if (stopped) return
-    if (!previous || now - previous >= 32) {
-      paint(previous ? Math.min(0.08, (now - previous) / 1000) : 0)
+    const active = held || (painter?.state.contact.age ?? Infinity) < 1.5
+    if (!previous || now - previous >= (active ? 15 : 32)) {
+      paint(
+        previous
+          ? Math.min(0.08, (now - previous) / 1000)
+          : active
+            ? 1 / 60
+            : 0,
+      )
       previous = now
     }
     raf = requestAnimationFrame(draw)
@@ -68,19 +80,22 @@ export function landscapeMotion(
       void import('./company/paint')
         .then(({ companyPaint }) => {
           if (stopped) return
-          people = companyPaint(ctx, scene)
+          people = companyPaint(ctx, scene, {
+            tide: (x, y) => painter?.tide(x, y) ?? 0,
+            breeze: x => painter?.breeze(x) ?? 0,
+          })
           wake()
         })
         .catch(() => {
           /* The still and selection controls remain available. */
         })
     if (moving)
-      void import('./landscape')
-        .then(({ createLandscape }) => {
+      void import('./interactiveLandscape')
+        .then(({ interactiveLandscape }) => {
           if (stopped) return
-          painter = createLandscape(canvas, scene, progress.current)
+          painter = interactiveLandscape(canvas, scene, progress.current)
           if (!painter) return
-          progress.current = painter.weather
+          progress.current = painter.state
           if (pending) painter.steer(...pending)
           pending = undefined
           wake()
@@ -100,6 +115,10 @@ export function landscapeMotion(
         moving && !!before && (count < before.count || fresh),
       )
       wake()
+    },
+    hold(active: boolean) {
+      held = active
+      if (!active) wake()
     },
     move(x: number, y: number, amount: number) {
       const point: [number, number, number] = [

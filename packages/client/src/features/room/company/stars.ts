@@ -23,6 +23,8 @@ export function stars({ ctx, dot, glow }: Ink): DrawCompany {
   function starlight(t: number, p: number, q: number) {
     const dx = sin(t * 0.079) * 12,
       dy = cos(t * 0.112) * 5
+    const answer = ease((p - 0.36) / 0.42) * (1 - ease((p - 0.78) / 0.22))
+    glow(337 + dx, 193 + dy, 38, 38, '#ffe4a1', 0.67 * answer * (1 - ease(q)))
     pin(337 + dx, 193 + dy, 1.13, '#ffe8b7', 0.84 + 0.14 * cos(t * 1.49))
     if (!p) return
     const u = ease(p),

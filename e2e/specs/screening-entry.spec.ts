@@ -763,3 +763,66 @@ test('一到七人候场，切换五景保留满员构图，非末位先离开�
     await Promise.all(guests.map(g => g.page.close()))
   }
 })
+
+// A native vertical drag used to turn into a browser pan, and the arrival
+// covered the cold star while it was still crossing the left edge.
+test('手机拖动星蚀时朋友到场，提示避开冷星、手指还能反向引导光点', async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  })
+  const friend = await RoomHelper.open(browser)
+  try {
+    const { url } = await new RoomHelper(page).createRoom('小林')
+    const art = page.locator('.empty-cinema .screening-art')
+    await expect(art).toHaveAttribute('data-scene', 'night')
+    const original = await art.locator('canvas').elementHandle()
+    const box = (await art.boundingBox())!
+    const touch = await page.context().newCDPSession(page)
+    const drag = (type: 'touchStart' | 'touchMove', height: number) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: [
+          { x: box.x + box.width * 0.76, y: box.y + box.height * height },
+        ],
+      })
+    await page.locator('.empty-cinema').evaluate(el => {
+      el.addEventListener('pointercancel', () =>
+        el.setAttribute('data-canceled', ''),
+      )
+    })
+    await drag('touchStart', 0.16)
+    await expect.poll(() => upperRim(page)).toBe(true)
+    await drag('touchMove', 0.35)
+    await drag('touchMove', 0.55)
+    await expect.poll(() => upperRim(page)).toBe(false)
+    const greeting = page.locator('.panel-arrival')
+    const [position] = await Promise.all([
+      greeting.evaluate(el => el.getBoundingClientRect().left),
+      friend.joinRoom(url, '小满今天也来一起看电影', true),
+    ])
+    expect(position).toBeGreaterThan(box.x + box.width * 0.45)
+    await expect(art).toHaveAttribute('data-viewers', '2')
+    await drag('touchMove', 0.32)
+    await drag('touchMove', 0.14)
+    await expect.poll(() => upperRim(page)).toBe(true)
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    })
+    await expect(page.locator('.empty-cinema')).not.toHaveAttribute(
+      'data-canceled',
+      '',
+    )
+    expect(await original!.evaluate(node => node.isConnected)).toBe(true)
+    await expect(button(page, '粘贴选片')).toBeEnabled()
+  } finally {
+    await friend.page.close()
+    await page.close()
+  }
+})

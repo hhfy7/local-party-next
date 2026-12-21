@@ -116,6 +116,18 @@
 .entry-art {
   min-height: 0;
 }
+/* A swipe on the open sky belongs to the painting. The home page,
+   scrollable selection area and the file picker keep native scrolling. */
+.empty-cinema:has(
+  > .screening-art[data-motion='true']:not([data-scene='day'])
+) {
+  touch-action: pinch-zoom;
+}
+.entry-art:has(> .screening-art[data-motion='true']:not([data-scene='day'])),
+.screening-art[data-motion='true']:not([data-scene='day'])
+  ~ .lobby-content[data-file='false'] {
+  touch-action: pan-y pinch-zoom;
+}
 .departing-scene {
   position: absolute;
   inset: 0;

@@ -249,16 +249,33 @@ export function ScreeningArt({
         )
     }
     let raf = 0
+    let active: number | undefined
+    function release(event: PointerEvent) {
+      if (active !== event.pointerId) return
+      active = undefined
+      landscape?.hold(false)
+    }
     const target = (event: MouseEvent) => {
       const press = event.type === 'click'
+      const down = event.type === 'pointerdown'
+      const pointer = event as PointerEvent
       if (
         !press &&
         !(
-          ((event as PointerEvent).pointerType === 'mouse' && !event.buttons) ||
+          (pointer.pointerType === 'mouse' && !event.buttons) ||
           event.buttons === 1
         )
       )
         return
+      if (landscape) {
+        // Native taps already respond on pointerdown. Do not spawn a
+        // second wave from the compatibility click after a drag.
+        if (press && event.detail !== 0) return
+        if (!press && active !== undefined && pointer.pointerId !== active)
+          return
+        if (down && !pointer.isPrimary) return
+        if (!down && !press && pointer.buttons && active === undefined) return
+      }
       if (
         !(event.target instanceof Element) ||
         event.target.closest(
@@ -268,23 +285,40 @@ export function ScreeningArt({
         event.defaultPrevented
       )
         return
+      if (down && landscape) {
+        active = pointer.pointerId
+        landscape.hold(true)
+        if (event.isTrusted) screen.setPointerCapture(active)
+      }
       cancelAnimationFrame(raf)
       const respond = () => {
         const box = (seaside ? screen : image.current)?.getBoundingClientRect()
         if (!box?.width || !box.height) return
         const x = (event.clientX - box.left) / box.width
         const y = (event.clientY - box.top) / box.height
-        if (landscape) landscape.move(x, y, press || event.buttons ? 1 : 0.28)
+        if (landscape) landscape.move(x, y, press || event.buttons ? 1 : 0.76)
         else steer.current?.(x, y, press ? 'click' : 'hover', box)
       }
-      if (press) respond()
+      if (press || down) respond()
       else raf = requestAnimationFrame(respond)
     }
     screen.addEventListener('pointermove', target)
     screen.addEventListener('click', target)
+    if (landscape) {
+      screen.addEventListener('pointerdown', target)
+      screen.addEventListener('pointerup', release)
+      screen.addEventListener('pointercancel', release)
+      screen.addEventListener('lostpointercapture', release)
+    }
     return () => {
       screen.removeEventListener('pointermove', target)
       screen.removeEventListener('click', target)
+      screen.removeEventListener('pointerdown', target)
+      screen.removeEventListener('pointerup', release)
+      screen.removeEventListener('pointercancel', release)
+      screen.removeEventListener('lostpointercapture', release)
+      if (active !== undefined && screen.hasPointerCapture(active))
+        screen.releasePointerCapture(active)
       cancelAnimationFrame(raf)
       if (landscape) {
         landscapeRef.current = null
