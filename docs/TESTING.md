@@ -259,7 +259,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 采样次数、场景筛选和报告路径见[复测方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
 
-- `pnpm smoke production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
+- `pnpm smoke production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。从带场次的邀请页读取 PWA 清单，检查启动地址指向首页、独立窗口模式和三张图标的实际尺寸。[安卓安装与重新启动](research/reviews/2026-12-21-android-pwa.md#安卓真机待验)需另测。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
 - `TAG=local docker compose build && pnpm smoke container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
 - `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf room` 重复采样生产 UI。 `PERF_COMBINED_OUTPUT=combined.json pnpm perf combined` 生成实际 1080p 与 4K H.264 影片并覆盖 CPU / HTTP 网络节流、DataChannel、大文件、解码与磁盘释放，需 FFmpeg（libx264）。加 `PERF_STRESS_ALL=1` 才包含 4K / 516 MiB 受限组。超时时检查输出 JSON 的 `failure` 和 `progress`，对照[计时方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
 - 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试；质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。

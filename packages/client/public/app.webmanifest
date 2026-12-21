@@ -1,0 +1,22 @@
+{
+  "name": "Local Party",
+  "short_name": "Local Party",
+  "lang": "zh-CN",
+  "description": "和朋友同步播放视频，边看边聊。",
+  "id": "/local-party/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#152b45",
+  "background_color": "#f5f9ff",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

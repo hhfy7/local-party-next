@@ -29,6 +29,8 @@
 
 ## 产品和工程复核
 
+2026-12-21 · [安卓桌面快捷方式与 PWA 安装](reviews/2026-12-21-android-pwa.md)核对公网 IP 证书和 Chrome 安装条件。已采用[从桌面启动到首页](../USAGE.md#安装到手机桌面)的方案。
+
 2026-12-21 · [等你一起 · 四景候场试映](reviews/2026-12-21-company/README.md)用隔谷窗灯、帆船、旅人和星光试验[克制的判断标准](reviews/2026-12-21-company/README.md#克制的判断标准)。后续[五景一到七人试映](reviews/2026-12-21-company/seven/README.md)把后来者放进远景。两版均附离线原型和复测方法。七人版已接入[正式候场](../proposals/0011-screening-interaction.md#五景一到七人候场)。
 
 2026-12-21 · [朋友到了，候场画面该有什么变化？](reviews/2026-12-21-lobby-presence.md)以晴海为例，对照房主独自选片和朋友在场时的标题，已采用[本机时段和已确认在场判断](../DESIGN.md#从选片到开播)。

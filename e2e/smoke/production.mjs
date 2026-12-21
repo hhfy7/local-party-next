@@ -112,6 +112,41 @@ try {
   assert.equal(cover.headers.get('content-type'), 'image/jpeg')
   assert.ok((await cover.arrayBuffer()).byteLength > 0)
   await member.goto(roomURL)
+  // Installing from an invitation must never pin its room or session.
+  const manifestURL = await member
+    .locator('link[rel="manifest"]')
+    .evaluate(link => link.href)
+  assert.equal(manifestURL, new URL('app.webmanifest', base).href)
+  const response = await fetch(manifestURL)
+  assert.equal(response.status, 200)
+  assert.match(
+    response.headers.get('content-type'),
+    /application\/manifest\+json/,
+  )
+  const manifest = await response.json()
+  assert.equal(manifest.name, 'Local Party')
+  assert.equal(new URL(manifest.id, base).href, base)
+  assert.equal(new URL(manifest.start_url, manifestURL).href, base)
+  assert.equal(new URL(manifest.scope, manifestURL).href, base)
+  assert.equal(manifest.display, 'standalone')
+  for (const [size, purpose] of [
+    [192, 'any'],
+    [512, 'any'],
+    [512, 'maskable'],
+  ]) {
+    const icon = manifest.icons.find(
+      item =>
+        item.sizes === `${size}x${size}` && (item.purpose ?? 'any') === purpose,
+    )
+    assert.ok(icon, `Missing ${size}px ${purpose} icon`)
+    const dimensions = await member.evaluate(async src => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    }, new URL(icon.src, manifestURL).href)
+    assert.deepEqual(dimensions, [size, size])
+  }
   await member.getByPlaceholder('例如: Jack').fill('验收成员')
   await member.getByRole('button', { name: '进入房间' }).click()
   await expect(host.getByRole('article')).toHaveCount(2)
