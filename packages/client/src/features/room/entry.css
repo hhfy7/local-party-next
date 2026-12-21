@@ -149,6 +149,8 @@
   }
 }
 .lobby-content {
+  /* Let the filename scroll inside the fieldset on short screens. */
+  min-width: 0;
   max-height: 100%;
   overflow: auto;
   min-height: 0;

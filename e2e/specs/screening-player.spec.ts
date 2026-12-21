@@ -118,6 +118,10 @@ test('短屏匹配影片和回房时能用键盘看全文件名，展开后不�
       await side.setViewportSize({ width: 320, height: 270 })
       const file = side.getByText(name, { exact: true })
       await expect(file).toHaveAttribute('tabindex', '0')
+      await expect(file).toBeInViewport({ ratio: 1 })
+      expect(await file.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(
+        true,
+      )
       await side.getByRole('button', { name: label }).focus()
       await side.keyboard.press('Shift+Tab')
       await expect(file).toBeFocused()
