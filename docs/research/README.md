@@ -8,6 +8,7 @@
 
 | 研究问题 | 调研和原型 | 后续进展 |
 | --- | --- | --- |
+| 怎样让微信好友点卡片加入同一场放映？ | [微信分享、点击跳转和 B 站接收能力](chat/2026-12-21-wechat-invite.md#结论) | 调研结束。暂缓微信卡片，保留一键复制链接。 |
 | 手机分享竖片时为什么只看到卡片底部？ | [裁切、下拉刷新与面板交互](chat/2026-12-20-mobile-share.md) | [手机回归](../../e2e/specs/mobile-safe-area.spec.ts)，浏览器原生刷新待真机复核。 |
 | 短链如何变成全房可见的推荐？ | [三条样本与公开实现](chat/2026-12-13-video-sharing.md) · [聊天原型](chat/2026-12-13-chat-demo.html) · [房主私下选片](chat/2026-12-13-chat-demo.html#preview) · [多端布局](chat/2026-12-13-chat-layouts.jpg) | [提案 0004 已实施，真机待验](../proposals/0004-video-sharing.md#验收与留档) |
 | 长链接为什么从 P2 变成 P1？ | [截断原因与双端复测](chat/2026-12-13-chat-link-length.md) | 已修复，见[发送与预览](../USAGE.md#聊天与待播)。 |
