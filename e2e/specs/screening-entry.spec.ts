@@ -174,6 +174,13 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
       else expect(form!.x).toBeGreaterThanOrEqual(screen!.x + screen!.width - 1)
       await expect(button(page, '创建并进入')).toBeInViewport({ ratio: 1 })
       await expect(button(page, '粘贴链接')).toHaveCount(1)
+      await expect(
+        page
+          .getByText('可粘贴哔哩哔哩、YouTube 等平台的视频链接', {
+            exact: true,
+          })
+          .filter({ visible: true }),
+      ).toBeInViewport({ ratio: 1 })
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,

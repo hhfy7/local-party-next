@@ -103,7 +103,10 @@ export async function recommendationSummary(
     link.provider.id + '/' + link.videoId,
     () => catalogue(link),
   )
-  const part = parts.find(p => p.id === link.partId)
+  const part =
+    link.partId === 'main' && parts.length === 1
+      ? parts[0]
+      : parts.find(p => p.id === link.partId)
   if (!part) throw new SourceError('part_missing', '未找到这个分 P，请检查链接')
   return { ...summary, part }
 }

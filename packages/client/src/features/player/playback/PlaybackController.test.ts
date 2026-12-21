@@ -1,3 +1,4 @@
+import * as externalPlayback from '../externalPlayback'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   FileIdentity,
@@ -6,6 +7,7 @@ import type {
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { playbackIdentity } from '../videoIdentity'
+import * as directVersion from '../directContentId'
 import { PlaybackController } from './PlaybackController'
 
 const file: FileIdentity = {
@@ -807,6 +809,76 @@ describe('在线影片换址', () => {
       expect(refreshes()).toHaveLength(1)
     },
   )
+
+  it('直链换址核对期间重连，忽略旧回答并重新核对', async () => {
+    const url = 'https://media.w3.org/original.mp4'
+    const contentId = 'a'.repeat(64)
+    const { socket, video, controller, streamStatus } = setup(false, {
+      ...online,
+      provider: { id: 'mp4', name: 'MP4' },
+      stream: { version: 1, url, contentId },
+    })
+    const attach = vi
+      .spyOn(externalPlayback, 'attachBrowserFile')
+      .mockImplementation(() => {})
+    let complete!: (value: string) => void
+    const check = vi
+      .spyOn(directVersion, 'directContentId')
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            complete = resolve
+          }),
+      )
+      .mockResolvedValue(contentId)
+    try {
+      socket.emitWithAck.mockResolvedValue({
+        success: true,
+        stream: { version: 2, url, contentId },
+      })
+      const pending = controller.retryStream()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(check).toHaveBeenCalledOnce()
+      socket.id = 'reconnected'
+      useAppStore.setState({ currentUser: { ...self, id: socket.id } })
+      complete(contentId)
+      await pending
+      expect(attach).not.toHaveBeenCalled()
+      expect(video.src).toBe('')
+      expect(streamStatus).toHaveBeenLastCalledWith('offline')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(check).toHaveBeenCalledTimes(2)
+      expect(attach).toHaveBeenCalledWith(video, url, contentId)
+    } finally {
+      attach.mockRestore()
+      check.mockRestore()
+    }
+  })
+
+  it('暂停的 HLS 成员长距离跳转无数据进展时才申请换址', () => {
+    const { video, socket } = setup(false, {
+      ...online,
+      provider: { id: 'hls', name: 'HLS' },
+      stream: {
+        version: 1,
+        url: 'https://test-streams.mux.dev/test.m3u8',
+        contentId: 'a'.repeat(64),
+      },
+    })
+    video.readyState = 1
+    video.buffered = { length: 1, start: () => 0, end: () => 10 }
+    socket.emitWithAck.mockResolvedValue({ success: false })
+    const renewals = () =>
+      socket.emitWithAck.mock.calls.filter(
+        ([event]) => event === 'refresh_stream',
+      )
+    vi.advanceTimersByTime(30000)
+    expect(renewals()).toHaveLength(0)
+    video.currentTime = 75
+    video.seeking = true
+    vi.advanceTimersByTime(20000)
+    expect(renewals()).toHaveLength(1)
+  })
 
   it('哔哩哔哩网络：慢速下载、短暂等待、正常播放、暂停和片尾不换址、不新增网络诊断', async () => {
     const { video, socket } = setup(true, online)

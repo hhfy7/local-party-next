@@ -11,6 +11,7 @@
   },
   "include": [
     "vite.config.ts",
+    "../shared/src/publicMediaHosts.json",
     "vitest.config.ts",
     "scripts/build-info-utils.js"
   ]

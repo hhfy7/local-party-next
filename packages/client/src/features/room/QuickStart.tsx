@@ -1,7 +1,11 @@
 import { useRef } from 'react'
 import { formatDuration } from '@local-party/shared'
 import { VideoCaption, VideoCover } from '@/features/player/VideoCover'
-import { pickerLink } from '@local-party/shared/videoLinks'
+import {
+  isExternalSite,
+  pickerLink,
+  videoLinkHint,
+} from '@local-party/shared/videoLinks'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
 import type { useQuickStart } from './useQuickStart'
@@ -20,6 +24,9 @@ function focusManual(input: HTMLInputElement | null) {
 
 export function QuickStartFields({ picker }: { picker: Picker }) {
   const { info, summary, pending, draft, typed, warning, choose } = picker
+  const parsed = picker.url && pickerLink(picker.url)
+  const external =
+    !!parsed && parsed.success && isExternalSite(parsed.provider.id)
   const mobile = useRef<HTMLButtonElement>(null)
 
   function dismiss(clear: boolean) {
@@ -34,16 +41,21 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
   return (
     <>
       {((!info && draft === null) || picker.reading) && (
-        <Button
-          ref={mobile}
-          type="button"
-          className="entry-mobile-paste"
-          disabled={pending}
-          onClick={picker.paste}
-        >
-          <ControlIcon name="link" />
-          {picker.pasteLabel}
-        </Button>
+        <div className="entry-paste-field">
+          <Button
+            ref={mobile}
+            type="button"
+            className="entry-mobile-paste"
+            disabled={pending}
+            onClick={picker.paste}
+          >
+            <ControlIcon name="link" />
+            {picker.pasteLabel}
+          </Button>
+          {!warning && !picker.reading && !picker.hint && (
+            <p className="text-muted text-xs">{videoLinkHint}</p>
+          )}
+        </div>
       )}
       {draft !== null && (
         <div className="quick-manual">
@@ -63,7 +75,7 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
             id="home-video"
             aria-describedby={picker.hint ? 'home-video-hint' : undefined}
             className={fieldClass}
-            placeholder="哔哩哔哩或 YouTube"
+            placeholder="粘贴视频链接"
             autoComplete="off"
             inputMode="url"
             autoCapitalize="none"
@@ -98,7 +110,7 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
           )}
         </div>
       )}
-      {info && picker.candidate?.kind === 'online' ? (
+      {info && picker.url ? (
         <div
           role="group"
           aria-label="影片预览"
@@ -106,21 +118,28 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
           className="quick-preview"
         >
           <VideoCover
+            hideMissing={external}
             key={summary?.coverUrl}
             src={summary?.coverUrl}
             duration={
-              summary && summary.part.durationSeconds > 0
+              !external && summary && summary.part.durationSeconds > 0
                 ? formatDuration(summary.part.durationSeconds)
                 : ''
             }
           />
           <VideoCaption
             heading="h2"
-            key={picker.candidate.url}
+            key={picker.url}
             title={summary?.title ?? info.title}
             detail={
               summary
-                ? [info.title, summary.multiPart && summary.part.label]
+                ? [
+                    info.title,
+                    summary.multiPart && summary.part.label,
+                    external &&
+                      summary.part.durationSeconds > 0 &&
+                      formatDuration(summary.part.durationSeconds),
+                  ]
                     .filter(Boolean)
                     .join(' · ')
                 : info.detail

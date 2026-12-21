@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
   cdn,
+  deferVideoPreload,
   file,
   identify,
   link,
@@ -203,30 +204,7 @@ test('暂停后手机入房，自动或点击加载画面，保持静音暂停�
       hasTouch: true,
     })
     await serveVideo(guest)
-    await guest.addInitScript(block => {
-      // Simulate a browser ignoring preload="auto". Keep real playback and
-      // decoding, but require a second, explicit load on one of the phones.
-      const proto = HTMLVideoElement.prototype
-      const setAttribute = proto.setAttribute
-      proto.setAttribute = function (key, value) {
-        setAttribute.call(this, key, key === 'preload' ? 'none' : value)
-      }
-      const load = proto.load
-      proto.load = function () {
-        if (block) {
-          block = false
-          return
-        }
-        load.call(this)
-      }
-      document.addEventListener(
-        'play',
-        () => {
-          document.body.dataset.played = 'true'
-        },
-        true,
-      )
-    }, blockFirstLoad)
+    await deferVideoPreload(guest, blockFirstLoad)
     await new RoomHelper(guest).joinRoom(url, name, true)
     return guest
   }

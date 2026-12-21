@@ -69,7 +69,14 @@ function preserveStream(media: RoomMedia, previous: AppState) {
     media.source.player === 'native' &&
     previous.media.source?.kind === 'online' &&
     previous.media.source.player === 'native' &&
-    onlineSessionKey(media) === onlineSessionKey(previous.media)
+    (onlineSessionKey(media) === onlineSessionKey(previous.media) ||
+      // A same-film handover retains the decoded video element. Keep its
+      // address only for a ready member; others must validate before loading.
+      (!media.source.stream.url &&
+        previous.currentUser?.playbackStatus === 'ready' &&
+        media.revision === previous.media.revision + 1 &&
+        onlineSessionKey({ ...media, revision: previous.media.revision }) ===
+          onlineSessionKey(previous.media)))
   )
     return {
       ...media,

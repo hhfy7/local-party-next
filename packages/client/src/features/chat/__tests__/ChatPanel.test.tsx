@@ -143,7 +143,7 @@ it('当前和其他房间的网址都按原文收发，没有操作或跳转入�
   })
 })
 
-it('免密邀请即使混在文字中也不会发出，其他链接的片段不受影响', () => {
+it('邀请和私人凭据即使混在文字中也不会发出，普通章节链接可发送', () => {
   render(<ChatPanel />)
   const field = screen.getByLabelText('聊天消息')
   const button = screen.getByRole('button', { name: '发送消息' })
@@ -156,6 +156,10 @@ it('免密邀请即使混在文字中也不会发出，其他链接的片段不�
   expect(socket.emitWithAck).not.toHaveBeenCalled()
   fireEvent.change(field, {
     target: { value: 'https://example.org/video#token=test' },
+  })
+  expect(button).toBeDisabled()
+  fireEvent.change(field, {
+    target: { value: 'https://example.org/video#chapter-two' },
   })
   expect(button).toBeEnabled()
 })

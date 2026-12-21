@@ -245,6 +245,33 @@ describe('房间 Socket 状态', () => {
     joinRoom({ ...emptyMedia(2), source: another })
     expect(useAppStore.getState().media.source).toEqual(another)
   })
+  it.each(['ready', 'loading', 'failed'] as const)(
+    '同片移交时只让已就绪的播放器保留原地址，当前状态为 %s',
+    playbackStatus => {
+      const source: OnlineVideo = {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'archive', name: 'Internet Archive' },
+        title: 'Film',
+        videoId: 'Film',
+        part: { id: 'v-film', label: '视频', durationSeconds: 8 },
+        stream: {
+          version: 2,
+          url: 'https://archive.org/download/Film/feature.mp4',
+        },
+      }
+      joinRoom({ ...emptyMedia(1), source })
+      listeners.get('user_updated')?.({ ...user, playbackStatus })
+      const withheld = { version: 3, url: '' }
+      listeners.get('media_updated')?.({
+        ...emptyMedia(2),
+        source: { ...source, stream: withheld },
+      })
+      expect(useAppStore.getState().media.source).toMatchObject({
+        stream: playbackStatus === 'ready' ? source.stream : withheld,
+      })
+    },
+  )
   it('消息仅保存最近 100 条，身份字段不依赖连接', () => {
     joinRoom()
     for (let i = 0; i < MAX_MESSAGES + 10; i++)

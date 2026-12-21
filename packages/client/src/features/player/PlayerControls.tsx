@@ -50,6 +50,16 @@ function Tool({
   )
 }
 
+function captionTrack(video: HTMLVideoElement | null) {
+  if (!video) return
+  return (
+    video.querySelector<HTMLTrackElement>('track[kind="subtitles"]')?.track ??
+    Array.from(video.textTracks).find(
+      t => t.kind === 'subtitles' || t.kind === 'captions',
+    )
+  )
+}
+
 function toggleCaptions(track?: TextTrack) {
   if (track) track.mode = track.mode === 'showing' ? 'hidden' : 'showing'
 }
@@ -77,8 +87,10 @@ export function PlayerControls({
     const playback = () => setPaused(video.paused)
     const sound = () => setVolume(video.muted ? 0 : video.volume)
     const tracks = video.textTracks
-    const subtitle = () =>
-      setCaptions(tracks[0] ? tracks[0].mode === 'showing' : null)
+    const subtitle = () => {
+      const track = captionTrack(video)
+      setCaptions(track ? track.mode === 'showing' : null)
+    }
     playback()
     sound()
     subtitle()
@@ -207,7 +219,7 @@ export function PlayerControls({
               icon="captions"
               label="显示字幕"
               pressed={captions}
-              onClick={() => toggleCaptions(mediaRef.current?.textTracks[0])}
+              onClick={() => toggleCaptions(captionTrack(mediaRef.current))}
             />
           )}
           {document.pictureInPictureEnabled && (

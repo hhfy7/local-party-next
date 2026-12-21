@@ -286,7 +286,8 @@ test('窄屏和全屏连播时，本机缓冲不挤掉字幕重试，成功后�
       await expect(retry).toBeInViewport({ ratio: 1 })
       const a = (await waiting.boundingBox())!
       const b = (await retry.boundingBox())!
-      expect(b.height).toBeGreaterThanOrEqual(44)
+      // Chromium can report a 44 CSS-pixel touch target as 43.999996.
+      expect(b.height).toBeGreaterThanOrEqual(44 - 0.0001)
       expect(a.x >= b.x + b.width || a.y >= b.y + b.height).toBe(true)
     }
     await check()

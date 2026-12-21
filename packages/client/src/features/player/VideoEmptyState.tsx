@@ -78,7 +78,9 @@ export function VideoEmptyState({
           <>
             <h2>今晚看什么？</h2>
             <SourceChoices onLink={onLink} onPick={onPick} />
-            <p className="drop-hint">也可以直接粘贴链接，或把视频拖到这里</p>
+            <p className="drop-hint">
+              可粘贴哔哩哔哩、YouTube 等平台的视频链接，或把视频拖到这里
+            </p>
           </>
         ) : (
           <>

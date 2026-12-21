@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MAX_TRANSFER_BYTES, type VideoSummary } from '@local-party/shared'
 import {
   inputUrl,
+  isExternalSite,
   pickerLink,
   type VideoInput,
 } from '@local-party/shared/videoLinks'
@@ -24,7 +25,8 @@ function usePreview(url: string | undefined, typed: boolean) {
   const socket = useAppStore(s => (s.connected ? s.socket : null))
   const [result, setResult] = useState<{
     url: string
-    summary: VideoSummary | null
+    summary?: VideoSummary
+    error?: string
   }>()
   if (result && result.url !== url) setResult(undefined)
   useEffect(() => {
@@ -38,9 +40,19 @@ function usePreview(url: string | undefined, typed: boolean) {
             .timeout(15000)
             .emitWithAck('preview_video', url)
           if (active)
-            setResult({ url, summary: reply.success ? reply.summary : null })
+            setResult(
+              reply.success
+                ? { url, summary: reply.summary }
+                : [
+                      'unsupported_source',
+                      'invalid_input',
+                      'part_missing',
+                    ].includes(reply.code)
+                  ? { url, error: reply.error }
+                  : { url },
+            )
         } catch {
-          if (active) setResult({ url, summary: null })
+          if (active) setResult({ url })
         }
       },
       typed ? 300 : 0,
@@ -50,7 +62,7 @@ function usePreview(url: string | undefined, typed: boolean) {
       clearTimeout(timer)
     }
   }, [socket, url, typed])
-  return result?.summary
+  return result?.url === url ? result : undefined
 }
 
 function describe(item: File | VideoInput) {
@@ -132,17 +144,24 @@ export function useQuickStart(creating: boolean, pending: boolean) {
   const info = current && describe(current)
   const url =
     current && !(current instanceof File) ? inputUrl(current) : undefined
-  const summary = usePreview(url, !!typed?.success)
+  const preview = usePreview(url, !!typed?.success)
+  const summary = preview?.summary
+  const previewError =
+    current && !(current instanceof File) && isExternalSite(current.provider.id)
+      ? preview?.error
+      : undefined
   const candidate: QuickStart | undefined =
     current instanceof File
       ? { kind: 'file', file: current }
-      : url
+      : url && !previewError
         ? { kind: 'online', url, ...(summary && { summary }) }
         : undefined
-  const warning = error || (typed && !typed.success && typed.error)
+  const warning =
+    error || (typed && !typed.success && typed.error) || previewError
 
   return {
     candidate,
+    url,
     enabled,
     desktop,
     creating,

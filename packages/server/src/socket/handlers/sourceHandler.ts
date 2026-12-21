@@ -12,9 +12,17 @@ import type {
 import { screening } from '../../sessions/screening'
 import {
   parseVideoInput,
+  parseIdentification,
+  isVersionedSite,
+  isDirectSite,
+  isGoogleStorageHls,
+  versionUnverified,
+  decodeFailure,
+  loadFailure,
+  seekFailure,
   type VideoSiteId,
 } from '@local-party/shared/videoLinks'
-import { sourceFailure } from '../../sources/types'
+import { SourceError, sourceFailure } from '../../sources/types'
 import { expandShortLink, recommendationSummary } from '../../sources/sharing'
 import { identifyVideo } from '../../sources/registry'
 import { roomStore } from '../../state/roomStore'
@@ -122,7 +130,7 @@ export function registerSourceHandlers(
     const generation = ++request
     const revision = room.media.revision
     discardCandidate(host)
-    const link = parseVideoInput(input)
+    const link = parseIdentification(input)
     if (!link.success) return reply(link)
     if (!allowSite(link.provider.id)) return reply(busy)
     const observation = screening(room).sources.start(
@@ -142,6 +150,12 @@ export function registerSourceHandlers(
         observation.discard()
         return reply(stale)
       }
+      const probes = [...video.parts, ...(video.alternatives ?? [])].flatMap(
+        item =>
+          item.player === 'native' && item.probeUrl
+            ? [{ partId: item.part.id, url: item.probeUrl }]
+            : [],
+      )
       host.candidate = {
         identifyMs: observation.success(),
         id: randomUUID(),
@@ -153,6 +167,7 @@ export function registerSourceHandlers(
       reply({
         success: true,
         candidate: {
+          ...(probes.length && { probes }),
           candidateId: host.candidate.id,
           videoId: video.videoId,
           ...(video.collection && { collection: video.collection }),
@@ -181,6 +196,8 @@ export function registerSourceHandlers(
     selection: Selection,
     identifyMs: number,
     current: () => boolean,
+    duration?: number,
+    contentId?: string,
   ): Promise<Reply> {
     if (selecting || !allowSite(provider.id)) return busy
     selecting = true
@@ -206,7 +223,11 @@ export function registerSourceHandlers(
         selected.player === 'native'
           ? {
               player: selected.player,
-              stream: { version: 1, url: await selected.resolve() },
+              stream: {
+                version: 1,
+                url: await selected.resolve(),
+                ...(contentId && { contentId }),
+              },
             }
           : { player: selected.player }
       if (!current()) {
@@ -225,7 +246,9 @@ export function registerSourceHandlers(
         provider,
         videoId: video.videoId,
         title: video.title,
-        part: selected.part,
+        part: duration
+          ? { ...selected.part, durationSeconds: duration }
+          : selected.part,
         ...(series && { series: position(series) }),
         ...playback,
       })
@@ -237,7 +260,7 @@ export function registerSourceHandlers(
       )
       if (selected.player === 'native')
         room.stream = {
-          cid: selected.cid,
+          ...(selected.cid && { cid: selected.cid }),
           resolve: selected.resolve,
           attempts: [],
           ...(series &&
@@ -279,6 +302,50 @@ export function registerSourceHandlers(
         code: 'part_missing',
         error: '请重新选择分集',
       })
+    const selected = 'selected' in selection.target && selection.target.selected
+    const needsProbe =
+      selected && selected.player === 'native' && !!selected.probeUrl
+    if (
+      data.contentId !== undefined &&
+      (!isDirectSite(choice.video.provider.id) ||
+        typeof data.contentId !== 'string' ||
+        !(
+          /^[0-9a-f]{64}$/.test(data.contentId) ||
+          (choice.video.provider.id === 'hls' &&
+            isGoogleStorageHls(choice.video.videoId) &&
+            /^gcs-[0-9a-f]{64}$/.test(data.contentId))
+        ))
+    )
+      return reply(stale)
+    if (data.probeError !== undefined) {
+      if (!needsProbe || !['load', 'seek', 'decode'].includes(data.probeError))
+        return reply(stale)
+      if (!allowSite(choice.video.provider.id)) return reply(busy)
+      const message =
+        data.probeError === 'seek'
+          ? seekFailure
+          : data.probeError === 'decode'
+            ? decodeFailure
+            : loadFailure
+      return reply(
+        screening(room)
+          .sources.start(choice.video.provider.id, 'resolve')
+          .failed(new SourceError('source_unavailable', message)),
+      )
+    }
+    if (
+      needsProbe &&
+      !(
+        typeof data.duration === 'number' &&
+        Number.isFinite(data.duration) &&
+        data.duration > 0
+      )
+    )
+      return reply({
+        success: false,
+        code: 'invalid_media',
+        error: '请重新检查视频是否可播放',
+      })
     const current = () =>
       stillJoined(room, host) &&
       room.hostId === socket.id &&
@@ -293,6 +360,8 @@ export function registerSourceHandlers(
         selection,
         choice.identifyMs,
         current,
+        needsProbe ? data.duration : undefined,
+        data.contentId,
       ),
     )
   })
@@ -407,7 +476,17 @@ export function registerSourceHandlers(
       data.version > source.stream.version
     )
       return reply(stale)
-    if (source.stream.url && data.version < source.stream.version)
+    if (isDirectSite(source.provider.id) && !source.stream.contentId)
+      return reply({
+        success: false,
+        code: 'part_missing',
+        error: versionUnverified,
+      })
+    if (
+      !isVersionedSite(source.provider.id) &&
+      source.stream.url &&
+      data.version < source.stream.version
+    )
       return reply({ success: true, stream: source.stream })
     const revision = room.media.revision
     if (!session.pending) {
@@ -424,7 +503,11 @@ export function registerSourceHandlers(
         try {
           const url = await session.resolve()
           if (!current()) return stale
-          const stream = { version: source.stream.version + 1, url }
+          const stream = {
+            ...source.stream,
+            version: source.stream.version + 1,
+            url,
+          }
           source.stream = stream
           observation.success(stream.version)
           return { success: true as const, stream }

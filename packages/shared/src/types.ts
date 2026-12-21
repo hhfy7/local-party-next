@@ -162,6 +162,7 @@ export interface SeriesPosition {
 }
 
 export interface VideoCandidate {
+  probes?: { partId: string; url: string }[]
   videoId: string
   collection?: VideoCollection
   coverUrl?: string
@@ -174,6 +175,7 @@ export interface VideoCandidate {
 }
 
 export interface StreamAddress {
+  contentId?: string
   version: number
   url: string
 }
@@ -451,12 +453,15 @@ export interface ClientToServerEvents {
     reply: (result: Reply<{ summary: VideoSummary }>) => void,
   ) => void
   identify_video: (
-    input: string,
+    input: string | { url: string; partId: string },
     reply: (result: Reply<{ candidate: VideoCandidate }>) => void,
   ) => void
   select_video: (
     data: {
       candidateId: string
+      duration?: number
+      contentId?: string
+      probeError?: 'load' | 'seek' | 'decode'
       partId: string
       revision: number
       episodeIndex?: number

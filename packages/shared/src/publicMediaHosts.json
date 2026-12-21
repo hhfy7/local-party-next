@@ -1,0 +1,13 @@
+[
+  "media.w3.org",
+  "test-streams.mux.dev",
+  "devstreaming-cdn.apple.com",
+  "upload.wikimedia.org",
+  "archive.org",
+  "interactive-examples.mdn.mozilla.net",
+  "raw.githubusercontent.com",
+  "storage.googleapis.com",
+  "*.cloudfront.net",
+  "*.b-cdn.net",
+  "*.r2.dev"
+]

@@ -3,7 +3,7 @@ import type {
   MediaSource,
   RecommendationMessage,
 } from '@local-party/shared'
-import type { VideoLink } from '@local-party/shared/videoLinks'
+import { isExternalSite, type VideoLink } from '@local-party/shared/videoLinks'
 import { motionAllowed, observeMotion } from '@/components/ui/motion'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import './coverTransition.css'
@@ -222,6 +222,7 @@ export function watchCoverTransitions() {
     const source = media.source
     if (
       source?.kind !== 'online' ||
+      isExternalSite(source.provider.id) ||
       (source.series && source.series.startRevision !== media.revision) ||
       document.fullscreenElement ||
       !motionAllowed()

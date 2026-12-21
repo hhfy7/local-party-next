@@ -48,7 +48,9 @@ export function selectEntry(
   )
     return null
   const other = episodeIndex !== undefined && episodeIndex !== collection?.index
-  const selected = parts.find(item => item.part.id === partId)
+  const selected =
+    parts.find(item => item.part.id === partId) ??
+    video.alternatives?.find(item => item.part.id === partId)
   const episode = other ? collection?.episodes[episodeIndex] : undefined
   if (episode && episode.part.id !== partId) return null
   const target = episode ? { episode } : selected ? { video, selected } : null
@@ -58,7 +60,7 @@ export function selectEntry(
   const entries =
     collection?.episodes ??
     parts.flatMap(item =>
-      item.player === 'native'
+      item.player === 'native' && item.cid !== undefined
         ? [
             {
               videoId,

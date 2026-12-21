@@ -9,7 +9,7 @@ import {
 } from '@local-party/shared'
 import { verifyToken } from '../utils/token'
 import { generateRecordId, generateRoomId } from '../utils/idGenerator'
-import { snapshotMedia } from './media'
+import { snapshotForNewPlayer } from './media'
 import { publicUser } from './publicUser'
 import type { RoomState, RoomMember } from './RoomState'
 import { roomStore, hostTransferTimers } from './roomStore'
@@ -194,7 +194,7 @@ export function roomSnapshot(
     // Its revision must still accept the owner's same-version restoration.
     media:
       hostId || hostTransferTimers.has(room.id)
-        ? snapshotMedia(room)
+        ? snapshotForNewPlayer(room)
         : emptyMedia(room.media.revision),
     resumeToken,
   }

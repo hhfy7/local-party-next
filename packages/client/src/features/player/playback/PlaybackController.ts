@@ -1,3 +1,11 @@
+import {
+  decodeFailure,
+  isExternalSite,
+  versionUnverified,
+  versionFailure,
+} from '@local-party/shared/videoLinks'
+import { hasVideoPicture } from '../localMedia'
+import { hasManagedMedia } from '../externalPlayback'
 import type { Socket } from 'socket.io-client'
 import type {
   ClientToServerEvents,
@@ -72,6 +80,21 @@ export class PlaybackController {
   retryStream = () => this.stream?.retry()
 
   private onMediaLoaded = () => {
+    const { media } = useAppStore.getState()
+    const source = media.source
+    if (
+      this.stream &&
+      matchesRoomVideo(this.identity, media) &&
+      source?.kind === 'online' &&
+      isExternalSite(source.provider.id) &&
+      this.video.readyState >= 3
+    ) {
+      if (!hasVideoPicture(this.video)) return this.failStream(false, 'decode')
+      // VOD variants can differ by a fraction of a segment. A different
+      // running time after a CDN replacement cannot share the host's timeline.
+      if (Math.abs(this.video.duration - source.part.durationSeconds) > 1)
+        return this.failStream(false, 'removed')
+    }
     if (this.hasMetadata()) this.stream?.loaded()
     this.refresh()
   }
@@ -281,7 +304,7 @@ export class PlaybackController {
     )
       return
     this.requestedPausedFrame = true
-    this.video.load()
+    if (!hasManagedMedia(this.video)) this.video.load()
   }
 
   private updateSession(host: boolean): SessionChange {
@@ -499,9 +522,24 @@ export class PlaybackController {
     this.publishFollowState()
   }
 
-  private onError = () => this.failStream(false)
+  private onError = (event?: Event) => {
+    switch (event instanceof CustomEvent ? event.detail : undefined) {
+      case decodeFailure:
+        return this.failStream(false, 'decode')
+      case versionFailure:
+        return this.failStream(false, 'removed')
+      case versionUnverified:
+        return this.failStream(false, 'unverified')
+      default:
+        return this.failStream(false)
+    }
+  }
 
-  private failStream(stalled: boolean) {
+  private failStream(
+    stalled: boolean,
+    failure?: 'decode' | 'removed' | 'unverified',
+  ) {
+    if (failure && this.stream?.suspended && this.stream.failureReported) return
     this.clearSeekWait()
     this.host.cancel()
     clearTimeout(this.pauseTimer)
@@ -538,9 +576,9 @@ export class PlaybackController {
     }
     this.follower.resetSource()
     this.diagnostics = new PlaybackDiagnostics(this.video)
-    this.stream.failed(stalled)
+    this.stream.failed(stalled, failure)
     // The old request may come back while a replacement is in flight.
-    if (stalled) this.video.pause()
+    if (stalled || failure) this.video.pause()
   }
 
   private onVisibility = () => {

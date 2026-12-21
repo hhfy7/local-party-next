@@ -1,3 +1,13 @@
+import {
+  isExternalSite,
+  isDirectSite,
+  versionFailure,
+  versionUnverified,
+} from '@local-party/shared/videoLinks'
+import { directContentId } from '../directContentId'
+import { hasVideoPicture } from '../localMedia'
+import { needsBrowserFile } from '../browserMediaFile'
+import { attachBrowserFile, attachHls } from '../externalPlayback'
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
@@ -10,7 +20,14 @@ import { useAppStore } from '@/stores/useAppStore'
 
 const NO_PROGRESS_MS = 15000
 
-export type StreamStatus = 'offline' | 'refreshing' | 'failed' | null
+export type StreamStatus =
+  | 'offline'
+  | 'refreshing'
+  | 'failed'
+  | 'removed'
+  | 'unverified'
+  | 'decode'
+  | null
 
 // One automatic replacement per failure. At an episode boundary two
 // consecutive CDN addresses can both fail before the very first frame.
@@ -22,6 +39,7 @@ export class StreamRecovery {
   private stableTimer?: ReturnType<typeof setTimeout>
   private status: StreamStatus = null
   private disposed = false
+  private readonly lifetime = new AbortController()
   private loading: ReturnType<typeof setTimeout> | undefined
   private readySocket: string | undefined
   private sample: { time: number; buffered: number; at: number } | undefined
@@ -41,6 +59,14 @@ export class StreamRecovery {
     return this.status !== null
   }
 
+  get failureReported() {
+    return (
+      this.status === 'removed' ||
+      this.status === 'unverified' ||
+      this.status === 'decode'
+    )
+  }
+
   get readyForPlayback() {
     return (
       !!this.readySocket &&
@@ -55,6 +81,7 @@ export class StreamRecovery {
 
   dispose() {
     this.disposed = true
+    this.lifetime.abort()
     clearTimeout(this.startupTimer)
     clearTimeout(this.loading)
     clearTimeout(this.stableTimer)
@@ -88,6 +115,10 @@ export class StreamRecovery {
     }
     const { hostId, media } = useAppStore.getState()
     const host = hostId === this.socket.id
+    const pendingHlsFrame =
+      media.source?.kind === 'online' &&
+      media.source.provider.id === 'hls' &&
+      video.seeking
     const preload =
       host &&
       this.needsFrame &&
@@ -97,8 +128,8 @@ export class StreamRecovery {
       document.hidden ||
       video.ended ||
       video.error ||
-      (video.paused && !preload) ||
-      (!host && media.playback?.state !== 'playing') ||
+      (video.paused && !preload && !pendingHlsFrame) ||
+      (!host && !pendingHlsFrame && media.playback?.state !== 'playing') ||
       video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
     ) {
       this.resetProgress()
@@ -129,9 +160,29 @@ export class StreamRecovery {
 
   private setStatus(status: StreamStatus) {
     if (this.status === status) return
-    if (status === 'failed') this.episodeStartup = false
-    if (status === 'refreshing' || status === 'failed')
-      this.reportRecovery(status === 'failed' ? 'retry' : 'refreshing')
+    if (status === 'refreshing') this.reportRecovery('refreshing')
+    if (
+      status === 'failed' ||
+      status === 'removed' ||
+      status === 'unverified' ||
+      status === 'decode'
+    ) {
+      this.episodeStartup = false
+      const {
+        media: { source },
+        currentUser,
+      } = useAppStore.getState()
+      // With no initial address the element cannot raise a media error.
+      if (
+        currentUser?.playbackStatus === 'loading' &&
+        source?.kind === 'online' &&
+        source.player === 'native' &&
+        !source.stream.url &&
+        this.current()
+      )
+        this.revokeReady()
+      this.reportRecovery('retry')
+    }
     this.status = status
     if (
       !this.disposed &&
@@ -164,6 +215,13 @@ export class StreamRecovery {
       !this.needsFrame
     )
       return
+    const source = useAppStore.getState().media.source
+    if (
+      source?.kind === 'online' &&
+      isExternalSite(source.provider.id) &&
+      !hasVideoPicture(this.video)
+    )
+      return
     this.episodeStartup = false
     this.readySocket = this.socket.id
     this.socket.emit('online_ready', {
@@ -180,7 +238,7 @@ export class StreamRecovery {
     })
   }
 
-  failed(stalled: boolean) {
+  failed(stalled: boolean, failure?: 'decode' | 'removed' | 'unverified') {
     if (this.suspended && !this.loading) return
     this.resetProgress()
     clearTimeout(this.stableTimer)
@@ -201,6 +259,7 @@ export class StreamRecovery {
     if (this.automatic && code !== 3 && (!navigator.onLine || !this.current()))
       return this.setStatus('offline')
     if (!replacing && this.current()) this.revokeReady()
+    if (failure) return this.setStatus(failure)
     // A cross-origin 403 surfaces as NETWORK or SRC_NOT_SUPPORTED. Keep
     // waiting through one delayed renewal, never retry a decoder error.
     if (replacing && this.episodeStartup && (code === 2 || code === 4)) {
@@ -208,7 +267,14 @@ export class StreamRecovery {
       this.startupTimer = setTimeout(() => void this.replace(), 1500)
       return
     }
-    if (!this.automatic || code === 3) this.setStatus('failed')
+    const source = useAppStore.getState().media.source
+    if (
+      code === 3 &&
+      source?.kind === 'online' &&
+      isExternalSite(source.provider.id)
+    )
+      this.setStatus('decode')
+    else if (!this.automatic || code === 3) this.setStatus('failed')
     else void this.retry()
   }
 
@@ -229,20 +295,63 @@ export class StreamRecovery {
     this.automatic = false
     this.setStatus('refreshing')
     const connection = this.socket.id
-    const { revision } = useAppStore.getState().media
+    const { revision, source: original } = useAppStore.getState().media
+    if (
+      original?.kind === 'online' &&
+      original.player === 'native' &&
+      isDirectSite(original.provider.id) &&
+      !original.stream.contentId
+    )
+      return this.setStatus('unverified')
     try {
       const result = await this.socket
         .timeout(12000)
         .emitWithAck('refresh_stream', { revision, version: this.version })
       if (this.disposed) return
-      if (
-        !this.current() ||
-        connection !== this.socket.id ||
-        !result.success ||
-        result.stream.version <= this.version
-      )
+      if (!this.current() || connection !== this.socket.id)
         return this.setStatus('failed')
+      if (!result.success) {
+        if (result.error === versionFailure) return this.setStatus('removed')
+        if (result.error === versionUnverified)
+          return this.setStatus('unverified')
+        return this.setStatus('failed')
+      }
+      if (result.stream.version <= this.version) return this.setStatus('failed')
+      const { media } = useAppStore.getState()
+      const { source } = media
+      if (source?.kind === 'online' && isDirectSite(source.provider.id)) {
+        const contentId = result.stream.contentId
+        const actual =
+          contentId &&
+          (await directContentId(
+            result.stream.url,
+            this.lifetime.signal,
+            contentId,
+          ))
+        if (this.disposed) return
+        if (!this.current() || connection !== this.socket.id)
+          return this.setStatus('offline')
+        if (!actual) return this.setStatus('unverified')
+        if (actual !== contentId) return this.setStatus('removed')
+      }
       this.version = result.stream.version
+      if (
+        source?.kind === 'online' &&
+        source.player === 'native' &&
+        isExternalSite(source.provider.id) &&
+        !source.stream.url
+      ) {
+        // This is the first verified address for this player. Let the normal
+        // startup path handle paused frames and gesture-only mobile preload.
+        this.setStatus(null)
+        useAppStore.setState({
+          media: {
+            ...useAppStore.getState().media,
+            source: { ...source, stream: result.stream },
+          },
+        })
+        return
+      }
       // Resolving a URL does not guarantee that the CDN will return any data.
       this.loading = setTimeout(() => {
         this.loading = undefined
@@ -250,7 +359,19 @@ export class StreamRecovery {
         this.setStatus('failed')
       }, 15000)
       this.reportRecovery('decoding')
-      this.video.src = result.stream.url
+      if (source?.kind === 'online' && source.provider.id === 'hls')
+        attachHls(this.video, result.stream.url, result.stream.contentId)
+      else if (
+        source?.kind === 'online' &&
+        (source.provider.id === 'mp4' || source.provider.id === 'webm') &&
+        (result.stream.contentId || needsBrowserFile(result.stream.url))
+      )
+        attachBrowserFile(
+          this.video,
+          result.stream.url,
+          result.stream.contentId,
+        )
+      else this.video.src = result.stream.url
     } catch {
       if (!this.disposed) this.setStatus('failed')
     }

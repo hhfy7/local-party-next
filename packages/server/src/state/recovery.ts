@@ -1,5 +1,7 @@
 import type { RoomMedia, SessionSummary } from '@local-party/shared'
 import { logRef } from '../logger'
+import { isExternalSite } from '@local-party/shared/videoLinks'
+import { restorePublicVideo } from '../sources/publicVideo'
 import { loadEpisode } from '../sources/bilibili'
 import { BAN_MS } from './roomAdmission'
 import { screening } from '../sessions/screening'
@@ -143,7 +145,12 @@ export function restoreRoom(
   logRef(room, summary.roomLogRef)
   Object.assign(screening(room).summary, summary)
   const source = media.source
-  if (source?.kind === 'online' && source.player === 'native' && cid) {
+  if (
+    source?.kind === 'online' &&
+    source.player === 'native' &&
+    source.provider.id === 'bilibili' &&
+    cid
+  ) {
     // Fetch lazily on the first renewal. Starting the server must never
     // depend on a third-party API or a saved, expiring CDN URL.
     room.stream = {
@@ -160,5 +167,19 @@ export function restoreRoom(
       },
     }
   }
+  if (
+    source?.kind === 'online' &&
+    source.player === 'native' &&
+    isExternalSite(source.provider.id)
+  )
+    room.stream = {
+      attempts: [],
+      resolve: () =>
+        restorePublicVideo({
+          provider: source.provider,
+          videoId: source.videoId,
+          partId: source.part.id,
+        }),
+    }
   return room
 }

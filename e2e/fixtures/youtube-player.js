@@ -34,7 +34,11 @@ window.YT = {
       video.addEventListener('fixture-error', () =>
         events.onError({ data: 150 }),
       )
-      video.src = location.origin + '/youtube-fixture.mp4'
+      fetch('/youtube-fixture.mp4')
+        .then(r => r.blob())
+        .then(blob => {
+          if (frame.isConnected) video.src = URL.createObjectURL(blob)
+        })
     }
     isMuted() {
       return this.video.muted
@@ -87,6 +91,7 @@ window.YT = {
       this.video.playbackRate = rate
     }
     destroy() {
+      URL.revokeObjectURL(this.video.src)
       this.frame.remove()
     }
   },

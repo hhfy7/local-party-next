@@ -5,6 +5,7 @@ import {
   type PlaybackCommand,
   type RoomMedia,
 } from '@local-party/shared'
+import { isExternalSite } from '@local-party/shared/videoLinks'
 import { discardCandidate, type RoomState, type RoomMember } from './RoomState'
 import { log, roomFields } from '../logger'
 
@@ -133,5 +134,23 @@ export function snapshotMedia(room: RoomState): RoomMedia {
   return {
     ...room.media,
     playback: { ...playback, timestamp, sampledAt: Date.now() },
+  }
+}
+
+// An admission or handover can open a new decoder long after publication.
+// Keep the shared address for healthy players and verify the pinned file
+// through the private refresh path before a new player reads any bytes.
+export function snapshotForNewPlayer(room: RoomState): RoomMedia {
+  const media = snapshotMedia(room)
+  const source = media.source
+  if (
+    source?.kind !== 'online' ||
+    source.player !== 'native' ||
+    !isExternalSite(source.provider.id)
+  )
+    return media
+  return {
+    ...media,
+    source: { ...source, stream: { ...source.stream, url: '' } },
   }
 }

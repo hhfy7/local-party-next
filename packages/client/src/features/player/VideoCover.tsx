@@ -5,14 +5,19 @@ import './video-cover.css'
 export function VideoCover({
   src,
   duration,
+  hideMissing = false,
+  onFailure,
 }: {
   src: string | undefined
   duration?: string
+  hideMissing?: boolean
+  onFailure?: () => void
 }) {
   const [failed, setFailed] = useState<string>()
+  if (hideMissing && (!src || src === failed)) return null
   return (
     <span className="source-cover relative">
-      <ControlIcon name="film" />
+      {!hideMissing && <ControlIcon name="film" />}
       {src && src !== failed && (
         <img
           key={src}
@@ -22,7 +27,10 @@ export function VideoCover({
           onLoad={event => {
             event.currentTarget.dataset.loaded = ''
           }}
-          onError={() => setFailed(src)}
+          onError={() => {
+            setFailed(src)
+            onFailure?.()
+          }}
         />
       )}
       {duration && (

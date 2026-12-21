@@ -1,3 +1,17 @@
+import {
+  isExternalSite,
+  decodeFailure,
+  loadFailure,
+  versionFailure,
+  versionUnverified,
+} from '@local-party/shared/videoLinks'
+import { needsBrowserFile } from './browserMediaFile'
+import {
+  attachBrowserFile,
+  attachHls,
+  releaseManagedMedia,
+  hasManagedMedia,
+} from './externalPlayback'
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
 import './controlPlacement.css'
@@ -94,7 +108,7 @@ function PausedFramePrompt({
           if (!video || video.error || !video.paused || video.readyState >= 2)
             return
           setPhase('loading')
-          video.load()
+          if (!hasManagedMedia(video)) video.load()
         }}
       >
         {phase === 'prompt' ? '点击加载画面' : '正在加载画面…'}
@@ -134,7 +148,8 @@ export const VideoPlayer = memo(function VideoPlayer({
     const video = event.currentTarget
     if (frameReady || (video.readyState < 2 && event.type !== 'loadeddata'))
       return
-    const picture = !src.startsWith('blob:') || hasVideoPicture(video)
+    const picture =
+      (!external && !src.startsWith('blob:')) || hasVideoPicture(video)
     setMissingPicture(!picture && video.readyState >= 3 && !video.error)
     if (picture) setFrame({ ...frame, ready: true })
   }
@@ -219,6 +234,36 @@ export const VideoPlayer = memo(function VideoPlayer({
     [src, sessionKey, isHost, cancelTap],
   )
 
+  const external = useAppStore(
+    s =>
+      s.media.source?.kind === 'online' &&
+      isExternalSite(s.media.source.provider.id),
+  )
+  const hlsEdition = useAppStore(s => {
+    const source = s.media.source
+    return source?.kind === 'online' &&
+      source.player === 'native' &&
+      source.provider.id === 'hls'
+      ? (source.stream.contentId ?? '')
+      : null
+  })
+  const fileEdition = useAppStore(s => {
+    const source = s.media.source
+    return source?.kind === 'online' &&
+      source.player === 'native' &&
+      (source.provider.id === 'mp4' || source.provider.id === 'webm')
+      ? source.stream.contentId
+      : undefined
+  })
+  const browserFile = !!fileEdition || (external && needsBrowserFile(src))
+  const hls = hlsEdition !== null
+  useLayoutEffect(() => {
+    const video = mediaRef.current
+    if (!video || !src || (hlsEdition === null && !browserFile)) return
+    if (browserFile) attachBrowserFile(video, src, fileEdition)
+    else attachHls(video, src, hlsEdition ?? undefined)
+    return () => releaseManagedMedia(video)
+  }, [src, hlsEdition, browserFile, fileEdition])
   const captureRef = useCallback(
     (element: HTMLVideoElement | null) => {
       mediaRef.current = element
@@ -395,7 +440,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         x5-playsinline="true"
         x5-video-player-type="h5-page"
         preload="auto"
-        src={src || undefined}
+        src={hls || browserFile ? undefined : src || undefined}
         onLoadedMetadata={updateSize}
         onResize={event => {
           updateSize(event)
@@ -489,7 +534,23 @@ export const VideoPlayer = memo(function VideoPlayer({
               '正在重新获取播放地址…'
             ) : (
               <>
-                <span>在线视频加载失败，请检查网络或更换影片</span>
+                <span>
+                  {streamStatus === 'unverified'
+                    ? isHost
+                      ? versionUnverified
+                      : '无法确认原视频版本，请联系房主重新选片'
+                    : streamStatus === 'decode'
+                      ? decodeFailure
+                      : streamStatus === 'removed'
+                        ? isHost
+                          ? versionFailure
+                          : '原视频已不可用，请联系房主重新选片'
+                        : external
+                          ? isHost
+                            ? loadFailure
+                            : '视频加载失败，请重试'
+                          : '在线视频加载失败，请检查网络或更换影片'}
+                </span>
                 <button onClick={retryStream}>重试</button>
               </>
             )}

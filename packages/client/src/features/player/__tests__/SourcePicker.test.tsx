@@ -5,6 +5,10 @@ import { useAppStore } from '@/stores/useAppStore'
 import { useSourcePicker } from '../useSourcePicker'
 import { useUpNext } from '../useUpNext'
 import { SourcePicker } from '../SourcePicker'
+import * as directVersion from '../directContentId'
+import * as externalPlayback from '../externalPlayback'
+import { selectVideo } from '../onlineSelection'
+import { publicationIntent } from '../localMedia'
 
 const emitWithAck = vi.fn()
 const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
@@ -651,5 +655,41 @@ it.each([
       episodeIndex: 0,
       continuous: true,
     })
+  },
+)
+
+it.each(['换片', '交接', '取消'])(
+  '公开影片检查完成前%s，迟到的成功结果不能发布',
+  async change => {
+    vi.spyOn(directVersion, 'directContentId').mockResolvedValue(undefined)
+    let finish!: (duration: number) => void
+    let signal: AbortSignal | undefined
+    vi.spyOn(externalPlayback, 'probePublicVideo').mockImplementation(
+      (_url, abort) => {
+        signal = abort
+        return new Promise(resolve => {
+          finish = resolve
+        })
+      },
+    )
+    let active = true
+    const intent = publicationIntent(useAppStore.getState())!
+    const pending = selectVideo(intent, {
+      candidateId: 'private-candidate',
+      partId: 'main',
+      probe: {
+        options: [{ partId: 'main', url: 'https://media.w3.org/example.mp4' }],
+        current: () => active,
+      },
+    })
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    if (change === '换片')
+      useAppStore.setState({ media: emptyMedia(intent.revision + 1) })
+    if (change === '交接') useAppStore.setState({ hostId: 'new-host' })
+    if (change === '取消') active = false
+    else expect(signal?.aborted).toBe(true)
+    finish(30)
+    expect((await pending).success).toBe(false)
+    expect(emitWithAck).not.toHaveBeenCalled()
   },
 )

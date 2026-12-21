@@ -1835,3 +1835,106 @@ describe('房主私下粘贴短链', () => {
     expect(room.media.source).toMatchObject({ kind: 'file' })
   })
 })
+
+describe('公开直链的房主检查', () => {
+  it('预览、确认和重试均无服务端媒体请求；缺失、失败或越权的检查保留原片', async () => {
+    const { owner, member, room, fetch } = setup()
+    const url = 'https://media.w3.org/movie.mp4'
+    const selected = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      url,
+    )
+    if (!selected.success) throw new Error(selected.error)
+    expect(selected.candidate).toMatchObject({
+      probes: [{ partId: 'main', url }],
+      parts: [{ id: 'main', durationSeconds: 0 }],
+    })
+    const choice = {
+      revision: room.media.revision,
+      candidateId: selected.candidate.candidateId,
+      partId: 'main',
+    }
+    for (const extra of [
+      {},
+      { duration: 0 },
+      { duration: 20, contentId: 'gcs-' + 'a'.repeat(64) },
+      { duration: Infinity },
+      { duration: NaN },
+      { probeError: 'decode' },
+    ]) {
+      expect(
+        await owner.request('select_video', { ...choice, ...extra }),
+      ).toMatchObject({ success: false })
+      expect(room.media.revision).toBe(choice.revision)
+      expect(room.media.source?.kind).toBe('file')
+    }
+    expect(
+      await member.request('select_video', { ...choice, duration: 20 }),
+    ).toMatchObject({ code: 'forbidden' })
+    expect(
+      await owner.request('select_video', {
+        ...choice,
+        duration: 20,
+        contentId: 'a'.repeat(64),
+      }),
+    ).toEqual({ success: true })
+    expect(room.media.source).toMatchObject({
+      provider: { id: 'mp4' },
+      part: { durationSeconds: 20 },
+    })
+    expect(room.stream?.cid).toBeUndefined()
+    expect(
+      await member.request('refresh_stream', {
+        revision: room.media.revision,
+        version: 1,
+      }),
+    ).toMatchObject({ success: true, stream: { url, version: 2 } })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+it('作品旧地址版本也要重新核对资料；拒绝将版本与短链或普通直链拼接', async () => {
+  const { owner, member, room, fetch } = setup()
+  const url = 'https://archive.org/details/Film'
+  let sha1 = 'a'.repeat(40)
+  fetch.mockImplementation(async () =>
+    Response.json({
+      metadata: { identifier: 'Film', mediatype: 'movies' },
+      files: [{ name: 'film.mp4', sha1 }],
+    }),
+  )
+  const result = await owner.request<{ candidate: VideoCandidate }>(
+    'identify_video',
+    url,
+  )
+  if (!result.success) throw new Error(result.error)
+  const { candidateId, selectedPartId: partId } = result.candidate
+  expect(
+    await owner.request('select_video', {
+      candidateId,
+      partId,
+      revision: room.media.revision,
+      duration: 30,
+    }),
+  ).toMatchObject({ success: true })
+  const request = { revision: room.media.revision, version: 1 }
+  expect(await owner.request('refresh_stream', request)).toMatchObject({
+    stream: { version: 2 },
+  })
+  sha1 = 'b'.repeat(40)
+  expect(await member.request('refresh_stream', request)).toMatchObject({
+    code: 'part_missing',
+  })
+  fetch.mockClear()
+  for (const input of [
+    { url: 'https://b23.tv/sample', partId },
+    { url: 'https://media.w3.org/sample.mp4', partId },
+    { url, partId: 'main' },
+    { url, partId: [] },
+  ]) {
+    expect(await owner.request('identify_video', input)).toMatchObject({
+      code: 'invalid_input',
+    })
+  }
+  expect(fetch).not.toHaveBeenCalled()
+})

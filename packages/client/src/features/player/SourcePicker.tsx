@@ -15,7 +15,9 @@ import {
 import {
   inputUrl,
   pickerLink,
-  videoSiteNames,
+  videoLinkHint,
+  versionFailure,
+  isExternalSite,
 } from '@local-party/shared/videoLinks'
 import { fieldClass } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
@@ -94,6 +96,7 @@ export function SourcePicker({
   const [preview, setPreview] = useState<{
     candidate: VideoPreview
     candidateId: string | undefined
+    probes?: VideoCandidate['probes']
   }>()
   const items = queue?.items
   const candidate = preview?.candidate
@@ -121,7 +124,16 @@ export function SourcePicker({
   const cover = episode ? episode.coverUrl : candidate?.coverUrl
   const movie = candidate && part && selectedMovie(candidate, part, index)
   const queued = items && movie && queuedEntry(items, movieLink(movie))
-  const inRoom = movie && sameEpisode(source, movieLink(movie))
+  const playbackFailed = useAppStore(s =>
+    s.users.some(user => user.playbackStatus === 'failed'),
+  )
+  const needsReselection =
+    source?.kind === 'online' &&
+    source.player === 'native' &&
+    isExternalSite(source.provider.id) &&
+    (!source.stream.url || playbackFailed)
+  const inRoom =
+    !needsReselection && movie && sameEpisode(source, movieLink(movie))
   const count = collection?.episodes.length ?? candidate?.parts.length ?? 0
   const multiple = candidate?.provider.id === 'bilibili' && count > 1
   const number = (n: number) =>
@@ -133,6 +145,9 @@ export function SourcePicker({
     setError('')
   }
   const choosing = input === undefined
+  const pendingInput = query && pickerLink(query.text)
+  const externalPending =
+    pendingInput?.success && isExternalSite(pendingInput.provider.id)
   const loading = !chatSummary && !candidate && !error && query?.immediate
   const manual = !choosing && !chatSummary && !reading && !candidate && !loading
   useVideoPaste(!chatSummary && !confirming, link =>
@@ -303,9 +318,10 @@ export function SourcePicker({
     selected: string,
     expand: boolean,
     candidateId?: string,
+    probes?: VideoCandidate['probes'],
   ) {
     setError('')
-    setPreview({ candidate: video, candidateId })
+    setPreview({ candidate: video, candidateId, ...(probes && { probes }) })
     if (expand) {
       if (video.collection) setExpanded('collection')
       else if (!compactParts(video)) setExpanded('parts')
@@ -316,10 +332,10 @@ export function SourcePicker({
   }
 
   function showCandidate(
-    { candidateId, selectedPartId, ...video }: VideoCandidate,
+    { candidateId, selectedPartId, probes, ...video }: VideoCandidate,
     expand: boolean,
   ) {
-    showPreview(video, selectedPartId, expand, candidateId)
+    showPreview(video, selectedPartId, expand, candidateId, probes)
   }
 
   function edit(value: string, mode: 'type' | 'paste' | 'manual' = 'type') {
@@ -353,7 +369,7 @@ export function SourcePicker({
     const intent = publicationIntent(useAppStore.getState())
     if (!intent || intent.revision !== revision) return
     const current = () =>
-      panel.current && useAppStore.getState().media.revision === revision
+      !!panel.current && useAppStore.getState().media.revision === revision
     setExpanded(undefined)
     setAction(mode)
     setError('')
@@ -362,6 +378,7 @@ export function SourcePicker({
       let start = mode === 'start' ? 0 : index
       const first = collection?.episodes[start]?.part ?? candidate.parts[start]
       let id = preview.candidateId
+      let probes = preview.probes
       if (!id) {
         // The queued preview has no server token. Recheck the active room
         // and the selected collection position before committing anything.
@@ -372,6 +389,11 @@ export function SourcePicker({
         })
         if (!current() || !canPublish(intent, useAppStore.getState())) return
         if (!fresh.success) return setError(fresh.error)
+        if (
+          isExternalSite(candidate.provider.id) &&
+          !fresh.candidate.parts.some(p => p.id === part.id)
+        )
+          return setError(versionFailure)
         start = queuedStart(
           candidate,
           fresh.candidate,
@@ -383,6 +405,7 @@ export function SourcePicker({
           return setError('合集已更新，请重新选片')
         }
         id = fresh.candidate.candidateId
+        probes = fresh.candidate.probes
       }
       if (movie)
         release = prepareCoverTransition(panel.current, movieLink(movie))
@@ -391,6 +414,7 @@ export function SourcePicker({
         partId: mode === 'start' && first ? first.id : part.id,
         ...(collection && { episodeIndex: start }),
         ...(mode !== 'single' && { continuous: true }),
+        ...(probes && { probe: { options: probes, current } }),
       })
       if (result.success && mode === 'single' && queued) queue?.remove(queued)
       // The media broadcast can retire this panel before its acknowledgement.
@@ -461,6 +485,7 @@ export function SourcePicker({
           <ControlIcon name="close" />
         </button>
       </div>
+      {choosing && <p className="text-muted mb-2 text-xs">{videoLinkHint}</p>}
       {choosing ? (
         <SourceChoices
           onLink={() => {
@@ -476,7 +501,7 @@ export function SourcePicker({
         />
       ) : reading || loading ? (
         <div className="source-summary">
-          <VideoCover src={undefined} />
+          <VideoCover src={undefined} hideMissing={!!externalPending} />
           <p className="text-muted flex-1 text-sm" role="status">
             {!connected
               ? '正在连接…'
@@ -498,7 +523,11 @@ export function SourcePicker({
             chatSummary(movie)
           ) : (
             <div className="source-summary">
-              <VideoCover key={cover} src={cover} />
+              <VideoCover
+                key={cover}
+                src={cover}
+                hideMissing={isExternalSite(candidate.provider.id)}
+              />
               <VideoCaption
                 key={title}
                 title={title}
@@ -637,7 +666,7 @@ export function SourcePicker({
             autoComplete="off"
             spellCheck={false}
             autoCapitalize="none"
-            placeholder="在这里粘贴视频链接"
+            placeholder="粘贴视频链接"
             value={input}
             onFocus={e => e.currentTarget.select()}
             onCompositionStart={() => {
@@ -670,7 +699,7 @@ export function SourcePicker({
               ? '正在连接…'
               : checking
                 ? '正在获取影片信息…'
-                : hint || '可粘贴' + videoSiteNames + '公开视频链接'}
+                : hint || videoLinkHint}
             {error && (
               <button
                 type="submit"

@@ -1,5 +1,11 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { pickerLink } from '@local-party/shared/videoLinks'
+import { formatDuration } from '@local-party/shared'
+import {
+  isExternalSite,
+  isVersionedSite,
+  pickerLink,
+  versionFailure,
+} from '@local-party/shared/videoLinks'
 import { Button } from '@/components/ui/CinemaUI'
 import { prepareCoverTransition } from '@/features/chat/coverTransition'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
@@ -61,11 +67,31 @@ export function InitialSelection({
       if (!link.success) return setError(link.error)
       let release: (() => void) | undefined
       try {
-        const result = await identifyVideo(socket, link)
+        let result = await identifyVideo(socket, link)
+        if (!current()) return
+        // Prefer the version shown on the home card if the catalogue changed.
+        if (
+          'videoId' in link &&
+          isVersionedSite(link.provider.id) &&
+          candidate.summary?.videoId === link.videoId &&
+          (!result.success ||
+            result.candidate.selectedPartId !== candidate.summary.part.id)
+        ) {
+          result = await identifyVideo(socket, {
+            ...link,
+            partId: candidate.summary.part.id,
+          })
+        }
         if (!current()) return
         if (!result.success) return setError(result.error)
         const { candidateId, selectedPartId, collection, provider, videoId } =
           result.candidate
+        if (
+          isExternalSite(provider.id) &&
+          candidate.summary &&
+          candidate.summary.part.id !== selectedPartId
+        )
+          return setError(versionFailure)
         if (
           provider.id === link.provider.id &&
           candidate.summary?.videoId === videoId &&
@@ -81,6 +107,9 @@ export function InitialSelection({
           candidateId,
           partId: selectedPartId,
           ...(collection && { episodeIndex: collection.index }),
+          ...(result.candidate.probes && {
+            probe: { options: result.candidate.probes, current },
+          }),
         })
         // The authoritative media update closes this panel on success.
         if (current() && !selected.success) setError(selected.error)
@@ -95,6 +124,9 @@ export function InitialSelection({
       clearTimeout(timer)
     }
   }, [attempt, candidate, error, interrupted, revision, start, selectVideo])
+  const parsed = candidate.kind === 'online' && pickerLink(candidate.url)
+  const external =
+    !!parsed && parsed.success && isExternalSite(parsed.provider.id)
   const message = !connected
     ? '连接已中断，恢复连接后可重试。'
     : interrupted
@@ -107,13 +139,21 @@ export function InitialSelection({
       </div>
       {candidate.kind === 'online' && candidate.summary ? (
         <div className="source-summary mt-3">
-          <VideoCover src={candidate.summary.coverUrl} />
+          <VideoCover src={candidate.summary.coverUrl} hideMissing={external} />
           <VideoCaption
             title={candidate.summary.title}
             detail={
-              candidate.summary.multiPart
-                ? candidate.summary.part.label
-                : candidate.url
+              parsed && parsed.success && external
+                ? [
+                    parsed.provider.name,
+                    candidate.summary.part.durationSeconds > 0 &&
+                      formatDuration(candidate.summary.part.durationSeconds),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : candidate.summary.multiPart
+                  ? candidate.summary.part.label
+                  : candidate.url
             }
           />
         </div>

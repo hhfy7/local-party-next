@@ -1,3 +1,11 @@
+import { directContentId } from './directContentId'
+import { probePublicVideo } from './externalPlayback'
+import {
+  versionFailure,
+  loadFailure,
+  seekFailure,
+  decodeFailure,
+} from '@local-party/shared/videoLinks'
 import { createContext } from 'react'
 import type {
   ClientToServerEvents,
@@ -6,6 +14,7 @@ import type {
 } from '@local-party/shared'
 import {
   inputUrl,
+  isVersionedSite,
   type VideoLink,
   type VideoInput,
 } from '@local-party/shared/videoLinks'
@@ -18,19 +27,31 @@ export function identifyVideo(
   socket: RoomSocket,
   link: VideoInput,
 ): Promise<Reply<{ candidate: VideoCandidate }>> {
+  const url = inputUrl(link)
+  const input =
+    'partId' in link &&
+    isVersionedSite(link.provider.id) &&
+    link.partId !== 'main'
+      ? { url, partId: link.partId }
+      : url
   return socket
     .timeout('code' in link ? 16000 : 12000)
-    .emitWithAck('identify_video', inputUrl(link))
+    .emitWithAck('identify_video', input)
 }
 
 type Choice = Omit<
   Parameters<ClientToServerEvents['select_video']>[0],
-  'revision'
->
+  'revision' | 'duration' | 'contentId' | 'probeError'
+> & {
+  probe?: {
+    options: NonNullable<VideoCandidate['probes']>
+    current?: () => boolean
+  }
+}
 
 export async function selectVideo(
   intent: NonNullable<Publication>,
-  choice: Choice,
+  { probe, ...choice }: Choice,
 ): Promise<Reply> {
   const state = useAppStore.getState()
   if (!state.socket || !canPublish(intent, state))
@@ -39,8 +60,89 @@ export async function selectVideo(
       code: 'invalid_media',
       error: '房间已变化，请重新选片',
     }
+  let duration: number | undefined
+  let contentId: string | undefined
+  let partId = choice.partId
+  if (probe) {
+    // Alternate encodes share the original confirmation's waiting budget.
+    const deadline = performance.now() + 25_000
+    const controller = new AbortController()
+    const unsubscribe = useAppStore.subscribe(s => {
+      if (!canPublish(intent, s) || probe.current?.() === false)
+        controller.abort()
+    })
+    try {
+      for (const [index, option] of probe.options.entries()) {
+        const remaining = deadline - performance.now()
+        if (remaining <= 0 || probe.current?.() === false)
+          throw new Error(loadFailure)
+        controller.signal.throwIfAborted()
+        partId = option.partId
+        try {
+          const optionDeadline =
+            performance.now() + remaining / (probe.options.length - index)
+          contentId =
+            partId === 'main'
+              ? await directContentId(option.url, controller.signal).catch(
+                  () => undefined,
+                )
+              : undefined
+          controller.signal.throwIfAborted()
+          if (probe.current?.() === false) throw new Error(loadFailure)
+          duration = await probePublicVideo(
+            option.url,
+            controller.signal,
+            Math.max(0, optionDeadline - performance.now()),
+            contentId,
+          )
+          break
+        } catch (error) {
+          if (index + 1 === probe.options.length || controller.signal.aborted)
+            throw error
+        }
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error && !controller.signal.aborted
+          ? error.message
+          : loadFailure
+      if (
+        !controller.signal.aborted &&
+        canPublish(intent, useAppStore.getState()) &&
+        probe.current?.() !== false
+      ) {
+        const probeError =
+          message === seekFailure
+            ? 'seek'
+            : message === decodeFailure
+              ? 'decode'
+              : 'load'
+        state.socket.emit(
+          'select_video',
+          { ...choice, revision: intent.revision, probeError },
+          () => {},
+        )
+      }
+      return { success: false, code: 'source_unavailable', error: message }
+    } finally {
+      controller.abort()
+      unsubscribe()
+    }
+    if (
+      !canPublish(intent, useAppStore.getState()) ||
+      probe.current?.() === false
+    )
+      return {
+        success: false,
+        code: 'invalid_media',
+        error: '房间已变化，请重新选片',
+      }
+  }
   return state.socket.timeout(23000).emitWithAck('select_video', {
     ...choice,
+    partId,
+    ...(duration && { duration }),
+    ...(contentId && { contentId }),
     revision: intent.revision,
   })
 }
@@ -74,9 +176,22 @@ export async function selectFromLink(
     candidate.provider.id !== link.provider.id ||
     !candidate.parts.some(p => p.id === link.partId)
   )
-    return { success: false, error: '这个分集已不可用，请重新选片' } as const
+    return {
+      success: false,
+      error: link.partId.startsWith('v-')
+        ? versionFailure
+        : '这个分集已不可用，请重新选片',
+    } as const
   return commit(intent, {
     candidateId: candidate.candidateId,
     partId: link.partId,
+    ...(candidate.probes && {
+      probe: {
+        options: candidate.probes,
+        current: () =>
+          !messageId ||
+          useAppStore.getState().messages.some(m => m.id === messageId),
+      },
+    }),
   })
 }
