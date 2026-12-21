@@ -127,3 +127,30 @@ export async function recommend(page: Page, text: string) {
   await page.getByRole('button', { name: '发送推荐' }).click()
   await expect(input).toHaveValue('')
 }
+
+export function deferVideoPreload(page: Page, blockFirstLoad: boolean) {
+  return page.addInitScript(block => {
+    // Simulate a browser ignoring preload="auto". Keep real playback and
+    // decoding, but require a second, explicit load on one of the phones.
+    const proto = HTMLVideoElement.prototype
+    const setAttribute = proto.setAttribute
+    proto.setAttribute = function (key, value) {
+      setAttribute.call(this, key, key === 'preload' ? 'none' : value)
+    }
+    const load = proto.load
+    proto.load = function () {
+      if (block) {
+        block = false
+        return
+      }
+      load.call(this)
+    }
+    document.addEventListener(
+      'play',
+      () => {
+        document.body.dataset.played = 'true'
+      },
+      true,
+    )
+  }, blockFirstLoad)
+}

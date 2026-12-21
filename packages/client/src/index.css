@@ -768,8 +768,7 @@ html:has(.room-layout) {
 }
 @media (min-width: 600px) and (max-width: 719px) and (orientation: landscape) {
   .room-brand strong,
-  .media-tool span,
-  .drop-hint {
+  .media-tool span {
     display: none;
   }
   .source-choices .cinema-button {

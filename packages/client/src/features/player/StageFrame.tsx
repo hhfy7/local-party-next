@@ -34,9 +34,7 @@ export function StageFrame({
             {busy ? '正在处理上一部影片' : '松开核对影片'}
           </strong>
           <p>
-            {busy
-              ? '请完成或取消后重试'
-              : '房主也可以为本地或哔哩哔哩影片拖入字幕'}
+            {busy ? '请完成或取消后重试' : '除 YouTube 外，房主也可以拖入字幕'}
           </p>
         </div>
       )}

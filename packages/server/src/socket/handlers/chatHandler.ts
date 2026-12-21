@@ -2,6 +2,7 @@ import type { Server, Socket } from 'socket.io'
 import {
   chatContent,
   containsInviteToken,
+  containsPrivateLink,
   parseVideoInput,
   type VideoInput,
 } from '@local-party/shared/videoLinks'
@@ -64,7 +65,7 @@ export function registerChatHandlers(
         update(room, {
           ...message,
           videoId: link.videoId,
-          partId: link.partId,
+          partId: video.part.id,
           state: { status: 'ready', video },
         })
     } catch (error) {
@@ -101,6 +102,7 @@ export function registerChatHandlers(
       !data ||
       typeof data.content !== 'string' ||
       containsInviteToken(data.content) ||
+      containsPrivateLink(data.content) ||
       typeof data.id !== 'string' ||
       !/^[a-zA-Z0-9-]{1,128}$/.test(data.id)
     )

@@ -89,11 +89,13 @@ function Attempt({ room }: { room: LiveRoom }) {
       ? a.result === 'unsupported'
         ? '请选择允许嵌入播放的公开视频。'
         : '请核对视频可见性和服务端 YouTube 配置。'
-      : a.result === 'unsupported'
-        ? '请选择无需登录、支持单段 MP4 的公开视频。'
-        : a.result === 'part'
-          ? '请核对链接中的分 P 序号。'
-          : '请稍后重试，若多场同时失败可查看平台请求统计。'
+      : a.source !== 'bilibili'
+        ? '请检查公开片源、设备解码和网络。'
+        : a.result === 'unsupported'
+          ? '请选择无需登录、支持单段 MP4 的公开视频。'
+          : a.result === 'part'
+            ? '请核对链接中的分 P 序号。'
+            : '请稍后重试，若多场同时失败可查看平台请求统计。'
   return (
     <div className={failed ? 'adm-notice' : 'adm-meta'}>
       <b>
@@ -150,7 +152,7 @@ export function PlaybackPanel({ room }: { room: LiveRoom }) {
             )}
           </>
         )}
-        {p.source === 'bilibili' && (
+        {p.source !== 'file' && p.source !== 'youtube' && (
           <div className="adm-facts">
             <div>
               <small>当前影片识别</small>
@@ -161,7 +163,9 @@ export function PlaybackPanel({ room }: { room: LiveRoom }) {
               </b>
             </div>
             <div>
-              <small>初次获取地址</small>
+              <small>
+                {p.source === 'bilibili' ? '初次获取地址' : '确认播放地址'}
+              </small>
               <b>
                 {p.resolveMs === undefined
                   ? '未记录'

@@ -15,8 +15,100 @@ const sites = [
   },
 ] as const
 
-export type VideoSiteId = (typeof sites)[number]['id']
-export const videoSiteNames = sites.map(site => site.name).join('、')
+export const externalSites = { mp4: 'MP4', hls: 'HLS' } as const
+
+export type ExternalSite = keyof typeof externalSites
+export type VideoSiteId = (typeof sites)[number]['id'] | ExternalSite
+export const videoLinkHint =
+  '可粘贴哔哩哔哩、YouTube 链接或公开 MP4、M3U8 点播直链'
+export function isExternalSite(id: VideoSiteId): id is ExternalSite {
+  return Object.prototype.hasOwnProperty.call(externalSites, id)
+}
+
+export const probeFailures = {
+  load: '视频暂时无法加载，请重试或更换链接',
+  seek: '这个视频不能同步跳转，请换一个点播视频',
+  decode: '当前设备无法播放这个视频，请换个浏览器或设备',
+  capability: '当前浏览器无法安全加载此直链，请使用 HTTPS 页面和新版浏览器',
+} as const
+export type ProbeFailure = keyof typeof probeFailures
+
+export function parsedUrl(raw: string, base?: string) {
+  try {
+    return new URL(raw, base)
+  } catch {
+    return undefined
+  }
+}
+
+// Public links can carry a small set of presentation/cache parameters.
+// Unknown parameters may convey access, so never forward them to a room.
+function publicParameters(url: URL) {
+  for (const [name, value] of url.searchParams) {
+    if (
+      !/^(v|version|quality|format|resolution|lang|t|cache|download)$/i.test(
+        name,
+      ) ||
+      !/^[a-z0-9._-]{1,32}$/i.test(value)
+    )
+      return false
+  }
+  return !url.hash
+}
+
+function privatePath(url: URL) {
+  let path = url.pathname
+  try {
+    path = decodeURIComponent(path)
+  } catch {
+    return true
+  }
+  // Common CDN timestamp/digest pairs, including encoded path separators.
+  return /%[a-f0-9]{2}|[?#\\\p{Cc}]|\/(?:[a-f0-9]{8,14}\/[a-f0-9]{32,64}|[a-f0-9]{32,64}\/[a-f0-9]{8,14})(?:\/|$)|\/(?:auth_key|token|signature|sign|private|expires)[=~]/iu.test(
+    path,
+  )
+}
+
+export function publicMediaUrl(input: string) {
+  const url = parsedUrl(input)
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.href.length > MAX_VIDEO_LINK_LENGTH ||
+    !publicParameters(url) ||
+    privatePath(url)
+  )
+    return
+  // A public DNS name is only a candidate. Generic requests must also
+  // restrict the actual peer address and redirects in the browser.
+  if (
+    url.hostname.length > 253 ||
+    url.hostname.endsWith('-internal.aliyuncs.com') ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(
+      url.hostname,
+    ) ||
+    /\.(?:localhost|local|internal|lan|home|test|invalid|example|arpa|onion)$/i.test(
+      url.hostname,
+    )
+  )
+    return
+  return url
+}
+
+function externalLink(url: URL): VideoLink | undefined {
+  const ext = /\.(mp4|m3u8)$/i.exec(url.pathname)?.[1]?.toLowerCase()
+  if (!ext || !publicMediaUrl(url.href)) return
+  const id = ext === 'm3u8' ? 'hls' : 'mp4'
+  return {
+    provider: { id, name: externalSites[id] },
+    videoId: url.href,
+    partId: 'main',
+  }
+}
+
 export const MAX_VIDEO_LINK_LENGTH = 2048
 
 export interface VideoLink {
@@ -26,6 +118,7 @@ export interface VideoLink {
 }
 
 export function videoUrl({ provider, videoId, partId }: VideoLink) {
+  if (isExternalSite(provider.id)) return videoId
   if (provider.id === 'youtube')
     return 'https://www.youtube.com/watch?v=' + videoId
   const base = 'https://www.bilibili.com/video/' + videoId + '/'
@@ -124,9 +217,34 @@ export function containsInviteToken(text: string) {
   return /\/room\/[a-z0-9]{5}\/?(?:\?[^\s#]{0,2048})?#token=/i.test(text)
 }
 
+// Even a failed recognition must not turn a credential into a chat message.
+export function containsPrivateLink(text: string) {
+  return [
+    ...text.matchAll(
+      /https?:\/\/(?:(?!https?:\/\/)[^\s<>「」，。！？、；])+/gi,
+    ),
+  ].some(([raw]) => {
+    const url = parsedUrl(raw)
+    if (!url) return false
+    if (url.username || url.password || privatePath(url)) return true
+    if (/\.(mp4|webm|m3u8)$/i.test(url.pathname) && !publicParameters(url))
+      return true
+    const names = [
+      ...url.searchParams.keys(),
+      ...new URLSearchParams(url.hash.slice(1)).keys(),
+    ]
+    return names.some(k =>
+      /token|signature|credential|password|secret|api[-_]?key|^(ticket|sig|sign|policy|expires|auth|authorization|auth_key|wssecret|wstime|txsecret|txtime|ossaccesskeyid|accesskeyid|key-pair-id|cookie|sessionid)$|^x-(amz|goog|oss)-|^q-(sign|ak|key)-?/i.test(
+        k,
+      ),
+    )
+  })
+}
+
 // Never cut a URL at the chat limit: p or v can come after sharing parameters.
 export function chatContent(input: string) {
   const text = input.trim()
+  if (containsPrivateLink(text)) return null
   if (text.length <= MAX_CONTENT_LEN) return text
   const link = parseVideoInput(text)
   return link.success ? inputUrl(link) : null
@@ -141,6 +259,13 @@ export function parseVideoLink(input: unknown): Reply<VideoLink> {
   } catch {
     return invalid
   }
+  if (
+    /\.(mp4|m3u8)$/i.test(url.pathname) &&
+    (url.username || url.password || privatePath(url) || !publicParameters(url))
+  )
+    return { ...invalid, error: '请使用公开直链，移除签名、凭据或不支持的参数' }
+  const external = externalLink(url)
+  if (external) return { success: true, ...external }
   const site = sites.find(site =>
     site.hosts.some(host => host === url.hostname),
   )
@@ -154,7 +279,7 @@ export function parseVideoLink(input: unknown): Reply<VideoLink> {
     return {
       success: false,
       code: 'unsupported_source',
-      error: '暂不支持这个来源，请使用' + videoSiteNames + '的视频详情页链接',
+      error: '暂不支持这个页面，请换一个视频链接',
     }
 
   const provider = { id: site.id, name: site.name }

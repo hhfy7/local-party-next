@@ -1,3 +1,4 @@
+import { externalSites } from '@local-party/shared/videoLinks'
 import { ChoiceMenu } from '@/components/ui/Choices'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -150,6 +151,10 @@ function LiveList({
             { value: '', label: '全部来源' },
             { value: 'youtube', label: 'YouTube' },
             { value: 'bilibili', label: '哔哩哔哩' },
+            ...Object.entries(externalSites).map(([value, label]) => ({
+              value,
+              label,
+            })),
             { value: 'file', label: '本地文件' },
             { value: 'lobby', label: '候场' },
           ]}

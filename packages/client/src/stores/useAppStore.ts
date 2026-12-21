@@ -69,7 +69,18 @@ function preserveStream(media: RoomMedia, previous: AppState) {
     media.source.player === 'native' &&
     previous.media.source?.kind === 'online' &&
     previous.media.source.player === 'native' &&
-    onlineSessionKey(media) === onlineSessionKey(previous.media)
+    // A host transfer keeps this ID. Republishing the same URL never does.
+    media.source.stream.publicationId ===
+      previous.media.source.stream.publicationId &&
+    media.source.stream.contentId === previous.media.source.stream.contentId &&
+    (onlineSessionKey(media) === onlineSessionKey(previous.media) ||
+      // A same-film handover retains the decoded video element. Keep its
+      // address only for a ready member; others must validate before loading.
+      (!!media.source.stream.publicationId &&
+        previous.currentUser?.playbackStatus === 'ready' &&
+        media.revision === previous.media.revision + 1 &&
+        onlineSessionKey({ ...media, revision: previous.media.revision }) ===
+          onlineSessionKey(previous.media)))
   )
     return {
       ...media,

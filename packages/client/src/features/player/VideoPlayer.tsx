@@ -1,3 +1,9 @@
+import { isExternalSite, probeFailures } from '@local-party/shared/videoLinks'
+import {
+  attachDirectMedia,
+  releaseManagedMedia,
+  resumeMedia,
+} from './externalPlayback'
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
 import './controlPlacement.css'
@@ -56,6 +62,24 @@ function hitsControls(player: HTMLElement, x: number, y: number) {
   return false
 }
 
+function failureText(
+  status: Exclude<StreamStatus, 'offline' | 'refreshing' | null>,
+  host: boolean,
+  direct: boolean,
+) {
+  if (status === 'unverified')
+    return host
+      ? '无法确认原视频版本，请重新选片'
+      : '无法确认原视频版本，请联系房主重新选片'
+  if (status === 'removed')
+    return host
+      ? '原视频已不可用，请重新选片'
+      : '原视频已不可用，请联系房主重新选片'
+  if (status !== 'failed') return probeFailures[status]
+  if (!direct) return '在线视频加载失败，请检查网络或更换影片'
+  return host ? probeFailures.load : '视频加载失败，请重试'
+}
+
 function PausedFramePrompt({
   videoRef,
   position,
@@ -94,7 +118,7 @@ function PausedFramePrompt({
           if (!video || video.error || !video.paused || video.readyState >= 2)
             return
           setPhase('loading')
-          video.load()
+          resumeMedia(video)
         }}
       >
         {phase === 'prompt' ? '点击加载画面' : '正在加载画面…'}
@@ -134,7 +158,8 @@ export const VideoPlayer = memo(function VideoPlayer({
     const video = event.currentTarget
     if (frameReady || (video.readyState < 2 && event.type !== 'loadeddata'))
       return
-    const picture = !src.startsWith('blob:') || hasVideoPicture(video)
+    const picture =
+      (!external && !src.startsWith('blob:')) || hasVideoPicture(video)
     setMissingPicture(!picture && video.readyState >= 3 && !video.error)
     if (picture) setFrame({ ...frame, ready: true })
   }
@@ -219,6 +244,21 @@ export const VideoPlayer = memo(function VideoPlayer({
     [src, sessionKey, isHost, cancelTap],
   )
 
+  const directStream = useAppStore(s => {
+    const source = s.media.source
+    return source?.kind === 'online' &&
+      source.player === 'native' &&
+      isExternalSite(source.provider.id)
+      ? source.stream
+      : undefined
+  })
+  const external = !!directStream
+  useLayoutEffect(() => {
+    const video = mediaRef.current
+    if (!video || !src || !directStream) return
+    attachDirectMedia(video, directStream)
+    return () => releaseManagedMedia(video)
+  }, [src, directStream])
   const captureRef = useCallback(
     (element: HTMLVideoElement | null) => {
       mediaRef.current = element
@@ -395,7 +435,7 @@ export const VideoPlayer = memo(function VideoPlayer({
         x5-playsinline="true"
         x5-video-player-type="h5-page"
         preload="auto"
-        src={src || undefined}
+        src={external ? undefined : src || undefined}
         onLoadedMetadata={updateSize}
         onResize={event => {
           updateSize(event)
@@ -486,11 +526,17 @@ export const VideoPlayer = memo(function VideoPlayer({
             {streamStatus === 'offline' ? (
               '等待网络连接，恢复后将自动重试…'
             ) : streamStatus === 'refreshing' ? (
-              '正在重新获取播放地址…'
+              external ? (
+                '正在重新核对视频…'
+              ) : (
+                '正在重新获取播放地址…'
+              )
             ) : (
               <>
-                <span>在线视频加载失败，请检查网络或更换影片</span>
-                <button onClick={retryStream}>重试</button>
+                <span>{failureText(streamStatus, isHost, external)}</span>
+                {streamStatus === 'failed' && (
+                  <button onClick={retryStream}>重试</button>
+                )}
               </>
             )}
           </div>

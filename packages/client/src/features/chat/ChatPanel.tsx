@@ -4,6 +4,7 @@ import { Recommendation } from './Recommendation'
 import {
   chatContent,
   containsInviteToken,
+  containsPrivateLink,
   videoShare,
   inputUrl,
   multipleLinks,
@@ -230,7 +231,7 @@ function ChatComposer({ followRef }: ComposerProps) {
     : /https?:\/\//i.test(draft)
       ? '按普通文字发送，内容对全房可见'
       : !used && !draft
-        ? '发送哔哩哔哩或 YouTube 链接，推荐给大家'
+        ? '发送哔哩哔哩、YouTube 或公开 MP4、M3U8 链接'
         : ''
   const pendingGuard = useRef(false)
   const composing = useRef(false)
@@ -239,9 +240,11 @@ function ChatComposer({ followRef }: ComposerProps) {
   const shortened = content && content !== draft.trim()
   const alert = privateInvite
     ? '免密邀请仅供私下分享，请勿发到房间聊天'
-    : content === null
-      ? '消息超过 ' + MAX_CONTENT_LEN + ' 字，请精简内容或检查视频链接'
-      : error
+    : containsPrivateLink(draft)
+      ? '链接含有私人访问凭据，请改用公开链接'
+      : content === null
+        ? '消息超过 ' + MAX_CONTENT_LEN + ' 字，请精简内容或检查视频链接'
+        : error
   const retry = useRef<{ id: string; draft: string; plain: boolean } | null>(
     null,
   )

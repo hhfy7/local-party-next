@@ -25,7 +25,11 @@ export function sourceFailure(error: unknown): Failure {
 
 // Only native streams need a server-side address (and renewal).
 type SourcePart = { part: VideoPart } & (
-  | { player: 'native'; cid: number; resolve: () => Promise<string> }
+  | {
+      player: 'native'
+      cid?: number
+      resolve: () => Promise<string>
+    }
   | { player: 'youtube' }
 )
 export interface VideoDetails {

@@ -1,3 +1,4 @@
+import { capture } from '../../state/recovery'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Server, Socket } from 'socket.io'
@@ -1878,5 +1879,65 @@ describe('房主私下粘贴短链', () => {
     ).toMatchObject({ success: false })
     expect(fetch).toHaveBeenCalledOnce()
     expect(room.media.source).toMatchObject({ kind: 'file' })
+  })
+})
+
+describe('公开直链的房主检查', () => {
+  it('预览、确认和重试均无服务端媒体请求；缺失、失败或越权的检查保留原片', async () => {
+    const { owner, member, room, fetch } = setup()
+    const url = 'https://media.w3.org/movie.mp4'
+    const selected = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      url,
+    )
+    if (!selected.success) throw new Error(selected.error)
+    expect(selected.candidate).toMatchObject({
+      videoId: url,
+      parts: [{ id: 'main', durationSeconds: 0 }],
+    })
+    const choice = {
+      revision: room.media.revision,
+      candidateId: selected.candidate.candidateId,
+      partId: 'main',
+    }
+    for (const extra of [
+      {},
+      { duration: 0 },
+      { duration: 20, contentId: 'gcs-' + 'a'.repeat(64) },
+      { duration: Infinity },
+      { duration: NaN },
+      { probeError: 'decode' },
+      { probeError: 'capability' },
+      { probeError: '__proto__' },
+    ]) {
+      expect(
+        await owner.request('select_video', { ...choice, ...extra }),
+      ).toMatchObject({ success: false })
+      expect(room.media.revision).toBe(choice.revision)
+      expect(room.media.source?.kind).toBe('file')
+    }
+    expect(
+      await member.request('select_video', { ...choice, duration: 20 }),
+    ).toMatchObject({ code: 'forbidden' })
+    expect(
+      await owner.request('select_video', {
+        ...choice,
+        duration: 20,
+        contentId: 'a'.repeat(64),
+      }),
+    ).toEqual({ success: true })
+    expect(room.media.source).toMatchObject({
+      provider: { id: 'mp4' },
+      part: { durationSeconds: 20 },
+    })
+    expect(room.stream).toBeUndefined()
+    expect(JSON.stringify(capture(room))).not.toContain(url)
+    expect(
+      await member.request('refresh_stream', {
+        revision: room.media.revision,
+        version: 1,
+      }),
+    ).toMatchObject({ success: false })
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

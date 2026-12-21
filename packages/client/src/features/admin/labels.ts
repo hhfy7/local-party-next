@@ -1,6 +1,8 @@
+import { externalSites } from '@local-party/shared/videoLinks'
 import type { LiveMember, LiveRoom } from '@local-party/shared'
 
 export const labels = {
+  ...externalSites,
   sourceFailed: '片源请求失败',
   sourceOk: '片源请求成功',
   frame: '首帧就绪',

@@ -102,7 +102,7 @@ export class PlaybackQuality {
     const now = Date.now()
     const recovered = ready && prev?.issue === 'playError'
     const result =
-      recovered && source === 'bilibili' && prev.recovery === 'decoding'
+      recovered && media.player === 'native' && prev.recovery === 'decoding'
         ? prev.manual
           ? 'manual'
           : 'automatic'
@@ -304,7 +304,7 @@ export class PlaybackQuality {
       const f = this.feedback.get(user.id)
       if (
         this.room.media.source?.kind !== 'online' ||
-        this.room.media.source.provider.id !== 'bilibili' ||
+        this.room.media.source.player !== 'native' ||
         f?.issue !== 'playError' ||
         canPlay(user, this.room.media) ||
         f.recovery === d.state
@@ -318,7 +318,9 @@ export class PlaybackQuality {
         return
       if (d.state === 'refreshing' && f.recovery === 'retry') {
         f.manual = true
-        this.event('manualRetry', user.clientId, null, { source: 'bilibili' })
+        this.event('manualRetry', user.clientId, null, {
+          source: this.room.media.source.provider.id,
+        })
       }
       const error = d.error
       if (

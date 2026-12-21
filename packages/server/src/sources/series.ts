@@ -58,7 +58,7 @@ export function selectEntry(
   const entries =
     collection?.episodes ??
     parts.flatMap(item =>
-      item.player === 'native'
+      item.player === 'native' && item.cid !== undefined
         ? [
             {
               videoId,

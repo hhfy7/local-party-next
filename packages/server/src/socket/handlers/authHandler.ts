@@ -19,7 +19,7 @@ import {
   roomSnapshot,
 } from '../../state/roomAdmission'
 import { publicUser } from '../../state/publicUser'
-import { snapshotMedia } from '../../state/media'
+import { snapshotMedia, snapshotForNewPlayer } from '../../state/media'
 import { endTransferOnLeave, rejoinTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { log, roomFields, logRejections } from '../../logger'
@@ -172,7 +172,7 @@ export const registerAuthHandlers = (
           io.to(room.id).emit('host_updated', socket.id)
           // Concurrent guests admitted after expiry saw an empty snapshot.
           if (!protection && room.media.source)
-            io.to(room.id).emit('media_updated', snapshotMedia(room))
+            io.to(room.id).emit('media_updated', snapshotForNewPlayer(room))
         }
         delete member.awaitingReceipt
         io.to(room.id).emit('user_updated', publicUser(member))

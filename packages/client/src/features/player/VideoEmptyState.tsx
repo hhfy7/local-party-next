@@ -129,7 +129,10 @@ export function VideoEmptyState({
           <>
             <LobbyQuestion />
             <SourceChoices onLink={onLink} onPick={onPick} />
-            <p className="drop-hint">也可以直接粘贴链接，或把视频拖到这里</p>
+            <p className="drop-hint">
+              可粘贴哔哩哔哩、YouTube 链接或公开 MP4、M3U8
+              点播直链，或把视频拖到这里
+            </p>
           </>
         ) : (
           <>

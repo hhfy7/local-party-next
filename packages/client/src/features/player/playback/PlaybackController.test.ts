@@ -1,3 +1,4 @@
+import * as externalPlayback from '../externalPlayback'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   FileIdentity,
@@ -885,6 +886,39 @@ describe('在线影片换址', () => {
       expect(refreshes()).toHaveLength(1)
     },
   )
+
+  it('暂停的 HLS 成员长距离跳转无数据进展时只重新加载本机', () => {
+    const stream = {
+      version: 1,
+      url: 'https://test-streams.mux.dev/test.m3u8',
+      contentId: 'a'.repeat(64),
+    }
+    const { video, socket } = setup(false, {
+      ...online,
+      provider: { id: 'hls', name: 'HLS' },
+      stream,
+    })
+    const attach = vi
+      .spyOn(externalPlayback, 'attachDirectMedia')
+      .mockImplementation(() => {})
+    try {
+      video.readyState = 1
+      video.buffered = { length: 1, start: () => 0, end: () => 10 }
+      vi.advanceTimersByTime(30000)
+      expect(attach).not.toHaveBeenCalled()
+      video.currentTime = 75
+      video.seeking = true
+      vi.advanceTimersByTime(20000)
+      expect(attach).toHaveBeenCalledWith(video, stream)
+      expect(attach.mock.calls[0]![1]).not.toBe(stream)
+      expect(socket.emitWithAck).not.toHaveBeenCalledWith(
+        'refresh_stream',
+        expect.anything(),
+      )
+    } finally {
+      attach.mockRestore()
+    }
+  })
 
   it('哔哩哔哩网络：慢速下载、短暂等待、正常播放、暂停和片尾不换址、不新增网络诊断', async () => {
     const { video, socket } = setup(true, online)

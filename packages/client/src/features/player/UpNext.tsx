@@ -1,3 +1,4 @@
+import { isExternalSite } from '@local-party/shared/videoLinks'
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '@/components/ui/Dialog'
@@ -285,7 +286,10 @@ function QueuePanel({
                   <ControlIcon name="folder" />
                 </div>
               ) : (
-                <VideoCover src={covers ? item.video.coverUrl : undefined} />
+                <VideoCover
+                  hideMissing={isExternalSite(item.video.provider.id)}
+                  src={covers ? item.video.coverUrl : undefined}
+                />
               )}
               <div>
                 <p className="up-next-position">

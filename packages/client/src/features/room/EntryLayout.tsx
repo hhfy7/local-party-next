@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react'
+import { videoLinkHint } from '@local-party/shared/videoLinks'
 import { Brand } from '@/components/ui/CinemaUI'
 import { RoomAppearance } from './RoomAppearance'
 import './entry.css'
@@ -42,7 +43,15 @@ function EntryArt({ picker, sky }: ArtProps) {
             <kbd className="font-sans text-sm">⌘ / Ctrl + V</kbd>
           </div>
         )}
-        <p className="entry-description">粘贴链接或打开本地视频，同步观看。</p>
+        <p className="entry-description">
+          {picker?.creating &&
+          !picker.info &&
+          !picker.warning &&
+          !picker.reading &&
+          !picker.hint
+            ? videoLinkHint
+            : '粘贴链接或打开本地视频，同步观看。'}
+        </p>
       </div>
       {dragging && (
         <div className="drop-location" role="status">
