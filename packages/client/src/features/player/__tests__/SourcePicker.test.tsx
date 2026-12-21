@@ -71,6 +71,7 @@ afterEach(() => {
   cleanup()
   Reflect.deleteProperty(navigator, 'clipboard')
   useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.restoreAllMocks()
   vi.useRealTimers()
   emitWithAck.mockReset()
 })
@@ -186,7 +187,8 @@ it.each([
   ['内容无效', () => Promise.resolve('我的私密内容')],
 ] as const)(
   '%s 时可原位手动粘贴，输入法组合期间不提前识别',
-  async (_, read) => {
+  async (scenario, read) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     clipboard().mockImplementation(read)
     emitWithAck.mockResolvedValue(candidate)
     render(<HostPicker />)
@@ -195,6 +197,12 @@ it.each([
     expect(input).toHaveFocus()
     expect(input).toHaveValue('')
     expect(document.body).not.toHaveTextContent('我的私密内容')
+    if (scenario === '未授权')
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        '读取视频链接剪贴板失败',
+        expect.objectContaining({ method: 'readText', reason: 'Error' }),
+      )
+    else expect(warn).not.toHaveBeenCalled()
     fireEvent.compositionStart(input)
     fireEvent.change(input, { target: { value: link } })
     await settle()

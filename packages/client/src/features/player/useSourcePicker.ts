@@ -6,6 +6,7 @@ import {
   pickerLink,
   type VideoInput,
 } from '@local-party/shared/videoLinks'
+import { clipboardFailure } from '@/utils/clipboardFailure'
 import { useAppStore } from '@/stores/useAppStore'
 
 export function useSourcePicker(
@@ -84,8 +85,14 @@ export const pasteManually = '浏览器无法读取剪贴板，请在这里粘�
 // Read during the actual click, before the picker mounts. Only a parsed video
 // or a local explanation can survive the permission prompt.
 export function readVideoClipboard(): VideoClipboard | undefined {
+  function warn(method: string, error?: unknown) {
+    console.warn('读取视频链接剪贴板失败', clipboardFailure(method, error))
+  }
   try {
-    if (!navigator.clipboard?.readText) return
+    if (!navigator.clipboard?.readText) {
+      warn('unavailable')
+      return
+    }
     return navigator.clipboard
       .readText()
       .then(text => {
@@ -93,8 +100,12 @@ export function readVideoClipboard(): VideoClipboard | undefined {
         const link = pickerLink(text)
         return link.success ? { link } : { error: link.error }
       })
-      .catch(() => ({ error: '未获准读取剪贴板，请在这里粘贴。' }))
-  } catch {
+      .catch(error => {
+        warn('readText', error)
+        return { error: '未获准读取剪贴板，请在这里粘贴。' }
+      })
+  } catch (error) {
+    warn('readText', error)
     return
   }
 }

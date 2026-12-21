@@ -26,6 +26,7 @@ vi.mock('@/stores/useAppStore', () => {
 const copy = vi.fn()
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
   window.history.replaceState(
     null,
     '',
@@ -36,7 +37,10 @@ beforeEach(() => {
     value: { writeText: copy },
   })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 function invite() {
   render(<RoomInviteButton roomId="ab123" />)
@@ -64,17 +68,47 @@ it.each(['unavailable', 'denied'])(
     emitWithAck.mockResolvedValue({ success: true })
     if (mode === 'unavailable')
       Object.defineProperty(navigator, 'clipboard', { value: undefined })
-    else copy.mockRejectedValue(new Error('Permission denied'))
+    else
+      copy.mockRejectedValue(
+        new DOMException('#token=private', 'NotAllowedError'),
+      )
     invite()
     const input = await screen.findByRole('textbox', {
       name: '手动复制房间链接（房间关闭前有效）',
     })
+    expect(console.warn).toHaveBeenCalledWith(
+      '邀请链接自动复制失败',
+      expect.objectContaining({
+        method: mode === 'unavailable' ? 'unavailable' : 'writeText',
+        reason:
+          mode === 'unavailable' ? 'ClipboardUnavailable' : 'NotAllowedError',
+      }),
+    )
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
+      'token=',
+    )
     expect(input).toHaveValue(
       `${window.location.origin}/local-party/room/ab123?session=sid`,
     )
     expect(toast.success).not.toHaveBeenCalled()
   },
 )
+
+it('邀请请求未收到响应时只记录请求失败', async () => {
+  emitWithAck.mockRejectedValueOnce(new Error('session=private'))
+  invite()
+  await screen.findByRole('button', { name: /重试/ })
+  expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+    '生成邀请链接失败',
+    expect.objectContaining({
+      stage: 'request',
+      elapsedMs: expect.any(Number),
+    }),
+  )
+  expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
+    'private',
+  )
+})
 
 it('服务端拒绝时显示错误', async () => {
   emitWithAck.mockResolvedValue({
@@ -86,6 +120,10 @@ it('服务端拒绝时显示错误', async () => {
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('无权操作'))
   expect(screen.getByRole('button', { name: /重试.*邀请/ })).toBeEnabled()
   expect(copy).not.toHaveBeenCalled()
+  expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+    '生成邀请链接失败',
+    expect.objectContaining({ stage: 'reply', code: 'forbidden' }),
+  )
 })
 
 it('生成中禁用重复点击，切换房间后到达的旧凭据不会写入剪贴板', async () => {
@@ -189,3 +227,25 @@ it.each(['allowed', 'denied'])(
     }
   },
 )
+
+it('优先写入 ClipboardItem 失败时记录写入方式和异常类型', async () => {
+  emitWithAck.mockResolvedValue({ success: true, token: 'fresh' })
+  vi.stubGlobal('ClipboardItem', class {})
+  try {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        write: vi.fn().mockRejectedValue(new TypeError()),
+        writeText: copy,
+      },
+    })
+    invite()
+    await screen.findByRole('textbox')
+    expect(console.warn).toHaveBeenCalledWith(
+      '邀请链接自动复制失败',
+      expect.objectContaining({ method: 'write', reason: 'TypeError' }),
+    )
+    expect(copy).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

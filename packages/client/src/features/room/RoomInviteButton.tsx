@@ -3,16 +3,28 @@ import { INVITE_VALIDITY_MS } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
+import { clipboardFailure } from '@/utils/clipboardFailure'
 import './invite.css'
 
 // Start writing during the tap. WebKit can drop user activation while we
 // wait for the server to sign a passwordless invitation.
 async function writeLink(link: Promise<string>) {
-  if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined')
-    return navigator.clipboard.write([
-      new ClipboardItem({ 'text/plain': link }),
-    ])
-  await navigator.clipboard.writeText(await link)
+  let method = 'unavailable'
+  try {
+    const clipboard = navigator.clipboard
+    if (clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      method = 'write'
+      await clipboard.write([new ClipboardItem({ 'text/plain': link })])
+    } else if (clipboard?.writeText) {
+      method = 'writeText'
+      await clipboard.writeText(await link)
+    } else {
+      return clipboardFailure(method, undefined)
+    }
+    return null
+  } catch (error) {
+    return clipboardFailure(method, error)
+  }
 }
 
 type Feedback =
@@ -85,11 +97,15 @@ function InviteCopy({
     const requestedAt = Date.now()
     setFeedback({ state: 'pending' })
     let failure = '无法生成邀请链接，请检查房间连接后重试'
+    let replyCode: string | undefined
     const link = socket
       .timeout(5000)
       .emitWithAck('generate_invite_token', { roomId })
       .then(reply => {
-        if (!reply.success) failure = reply.error || failure
+        if (!reply.success) {
+          replyCode = reply.code
+          failure = reply.error || failure
+        }
         if (!trigger.current || !reply.success) throw new Error(failure)
         if (reply.token)
           url.hash = new URLSearchParams({ token: reply.token }).toString()
@@ -97,26 +113,30 @@ function InviteCopy({
       })
     // A denied write can settle before the room reply. We still need the URL
     // for manual copy, but never expose one if authorization failed.
-    const copied = writeLink(link).then(
-      () => true,
-      () => false,
-    )
+    const writeResult = writeLink(link)
     try {
       await link
     } catch {
       if (!trigger.current) return
+      console.warn('生成邀请链接失败', {
+        stage: replyCode ? 'reply' : 'request',
+        code: replyCode,
+        elapsedMs: Date.now() - requestedAt,
+        connected: socket.connected,
+      })
       setFeedback({ state: 'failed' })
       toast.error(failure)
       return
     }
-    const ok = await copied
+    const writeFailure = await writeResult
     if (!trigger.current) return
     const expiresAt = url.hash ? requestedAt + INVITE_VALIDITY_MS : null
     if (expiresAt && Date.now() >= expiresAt) {
       setFeedback({ state: 'expired' })
-    } else if (ok) {
+    } else if (!writeFailure) {
       setFeedback({ state: 'copied', expiresAt })
     } else {
+      console.warn('邀请链接自动复制失败', writeFailure)
       // Don't take focus back from a chat draft after a delayed permission prompt.
       const busy =
         document.activeElement !== document.body &&
