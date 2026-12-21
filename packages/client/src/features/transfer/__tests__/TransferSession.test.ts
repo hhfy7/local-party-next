@@ -1519,6 +1519,68 @@ describe('TransferSession', () => {
       expect(peer.close).toHaveBeenCalledOnce()
     },
   )
+
+  it('房主断线时最后分片仍到达，重入后只确认一次，房间确认前不交付', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer, received, end } = await startReceiver()
+    selectReceiver(peer)
+    peer.channel.onmessage?.({ data: Uint8Array.of(49, 50).buffer })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(peer.channel.send).toHaveBeenCalledExactlyOnceWith('2')
+    session.interruptRoom(false)
+    peer.channel.onmessage?.({ data: Uint8Array.of(51).buffer })
+    peer.channel.onclose?.()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(session.view).toMatchObject({ phase: 'confirming', bytes: 3 })
+    const results = () =>
+      socket.emit.mock.calls.filter(([event]) => event === 'end_transfer')
+    expect(results()).toEqual([])
+    session.rejoinRoom('new-host')
+    session.rejoinRoom('new-host')
+    expect(results()).toEqual([['end_transfer', 't1', { status: 'completed' }]])
+    expect(received).not.toHaveBeenCalled()
+    session.settle({ status: 'completed' })
+    session.settle({ status: 'completed' })
+    expect(received).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        identity: {
+          fileName: 'film.mp4',
+          fileSize: 3,
+          fileHash: session.view.file.sha256,
+        },
+      }),
+    )
+    expect(end).toHaveBeenCalledOnce()
+  })
+
+  it('最后分片损坏且通道已关闭，不能用收齐的字节数或迟到的完成回执代替校验', async () => {
+    vi.useFakeTimers()
+    const { session, peer, socket, received, end } = await startReceiver()
+    selectReceiver(peer)
+    peer.channel.onmessage?.({ data: Uint8Array.of(49, 50).buffer })
+    peer.channel.onmessage?.({ data: Uint8Array.of(99).buffer })
+    peer.channel.onclose?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(socket.emit).toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        failure: 'integrity',
+      }),
+    )
+    session.settle({ status: 'completed' })
+    expect(end).not.toHaveBeenCalled()
+    session.settle({
+      status: 'failed',
+      reason: '校验失败',
+      failure: 'integrity',
+    })
+    expect(session.view.phase).toBe('failed')
+    expect(received).not.toHaveBeenCalled()
+    expect(end).toHaveBeenCalledOnce()
+  })
+
   it('接收不足时中断，不能交给播放器', async () => {
     const { session, socket, received, peer } = await startReceiver()
     selectReceiver(peer)

@@ -62,7 +62,7 @@ export class FollowerPlayback {
     if (decision === 'hold') {
       this.setRate(snapshot.rate)
       if (target === null) this.policy.resetCursor()
-      else this.alignPosition(target)
+      else this.alignPosition(target, this.policy.consumePausedSeek())
       return
     }
     if (target === null) return this.prepare(snapshot)
@@ -91,9 +91,10 @@ export class FollowerPlayback {
     else this.pause()
   }
 
-  private alignPosition(target: number) {
+  private alignPosition(target: number, explicitSeek = false) {
     const time = Math.min(this.video.duration, this.policy.pausedAt ?? target)
-    if (Math.abs(this.video.currentTime - time) > 0.15) this.seek(time)
+    if (Math.abs(this.video.currentTime - time) > (explicitSeek ? 0 : 0.15))
+      this.seek(time)
   }
 
   private correct(
@@ -117,7 +118,7 @@ export class FollowerPlayback {
       this.correct(target, snapshot.rate, 'startup')
     else {
       this.setRate(snapshot.rate)
-      this.alignPosition(target)
+      this.alignPosition(target, snapshot.kind === 'seek')
     }
     if (snapshot.state !== 'playing') return this.pause()
     this.play()

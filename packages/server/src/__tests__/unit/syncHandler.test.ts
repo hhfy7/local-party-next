@@ -921,6 +921,80 @@ describe('聊天推荐', () => {
   })
 })
 
+it('同秒微调分别广播并记录原目标，延迟补偿只推进播放时钟，旧心跳不能覆盖跳转', () => {
+  const { owner, room, notify } = setupRoom()
+  owner.publish_file(initial, vi.fn())
+  const { revision } = room.media
+  notify.mockClear()
+  const seek = {
+    revision,
+    kind: 'seek',
+    state: 'playing',
+    timestamp: 22.8,
+    rate: 2,
+    capturedAt: Date.now() - 100,
+  } as const
+  owner.playback_command(seek)
+  owner.playback_command({ ...seek, timestamp: 22.9 })
+  const heartbeat = { ...seek, kind: 'heartbeat', timestamp: 24 } as const
+  owner.playback_command({ ...heartbeat, afterSequence: 1 })
+  owner.playback_command({ ...heartbeat, afterSequence: 2 })
+  const latest = { sequence: 2, timestamp: 22.9 }
+  const broadcasts = (event: string) =>
+    notify.mock.calls.filter(([name]) => name === event).map(([, data]) => data)
+  expect(broadcasts('playback_updated')).toMatchObject([
+    { sequence: 1, timestamp: 23, lastSeek: { sequence: 1, timestamp: 22.8 } },
+    { sequence: 2, timestamp: expect.closeTo(23.1), lastSeek: latest },
+    { sequence: 3, timestamp: 24.2, lastSeek: latest },
+  ])
+  expect(room.media.playback?.lastSeek).toEqual(latest)
+  expect(room.messages).toMatchObject([
+    { kind: 'playback', content: '跳转到了 00:22' },
+    { kind: 'playback', content: '跳转到了 00:22' },
+  ])
+  expect(broadcasts('receive_message')).toEqual(room.messages)
+})
+
+it('换片后忽略旧跳转，超过新片时长的定位和聊天都以新片片尾为准', () => {
+  const { owner, room, notify } = setupRoom()
+  owner.publish_file(initial, vi.fn())
+  const seek = {
+    revision: room.media.revision,
+    kind: 'seek',
+    state: 'paused',
+    timestamp: 80,
+    rate: 1,
+  } as const
+  owner.publish_file(
+    { ...initial, revision: seek.revision, file: nextFilm },
+    vi.fn(),
+  )
+  const { revision } = room.media
+  owner.report_file_match({
+    revision,
+    matched: true,
+    status: 'ready',
+    duration: 29.95,
+  })
+  notify.mockClear()
+  // 无效或迟到的设备报告都不能清空新片已经确认的片长。
+  owner.report_file_match({ revision: seek.revision, matched: false })
+  // @ts-expect-error 网络输入可能混用跟随状态与文件就绪状态。
+  owner.report_file_match({ revision, matched: true, status: 'following' })
+  owner.playback_command(seek)
+  expect(notify).not.toHaveBeenCalled()
+  expect(room.messages).toEqual([])
+  owner.playback_command({ ...seek, revision })
+  expect(room.media.playback).toMatchObject({
+    revision,
+    timestamp: 29.95,
+    lastSeek: { sequence: 1, timestamp: 29.95 },
+  })
+  expect(room.messages).toMatchObject([
+    { kind: 'playback', content: '跳转到了 00:29' },
+  ])
+})
+
 it('错误采样时间、序号、越权及旧版本播放请求不写快照、消息或广播', () => {
   const { owner, member, room, notify } = setupRoom()
   owner.publish_file(initial, vi.fn())

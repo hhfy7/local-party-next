@@ -488,6 +488,43 @@ describe('播放快照和媒体控制', () => {
     },
   )
 
+  it('接任时断线，重连快照已含新版本，恢复冻结进度后可以控制播放', async () => {
+    const { video, socket } = setup()
+    useAppStore.setState({ connected: false })
+    video.currentTime = 7
+    socket.id = 'returned'
+    socket.emit.mockClear()
+    useAppStore.setState({
+      connected: true,
+      currentUser: { ...self, id: socket.id },
+      hostId: socket.id,
+      media: {
+        revision: 2,
+        source: { kind: 'file', file },
+        playback: {
+          ...snapshot(1, 'waiting', 42, true, 2),
+          state: 'waiting',
+          rate: 1.5,
+        },
+        subtitle: null,
+      },
+    })
+    expect(video).toMatchObject({
+      currentTime: 42,
+      playbackRate: 1.5,
+      paused: true,
+    })
+    video.dispatchEvent(new Event('seeked'))
+    await video.play()
+    const commands = socket.emit.mock.calls.filter(
+      ([name]) => name === 'playback_command',
+    )
+    expect(commands.map(([, command]) => command)).toMatchObject([
+      { kind: 'restore', revision: 2, timestamp: 42, state: 'paused' },
+      { kind: 'play', revision: 2, timestamp: 42, state: 'playing' },
+    ])
+  })
+
   it('接任房主时等待新媒体版本，按快照暂停后只发布一次恢复', () => {
     const { video, socket } = setup()
     video.currentTime = 29
@@ -642,6 +679,20 @@ it('目标持续缺帧时确实通知等待，暂停与恢复在解码期间也�
     'playback_command',
     expect.objectContaining({ kind: 'play', state: 'playing' }),
   )
+})
+
+it('房间暂停时同一秒内前后微调都要定位，普通快照仍容忍小误差', () => {
+  const { video, update } = setup()
+  update(snapshot(1, 'seek', 16.2, true))
+  video.seeking = true
+  update(snapshot(2, 'seek', 16.3, true))
+  expect(video.currentTime).toBe(16.3)
+  update(snapshot(3, 'seek', 16.2, true))
+  expect(video.currentTime).toBe(16.2)
+  video.seeking = false
+  update(snapshot(4, 'restore', 16.3, true))
+  expect(video.currentTime).toBe(16.2)
+  expect(video.play).not.toHaveBeenCalled()
 })
 
 it('成员正在解码目标时心跳不重新定位，下一条离散跳转仍立即生效', () => {

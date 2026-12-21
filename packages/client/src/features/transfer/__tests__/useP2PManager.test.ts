@@ -322,6 +322,77 @@ it.each(['通道关闭', '主动取消'])(
   },
 )
 
+it.each(['原成员', '其他成员', '同号新场次'])(
+  '收尾时连接断开，重入身份为%s，只有原成员在原场次可以接管文件',
+  async identity => {
+    vi.useFakeTimers()
+    useAppStore.setState({ instanceId: 'first', requestId: 'old' })
+    const { peer, channel } = fakePeer()
+    const received = vi.fn()
+    const hook = mount(received)
+    try {
+      const { actions } = hook.result.current
+      event('receive_message', message)
+      event('receive_transfer_offer', 't1', file, 3)
+      await actions.acceptTransfer('t1')
+      event('transfer_queued', 't1')
+      event('transfer_accepted', 't1')
+      peer.ondatachannel?.({ channel })
+      channel.onmessage?.({ data: 'select' })
+      channel.onmessage?.({ data: Uint8Array.of(49, 50).buffer })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(channel.send).toHaveBeenCalledWith('2')
+      socket.connected = false
+      act(() => {
+        for (const fn of listeners.get('disconnect') ?? []) fn()
+      })
+      channel.onmessage?.({ data: Uint8Array.of(51, 52, 53).buffer })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(socket.emit).not.toHaveBeenCalledWith(
+        'end_transfer',
+        't1',
+        expect.anything(),
+      )
+      expect(received).not.toHaveBeenCalled()
+      socket.connected = true
+      socket.id = 'new-socket'
+      act(() =>
+        useAppStore.setState({
+          connected: true,
+          requestId: 'new',
+          instanceId: identity === '同号新场次' ? 'second' : 'first',
+          currentUser: {
+            ...user,
+            id: socket.id,
+            clientId: identity === '其他成员' ? 'someone' : user.clientId,
+          },
+        }),
+      )
+      event('transfer_rejoined', 't1', 'host')
+      const status = identity === '原成员' ? 'completed' : 'cancelled'
+      expect(
+        socket.emit.mock.calls.filter(([event]) => event === 'end_transfer'),
+      ).toEqual([['end_transfer', 't1', { status }]])
+      expect(received).not.toHaveBeenCalled()
+      event('transfer_ended', 't1', { status })
+      expect(actions.hasActive()).toBe(false)
+      if (identity === '原成员') {
+        expect(received).toHaveBeenCalledOnce()
+        const video = received.mock.calls[0]?.[0]
+        expect(video.identity).toMatchObject({
+          fileSize: 5,
+          fileHash: file.sha256,
+        })
+        await video.release()
+      } else expect(received).not.toHaveBeenCalled()
+    } finally {
+      hook.unmount()
+      socket.id = user.id
+      socket.connected = true
+    }
+  },
+)
+
 it.each(['原片', '已换片'])(
   '房间确认时本地为%s，仅当前播放器接管文件，失效结果立即释放',
   async source => {

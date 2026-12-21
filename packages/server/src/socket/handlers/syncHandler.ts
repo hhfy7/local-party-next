@@ -211,7 +211,7 @@ export function registerSyncHandlers(
         ? '开始了播放'
         : command.kind === 'pause'
           ? '暂停了视频'
-          : `跳转到了 ${formatDuration(playback.timestamp)}`
+          : `跳转到了 ${formatDuration(playback.lastSeek!.timestamp)}`
     appendMessage(io, room, {
       type: 'system',
       kind: 'playback',

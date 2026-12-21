@@ -63,11 +63,15 @@ export function updateDevice(
     delete user.matchedRevision
     delete user.playbackStatus
   }
+  // Project the last playable position while the host's duration still
+  // bounds the clock. A failed decoder no longer reports a duration.
+  const current =
+    room.hostId === user.id && user.playbackStatus === 'failed'
+      ? snapshotMedia(room).playback
+      : null
   if (report.matched && report.status === 'ready')
     user.videoDuration = report.duration
   else delete user.videoDuration
-  if (room.hostId !== user.id || user.playbackStatus !== 'failed') return null
-  const current = snapshotMedia(room).playback
   if (current?.state !== 'playing') return null
   return recordPlayback(room, { ...current, state: 'waiting', kind: 'waiting' })
 }

@@ -61,7 +61,9 @@ export class FollowPolicy {
   private revision = -1
   private sequence = -1
   private lastSeekSequence = 0
-  private intent: 'following' | 'blocked' | { pausedAt: number } = 'following'
+  private intent:
+    'following' | 'blocked' | { pausedAt: number; pendingSeek: boolean } =
+    'following'
 
   constructor(private readonly player: 'native' | 'youtube') {}
 
@@ -78,8 +80,18 @@ export class FollowPolicy {
       this.revision = initial.revision
       this.lastSeekSequence = initial.lastSeek?.sequence ?? 0
     }
-    this.intent = { pausedAt }
+    this.intent = { pausedAt, pendingSeek: false }
   }
+
+  // A small explicit seek must survive missing metadata or iframe buffering.
+  // Once issued, allow ordinary decoder rounding on later samples.
+  consumePausedSeek() {
+    if (typeof this.intent !== 'object' || !this.intent.pendingSeek)
+      return false
+    this.intent.pendingSeek = false
+    return true
+  }
+
   block() {
     this.intent = 'blocked'
   }
@@ -110,7 +122,8 @@ export class FollowPolicy {
     const jumped = lastSeek && lastSeek.sequence > this.lastSeekSequence
     if (jumped) this.lastSeekSequence = lastSeek.sequence
     if (this.state === 'paused') {
-      if (jumped) this.pause(lastSeek.timestamp)
+      if (jumped)
+        this.intent = { pausedAt: lastSeek.timestamp, pendingSeek: true }
       return 'hold'
     }
     if (this.state === 'blocked') {

@@ -142,6 +142,38 @@ describe('房间领域状态', () => {
       }),
     ).toMatchObject({ timestamp: 10, lastSeek: { timestamp: 10 } })
   })
+  it('房主在片尾附近解码失败，等待进度不越过片尾，暂停成员仍能取到原跳转位置', () => {
+    const host = buildMockUser({ id: 'host' })
+    const room = buildMockRoom({ hostId: host.id, users: [host] })
+    resetMedia(room, { kind: 'file', file })
+    const { revision } = room.media
+    updateDevice(room, host, {
+      revision,
+      matched: true,
+      status: 'ready',
+      duration: 30,
+    })
+    recordPlayback(room, {
+      revision,
+      kind: 'seek',
+      state: 'playing',
+      rate: 2,
+      timestamp: 29.9,
+    })
+    room.playbackAt = performance.now() - 500
+    const failure = { revision, matched: true, status: 'failed' } as const
+    const frozen = updateDevice(room, host, failure)
+    expect(frozen).toMatchObject({
+      kind: 'waiting',
+      state: 'waiting',
+      sequence: 2,
+      timestamp: 30,
+      lastSeek: { sequence: 1, timestamp: 29.9 },
+    })
+    expect(host).not.toHaveProperty('videoDuration')
+    expect(updateDevice(room, host, failure)).toBeNull()
+    expect(snapshotMedia(room).playback).toEqual(frozen)
+  })
   it('消息统一限制 100 条且 ID 唯一', () => {
     const room = buildMockRoom()
     const emit = vi.fn(),

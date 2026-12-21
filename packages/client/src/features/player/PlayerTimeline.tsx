@@ -191,6 +191,8 @@ export function PlayerTimeline({
             onPointerDown={event => {
               if (!event.isPrimary || event.button !== 0) return
               event.preventDefault()
+              // Mouse, touch and pen can each have a primary pointer.
+              if (pointer.current !== null) return
               event.currentTarget.focus({ preventScroll: true })
               event.currentTarget.setPointerCapture(event.pointerId)
               pointer.current = event.pointerId

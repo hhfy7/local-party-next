@@ -33,7 +33,7 @@ const mediaEvents = [
 
 export class PlaybackController {
   private disposed = false
-  private sessionKey = ''
+  private sessionSocketId: string | undefined
   private isHost = false
   private diagnostics: PlaybackDiagnostics
   private readonly host: HostPlayback
@@ -208,7 +208,7 @@ export class PlaybackController {
     const startSeries =
       host &&
       matches &&
-      !this.sessionKey &&
+      !this.sessionSocketId &&
       media.source?.kind === 'online' &&
       media.source.series &&
       media.playback?.sequence === 0 &&
@@ -285,14 +285,16 @@ export class PlaybackController {
   }
 
   private updateSession(host: boolean): SessionChange {
-    const key = `${this.socket.id}:${host}`
-    if (key === this.sessionKey) return null
-    const change = !this.sessionKey
+    const sameConnection = this.sessionSocketId === this.socket.id
+    if (sameConnection && host === this.isHost) return null
+    // Only a live handover sends the role before the new media revision.
+    // A rejoin already includes both, even if we missed our promotion.
+    const change = !this.sessionSocketId
       ? 'initial'
-      : !this.isHost && host
+      : sameConnection && host
         ? 'promotion'
         : 'reconnect'
-    this.sessionKey = key
+    this.sessionSocketId = this.socket.id
     this.isHost = host
     this.publishedFollow = null
     this.host.cancel()
@@ -336,7 +338,7 @@ export class PlaybackController {
 
   private rememberPlayback = () => {
     const state = useAppStore.getState()
-    if (!this.sessionKey || !matchesRoomVideo(this.identity, state.media))
+    if (!this.sessionSocketId || !matchesRoomVideo(this.identity, state.media))
       return
     saveTabPlayback(
       state,
@@ -380,7 +382,7 @@ export class PlaybackController {
     )
       return
     this.diagnostics.observe(
-      this.sessionKey + ':' + media.revision,
+      `${this.sessionSocketId}:${this.isHost}:${media.revision}`,
       follow,
       media.playback,
       this.waiting,

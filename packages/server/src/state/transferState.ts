@@ -6,6 +6,7 @@ import {
 } from './iceStatus'
 import { screening } from '../sessions/screening'
 import {
+  isMatched,
   MAX_PARALLEL_TRANSFERS,
   TRANSFER_OFFER_TIMEOUT,
   TRANSFER_REJOIN_MS,
@@ -113,6 +114,8 @@ export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
 }
 
 export function promoteTransfers(io: RoomServer, roomId: string) {
+  const room = roomStore.getRoom(roomId)
+  if (!room) return
   const sessions = [...activeTransfers.values()].filter(
     session => session.roomId === roomId,
   )
@@ -124,6 +127,18 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
   )) {
     if (slots <= 0) break
     if (session.phase !== 'queued') continue
+    // A queued viewer can open the file locally while both slots are busy.
+    const receiver = room.users.find(user => user.id === session.receiverId)
+    if (!receiver || isMatched(receiver, room.media)) {
+      finishTransfer(
+        io,
+        session,
+        { status: 'cancelled' },
+        receiver ? 'receiver_matched' : 'receiver_left',
+        false,
+      )
+      continue
+    }
     slots--
     session.phase = 'active'
     session.signals = {
@@ -132,8 +147,7 @@ export function promoteTransfers(io: RoomServer, roomId: string) {
       senderCandidates: 0,
       receiverCandidates: 0,
     }
-    const room = roomStore.getRoom(roomId)
-    if (room) screening(room).transfers.step(session.id, 'connecting')
+    screening(room).transfers.step(session.id, 'connecting')
     log('transfer.started', transferContext(session))
     io.to(session.receiverId).emit('transfer_accepted', session.id)
     io.to(session.senderId).emit('transfer_accepted', session.id)

@@ -72,7 +72,9 @@ export function registerSourceHandlers(
     return current?.room === room && current.user === user
   }
   let request = 0
-  let selecting = false
+  // An obsolete episode lookup can outlive a stop or a film change.
+  // Only the request that can still publish should block another choice.
+  let selectionCurrent: (() => boolean) | undefined
   // A failing provider must not exhaust another provider's selection budget.
   const attempts = new Map<VideoSiteId, number[]>()
   function allowSite(id: VideoSiteId) {
@@ -118,7 +120,7 @@ export function registerSourceHandlers(
     if (typeof reply !== 'function') return
     const { room, user: host } = currentMember() ?? {}
     if (!room || !host || room.hostId !== socket.id) return reply(forbidden)
-    if (selecting) return reply(busy)
+    if (selectionCurrent?.()) return reply(busy)
     const generation = ++request
     const revision = room.media.revision
     discardCandidate(host)
@@ -182,8 +184,8 @@ export function registerSourceHandlers(
     identifyMs: number,
     current: () => boolean,
   ): Promise<Reply> {
-    if (selecting || !allowSite(provider.id)) return busy
-    selecting = true
+    if (selectionCurrent?.() || !allowSite(provider.id)) return busy
+    selectionCurrent = current
     const monitor = screening(room)
     let observation: ReturnType<typeof monitor.sources.start> | undefined
     try {
@@ -255,7 +257,7 @@ export function registerSourceHandlers(
       }
       return observation?.failed(error) ?? stale
     } finally {
-      selecting = false
+      if (selectionCurrent === current) selectionCurrent = undefined
     }
   }
 

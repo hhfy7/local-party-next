@@ -66,7 +66,12 @@ function hostCommand(
     if (current.state === PLAYING) return 'play'
     return current.state === ENDED ? 'ended' : 'pause'
   }
-  if (previous.rate !== current.rate) return 'rate'
+  // A paused clock cannot advance from a rate change. A seek carries both
+  // values and also updates the frame held by temporarily paused members.
+  if (previous.rate !== current.rate)
+    return current.state === PAUSED && jumped(previous, current)
+      ? 'seek'
+      : 'rate'
   if (jumped(previous, current, buffer?.at)) return 'seek'
   if (current.state === PLAYING && current.at - lastSent >= HEARTBEAT_MS)
     return 'heartbeat'
@@ -90,7 +95,10 @@ export class YouTubePlayback {
   private bufferStart: BufferStart | undefined
   private waiting = false
   private lastSeek = -Infinity
-  private notice: 'permission' | 'unsupportedRate' | undefined
+  private notice:
+    | { kind: 'permission' }
+    | { kind: 'unsupportedRate'; rate: number }
+    | undefined
   private pendingUntil = 0
   private disposed = false
 
@@ -196,7 +204,7 @@ export class YouTubePlayback {
         if (snapshot.state !== 'playing' && snapshot.timestamp > 0)
           this.player.cueVideoById(this.videoId, snapshot.timestamp)
         this.policy.block()
-        this.notice = 'permission'
+        this.notice = { kind: 'permission' }
       }
       if (host) {
         this.previous = undefined
@@ -215,14 +223,20 @@ export class YouTubePlayback {
             rate: snapshot.rate,
           })
       }
-      this.display(this.notice ?? this.policy.state)
+      this.display(this.notice?.kind ?? this.policy.state)
     }
     // host_updated precedes the new revision on promotion. The new component
     // will adopt the position, never let a former follower publish its clock.
     if (this.host !== host || host) return
-    if (this.notice === 'unsupportedRate' && snapshot.kind === 'rate') {
+    // The rate event may have been missed while disconnected. Retry only
+    // when the requested speed changes, even if the iframe advertised it.
+    if (
+      this.notice?.kind === 'unsupportedRate' &&
+      snapshot.rate !== this.notice.rate
+    ) {
       this.notice = undefined
       this.policy.catchUp()
+      this.policy.resetCursor()
     }
     const decision = this.policy.next(snapshot)
     if (decision === 'hold') {
@@ -258,7 +272,8 @@ export class YouTubePlayback {
   private hold(time: number, rate: number) {
     const p = this.player
     if (p.getPlayerState() !== PAUSED) return
-    if (Math.abs(p.getCurrentTime() - time) > 0.15) p.seekTo(time, true)
+    const tolerance = this.policy.consumePausedSeek() ? 0 : 0.15
+    if (Math.abs(p.getCurrentTime() - time) > tolerance) p.seekTo(time, true)
     if (
       p.getPlaybackRate() !== rate &&
       p.getAvailablePlaybackRates()?.includes(rate)
@@ -289,7 +304,7 @@ export class YouTubePlayback {
       !rates.includes(snapshot.rate) &&
       (state === PLAYING || state === PAUSED)
     ) {
-      return this.unsupportedRate()
+      return this.unsupportedRate(snapshot.rate)
     }
     this.display(this.policy.status(snapshot.state === 'waiting'))
     // seekTo on an unstarted/cued YouTube player implicitly plays it.
@@ -497,7 +512,7 @@ export class YouTubePlayback {
         this.pendingUntil = 0
         if (mismatch && snapshot.state === 'playing') this.blocked()
         else if (rate !== snapshot.rate) {
-          this.unsupportedRate()
+          this.unsupportedRate(snapshot.rate)
         } else if (mismatch || state === PAUSED)
           this.apply(snapshot, room.received)
       }
@@ -518,11 +533,11 @@ export class YouTubePlayback {
       this.apply(snapshot, room.received)
   }
 
-  private unsupportedRate() {
-    this.notice = 'unsupportedRate'
+  private unsupportedRate(rate: number) {
+    this.notice = { kind: 'unsupportedRate', rate }
     this.pendingUntil = 0
     this.policy.block()
     this.player.pauseVideo()
-    this.display(this.notice)
+    this.display(this.notice.kind)
   }
 }

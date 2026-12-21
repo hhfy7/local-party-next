@@ -61,7 +61,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 ### 匹配与播放控制
 
 1. 各端按大小和完整 SHA-256 本机比较，发送 `report_file_match`。不匹配只报 revision 和 matched=false，匹配后附 loading、ready 或 failed，ready 时提交时长供服务端限幅。本地文件的首帧还须有非零视频宽高。已有可播放数据但始终没有画面时按 failed 报告，尺寸就绪后可重新报告 ready。此事件无权改片。公开成员统一只含 id、username、clientId、roomId 和可选 awaitingReceipt、followState、matchedRevision、playbackStatus。实时 `user_updated` 和快照都不携带成员本机文件字段或时长。
-2. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。服务端在 `lastSeek` 中记录当前版本最近一次房主跳转的序号和目标秒数 `{sequence, timestamp}`，初始、换片或移交时为 null。目标按片长限幅，不计传输延迟，不随心跳推进。临时暂停的成员看到新跳转后只更新暂停画面，恢复时再按最新快照同步。
+2. 房主通过 `playback_command` 提交 play / pause / seek / restore / rate / waiting / ended 或播放中的 heartbeat（约 2 秒）。服务端验证当前连接是房主、影片存在、revision 匹配、数值有限，更新 sequence 并广播 `playback_updated`。客户端通过 revision/sequence 接受当前快照，只作用于哈希和大小一致的本地文件或当前版本的在线影片。服务端在 `lastSeek` 中记录当前版本最近一次房主跳转的序号和目标秒数 `{sequence, timestamp}`，初始、换片或移交时为 null。目标按片长限幅，不计传输延迟，不随心跳推进。聊天按该目标显示跳转时间，同一秒内的独立跳转各记一条。临时暂停的成员看到新跳转后只更新暂停画面，恢复时再按最新快照同步。
 3. `measure_latency` 回执带服务端毫秒时间。两种播放器将本地单调时钟与服务端时间对齐，每 10 秒取一次往返中点，优先使用近 20 秒内往返较短的样本。探测超时、断线、切换身份及页面可见性变化会撤销旧估计。播放中可带非负有限毫秒数 `capturedAt`，服务端只对 0–1000 ms 内的有效样本按倍速推进，再按单调时钟外推。接收端按 `sampledAt` 估算下行。暂停、等待或结束不外推。heartbeat 必须带 `afterSequence`，其他指令可省略。提供时必须与当前序号一致。成员用 `update_follow_state({revision, status})` 上报跟随状态，旧版本不能覆盖当前意图。临时暂停报告 `paused`，恢复跟随报告 `following`。服务端通过 `user_updated` 通知全房，不记录个人暂停位置，不生成聊天消息，也不改变房间进度或可播放人数。
 4. 仅本地和原生在线片支持外部字幕。YouTube 会话拒绝字幕写入。字幕传输遵守下列规则。
 
@@ -91,7 +91,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 `select_video` 可指定合集下标 `episodeIndex` 和 `continuous: true`。下标从零开始，未指定时按链接所在条目和所选分 P 处理。只有存在后续条目才能发起连播。首集和每次换集仍先发布零秒暂停快照，房主端自动尝试播放，成功才推进房间时间。快照的 `source.series` 包含首集媒体版本、当前下标、总数和可选的下一集标题。服务端在房间内存中保存当前连播范围，手动换片、房主断开、停止连播或进入末集时释放。
 
-`series_control({revision, sequence, action})` 仅当前房主可用。按当前片尾序号请求 `advance`，失败时重发为重试。取址失败时回执包含 `failedIndex`，标记这次无法播放的目录下标。`skip` 仅在已有失败项时跳过该项。取址前后都核对房间、连接、媒体版本、播放序号及目录，旧请求不能覆盖新片或重播。`stop` 不要求已到片尾，取消后续切换并保留当前影片和进度。它接受当前序号，若最新更新是心跳，也接受紧邻的上一序号，避免房主在心跳回包到达前点击停止被误拒。每次选集或推进占一次平台操作额度，必要时依次请求详情和播放地址，客户端等待最多 23 秒。仅房主前台按实际片尾推进，后台或正在选片时需回到房间确认继续。
+`series_control({revision, sequence, action})` 仅当前房主可用。按当前片尾序号请求 `advance`，失败时重发为重试。取址失败时回执包含 `failedIndex`，标记这次无法播放的目录下标。`skip` 仅在已有失败项时跳过该项。取址前后都核对房间、连接、媒体版本、播放序号及目录，旧请求不能覆盖新片或重播。停止连播或换片后可以立即手动选片，已失效的请求返回时也不会解除新请求的并发限制。`stop` 不要求已到片尾，取消后续切换并保留当前影片和进度。它接受当前序号，若最新更新是心跳，也接受紧邻的上一序号，避免房主在心跳回包到达前点击停止被误拒。每次选集或推进占一次平台操作额度，必要时依次请求详情和播放地址，客户端等待最多 23 秒。仅房主前台按实际片尾推进，后台或正在选片时需回到房间确认继续。
 
 如果心跳或恢复快照先报片尾，紧接着同一位置的 `ended` 推进序号，房主端会按[快照复核条件](architecture/sources.md#哔哩哔哩与连播)处理旧请求的 `invalid_media`。服务端仍严格核对推进序号。
 
@@ -102,7 +102,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 只允许已确认的房主分享与当前房间片大小、摘要一致的本地文件。接收者须是已确认入房的其他成员，尚未匹配本片且没有未结束的分享。每位接收者使用独立传输 ID，绑定房间和媒体 revision。双方重入后同样须最终确认才能继续处理原任务的信令。每房间至多两笔建立直连或进行中，已接受的邀请依序排队。服务端只保留信令会话，不接收视频字节。
 
 1. 房主发送 `send_transfer_offer`（文件信息、媒体 revision、含一至两项的目标列表、确认回调）；每项包含独立传输 ID 和接收连接 ID。双人快捷邀请还带目标快照 `quick: { clientId, username }`，只允许单目标。提交时若不再恰好两人、目标未确认入房、身份或昵称已变化、已有邀请或已匹配，拒绝本次操作。服务端先核对整批成员与已发布的影片，再逐人创建邀请，通过 `receive_message` 发布一张带发送者、接收者、文件名、大小、媒体版本和房间播放位置的分享卡，再向目标成员发送 `receive_transfer_offer`（ID、文件信息、版本）。定向通知在连接建立时就由客户端保存，与当前连接、成员、传输 ID 和 revision 一起校验。卡片本身不授予接收权。120 秒未响应由服务端和两端收回，迟到或重复的状态不能复活终态。
-2. 成员确认接收并成功准备内存、OPFS、IndexedDB 或用户选择的可写文件后，发送 `accept_transfer`。选择继续接收时，先在本机取得独占锁，重读已有分段并验证连续前缀。此时仍受原邀请期限约束，缺失或失效时回到邀请。服务端通知双方 `transfer_queued`，可用发送槽位出现时通知双方 `transfer_accepted`。
+2. 成员确认接收并成功准备内存、OPFS、IndexedDB 或用户选择的可写文件后，发送 `accept_transfer`。选择继续接收时，先在本机取得独占锁，重读已有分段并验证连续前缀。此时仍受原邀请期限约束，缺失或失效时回到邀请。服务端通知双方 `transfer_queued`。有空位时按接受顺序复核，若接收者排队期间已匹配当前影片，服务端通知双方取消，空位顺延给下一位。只有实际获得空位的双方才收到 `transfer_accepted`。
 3. 双方收到 `transfer_accepted` 后才[开始建立直连](../packages/client/src/features/transfer/TransferSession.ts)，交换 `send_transfer_description` / `transfer_description`（SDP）和 `send_ice_candidate` / `ice_candidate`（ICE）。[等待发送槽位](../packages/server/src/state/transferState.ts)的时间不计入[建连的 45 秒超时](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)。
 4. 有序 DataChannel 打开后，发送端只在选中的通道发送文本 `select`，接收端在同一通道确认。两端关闭未选中路径，发送端收到确认后才读取文件。控制消息与分片头不计入文件进度。
    - 内存、单页暂存与设备文件接收回复 `ready`，从头发送二进制原始分片。

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TRANSFER_REJOIN_MS } from '@local-party/shared'
 import type {
   ClientToServerEvents,
   IceTrace,
@@ -158,8 +159,8 @@ it('双人快捷分享在抵达服务端前若成员变化或仍待入房确认�
   expect(activeTransfers.size).toBe(1)
 })
 
-function negotiated() {
-  const r = setup(['guest', 'other'])
+function negotiated(guests = ['guest', 'other']) {
+  const r = setup(guests)
   r.room.resumeTokens.set('client-guest', {
     requestId: 'previous',
     token: 'token',
@@ -620,6 +621,53 @@ it('保留原分享至已确认的接收页返回，信令和结束权限随连�
   expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
 })
 
+it.each(['原页回来', '未能回来'])(
+  '接收端断线后%s，保留的发送名额只递补一次，旧连接不能提前结算',
+  outcome => {
+    vi.useFakeTimers()
+    const { room, io, connect, guest, offer, peer, sent, leave } = negotiated([
+      'guest',
+      'b',
+      'c',
+      'd',
+    ])
+    offer('b', 'c')
+    offer('d')
+    for (const id of ['b', 'c', 'd']) peer(id)('accept_transfer', 't-' + id)
+    sent.mockClear()
+    leave('guest')
+    vi.advanceTimersByTime(TRANSFER_REJOIN_MS / 2)
+    guest('end_transfer', 't-guest', { status: 'completed' })
+    const started = () =>
+      sent.mock.calls.filter(
+        ([to, name]) => to === 'host' && name === 'transfer_accepted',
+      )
+    expect(started()).toEqual([])
+    if (outcome === '原页回来') {
+      const user = buildMockUser({
+        id: 'new',
+        roomId: room.id,
+        clientId: 'client-guest',
+      })
+      roomStore.addMember(room, user)
+      const returned = connect(user.id)
+      rejoinTransfers(io, room, user, 'previous')
+      vi.advanceTimersByTime(TRANSFER_REJOIN_MS)
+      expect(started()).toEqual([])
+      returned('end_transfer', 't-guest', { status: 'completed' })
+      expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
+    } else {
+      vi.advanceTimersByTime(TRANSFER_REJOIN_MS)
+      expect(room.messages[0]).toMatchObject({
+        state: { status: 'failed', failure: 'disconnected' },
+      })
+    }
+    guest('end_transfer', 't-guest', { status: 'cancelled' })
+    expect(started()).toEqual([['host', 'transfer_accepted', 't-c']])
+    expect(activeTransfers.get('t-d')?.phase).toBe('queued')
+  },
+)
+
 it('房主保护期间仍接受接收端已在途的完成结果，原通道等待独立到期', () => {
   vi.useFakeTimers()
   const { room, leave, guest } = negotiated()
@@ -912,6 +960,37 @@ it('两批邀请按接受顺序排队，每空出一个发送槽只启动一笔�
   expectBoth('transfer_accepted', 'a', 'b', 'd')
   peer('b')('end_transfer', 't-b', { status: 'cancelled' })
   expectBoth('transfer_accepted', 'a', 'b', 'd', 'c')
+})
+
+it('排队中自己打开了同一影片，空位直接给下一人，迟到的取消不能再释放一个名额', () => {
+  const { offer, peer, sent, room } = setup(['a', 'b', 'c', 'd', 'e'])
+  offer('a', 'b')
+  offer('c', 'd')
+  offer('e')
+  for (const id of ['a', 'b', 'c', 'd', 'e'])
+    peer(id)('accept_transfer', 't-' + id)
+  expect(activeTransfers.get('t-c')?.phase).toBe('queued')
+  const receiver = itemAt(room.users, 3)
+  receiver.matchedRevision = room.media.revision
+  receiver.playbackStatus = 'ready'
+  sent.mockClear()
+  peer('a')('end_transfer', 't-a', { status: 'completed' })
+  expect(activeTransfers.has('t-c')).toBe(false)
+  expect(room.messages[2]).toMatchObject({
+    transferId: 't-c',
+    state: { status: 'cancelled' },
+  })
+  for (const id of ['c', 'host'])
+    expect(sent).toHaveBeenCalledWith(id, 'transfer_ended', 't-c', {
+      status: 'cancelled',
+    })
+  peer('c')('end_transfer', 't-c', { status: 'cancelled' })
+  expect(
+    sent.mock.calls.filter(([, event]) => event === 'transfer_accepted'),
+  ).toHaveLength(2)
+  for (const id of ['d', 'host'])
+    expect(sent).toHaveBeenCalledWith(id, 'transfer_accepted', 't-d')
+  expect(activeTransfers.get('t-e')?.phase).toBe('queued')
 })
 
 it('房主离开一次结束传输、排队和邀请，清理过程中不启动下一笔直连', () => {

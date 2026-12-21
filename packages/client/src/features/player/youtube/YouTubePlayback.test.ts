@@ -117,6 +117,21 @@ describe('YouTube 房间控制', () => {
       { timestamp: 16.7, state: 'paused' },
     ])
   })
+  it('房主暂停时在两次采样间跳转并调速，一条跳转命令同时带上新倍速', () => {
+    const { player, sync, commands } = setup(true)
+    player.state = 2
+    player.time = 12
+    sync.sample()
+    player.rate = 1.5
+    player.time = 26
+    sync.sample()
+    vi.advanceTimersByTime(500)
+    expect(commands()).toMatchObject([
+      { kind: 'pause', timestamp: 12 },
+      { kind: 'seek', timestamp: 26, rate: 1.5, state: 'paused' },
+    ])
+  })
+
   it('长时间缓冲仅通知一次，恢复时发布实际进度，失效的播放器不能控制新片', () => {
     const { player, sync, commands } = setup(true)
     player.state = 1
@@ -193,6 +208,16 @@ describe('YouTube 房间控制', () => {
     update({ kind: 'seek', timestamp: 20 })
     expect(player.time).toBe(20)
     expect(commands()).toEqual([])
+  })
+  it('未授权时跳转和变速不能启动播放器，授权后按最新位置和倍速播放', () => {
+    const { player, sync, status, update } = setup()
+    update({ kind: 'rate', rate: 3, state: 'playing' })
+    update({ kind: 'seek', rate: 1.5, timestamp: 28 })
+    expect(player.playVideo).not.toHaveBeenCalled()
+    expect(player.seekTo).not.toHaveBeenCalled()
+    expect(status).toHaveBeenLastCalledWith('permission')
+    sync.catchUp()
+    expect(player).toMatchObject({ state: 1, time: 28, rate: 1.5 })
   })
   it('未启动时暂停定位只预载，自动播放被拒后等待成员再次点击', () => {
     const { player, sync, status, update, visible } = setup(false, {
@@ -355,6 +380,24 @@ describe('YouTube 心跳纠偏和指令确认', () => {
     })
   })
 
+  it.each(['seek', 'heartbeat'] as const)(
+    '倍速受限时错过调速通知，从 %s 读到可用倍速后恢复到最新进度',
+    kind => {
+      const { player, sync, status, update } = setup(false, {
+        state: 'playing',
+      })
+      sync.catchUp()
+      sync.sample()
+      update({ kind: 'rate', rate: 3 })
+      expect(status).toHaveBeenLastCalledWith('unsupportedRate')
+      update({ kind: 'heartbeat', timestamp: 10 })
+      expect(player.state).toBe(2)
+      update({ kind, rate: 1.5, timestamp: 20 })
+      expect(player).toMatchObject({ state: 1, rate: 1.5, time: 20 })
+      expect(status).toHaveBeenLastCalledWith('following')
+    },
+  )
+
   it('播放器声明支持倍速却未生效，等待 3 秒再暂停并提示成员', () => {
     const { player, sync, status, update, commands } = setup(false, {
       state: 'playing',
@@ -369,6 +412,9 @@ describe('YouTube 心跳纠偏和指令确认', () => {
     expect(player.pauseVideo).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(status).toHaveBeenLastCalledWith('unsupportedRate')
+    expect(player.state).toBe(2)
+    update({ kind: 'heartbeat', rate: 1.5, timestamp: 10 })
+    expect(player.setPlaybackRate).toHaveBeenCalledTimes(1)
     expect(player.state).toBe(2)
     expect(commands()).toEqual([])
   })
@@ -556,7 +602,14 @@ it('A2 原生和 YouTube 以同一序列跟随、等待、丢弃旧跳转、临�
   expect(video.paused).toBe(true)
   step({ sequence: 6, kind: 'heartbeat', timestamp: 48 })
   expect(player.time).toBe(40)
-  step({ sequence: 7, kind: 'seek', timestamp: 3, rate: 1.5 })
+  // Respect an explicit adjustment, then tolerate decoder rounding on heartbeats.
+  step({ sequence: 7, kind: 'seek', timestamp: 40.1 })
+  expect(player.time).toBe(40.1)
+  player.time = 40.08
+  video.currentTime = 40.08
+  step({ sequence: 8, kind: 'heartbeat', timestamp: 50 })
+  expect(player.time).toBe(40.08)
+  step({ sequence: 9, kind: 'seek', timestamp: 3, rate: 1.5 })
   expect(player.time).toBe(3)
   expect(player.rate).toBe(1.5)
   expect(native.state).toBe('paused')

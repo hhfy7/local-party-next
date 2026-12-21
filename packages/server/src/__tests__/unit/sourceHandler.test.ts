@@ -1708,6 +1708,51 @@ describe('B 站合集与分 P 连播', () => {
     expect(room.media.revision).toBe(revision)
     expect(room.media.source).toMatchObject({ part: { id: 'p1' } })
   })
+  it.each(['停止连播', '换成本地文件'])(
+    '下一集仍在加载时%s，可立即手动选片，旧响应不能抢占或解锁新请求',
+    async action => {
+      const { owner, identify, room, fetch } = setup()
+      await owner.request('select_video', {
+        ...(await identify()),
+        partId: 'p1',
+        continuous: true,
+      })
+      const { revision } = room.media
+      owner.send('playback_command', ended(revision))
+      const episode = Promise.withResolvers<Response>()
+      fetch.mockReturnValueOnce(episode.promise)
+      const pending = owner.request('series_control', command(revision))
+      const cancelled =
+        action === '停止连播'
+          ? await owner.request('series_control', {
+              ...command(revision),
+              action: 'stop',
+            })
+          : await owner.request('publish_file', {
+              requestId: 'current',
+              revision,
+              file: film,
+            })
+      expect(cancelled.success).toBe(true)
+      const original = structuredClone(room.media)
+      const choice = await identify()
+      const address = Promise.withResolvers<Response>()
+      fetch.mockReturnValueOnce(address.promise)
+      const replacement = owner.request('select_video', choice)
+      episode.resolve(json(view))
+      expect(await pending).toMatchObject({ code: 'invalid_media' })
+      expect(room.media).toEqual(original)
+      expect(await owner.request('select_video', choice)).toMatchObject({
+        code: 'busy',
+      })
+      address.resolve(json(stream))
+      expect(await replacement).toEqual({ success: true })
+      expect(room.media).toMatchObject({
+        revision: original.revision + 1,
+        source: { kind: 'online', part: { id: 'p2' } },
+      })
+    },
+  )
   it('下一集 CID 消失时保留原片和目录，允许房主明确跳过', async () => {
     const { owner, room, fetch } = setup()
     const three = {

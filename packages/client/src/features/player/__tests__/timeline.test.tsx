@@ -100,7 +100,10 @@ it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进�
   expect(capture).toHaveBeenCalledWith(5)
   fireEvent.pointerMove(slider, { ...pointer, clientX: 60 })
   expect(slider).toHaveValue('18')
-  fireEvent.pointerUp(slider, { ...pointer, pointerId: 6 })
+  // A mouse can also be primary while a touch is active.
+  const mouse = { ...pointer, pointerId: 6, pointerType: 'mouse' }
+  fireEvent.pointerDown(slider, mouse)
+  fireEvent.pointerUp(slider, mouse)
   fireEvent.pointerCancel(slider, { ...pointer, pointerId: 6 })
   expect(slider).toHaveValue('18')
   expect(writes).not.toHaveBeenCalled()
@@ -110,6 +113,26 @@ it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进�
   fireEvent.pointerDown(slider, pointer)
   fireEvent.pointerUp(slider, { ...pointer, clientX: 80 })
   expect(writes).toHaveBeenCalledExactlyOnceWith(24)
+})
+
+it('拖动中切到后台再回来，取消旧手势并允许重新拖动', () => {
+  const { slider, pointer, writes } = touchTimeline()
+  const hidden = vi.spyOn(document, 'hidden', 'get')
+  try {
+    fireEvent.pointerDown(slider, pointer)
+    hidden.mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(slider).toHaveValue('12')
+    hidden.mockReturnValue(false)
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent.pointerUp(slider, pointer)
+    expect(writes).not.toHaveBeenCalled()
+    fireEvent.pointerDown(slider, pointer)
+    fireEvent.pointerUp(slider, pointer)
+    expect(writes).toHaveBeenCalledExactlyOnceWith(15)
+  } finally {
+    hidden.mockRestore()
+  }
 })
 
 it('触屏连续前后拖动时，移动中的 input 和松手后精度不同的 change 都不额外跳转', () => {

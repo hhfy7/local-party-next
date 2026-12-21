@@ -2,6 +2,8 @@
 
 [测试入口](../TESTING.md) · [P2P 快速检查](../TESTING.md#p2p-快速检查) · [协议](../COMMUNICATION_PROTOCOL.md#webrtc-文件) · [原网络复测](../proposals/0006-watching-together.md#p1用同一个小文件对照)
 
+快速复测排队递补和原页重连，运行 `pnpm --filter @local-party/server exec vitest run p2pHandler.test.ts`。检查断线收尾、损坏分片和播放器接管，运行 `pnpm --filter @local-party/client exec vitest run TransferSession.test.ts useP2PManager.test.ts`。这些单测模拟网络事件，实际直连请按上方 P2P 快速检查复测。
+
 持续低速且仍有进展时，在同一笔分享的两端分别点「传输详情」，核对时间段与累计进度。房主经常等确认，接收端同时积压增加、写入耗时高，优先检查接收端。若写入及时、双方区间都新鲜，可进一步查确认延迟。单端记录、屏幕切到后台或日志缺报均不足以判定原因。对照[实测](../research/reviews/2026-12-19-transfer-bench.md)。
 
 运行 `pnpm test --grep 'P1-07 目标文件已提交后断线' --workers=1` 可复测 [129 MiB 文件保存后断线](../../e2e/specs/p2p.spec.ts)。第一段从点击保存到拦截完成确认，包括建连、传输、校验和回读。若这段超时，测试尚未切断房间连接。第二段从拦截到两端重新匹配，包含重连、文件摘要核对和手动打开。用 `P2P_ALL_INTERFACES=1` 做对照时，连接条件可能不同。

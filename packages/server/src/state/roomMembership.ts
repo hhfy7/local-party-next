@@ -86,7 +86,7 @@ export function protectHost(
   io: RoomServer,
   room: RoomState,
   member: RoomMember,
-  media = snapshotMedia(room),
+  media: RoomState['media'],
 ) {
   room.hostId = ''
   freezeHostPlayback(io, room, media)

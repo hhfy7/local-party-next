@@ -353,9 +353,11 @@ export const registerAuthHandlers = (
                 }
               : undefined,
           )
+        // Snapshot before removal, while the host's duration still bounds the clock.
+        const previousMedia = replacingHost ? snapshotMedia(room) : null
         roomStore.removeMember(room, duplicate.id)
         screening(room).leave(duplicate, 'replaced')
-        if (replacingHost) protectHost(io, room, duplicate)
+        if (previousMedia) protectHost(io, room, duplicate, previousMedia)
         if (duplicate.id !== socket.id) {
           const old = io.sockets.sockets.get(duplicate.id)
           old?.emit('kicked', '您已在其他标签页或设备登录', 'replaced')

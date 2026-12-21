@@ -762,6 +762,62 @@ describe('恢复、替换、移交和清理', () => {
     expect(room.hostId).toBe('guest')
     expect(hostTransferTimers.has(room.id)).toBe(false)
   })
+  it('换片后房主掉线，旧片就绪不能抢先接任，新片可播成员接管后原房主重连不能控制播放', () => {
+    const { room, host, guest, created, io } = fixture()
+    const next = browser(io, 'next')
+    success(guest.join(room.id))
+    success(next.join(room.id))
+    const second = { ...film, fileHash: 'b'.repeat(64) }
+    const publish = (revision: number, file: typeof film) =>
+      host.handler('publish_file')(
+        { requestId: created.requestId, revision, file },
+        vi.fn(),
+      )
+    const ready = {
+      revision: 1,
+      matched: true,
+      status: 'ready',
+      duration: 100,
+    } as const
+    publish(0, film)
+    guest.handler('report_file_match')(ready)
+    publish(1, second)
+    host.handler('playback_command')({
+      revision: 2,
+      kind: 'play',
+      timestamp: 20,
+      rate: 1.5,
+      state: 'playing',
+    })
+    vi.advanceTimersByTime(2000)
+    host.disconnect()
+    guest.handler('report_file_match')(ready)
+    next.handler('report_file_match')({ ...ready, revision: 2 })
+    vi.advanceTimersByTime(60_000)
+    expect(room.hostId).toBe('next')
+    expect(room.media).toMatchObject({
+      revision: 3,
+      source: { kind: 'file', file: second },
+      playback: { state: 'paused', timestamp: 23, rate: 1.5 },
+    })
+    const original = browser(io, 'returned')
+    const restored = success(
+      original.join(room.id, { ...host.user, session: created }),
+    )
+    expect(restored.hostId).toBe('next')
+    original.handler('playback_command')({
+      revision: 3,
+      kind: 'play',
+      state: 'playing',
+      timestamp: 0,
+      rate: 1,
+    })
+    expect(room.media.playback).toMatchObject({
+      state: 'paused',
+      timestamp: 23,
+    })
+  })
+
   it('保护期内携带凭据恢复后原计时器不再移交', () => {
     const { room, io, host, guest, created } = fixture()
     success(guest.join(room.id))
@@ -972,6 +1028,40 @@ describe('回房保护和手动移交', () => {
     vi.advanceTimersByTime(1)
     expect(room.hostId).toBe('returned')
   })
+  it('房主刷新替换旧连接时，冻结进度不能越过旧播放器已报告的片尾', () => {
+    const { room, host, created, io } = fixture()
+    host.handler('publish_file')(
+      { requestId: created.requestId, revision: 0, file: film },
+      vi.fn(),
+    )
+    host.handler('report_file_match')({
+      matched: true,
+      revision: 1,
+      status: 'ready',
+      duration: 90,
+    })
+    host.handler('playback_command')({
+      revision: 1,
+      kind: 'play',
+      state: 'playing',
+      timestamp: 89,
+      rate: 2,
+    })
+    vi.advanceTimersByTime(1500)
+    const tab = browser(io, 'refresh')
+    const snapshot = success(
+      tab.join(room.id, { ...host.user, session: created }),
+    )
+    expect(snapshot.media.playback).toMatchObject({
+      timestamp: 90,
+      state: 'waiting',
+      rate: 2,
+      revision: 1,
+    })
+    expect(room.hostId).toBe('refresh')
+    expect(room.media.playback).toEqual(snapshot.media.playback)
+  })
+
   it('房主在片尾换标签页，保留当前集和进度，撤销下一集提示及连播权限', () => {
     const { room, host, created, io } = fixture()
     const videoId = 'BV1xx411c7mD'
