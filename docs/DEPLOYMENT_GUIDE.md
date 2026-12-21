@@ -303,6 +303,8 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 
 用无密码测试房检查首次 GET 的 HTML。无需登录或运行脚本就能读到 `og:title`、`og:type`、`og:url`、`og:image`、摘要、站点名和语言。只有 `og:url` 包含邀请原有的房号与场次，排除其他参数和免密片段。无效或重复的场次参数不生成卡片。标题、摘要与图片固定，不查询房间或影片。封面 `/local-party/invite.jpg` 应可匿名获取，返回 1200 × 630 的 `image/jpeg`。确保平台可访问 HTTPS 页面和图片。不要把免密链接提交给预览调试服务。平台试发步骤见[验收清单](TESTING.md#从建房到开播的验收)。
 
+Archive 和 Commons 只需业务服务器能通过 HTTPS 访问 `archive.org/metadata/` 与 `commons.wikimedia.org/w/api.php`。MP4、WebM、HLS、作品视频和封面由浏览器直连外部站点。部署附加的 CSP 与[客户端媒体和封面规则](../packages/client/index.html)须同时满足。通用直链按公开 HTTPS 和实际播放条件准入。限制 `connect-src` 的部署须允许所需公网来源，并保留房间 Socket。通用 MP4/WebM/HLS 的浏览器本地读取使用同源 Service Worker 与临时 Blob，请允许 `worker-src 'self' blob:`、`media-src 'self' blob:` 及 Worker 读取 Blob；原有平台在 CSP 中列出的来源也应保留。源站需允许 CORS，支持 HTTP Range 的文件宜通过 `Access-Control-Expose-Headers: Content-Range` 公开范围；未暴露时会尝试按完整文件长度复核。HLS 清单、音轨和分片须同源。通用来源的请求省略凭据、禁止重定向，要求浏览器支持限制实际目的地址为公网。旧的[原生媒体主机](../packages/shared/src/publicMediaHosts.json)仅为已有来源保留原生加载兼容。要让大 MP4 或 WebM 支持晚加入，在媒体源站允许观影站点跨域读取，用随文件内容变化的强 ETag 标识版本，并以 `Access-Control-Expose-Headers: ETag` 公开它。
+
 哔哩哔哩点播需要 Node 进程能通过 HTTPS 访问 `api.bilibili.com`，浏览器能直连平台媒体域名。若部署另设 CSP，`media-src` 需保留本地 Blob 并允许 `https://*.bilivideo.com` 和 `https://*.akamaized.net`。无需配置 B 站账号或转发媒体请求。
 
 大文件 OPFS 暂存、Web Locks 与系统文件句柄要求相应浏览器能力及安全上下文。普通局域网 HTTP 可通过系统选片，接收大文件时若站点允许写入 IndexedDB，可使用本地分块暂存。跨网络 P2P 依赖可用的 ICE 直连路径；目前不提供 TURN 中继。部署成功不意味着所有 NAT、代理或防火墙环境都能直连。按[测试规范](TESTING.md)验证浏览器及可控网络场景。

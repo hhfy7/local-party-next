@@ -17,7 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
-| 0014 | [扩展可同步播放的视频链接](0014-video-sources.md) | 需求已确认，未实施 | [提示语](0014-video-sources.md#提示语) · [支持边界](0014-video-sources.md#支持边界) · [测试链接](0014-video-sources.md#测试链接) · [验收场景](0014-video-sources.md#验收场景) |
+| 0014 | [扩展可同步播放的视频链接](0014-video-sources.md) | 五类已实现，三类公网点播直链按能力准入，移动真机与大陆跨网待验 | [核对后换版与作品备选复验](0014-video-sources.md#核对后换版与作品备选复验) · [通用点播直链准入](0014-video-sources.md#通用点播直链准入) · [七条直链的晚加入复验](0014-video-sources.md#七条直链的晚加入复验) · [直链支持范围](0014-video-sources.md#直链域名与晚加入复测) · [双端实测](0014-video-sources.md#实施与验收) · [复测方法](../testing/online.md#五类公开点播) |
 | 0013 | [单机发布与回房续看](0013-deploy-recovery.md) | 已合入，双端重启复测通过，生产强制更新待验 | [双端重启实验](../research/reviews/2026-12-20-deploy/README.md) · [实施与待验](0013-deploy-recovery.md#实施与待验) · [验收场景](0013-deploy-recovery.md#验收场景) |
 | 0012 | [房间状态一致性与中断恢复](0012-room-consistency.md) | 已合入，单测与浏览器专项通过，真机待验 | [复测结果与真机待验项](0012-room-consistency.md#交付记录) |
 | 0011 | [建房到开播的交互与样式重设计](0011-screening-interaction.md) | 连播、连续点按与多人进房已录屏复核，手机真机待验 | [统一研究](../research/reviews/2026-12-19-screening/README.md) · [动效复测](0011-screening-interaction.md#连播与多人互动复测) |

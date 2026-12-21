@@ -97,3 +97,24 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 - 清空密钥后另用真实哔哩哔哩样本 `BV1B7411m7LV`，两端均解码 1080p、暂停、跳至未缓冲的约 484 秒并恢复播放。
 
 使用测试样本另行验证了密码房邀请加入，第三方脚本加载前地址栏已清除邀请令牌。开发云环境缺少有效平台密钥，且访问官方播放器脚本时代理返回 HTTP 403。真实 YouTube 播放、广告、地区和设备兼容性仍待验收。
+
+## 五类公开点播
+
+运行 `pnpm test online-video.review.spec.ts` 检查普通聊天、手机房主预载、首选转码故障、卡片信息和三种直链换版。红蓝文件及时长相同的分片替换都用独立房间成员的启动和可播人数验收。
+
+运行 `pnpm test online-video.versions.spec.ts`，可在房间开着时替换 Archive 与 Commons 的目录和文件摘要，或增加更优先的转码。测试分别检查晚加入、刷新、恢复、移交及首页、推荐、待播的确认行为，并统计浏览器是否发出了媒体请求。
+
+从仓库根目录执行下列命令。离线回归启动真实房间服务、两个独立浏览器会话和可解码的 MP4、WebM 及分片。断言检查两个解码器、音频解码计数、暂停位置、倍速及恢复后的时间差，并验证移交、晚加入、短断重连和单端失败。只拦截指定资料接口和媒体域名。
+
+```sh
+pnpm test online-video.public.spec.ts
+pnpm build
+node e2e/smoke/public-video.mjs
+node e2e/smoke/room-restart.mjs --source='Archive 兔子'
+```
+
+第三条命令从真实作品页或清单粘贴，不拦截源站。可附单个样本名过滤，例如 `node e2e/smoke/public-video.mjs Commons`。使用出站代理的 Node 环境可设置 `NODE_USE_ENV_PROXY=1` 并配置 `HTTPS_PROXY`。返回非零时看该样本的阶段和域名。加 `--late` 可在房主已经放片并定位后才加入成员，观察自动追上还是由该端提示重选。它也会跑 MDN 的 MP4、WebM、GitHub Raw 和 Google Cloud 的 HLS，以及 CloudFront 的 MP4，可与样本名过滤一起使用。短片在同一暂停位置入房再开播，超过 15 秒的片源在房主播放期间加入。用 `node e2e/smoke/public-video.mjs --seven` 专门复测之前需要重选的七条直链。它检查成员加入期间房主仍在原来的视频元素上播放，无暂停、重新加载或跳转。对能跟上的片源，另测房主暂停、跳到 70%、两端再开播，入房和恢复的两次稳定采样均要求连续三组实际出帧且进度差小于 0.5 秒。真实 HLS 主清单的首播测试另外限制成员带宽，检查降清晰度后的双端时间差。长片另做浏览器标签冻结恢复。
+
+最后一条命令使用临时 SQLite 和受控资料及媒体，在两个浏览器仍在线时重启生产服务，再刷新页面检查房间身份、进度和重选入口。另以 `Commons`、`MP4`、`WebM`、`HLS 主清单` 为参数分别执行。外网逐链测量和真机待验项见[0014 验收记录](../proposals/0014-video-sources.md#实施与验收)。
+
+`pnpm test online-video.review.spec.ts --grep '通用'` 用未登记的三个域名和真实解码器复测 MP4、WebM、HLS。页面与浏览器内 Service Worker 的外部请求均使用受控媒体响应。生产构建后可运行 `node e2e/smoke/public-video.mjs --generic` 从未登记的外网源站复验；需要浏览器能把实际远端识别为公网，出站代理可能使这项核对失败。
