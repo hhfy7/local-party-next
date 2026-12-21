@@ -1,0 +1,39 @@
+// This local study bundles the client's stills and canvas brushes without changing the app.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+
+const file = path => readFileSync(new URL(path, import.meta.url))
+const src = '../../../../../packages/client/src/'
+const stills = ['first-light', 'afterglow', 'dune', 'night'].map(
+  key =>
+    'data:image/webp;base64,' +
+    file(src + 'assets/stills/' + key + '.webp').toString('base64'),
+)
+function embed(module, members) {
+  const code = stripTypeScriptTypes(
+    file(src + 'features/room/' + module + '.ts').toString(),
+  )
+    .replace(/^import .*$/gm, '')
+    .replace(/^export /gm, '')
+  return (
+    'const {' + members + '}=(()=>{' + code + '\nreturn {' + members + '}})()'
+  )
+}
+const player = [
+  'const stills=' + JSON.stringify(stills),
+  embed('landscape', 'createLandscape'),
+  embed('companyMotion', 'companyMotion'),
+  embed('company/brushes', 'brushes,ease,lerp,sat,seed'),
+  embed('company/windows', 'windows'),
+  embed('company/stars', 'stars'),
+  file('boats.js'),
+  file('ridge.js'),
+  file('weather.js'),
+  file('player.js'),
+].join('\n;\n')
+writeFileSync(
+  process.argv[2] || 'touch.html',
+  file('stage.html')
+    .toString()
+    .replace('/* STUDY */', () => player),
+)

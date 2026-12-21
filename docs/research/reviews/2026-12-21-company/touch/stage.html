@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#101417" />
+    <title>等你一起 · 四景试映</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #fffaf1;
+        --muted: #c1c7c7;
+        --line: #eaf3fa24;
+        --gold: #f8dba9;
+        --tone: #50543f;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        color: var(--ink);
+        background: #101417;
+        font:
+          15px/1.45 'PingFang SC',
+          'Microsoft YaHei',
+          'Noto Sans CJK SC',
+          sans-serif;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #air {
+        position: fixed;
+        inset: 0;
+        background: radial-gradient(
+          ellipse 77% 85% at 53% 12%,
+          transparent 0%,
+          #101417 100%
+        );
+        background-color: var(--tone);
+        opacity: 0.64;
+        transition: background-color 0.65s;
+        z-index: -1;
+      }
+      main {
+        container: sheet / inline-size;
+        width: min(93vw, 1340px, max(812px, calc((100svh - 265px) * 1.97)));
+        padding: 22px 0 25px;
+      }
+      header,
+      .row,
+      .buttons,
+      button,
+      .brand,
+      nav,
+      .hint,
+      .audience,
+      .actions,
+      .count,
+      .foot,
+      .tools {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      .row,
+      .foot {
+        justify-content: space-between;
+      }
+      header {
+        margin-bottom: 18px;
+      }
+      .brand {
+        gap: 12px;
+      }
+      h1,
+      #question {
+        font-family: 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif;
+        font-weight: 600;
+        line-height: 1.3;
+        margin: 0;
+      }
+      h1 {
+        letter-spacing: 0.08em;
+        font-size: 24px;
+      }
+      .tag {
+        border-left: 1px solid #ffffff47;
+        padding-left: 14px;
+        font-size: 13px;
+        letter-spacing: 0.15em;
+        color: #eee8dcbb;
+      }
+      svg {
+        display: block;
+        width: 19px;
+        height: 19px;
+        stroke: currentColor;
+        stroke-width: 1.65;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        fill: none;
+        flex: none;
+      }
+      .brand svg {
+        width: 36px;
+        height: 36px;
+        color: var(--gold);
+        stroke-width: 1.45;
+      }
+      button {
+        border: 0;
+        outline-offset: 3px;
+        justify-content: center;
+        gap: 7px;
+        cursor: pointer;
+        min-height: 42px;
+        user-select: none;
+        white-space: nowrap;
+        color: inherit;
+        background: transparent;
+        border-radius: 12px;
+        font: inherit;
+        padding: 0 11px;
+        transition:
+          color 0.2s,
+          background-color 0.2s,
+          transform 0.13s;
+      }
+      button:focus-visible,
+      canvas:focus-visible {
+        outline: 2px solid var(--gold);
+      }
+      button:active:enabled {
+        transform: scale(0.97);
+      }
+      button:disabled {
+        opacity: 0.38;
+        cursor: default;
+      }
+      .tools {
+        gap: 6px;
+      }
+      .tools button {
+        color: #eeefec;
+        font-size: 14px;
+      }
+      .tools button:last-child {
+        background: #ffffff12;
+        border: 1px solid var(--line);
+        width: 42px;
+      }
+      .tools button[aria-pressed='true'] {
+        color: var(--gold);
+        background: #ffffff14;
+      }
+      @media (hover: hover) {
+        button:hover:enabled {
+          background-color: #ffffff15;
+          color: white;
+        }
+        #add:hover:enabled {
+          background: #fff2d2;
+          color: #302316;
+        }
+        nav button:hover {
+          transform: translateY(-2px);
+        }
+      }
+      #stage {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        border-radius: 21px;
+        box-shadow: 0 18px 45px -21px #0009;
+        background: #222621;
+        margin: auto;
+        width: 100%;
+        aspect-ratio: 2/1;
+        container-type: inline-size;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      canvas,
+      #film,
+      #shade {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #film {
+        display: block;
+        touch-action: none;
+        outline-offset: -4px;
+        cursor: crosshair;
+      }
+      #still {
+        touch-action: none;
+        pointer-events: none;
+        opacity: 0;
+      }
+      #shade {
+        pointer-events: none;
+        background: linear-gradient(0deg, #03122498, transparent 32%);
+        transition: opacity 0.25s;
+      }
+      #question {
+        position: absolute;
+        bottom: 8%;
+        left: 5.5%;
+        font-size: clamp(23px, 3.5cqw, 46px);
+        text-shadow: 0 2px 18px #03122280;
+        color: #fffdf7;
+        white-space: nowrap;
+        pointer-events: none;
+        display: flex;
+        align-items: baseline;
+        transition: opacity 0.25s;
+      }
+      #extra {
+        display: inline-block;
+        width: 0;
+        opacity: 0;
+        overflow: hidden;
+        transition:
+          width 0.29s ease,
+          opacity 0.1s;
+        line-height: 1.4;
+      }
+      [data-together] #extra {
+        width: 2em;
+        opacity: 1;
+        transition:
+          width 0.29s ease,
+          opacity 0.18s 0.11s;
+      }
+      #hello {
+        font-size: 14px;
+        color: #fffdf8;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        position: absolute;
+        top: 5.5%;
+        left: 3.5%;
+        max-width: 90%;
+        padding: 9px 15px;
+        border-radius: 30px;
+        background: #132638c9;
+        border: 1px solid #ffffff39;
+        opacity: 0;
+        transform: translateY(-3px);
+        transition:
+          opacity 0.22s,
+          transform 0.3s;
+        pointer-events: none;
+      }
+      #hello:before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        background: #fdd99e;
+        box-shadow: 0 0 10px #fbd78799;
+        border-radius: 50%;
+      }
+      [data-scene='night'] #hello {
+        left: auto;
+        right: 3.5%;
+      }
+      #hello.show {
+        transform: none;
+        opacity: 1;
+      }
+      [data-clean] #stage :is(#hello, #question, #shade) {
+        opacity: 0;
+      }
+      .foot {
+        gap: 6px;
+        font-size: 14px;
+        color: var(--muted);
+        padding: 11px 0 13px;
+        margin-bottom: 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      .hint {
+        gap: 9px;
+      }
+      .hint svg {
+        color: var(--gold);
+      }
+      .foot button {
+        font-size: 14px;
+      }
+      .foot button[aria-pressed='true'] {
+        color: var(--gold);
+      }
+      .foot button:last-child {
+        margin-right: -8px;
+      }
+      nav {
+        gap: 14px;
+      }
+      nav button {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        width: clamp(81px, 8vw, 110px);
+        height: clamp(55px, 5vw, 66px);
+        border-radius: 11px;
+        font-size: 15px;
+        letter-spacing: 0.1em;
+        text-shadow: 0 1px 4px #112237;
+        font-weight: 500;
+      }
+      nav button[aria-pressed='true'] {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      nav img,
+      nav button:before {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        z-index: -2;
+      }
+      nav button:before {
+        content: '';
+        z-index: -1;
+        background: linear-gradient(#050d1930, #030914ab);
+      }
+      nav button[aria-pressed='true']:before {
+        background: #0e152524;
+      }
+      .audience,
+      .actions,
+      .buttons {
+        gap: 10px;
+      }
+      .actions button {
+        border-radius: 13px;
+        min-height: 48px;
+        padding: 0 17px;
+      }
+      #add {
+        background: var(--gold);
+        color: #302719;
+        font-weight: 600;
+      }
+      #replay {
+        border: 1px solid var(--line);
+        background-color: #ffffff06;
+      }
+      .count {
+        gap: 8px;
+        color: #f4efe7;
+        min-width: 67px;
+        justify-content: center;
+        font-variant-numeric: tabular-nums;
+      }
+      #less {
+        color: var(--muted);
+        width: 42px;
+        height: 42px;
+        border: 1px solid var(--line);
+      }
+      #less svg {
+        width: 17px;
+      }
+      [data-format='phone'] {
+        width: 390px;
+        max-width: 96vw;
+      }
+      [data-format='pc'] #stage {
+        aspect-ratio: 2;
+      }
+      #load {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 940px) {
+        .tag {
+          display: none;
+        }
+        .actions button {
+          padding: 0 12px;
+        }
+        .audience,
+        .actions {
+          gap: 7px;
+        }
+        nav {
+          gap: 11px;
+        }
+        .row {
+          gap: 14px;
+        }
+        nav button {
+          width: clamp(66px, 9vw, 90px);
+        }
+      }
+      @media (max-width: 780px) and (orientation: portrait),
+        (max-width: 649px) {
+        main {
+          width: min(540px, calc(100vw - 28px));
+          padding: max(14px, env(safe-area-inset-top)) 0
+            max(19px, env(safe-area-inset-bottom));
+        }
+      }
+      @container sheet (max-width:610px) {
+        .tag {
+          display: none;
+        }
+        .brand {
+          gap: 7px;
+        }
+        .brand svg {
+          width: 29px;
+          height: 29px;
+        }
+        h1 {
+          font-size: 21px;
+        }
+        header {
+          margin-bottom: 14px;
+        }
+        .tools {
+          gap: 2px;
+        }
+        .tools button {
+          height: 42px;
+          width: 42px;
+        }
+        .tools span {
+          display: none;
+        }
+        #stage {
+          aspect-ratio: 1.22;
+          border-radius: 17px;
+        }
+        #question {
+          font-size: clamp(21px, 6.4cqw, 29px);
+          bottom: 8%;
+        }
+        #hello {
+          font-size: 12px;
+          gap: 6px;
+          padding: 7px 11px;
+        }
+        .foot {
+          margin-bottom: 17px;
+          padding: 10px 0;
+          min-height: 65px;
+          gap: 3px;
+        }
+        .hint,
+        .foot button {
+          font-size: 13px;
+          gap: 5px;
+        }
+        .hint svg,
+        .foot button svg {
+          width: 17px;
+        }
+        .foot button {
+          padding: 0 7px;
+        }
+        .foot button:last-child {
+          margin-right: -5px;
+        }
+        .row {
+          flex-direction: column;
+          gap: 24px;
+        }
+        nav,
+        .audience {
+          width: 100%;
+          justify-content: space-between;
+        }
+        nav button {
+          flex: 1 1 0;
+          height: clamp(49px, 15vw, 80px);
+          border-radius: 10px;
+        }
+        nav button[aria-pressed='true'] {
+          outline-offset: 2px;
+        }
+        .actions button {
+          font-size: 14px;
+          padding: 0 11px;
+          gap: 5px;
+        }
+        .audience {
+          gap: 5px;
+        }
+        .count {
+          min-width: 52px;
+          gap: 5px;
+          font-size: 14px;
+        }
+        #less {
+          width: 40px;
+        }
+        .count svg {
+          width: 17px;
+        }
+        .actions {
+          margin-left: auto;
+        }
+        @media (max-height: 710px) {
+          #stage {
+            aspect-ratio: 1.36;
+          }
+          .row {
+            gap: 18px;
+          }
+          .foot {
+            min-height: 53px;
+            padding: 5px 0;
+            margin-bottom: 14px;
+          }
+          header {
+            margin-bottom: 10px;
+          }
+        }
+        @media (max-width: 365px) {
+          .actions button {
+            padding: 0 9px;
+          }
+          .actions svg {
+            display: none;
+          }
+          .hint,
+          .foot button {
+            font-size: 12px;
+          }
+          .hint svg {
+            display: none;
+          }
+        }
+      }
+      @media (orientation: landscape) and (max-height: 580px) and (min-width: 650px) {
+        main,
+        main[data-format='phone'] {
+          padding: 7px 0;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 176px;
+          grid-template-rows: auto 1fr auto;
+          column-gap: 14px;
+          width: min(96vw, calc(200svh + 144px));
+        }
+        header {
+          grid-column: 1;
+          grid-row: 1;
+          margin-bottom: 4px;
+        }
+        .tools span,
+        .tag {
+          display: none;
+        }
+        h1 {
+          font-size: 19px;
+        }
+        .brand svg {
+          height: 28px;
+          width: 28px;
+        }
+        .tools button {
+          min-height: 36px;
+        }
+        .tools button:last-child {
+          width: 36px;
+        }
+        #stage {
+          grid-row: 2;
+          grid-column: 1;
+          max-height: calc(100svh - 100px);
+          width: auto;
+          max-width: 100%;
+          height: calc(100svh - 100px);
+        }
+        .foot {
+          grid-row: 3;
+          padding: 2px 0 0;
+          margin: 0;
+          border: none;
+          font-size: 12px;
+        }
+        .row {
+          grid-area: 1/2/4/3;
+          flex-direction: column;
+          align-self: center;
+        }
+        nav {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
+          width: 100%;
+        }
+        nav button {
+          width: 100%;
+          height: clamp(44px, 13svh, 64px);
+          min-height: 42px;
+        }
+        .audience {
+          width: 100%;
+          flex-wrap: wrap;
+          justify-content: center;
+        }
+        .actions {
+          width: 100%;
+          flex-direction: column;
+        }
+        .actions button {
+          width: 100%;
+          min-height: 41px;
+        }
+        #less {
+          min-height: 38px;
+          height: 38px;
+        }
+        [data-format='phone'] #stage {
+          aspect-ratio: 1.22;
+        }
+        #hello {
+          font-size: 12px;
+          padding: 6px 10px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        #extra,
+        #hello,
+        #question {
+          transition-duration: 0s !important;
+          transition-delay: 0s !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="air"></div>
+    <main>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 38 38" aria-hidden="true">
+            <path
+              d="M4 25a16 16 0 1 1 30 0M3 24l9-10 10 11m-5-6 6-6 12 12M5 28q6-3 13-.3t14 .1M10 32q4-1 9 .5t9-.3"
+            />
+            <circle cx="17" cy="9" r="2.3" fill="currentColor" stroke="none" />
+          </svg>
+          <h1>等你一起</h1>
+          <span class="tag">候场试映</span>
+        </div>
+        <div class="tools">
+          <button id="format"></button><button id="clean"></button
+          ><button id="pause"></button>
+        </div>
+      </header>
+      <div id="stage">
+        <canvas
+          id="film"
+          tabindex="0"
+          aria-label="互动风景，轻划或使用方向键"
+        ></canvas>
+        <canvas id="still" aria-hidden="true"></canvas>
+        <div id="shade"></div>
+        <div id="question">今晚<span id="extra">一起</span>看什么？</div>
+        <div id="hello" role="status"></div>
+        <span id="load">正在铺开画面…</span>
+      </div>
+      <div class="foot">
+        <div class="hint" id="hint"></div>
+        <button id="auto"></button>
+      </div>
+      <div class="row">
+        <nav aria-label="选择风景"></nav>
+        <div class="audience">
+          <button id="less"></button>
+          <div class="count" aria-live="polite"></div>
+          <div class="actions">
+            <button id="add"></button><button id="replay"></button>
+          </div>
+        </div>
+      </div>
+      <noscript>请在开启 JavaScript 的浏览器中打开。</noscript>
+    </main>
+    <script>
+      /* STUDY */
+    </script>
+  </body>
+</html>

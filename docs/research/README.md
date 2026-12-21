@@ -29,6 +29,8 @@
 
 ## 产品和工程复核
 
+2026-12-21 · [等你一起 · 手机与电脑四景试映](reviews/2026-12-21-company/touch/README.md)试验滑动、鼠标悬停和朋友入场同时发生时的衔接。独立原型，待真机评审。
+
 2026-12-21 · [安卓桌面快捷方式与 PWA 安装](reviews/2026-12-21-android-pwa.md)核对公网 IP 证书和 Chrome 安装条件。已采用[从桌面启动到首页](../USAGE.md#安装到手机桌面)的方案。
 
 2026-12-21 · [等你一起 · 四景候场试映](reviews/2026-12-21-company/README.md)用隔谷窗灯、帆船、旅人和星光试验[克制的判断标准](reviews/2026-12-21-company/README.md#克制的判断标准)。后续[五景一到七人试映](reviews/2026-12-21-company/seven/README.md)把后来者放进远景。两版均附离线原型和复测方法。七人版已接入[正式候场](../proposals/0011-screening-interaction.md#五景一到七人候场)。
