@@ -1,7 +1,8 @@
-import { lazy, Suspense, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import { Toaster } from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
+import { watchForegroundConnection } from '@/features/room/foregroundConnection'
 import { EntryBounds, type SceneBounds } from '@/features/room/sceneMotion'
 import { LandingPage } from '@/pages/LandingPage'
 import { AppErrorBoundary } from '@/components/ui/ErrorBoundary'
@@ -18,6 +19,11 @@ const RoomPage = lazy(() =>
 export function App() {
   const bounds = useRef<SceneBounds | null>(null)
   const inRoom = useAppStore(s => !!s.currentUser)
+  const socket = useAppStore(s => s.socket)
+  useEffect(() => {
+    if (!socket) return
+    return watchForegroundConnection(socket)
+  }, [socket])
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Toaster

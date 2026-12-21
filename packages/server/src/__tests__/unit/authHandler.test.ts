@@ -3,10 +3,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import type {
   ClientToServerEvents,
   RoomReply,
+  ResumeStatus,
   RoomSession,
   Reply,
 } from '@local-party/shared'
 import { registerRoomHandlers } from '../../socket/roomHandler'
+import { screening } from '../../sessions/screening'
 import { resetMedia } from '../../state/media'
 import { roomStore, hostTransferTimers } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
@@ -138,7 +140,151 @@ afterEach(() => {
   roomStore.setDraining(false)
 })
 
+describe('首页回房资格', () => {
+  function probeFixture() {
+    const setup = fixture('1234')
+    const check = browser(setup.io, 'home').handler('check_room_resume')
+    function probe(clientId: string, session: RoomSession) {
+      const ack = vi.fn<(result: ResumeStatus) => void>()
+      check(
+        {
+          roomId: setup.room.id,
+          clientId,
+          instanceId: session.instanceId,
+          resumeToken: session.resumeToken,
+        },
+        ack,
+      )
+      expect(ack).toHaveBeenCalledOnce()
+      return itemAt(ack.mock.calls, 0)[0]
+    }
+    return { ...setup, probe }
+  }
+
+  it('多次核对不续期，房主保护结束后还有四分钟，到第五分钟整失效', () => {
+    const { host, created, probe } = probeFixture()
+    host.leave(created.requestId, 'back')
+    const status = () => probe(host.user.clientId, created)
+    expect(status()).toEqual({ status: 'available', remainingMs: 300000 })
+    vi.advanceTimersByTime(60000)
+    expect(status()).toEqual({ status: 'available', remainingMs: 240000 })
+    vi.advanceTimersByTime(239999)
+    expect(status()).toEqual({ status: 'available', remainingMs: 1 })
+    vi.advanceTimersByTime(1)
+    expect(status()).toEqual({ status: 'ended' })
+  })
+
+  it('有朋友留在房内超过五分钟仍能回房，核对不夺回房主', () => {
+    const { host, guest, room, created, probe } = probeFixture()
+    success(guest.join(room.id, { password: '1234' }))
+    host.disconnect()
+    vi.advanceTimersByTime(301000)
+    expect(probe(host.user.clientId, created)).toEqual({
+      status: 'available',
+      remainingMs: null,
+    })
+    expect(room.hostId).toBe(guest.socket.id)
+    expect(room.users).toHaveLength(1)
+  })
+
+  it('最后一个空位留给断线房主，其他老成员须等保护结束才能回房', () => {
+    const { host, guest, room, io, created, probe } = probeFixture()
+    const departed = success(guest.join(room.id, { password: '1234' }))
+    guest.leave(departed.requestId)
+    for (let i = 0; i < 6; i++)
+      success(browser(io, 'peer' + i).join(room.id, { password: '1234' }))
+    host.disconnect()
+    expect(probe(host.user.clientId, created).status).toBe('available')
+    expect(probe(guest.user.clientId, departed).status).toBe('unavailable')
+    vi.advanceTimersByTime(60000)
+    expect(probe(guest.user.clientId, departed).status).toBe('available')
+    expect(room.users).toHaveLength(6)
+  })
+
+  it('进入维护后隐藏无法恢复的空房，维护结束凭据仍可用', () => {
+    const { host, created, probe } = probeFixture()
+    host.leave(created.requestId)
+    roomStore.setDraining(true)
+    expect(probe(host.user.clientId, created)).toEqual({
+      status: 'unavailable',
+    })
+    roomStore.setDraining(false)
+    expect(probe(host.user.clientId, created).status).toBe('available')
+  })
+
+  it('管理员已开始关房、房间还在内存时就撤下入口', () => {
+    const { host, room, created, probe } = probeFixture()
+    screening(room).beginClose()
+    expect(probe(host.user.clientId, created)).toEqual({
+      status: 'unavailable',
+    })
+  })
+
+  it('房主移除成员后，即使该成员还留着本地凭据也不能回房', async () => {
+    const { host, guest, room, probe } = probeFixture()
+    const joined = success(guest.join(room.id, { password: '1234' }))
+    expect(probe(guest.user.clientId, joined).status).toBe('available')
+    expect(await host.kick(guest.socket.id)).toEqual({ success: true })
+    expect(probe(guest.user.clientId, joined)).toEqual({
+      status: 'unavailable',
+    })
+  })
+
+  it('最终回执丢失的凭据可恢复空席，恢复成功后旧凭据不再有效', () => {
+    const { guest, room, io, probe } = probeFixture()
+    const lost = success(guest.join(room.id, { password: '1234' }, false))
+    guest.disconnect()
+    expect(probe(guest.user.clientId, lost).status).toBe('available')
+    const next = browser(io, 'new')
+    const restored = success(
+      next.join(room.id, { ...guest.user, session: lost }),
+    )
+    expect(probe(guest.user.clientId, lost).status).toBe('unavailable')
+    expect(probe(guest.user.clientId, restored).status).toBe('available')
+    expect(next.socket.disconnect).not.toHaveBeenCalled()
+  })
+})
+
 describe('认证和席位规则', () => {
+  it('首页核对不替换在线成员、不占座、不延长空房期限，拒绝凭据错误和复用房号', () => {
+    const { host, room, created, guest } = fixture('1234')
+    const data = {
+      roomId: room.id,
+      clientId: host.user.clientId,
+      instanceId: created.instanceId,
+      resumeToken: created.resumeToken,
+    }
+    const check = guest.handler('check_room_resume')
+    const reply = vi.fn()
+    check(data, reply)
+    expect(reply).toHaveBeenLastCalledWith({
+      status: 'available',
+      remainingMs: null,
+    })
+    expect(host.socket.disconnect).not.toHaveBeenCalled()
+    expect(room.users).toHaveLength(1)
+    host.leave(created.requestId, 'back')
+    const deadline = room.emptyUntil
+    check(data, reply)
+    expect(reply).toHaveBeenLastCalledWith({
+      status: 'available',
+      remainingMs: expect.any(Number),
+    })
+    expect(room.emptyUntil).toBe(deadline)
+    expect(room.users).toHaveLength(0)
+    expect(hostTransferTimers.has(room.id)).toBe(true)
+    check({ ...data, resumeToken: 'other' }, reply)
+    expect(reply).toHaveBeenLastCalledWith({ status: 'unavailable' })
+    check({ ...data, instanceId: 'other' }, reply)
+    expect(reply).toHaveBeenLastCalledWith({ status: 'ended' })
+    room.emptyUntil = Date.now() - 1
+    check(data, reply)
+    expect(reply).toHaveBeenLastCalledWith({ status: 'ended' })
+    roomStore.deleteRoom(room.id)
+    check(data, reply)
+    expect(reply).toHaveBeenLastCalledWith({ status: 'ended' })
+  })
+
   it('凭据须同时匹配场次和成员，不能仅凭房号继承旧房身份', () => {
     const input = {
       roomId: 'ROOM1',

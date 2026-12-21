@@ -9,12 +9,8 @@ import { BackIcon, EyeIcon, EyeOffIcon, RejoinIcon } from '@/components/icons'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
 import { useAppStore } from '@/stores/useAppStore'
-import {
-  clearLastRoom,
-  getLastRoom,
-  getNickname,
-  getRoomSession,
-} from '@/utils/storage'
+import { getNickname } from '@/utils/storage'
+import { useLastRoom } from './useLastRoom'
 import { EntryLayout } from './EntryLayout'
 import type { SkyRef } from './ScreeningArt'
 import { QuickStartFields } from './QuickStart'
@@ -54,9 +50,9 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
   const [password, setPassword] = useState('')
   const [extra, setExtra] = useState(false)
   const [manual, setManual] = useState(false)
-  const [last, setLast] = useState(getLastRoom)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const { last, dismiss } = useLastRoom(!invitation && !busy)
   const target = creating ? null : parseRoomLink(address)
   const pending = invitation?.pending ?? busy
   const sky = useRef<SkyRef>(null)
@@ -83,12 +79,6 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
     if (ended && state === 'session_ended')
       void navigate('/', { replace: true })
   }, [ended, state, navigate])
-  useEffect(() => {
-    if (invitation) return
-    const sync = () => setLast(getLastRoom())
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [invitation])
 
   function switchMode(create: boolean) {
     if (create === creating) return
@@ -140,8 +130,6 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
       return
     }
     setBusy(false)
-    if (reply.code === 'session_ended' || reply.code === 'room_missing')
-      setLast(getLastRoom())
     if (reply.code === 'invalid_invite') setManual(true)
     if (
       ['invalid_invite', 'password_required', 'wrong_password'].includes(
@@ -355,27 +343,17 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
               type="button"
               className="text-action"
               disabled={pending}
-              onClick={() =>
-                navigate(
-                  roomPath({
-                    roomId: last,
-                    instanceId: getRoomSession(last)?.instanceId,
-                  }),
-                )
-              }
+              onClick={() => navigate(roomPath(last))}
             >
               <RejoinIcon className="h-4 w-4" />
-              回到房间 <strong>{last}</strong>
+              回到房间 <strong>{last.roomId}</strong>
             </button>
             <button
               type="button"
               aria-label="移除上次房间记录"
               className="icon-action"
               title="移除本地记录"
-              onClick={() => {
-                clearLastRoom()
-                setLast(getLastRoom())
-              }}
+              onClick={dismiss}
             >
               <ControlIcon name="close" />
             </button>

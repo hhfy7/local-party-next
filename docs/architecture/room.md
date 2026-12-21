@@ -2,6 +2,12 @@
 
 [架构地图](../CURRENT_ARCHITECTURE.md) · [会话协议](../COMMUNICATION_PROTOCOL.md#房间会话) · [设计规范](../DESIGN.md)
 
+## 切回前台和首页回房
+
+[前台恢复](../../packages/client/src/features/room/foregroundConnection.ts)监听页面重新可见、从浏览器缓存恢复和联网事件，同一秒合并处理。仅处理仍允许重连的 Socket。退避中提前重试一次，握手中的连接先等 1.5 秒，已连接时通过 `measure_latency` 探活，3 秒无回执才重建。旧连接的探测不得打断新连接。隐藏页面时取消本次检查，失败后沿用原自动重试。恢复入房仍由 roomRequests 处理。
+
+[首页入口](../../packages/client/src/features/room/useLastRoom.ts)等退回首页释放座位后再[核对场次](../COMMUNICATION_PROTOCOL.md#房间会话)。只接受本轮、同一连接且本机身份与凭据未变的结果。确认结束只移除最近访问的房号，不删除具体场次凭据或文件句柄。3 秒无答复先隐藏，10 秒后重查，暂不可用时 30 秒后重查。有人时每分钟复查，空房按服务端剩余时间扣除请求往返耗时，到期撤下并重新检查，避免误删已有朋友回来的场次。切到后台时停止检查。
+
 ## 入房和移交
 
 - [roomRequests](../../packages/client/src/features/room/roomRequests.ts) 在 Zustand 内管理进入意图、连接、请求和恢复。页面只注册访问和消费结果。同一房号的不同场次以 instanceId 隔离。成功回执是唯一的快照提交入口，离开立即撤销自动恢复。[roomAdmission](../../packages/server/src/state/roomAdmission.ts) 负责身份、席位、快照，[publicUser](../../packages/server/src/state/publicUser.ts) 统一筛选公开字段。服务端在分配前预确认，最终确认未到会回收席位。断线前已写入的新凭据可用于恢复空缺的本人席位，不能替代已确认的新连接。

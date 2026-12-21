@@ -14,12 +14,23 @@ import { RoomEntry } from '../RoomEntry'
 import { useRoomLogic } from '../useRoomLogic'
 import { parseRoomLink } from '../roomLink'
 
+const check = vi.fn()
+const socket = {
+  id: 'current',
+  connected: true,
+  timeout: vi.fn().mockReturnThis(),
+  emit: check,
+}
 const requestRoom = vi.fn()
 const connect = vi.fn()
 const cancelRoomRequest = vi.fn()
 beforeEach(() => {
   vi.clearAllMocks()
+  check.mockImplementation((_event, _data, ack) =>
+    ack(null, { status: 'available', remainingMs: null }),
+  )
   useAppStore.setState({
+    socket: socket as unknown as AppState['socket'],
     requestRoom,
     connect,
     cancelRoomRequest,
@@ -68,6 +79,73 @@ function click(name: string | RegExp) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
+it('离线不展示回房，重连后仅在服务端确认原场次可恢复时展示', () => {
+  saveLastRoom('ROOM1')
+  saveRoomSession('ROOM1', { instanceId: 'old', resumeToken: 'private' })
+  useAppStore.setState({ connected: false })
+  home()
+  expect(screen.queryByText('ROOM1')).toBeNull()
+  expect(check).not.toHaveBeenCalled()
+  check.mockImplementationOnce(() => {})
+  act(() => useAppStore.setState({ connected: true }))
+  expect(screen.queryByText('ROOM1')).toBeNull()
+  expect(check).toHaveBeenCalledWith(
+    'check_room_resume',
+    expect.objectContaining({ roomId: 'ROOM1', instanceId: 'old' }),
+    expect.any(Function),
+  )
+  act(() => {
+    check.mock.calls[0]![2](null, { status: 'ended' })
+  })
+  expect(screen.queryByText('ROOM1')).toBeNull()
+  expect(screen.queryByText('原场次已结束')).toBeNull()
+  expect(getLastRoom()).toBeNull()
+  expect(getRoomSession('ROOM1')?.instanceId).toBe('old')
+})
+
+it('核对超时保留记录，旧回包不能删除另一个标签页换入的同号新场次', () => {
+  saveLastRoom('ROOM1')
+  saveRoomSession('ROOM1', { instanceId: 'old', resumeToken: 'a' })
+  check.mockImplementationOnce((_event, _data, ack) =>
+    ack(new Error('timeout')),
+  )
+  home()
+  expect(getLastRoom()).toBe('ROOM1')
+  expect(screen.queryByText('ROOM1')).toBeNull()
+  check.mockImplementationOnce(() => {})
+  fireEvent(document, new Event('visibilitychange'))
+  saveRoomSession('ROOM1', { instanceId: 'new', resumeToken: 'b' })
+  fireEvent(window, new Event('storage'))
+  act(() => {
+    check.mock.calls[1]![2](null, { status: 'ended' })
+  })
+  expect(getLastRoom()).toBe('ROOM1')
+  expect(screen.getByText('ROOM1')).toBeVisible()
+})
+
+it('首页开着时按空房剩余时间撤下入口并重新核对', () => {
+  vi.useFakeTimers()
+  try {
+    saveLastRoom('ROOM1')
+    saveRoomSession('ROOM1', { instanceId: 'old', resumeToken: 'a' })
+    check.mockImplementationOnce((_event, _data, ack) =>
+      ack(null, { status: 'available', remainingMs: 5000 }),
+    )
+    home()
+    expect(screen.getByText('ROOM1')).toBeVisible()
+    check.mockImplementationOnce((_event, _data, ack) =>
+      ack(null, { status: 'ended' }),
+    )
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(screen.queryByText('ROOM1')).toBeNull()
+    expect(getLastRoom()).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('首页读取昵称和最近访问，移除入口不撤销具体场次的恢复凭据', () => {
   saveNickname('放映员')
   saveLastRoom('ROOM1')
@@ -85,6 +163,7 @@ it('首页读取昵称和最近访问，移除入口不撤销具体场次的恢�
 
 it('首页点击回到房间只切换路由，交给房间会话处理恢复', async () => {
   saveLastRoom('ROOM1')
+  saveRoomSession('ROOM1', { instanceId: 'instance', resumeToken: 'private' })
   home()
   click(/回到房间/)
   expect(await screen.findByText('/room/ROOM1')).toBeVisible()

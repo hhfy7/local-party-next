@@ -370,6 +370,9 @@ export interface RoomSession {
   instanceId: string
   resumeToken: string
 }
+export type ResumeStatus =
+  | { status: 'available'; remainingMs: number | null }
+  | { status: 'ended' | 'unavailable' }
 export type RoomReply = Reply<
   RoomSession & {
     requestId: string
@@ -386,6 +389,10 @@ export type RoomReply = Reply<
 // Socket 客户端事件 (Client -> Server)
 export interface ClientToServerEvents {
   diagnostic: (data: Diagnostic) => void
+  check_room_resume: (
+    data: RoomSession & { roomId: string; clientId: string },
+    callback: (res: ResumeStatus) => void,
+  ) => void
   join_room: (
     data: {
       requestId: string

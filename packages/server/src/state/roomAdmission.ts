@@ -5,6 +5,7 @@ import {
   type ClientToServerEvents,
   type Failure,
   type RoomReply,
+  type RoomSession,
   type User,
 } from '@local-party/shared'
 import { verifyToken } from '../utils/token'
@@ -64,6 +65,30 @@ export function prepareRoom(
   return { room, host, session, pending }
 }
 
+export function canResume(
+  room: RoomState,
+  clientId: string,
+  session: RoomSession,
+  previous?: string,
+) {
+  if (
+    session.instanceId !== room.instanceId ||
+    room.bannedClients.has(clientId)
+  )
+    return false
+  const issued = room.resumeTokens.get(clientId)
+  const confirmed = session.resumeToken === issued?.token
+  if (confirmed && (!previous || previous === issued.requestId)) return true
+  // A lost receipt can recover an empty seat, never replace a newer connection.
+  const lost = room.interruptedReceipts?.get(clientId)
+  return (
+    !!lost &&
+    !room.users.some(user => user.clientId === clientId) &&
+    (!previous || previous === lost.requestId) &&
+    (session.resumeToken === lost.token || confirmed)
+  )
+}
+
 export function authorizeJoin(
   room: RoomState,
   input: Join,
@@ -76,20 +101,8 @@ export function authorizeJoin(
 
   const issued = room.resumeTokens.get(clientId)
   if (session?.instanceId === room.instanceId) {
-    const previous = input.previousRequestId
-    const confirmed = session.resumeToken === issued?.token
-    if (confirmed && (!previous || previous === issued.requestId)) return
-    // The browser may already have persisted the reply when its receipt
-    // was lost. A failed storage write leaves the confirmed token in use.
-    const lost = room.interruptedReceipts?.get(clientId)
-    if (
-      lost &&
-      !room.users.some(user => user.clientId === clientId) &&
-      (!previous || previous === lost.requestId) &&
-      (session.resumeToken === lost.token || confirmed)
-    )
-      return
-    if (confirmed)
+    if (canResume(room, clientId, session, input.previousRequestId)) return
+    if (session.resumeToken === issued?.token)
       return {
         success: false,
         code: 'identity_conflict',
@@ -134,7 +147,11 @@ export function authorizeJoin(
   return undefined
 }
 
-export function allocateSeat(room: RoomState, member: User, resuming = false) {
+export function allocateSeat(
+  room: RoomState,
+  member: Pick<User, 'id' | 'clientId'>,
+  resuming = false,
+) {
   const protection = hostTransferTimers.get(room.id)
   if (roomStore.isDraining() && !room.users.length && !protection)
     return {

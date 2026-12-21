@@ -267,3 +267,108 @@ test('P2-05 密码房恢复时配额耗尽，保留可用的已存凭据和房�
   )
   expect(await page.evaluate(k => localStorage.getItem(k), key)).not.toBe(saved)
 })
+
+test('首页过滤同号旧场次，确认可回的入口在断线时撤下，切回前台跳过挂起的握手', async ({
+  page,
+}) => {
+  test.setTimeout(60000)
+  const connection = /\/socket\.io\//
+  let close!: () => Promise<void>
+  await page.routeWebSocket(connection, client => {
+    const server = client.connectToServer()
+    close = async () => {
+      await Promise.all([client.close(), server.close()])
+    }
+  })
+  const { roomId, url } = await new RoomHelper(page).createRoom('原房主')
+  const invite = page.getByRole('button', { name: '邀请朋友' })
+  await expect(invite).toBeVisible({ timeout: 15000 })
+  await page.goBack()
+  const back = page.getByRole('button', { name: '回到房间 ' + roomId })
+  await expect(back).toBeVisible()
+  let attempts = 0
+  await page.route(connection, route => {
+    if (!route.request().url().includes('sid=') && ++attempts === 1) return
+    return route.continue()
+  })
+  await close()
+  await expect(page.getByText(/无法连接房间服务器/)).toBeVisible()
+  await expect(back).toHaveCount(0)
+  await expect.poll(() => attempts).toBe(1)
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(back).toBeVisible({ timeout: 6000 })
+  expect(attempts).toBe(2)
+  await back.click()
+  await expect(invite).toBeVisible()
+  await expect(page).toHaveURL(url)
+  await page.goBack()
+  await expect(back).toBeVisible()
+  await page.evaluate(id => {
+    const key = 'lp_room_session_' + id
+    const previous = JSON.parse(localStorage.getItem(key)!)
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...previous, instanceId: 'old' }),
+    )
+  }, roomId)
+  await page.reload()
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('last_visited_room')))
+    .toBeNull()
+  await expect(back).toHaveCount(0)
+  await expect(page.getByText('原场次已结束')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '创建并进入' })).toBeEnabled()
+})
+
+test('房间页切回时发现静默断线，自动恢复原场次，健康连接不重建', async ({
+  page,
+}) => {
+  test.setTimeout(60000)
+  let mute = false
+  let connections = 0
+  let upgraded = false
+  let probes = 0
+  await page.routeWebSocket(/\/socket\.io\//, client => {
+    const server = client.connectToServer()
+    const first = ++connections === 1
+    client.onMessage(packet => {
+      if (packet === '5') upgraded = true
+      if (typeof packet === 'string' && packet.includes('"measure_latency"'))
+        probes++
+      if (!first || !mute) server.send(packet)
+    })
+    server.onMessage(packet => {
+      if (!first || !mute) client.send(packet)
+    })
+  })
+  const { roomId, url } = await new RoomHelper(page).createRoom('前台恢复')
+  const invite = page.getByRole('button', { name: '邀请朋友' })
+  await expect(invite).toBeVisible({ timeout: 15000 })
+  await expect.poll(() => upgraded).toBe(true)
+  const session = () =>
+    page.evaluate(id => localStorage.getItem('lp_room_session_' + id), roomId)
+  const before = await session()
+  expect(before).toBeTruthy()
+  const wake = () =>
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  const previous = probes
+  await wake()
+  await expect.poll(() => probes).toBeGreaterThan(previous)
+  expect(connections).toBe(1)
+  await page.waitForTimeout(1100)
+  mute = true
+  await wake()
+  await expect.poll(() => connections, { timeout: 9000 }).toBe(2)
+  await expect
+    .poll(async () => {
+      const value = await session()
+      return !!value && value !== before
+    })
+    .toBe(true)
+  await expect(page).toHaveURL(url)
+  await expect(invite).toBeEnabled()
+  await expect(page.getByText(/无法连接房间服务器/)).toHaveCount(0)
+})

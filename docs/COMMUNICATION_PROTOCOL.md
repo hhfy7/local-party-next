@@ -10,6 +10,7 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 ## 房间会话
 
+- 首页在连接成功、重新可见或本地记录变化时发 `check_room_resume({roomId, instanceId, clientId, resumeToken})`。只读核对原场次、恢复身份及席位，不占座、不续期、不轮换凭据。原场不存在、已过空房期限或同号换场返回 `ended`。身份不可用、场次正在关闭或暂不能入房返回 `unavailable`。可回时返回 `available` 和 `remainingMs`，空房传剩余毫秒，有人传 null。实际入房仍须完整核验。
 - `create_room` 和 `join_room` 都带唯一的 `requestId` 和稳定 `clientId`。5 位房号不区分大小写。服务端在原连接发 `confirm_room(requestId, reply)`，只有当前进入意图回答 true 才核验身份、容量和场次并分配席位。普通及免密邀请将场次放入 `?session=`，加入时以 `instanceId` 核验，场次不符返回 `session_ended`。建房须先提交 SQLite，失败返回 `storage_unavailable`。成功回执直接携带房号、本人代号 `alias`、场次 `instanceId`、请求 ID、房名、房主、成员、历史、影片和恢复凭据。失败回执给出 code 和错误文字。客户端只提交一次当前连接的当前请求。
 - 客户端在写入后发 `room_received(requestId, persisted)`。若原凭据有效但无法持久化新凭据，双方沿用原凭据，旧请求不再拥有连接。客户端总等待 8 秒，放弃时以 `leave_room(requestId)` 撤销当前请求或离开该次入房。服务端预确认期间不占座，已分配但未收到最终确认的席位最多保留 10 秒，随后释放席位并恢复已确认的凭据。明确取消会使本次凭据失效。若最终确认在断线或超时中丢失，浏览器可能已落盘，服务端只在该成员没有在线席位时接受这一次中断的凭据。下一次入房确认、移除成员或房间销毁会使它失效。主动离房立即移交。
 - 服务端收到与当前入房请求相符的 `room_received` 后才授予成员权限。临时席位对其他人标为 `awaitingReceipt: true`，确认后广播 `user_updated`。建房者和回房者同样受此限制。成员管理、聊天、片源、播放控制、匹配、跟随、字幕和分享均要求已确认席位，各动作另验角色和参数。

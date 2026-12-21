@@ -14,6 +14,7 @@ import type { RoomMember, RoomState } from '../../state/RoomState'
 import {
   prepareRoom,
   authorizeJoin,
+  canResume,
   allocateSeat,
   roomSnapshot,
 } from '../../state/roomAdmission'
@@ -268,6 +269,37 @@ export const registerAuthHandlers = (
       release('switch')
       roomStore.createRoom(room)
       admit(room, host, data.requestId, reply, 'created')
+    })
+  })
+
+  socket.on('check_room_resume', (data, reply) => {
+    if (typeof reply !== 'function') return
+    if (
+      !data ||
+      ![data.roomId, data.clientId, data.instanceId, data.resumeToken].every(
+        value =>
+          typeof value === 'string' && value.length > 0 && value.length <= 128,
+      )
+    )
+      return reply({ status: 'unavailable' })
+    const room = findRoomByCode(data.roomId)
+    const now = Date.now()
+    if (
+      !room ||
+      room.instanceId !== data.instanceId ||
+      (room.emptyUntil !== undefined && room.emptyUntil <= now)
+    )
+      return reply({ status: 'ended' })
+    if (
+      screening(room).closing ||
+      !canResume(room, data.clientId, data) ||
+      !allocateSeat(room, { id: socket.id, clientId: data.clientId }, true)
+        .success
+    )
+      return reply({ status: 'unavailable' })
+    reply({
+      status: 'available',
+      remainingMs: room.emptyUntil === undefined ? null : room.emptyUntil - now,
     })
   })
 
