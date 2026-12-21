@@ -1,5 +1,5 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { pickerLink } from '@local-party/shared/videoLinks'
+import { isExternalSite, pickerLink } from '@local-party/shared/videoLinks'
 import { Button } from '@/components/ui/CinemaUI'
 import { prepareCoverTransition } from '@/features/chat/coverTransition'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
@@ -81,6 +81,9 @@ export function InitialSelection({
           candidateId,
           partId: selectedPartId,
           ...(collection && { episodeIndex: collection.index }),
+          ...(isExternalSite(provider.id) && {
+            probe: { url: videoId, current },
+          }),
         })
         // The authoritative media update closes this panel on success.
         if (current() && !selected.success) setError(selected.error)
@@ -95,6 +98,9 @@ export function InitialSelection({
       clearTimeout(timer)
     }
   }, [attempt, candidate, error, interrupted, revision, start, selectVideo])
+  const parsed = candidate.kind === 'online' && pickerLink(candidate.url)
+  const external =
+    !!parsed && parsed.success && isExternalSite(parsed.provider.id)
   const message = !connected
     ? '连接已中断，恢复连接后可重试。'
     : interrupted
@@ -107,13 +113,15 @@ export function InitialSelection({
       </div>
       {candidate.kind === 'online' && candidate.summary ? (
         <div className="source-summary mt-3">
-          <VideoCover src={candidate.summary.coverUrl} />
+          <VideoCover src={candidate.summary.coverUrl} hideMissing={external} />
           <VideoCaption
             title={candidate.summary.title}
             detail={
-              candidate.summary.multiPart
-                ? candidate.summary.part.label
-                : candidate.url
+              parsed && parsed.success && external
+                ? parsed.provider.name
+                : candidate.summary.multiPart
+                  ? candidate.summary.part.label
+                  : candidate.url
             }
           />
         </div>

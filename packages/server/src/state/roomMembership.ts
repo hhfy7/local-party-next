@@ -9,7 +9,7 @@ import type {
   ServerToClientEvents,
 } from '@local-party/shared'
 import { roomStore, hostTransferTimers } from './roomStore'
-import { resetMedia, snapshotMedia } from './media'
+import { resetMedia, snapshotMedia, snapshotForNewPlayer } from './media'
 import { appendMessage } from './chat'
 import { endTransferOnLeave, invalidateTransfers } from './transferState'
 import { log, roomFields } from '../logger'
@@ -215,7 +215,7 @@ export function promoteHost(
     keptMedia: !!current.media.source,
   })
   io.to(current.id).emit('host_updated', host.id)
-  io.to(current.id).emit('media_updated', snapshotMedia(current))
+  io.to(current.id).emit('media_updated', snapshotForNewPlayer(current))
   for (const user of current.users)
     io.to(current.id).emit('user_updated', publicUser(user))
   appendMessage(io, current, {

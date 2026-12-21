@@ -12,8 +12,19 @@ function eventName(arg) {
     return arg.quasis[0].value.cooked
 }
 
-// Engine.IO 和 SQLite Worker 的本地事件不属于房间协议。
-function localListener(target) {
+// Engine.IO、SQLite Worker 和 HLS 播放器的本地事件不属于房间协议。
+function localListener(target, event) {
+  if (
+    target.type === 'Identifier' &&
+    target.name === 'hls' &&
+    event?.type === 'MemberExpression' &&
+    !event.computed &&
+    event.object.type === 'MemberExpression' &&
+    !event.object.computed &&
+    event.object.object.name === 'Hls' &&
+    event.object.property.name === 'Events'
+  )
+    return true
   if (target.type === 'MemberExpression' && !target.computed)
     return ['worker', 'engine'].includes(target.property.name)
   return (
@@ -35,7 +46,8 @@ function calls(files, errors) {
         ? eventName(callee.property)
         : callee.property.name
       if (!['on', 'emit', 'emitWithAck'].includes(method)) return
-      if (method === 'on' && localListener(callee.object)) return
+      if (method === 'on' && localListener(callee.object, node.arguments[0]))
+        return
       const name = eventName(node.arguments[0])
       if (name == null) {
         const line = file.source.slice(0, node.start).split('\n').length

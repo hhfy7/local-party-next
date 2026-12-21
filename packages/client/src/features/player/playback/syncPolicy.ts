@@ -36,18 +36,27 @@ export function correction(
   target: number,
   baseRate = 1,
   phase: 'startup' | 'adjusting' | 'steady' = 'steady',
+  directDuration?: number,
 ): Correction {
   const drift = target - current
-  const starting = phase === 'startup'
-  if (Math.abs(drift) > (starting ? 0.25 : 1.5))
+  const gap = Math.abs(drift)
+  const maxAdjustment = 0.04
+  // Direct VOD can still be a second behind after a buffered seek.
+  // Snap on persistent drift or when the clip would end before convergence.
+  const catchUp =
+    directDuration !== undefined &&
+    gap >= 0.5 &&
+    (phase === 'adjusting' ||
+      (directDuration - target) * maxAdjustment < gap - 0.5)
+  if (catchUp || gap > (phase === 'startup' ? 0.25 : 1.5))
     return { type: 'seek', time: target }
   // Leave steady playback alone for minor jitter. Once correcting, finish
   // the adjustment even if the next heartbeat arrives early.
-  if (Math.abs(drift) < (phase === 'steady' ? 0.2 : 0.05))
+  if (gap < (phase === 'steady' ? 0.2 : 0.05))
     return { type: 'rate', rate: baseRate }
   // Seeking a short distance on resume discards the already decoded frame.
   // Spread the correction over a heartbeat, capped at 4% of the base rate.
-  const limit = baseRate * 0.04
+  const limit = baseRate * maxAdjustment
   const change = drift / (HEARTBEAT_MS / 1000)
   return {
     type: 'rate',

@@ -1,5 +1,6 @@
 // Run from the repository root after building the server. Only use a fresh database.
 import assert from 'node:assert/strict'
+import { publicVideos, publicMediaFixture } from '../fixtures/public-video.ts'
 import { chromium, expect } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -13,7 +14,12 @@ import { DatabaseSync } from 'node:sqlite'
 const { io } = createRequire(resolve('packages/client/package.json'))(
   'socket.io-client',
 )
-const browserTest = process.argv.includes('--browser')
+const publicName = process.argv
+  .find(arg => arg.startsWith('--source='))
+  ?.slice(9)
+const publicSample = publicVideos.find(([name]) => name === publicName)
+if (publicName && !publicSample) throw Error('Unknown public video sample')
+const browserTest = process.argv.includes('--browser') || !!publicSample
 const crash = process.argv.includes('--crash')
 const dir = await mkdtemp(join(tmpdir(), 'party-restart-'))
 const file = join(dir, 'test.sqlite')
@@ -112,15 +118,22 @@ async function verifyBrowser() {
     await guest.getByPlaceholder('例如: Jack').fill('测试成员')
     await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(host.getByRole('article')).toHaveCount(2)
-    for (const page of [host, guest]) {
-      await page
-        .locator('#hidden-file-input')
-        .setInputFiles('e2e/test-assets/small-video.mp4')
-      const confirm = page.getByRole('button', { name: /^确认(打开|更换)$/ })
-      if (await confirm.isVisible()) await confirm.click()
-      await expect(page.locator('video')).toBeVisible()
-      await expect(page.getByText(/^正在验证视频 · /)).toBeHidden()
-    }
+    if (publicSample) {
+      await Promise.all([publicMediaFixture(host), publicMediaFixture(guest)])
+      await host.getByRole('button', { name: '粘贴选片' }).click()
+      await host.getByLabel('视频链接').fill(publicSample[1])
+      await host.getByRole('button', { name: '放入房间' }).click()
+      await expect(host.getByText('2/2 可播放')).toBeVisible()
+    } else
+      for (const page of [host, guest]) {
+        await page
+          .locator('#hidden-file-input')
+          .setInputFiles('e2e/test-assets/small-video.mp4')
+        const confirm = page.getByRole('button', { name: /^确认(打开|更换)$/ })
+        if (await confirm.isVisible()) await confirm.click()
+        await expect(page.locator('video')).toBeVisible()
+        await expect(page.getByText(/^正在验证视频 · /)).toBeHidden()
+      }
     const hv = host.locator('video'),
       gv = guest.locator('video')
     await hv.evaluate(async v => {
@@ -147,6 +160,26 @@ async function verifyBrowser() {
     await first.stop()
     const second = launch(port)
     await second.listening
+    if (publicSample) {
+      // Force fresh pages; a surviving decoder can otherwise keep playing
+      // its existing resource without ever asking the restored room for it.
+      await Promise.all([host.reload(), guest.reload()])
+      await expect(
+        host.getByText('无法确认原视频版本，请重新选片'),
+      ).toBeVisible({
+        timeout: 15000,
+      })
+      await host.getByRole('button', { name: '换片' }).click()
+      await host.getByRole('button', { name: '粘贴选片' }).click()
+      await host.getByLabel('视频链接').fill(publicSample[1])
+      await host.getByRole('button', { name: '确认换片' }).click()
+      await expect(host.getByText('2/2 可播放')).toBeVisible()
+      await expect(hv).toHaveJSProperty('currentTime', 0)
+      console.log(
+        'Browser: unversioned source requires explicit reselection in the original room',
+      )
+      return
+    }
     for (const page of [host, guest]) {
       const video = page.locator('video')
       await expect(video).toHaveJSProperty('paused', true, { timeout: 15000 })

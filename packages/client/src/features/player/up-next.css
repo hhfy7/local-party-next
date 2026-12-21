@@ -257,3 +257,10 @@
     font-size: 12px;
   }
 }
+
+.up-next-list li:not(:has(.source-cover, .up-next-file)) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.up-next-list li:first-child:not(:has(.source-cover, .up-next-file)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

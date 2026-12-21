@@ -1,4 +1,5 @@
 import type { PlaybackSnapshot, RoomMedia } from '@local-party/shared'
+import { isExternalSite } from '@local-party/shared/videoLinks'
 import { correction, FollowPolicy } from './syncPolicy'
 
 // Only the follower needs to distinguish native events caused by the room
@@ -69,10 +70,14 @@ export class FollowerPlayback {
     if (decision === 'correct' && !this.video.paused) {
       // Let the decoder land on the requested frame before correcting drift.
       if (this.video.seeking) return this.setRate(snapshot.rate)
+      const direct =
+        media.source?.kind === 'online' &&
+        isExternalSite(media.source.provider.id)
       this.correct(
         target,
         snapshot.rate,
         this.appliedRate === snapshot.rate ? 'steady' : 'adjusting',
+        direct ? this.video.duration : undefined,
       )
     } else this.apply(snapshot, target)
   }
@@ -101,8 +106,15 @@ export class FollowerPlayback {
     target: number,
     rate: number,
     phase: 'startup' | 'adjusting' | 'steady',
+    directDuration?: number,
   ) {
-    const change = correction(this.video.currentTime, target, rate, phase)
+    const change = correction(
+      this.video.currentTime,
+      target,
+      rate,
+      phase,
+      directDuration,
+    )
     if (change.type === 'rate') return this.setRate(change.rate)
     this.setRate(rate)
     if (phase !== 'startup') this.onCorrection()

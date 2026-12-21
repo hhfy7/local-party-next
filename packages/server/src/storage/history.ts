@@ -4,7 +4,7 @@ import type { Filters } from './messages'
 
 const columns =
   'sessionId,started,lastActive,ended,reason,peak,together,gap,roomCode,roomName'
-const onlineError = "kind='playError' AND source IN ('bilibili','youtube')"
+const onlineError = "kind='playError' AND source <> 'file'"
 
 // Aggregate across the complete session, even if the visible page is all
 // recent activity. Only the last few source names need to cross the Worker.

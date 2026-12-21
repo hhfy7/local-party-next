@@ -245,6 +245,39 @@ describe('房间 Socket 状态', () => {
     joinRoom({ ...emptyMedia(2), source: another })
     expect(useAppStore.getState().media.source).toEqual(another)
   })
+  it.each(['ready', 'loading', 'failed'] as const)(
+    '同片移交时只让已就绪的播放器保留原地址，当前状态为 %s',
+    playbackStatus => {
+      const source: OnlineVideo = {
+        kind: 'online',
+        player: 'native',
+        provider: { id: 'mp4', name: 'MP4' },
+        title: 'Film',
+        videoId: 'https://cdn.example.org/film.mp4',
+        part: { id: 'main', label: '视频', durationSeconds: 8 },
+        stream: {
+          version: 2,
+          publicationId: 'first',
+          url: 'https://cdn.example.org/film.mp4',
+        },
+      }
+      joinRoom({ ...emptyMedia(1), source })
+      listeners.get('user_updated')?.({ ...user, playbackStatus })
+      const withheld = { version: 3, url: '', publicationId: 'first' }
+      listeners.get('media_updated')?.({
+        ...emptyMedia(2),
+        source: { ...source, stream: withheld },
+      })
+      expect(useAppStore.getState().media.source).toMatchObject({
+        stream: playbackStatus === 'ready' ? source.stream : withheld,
+      })
+      const replacement = { ...withheld, publicationId: 'second' }
+      joinRoom({ ...emptyMedia(3), source: { ...source, stream: replacement } })
+      expect(useAppStore.getState().media.source).toMatchObject({
+        stream: replacement,
+      })
+    },
+  )
   it('消息仅保存最近 100 条，身份字段不依赖连接', () => {
     joinRoom()
     for (let i = 0; i < MAX_MESSAGES + 10; i++)

@@ -310,6 +310,34 @@ it('解码后首次揭幕，同片换址不重复，连播只淡入并取消旧�
   expect(play).not.toHaveBeenCalled()
 })
 
+it('公开直链无版本证据时说明谁可以换片，不引导成员点不存在的重试', () => {
+  const url = 'https://cdn.example.org/video.m3u8'
+  const media: RoomMedia = {
+    ...emptyMedia(1),
+    source: {
+      kind: 'online',
+      player: 'native',
+      provider: { id: 'hls', name: 'HLS' },
+      videoId: url,
+      title: '影片',
+      part: { id: 'main', label: '影片', durationSeconds: 720 },
+      stream: { url, version: 1 },
+    },
+  }
+  useAppStore.setState({ media, hostId: 'other' })
+  const { renderState } = mount({
+    videoUrl: url,
+    onlineKey: onlineSessionKey(media),
+  })
+  for (const streamStatus of ['denied', 'missing', 'failed'] as const) {
+    renderState({ streamStatus })
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveTextContent('联系房主')
+    expect(notice).not.toHaveTextContent('重试')
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  }
+})
+
 it('移交和归还保留同一集已解码的画面，房主重连后主动重选仍重新加载', () => {
   const host = useAppStore.getState().currentUser!
   const guest = { ...host, id: 'other', clientId: 'friend', username: '小林' }

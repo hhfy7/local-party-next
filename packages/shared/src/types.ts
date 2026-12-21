@@ -1,4 +1,4 @@
-import type { VideoSiteId } from './videoLinks'
+import type { ProbeFailure, VideoSiteId } from './videoLinks'
 export type FollowState =
   | 'following'
   | 'paused'
@@ -174,6 +174,8 @@ export interface VideoCandidate {
 }
 
 export interface StreamAddress {
+  publicationId?: string
+  contentId?: string
   version: number
   url: string
 }
@@ -464,6 +466,9 @@ export interface ClientToServerEvents {
   select_video: (
     data: {
       candidateId: string
+      duration?: number
+      contentId?: string
+      probeError?: ProbeFailure
       partId: string
       revision: number
       episodeIndex?: number

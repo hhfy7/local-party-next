@@ -5,11 +5,14 @@ import './video-cover.css'
 export function VideoCover({
   src,
   duration,
+  hideMissing = false,
 }: {
   src: string | undefined
   duration?: string
+  hideMissing?: boolean
 }) {
   const [failed, setFailed] = useState<string>()
+  if (hideMissing && !src) return null
   return (
     <span className="source-cover relative">
       <ControlIcon name="film" />

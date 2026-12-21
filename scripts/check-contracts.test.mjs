@@ -31,6 +31,25 @@ test('Engine.IO 握手失败是本地事件，同名的业务监听仍需检查'
   assert.ok(listen('socket').some(error => error.includes('connection_error')))
 })
 
+test('仅豁免 HLS 播放器的静态事件，动态业务事件仍须检查', () => {
+  const listen = call =>
+    checkEvents(
+      wire({
+        shared,
+        server,
+        protocol,
+        client: client + '; ' + call,
+      }),
+    )
+  assert.deepEqual(listen('hls.on(Hls.Events.ERROR, fail)'), [])
+  for (const call of [
+    'socket.on(Hls.Events.ERROR, fail)',
+    'hls.on(Hls.Events[name], fail)',
+    'hls.on(event, fail)',
+  ])
+    assert.ok(listen(call).length > 0)
+})
+
 test('双向协议检查忽略注释，故意漏声明、发送、监听或文档均失败', () => {
   const inputs = { shared, client, server, protocol }
   assert.deepEqual(checkEvents(wire(inputs)), [])

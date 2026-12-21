@@ -1,5 +1,6 @@
 import type { RoomMedia, SessionSummary } from '@local-party/shared'
 import { logRef } from '../logger'
+import { isExternalSite } from '@local-party/shared/videoLinks'
 import { loadEpisode } from '../sources/bilibili'
 import { BAN_MS } from './roomAdmission'
 import { screening } from '../sessions/screening'
@@ -38,6 +39,8 @@ export function capture(room: RoomState): RoomSnapshot {
   if (media.source?.kind === 'online') {
     media.source = { ...media.source }
     delete media.source.series
+    // A direct media ID is the URL itself. Keep it in live room memory only.
+    if (isExternalSite(media.source.provider.id)) media.source.videoId = ''
     if (media.source.player === 'native')
       media.source.stream = { version: media.source.stream.version, url: '' }
   }
@@ -143,7 +146,12 @@ export function restoreRoom(
   logRef(room, summary.roomLogRef)
   Object.assign(screening(room).summary, summary)
   const source = media.source
-  if (source?.kind === 'online' && source.player === 'native' && cid) {
+  if (
+    source?.kind === 'online' &&
+    source.player === 'native' &&
+    source.provider.id === 'bilibili' &&
+    cid
+  ) {
     // Fetch lazily on the first renewal. Starting the server must never
     // depend on a third-party API or a saved, expiring CDN URL.
     room.stream = {

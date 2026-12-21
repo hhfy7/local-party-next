@@ -1,4 +1,8 @@
 import {
+  isExternalSite,
+  type VideoSiteId,
+} from '@local-party/shared/videoLinks'
+import {
   createContext,
   useContext,
   useCallback,
@@ -100,7 +104,13 @@ export function Recommendations({
   )
 }
 
-function ChatCover({ src }: { src: string | undefined }) {
+function ChatCover({
+  src,
+  external,
+}: {
+  src: string | undefined
+  external: boolean
+}) {
   const controls = useContext(ControlsContext)
   const ref = useRef<HTMLButtonElement>(null)
   const [visible, setVisible] = useState(false)
@@ -122,7 +132,7 @@ function ChatCover({ src }: { src: string | undefined }) {
     observer.observe(button)
     return () => observer.disconnect()
   }, [enabled, visible])
-  if (!src) return <VideoCover src={undefined} />
+  if (!src) return <VideoCover src={undefined} hideMissing={external} />
   return (
     <button
       ref={ref}
@@ -295,7 +305,7 @@ function RecommendationActions({
         videoId,
         title: video.title,
         parts: [part],
-        partLabel: provider.id === 'youtube' ? '视频' : '分 P',
+        partLabel: provider.id === 'bilibili' ? '分 P' : '视频',
         incomplete: multiple,
         ...(video.coverUrl && { coverUrl: video.coverUrl }),
       },
@@ -305,7 +315,7 @@ function RecommendationActions({
     <RecommendationSummary
       title={movie?.video.title ?? video.title}
       cover={movie ? movie.video.coverUrl : video.coverUrl}
-      provider={provider.name}
+      provider={provider}
       part={movie?.part ?? part}
       multiPart={movie ? movie.video.parts.length > 1 : video.multiPart}
     />
@@ -401,18 +411,22 @@ function RecommendationSummary({
 }: {
   title: string
   cover: string | undefined
-  provider: string
+  provider: { id: VideoSiteId; name: string }
   part: VideoSummary['part']
   multiPart: boolean
 }) {
   const covers = useContext(ControlsContext)?.covers
   return (
     <div className="source-summary">
-      <ChatCover key={String(covers) + cover} src={cover} />
+      <ChatCover
+        external={isExternalSite(provider.id)}
+        key={String(covers) + cover}
+        src={cover}
+      />
       <div className="min-w-0">
         <h3>{title}</h3>
         <p className="text-muted mt-1 text-xs">
-          <b>{provider}</b>
+          <b>{provider.name}</b>
           {multiPart && ' · ' + part.label}
           {part.durationSeconds > 0 &&
             ' · ' + formatDuration(part.durationSeconds)}
@@ -520,7 +534,7 @@ export function Recommendation({
             <RecommendationSummary
               title={video.title}
               cover={video.coverUrl}
-              provider={provider.name}
+              provider={provider}
               part={video.part}
               multiPart={video.multiPart}
             />
@@ -529,7 +543,10 @@ export function Recommendation({
         )
       ) : state.status === 'loading' ? (
         <div className="source-summary text-muted text-sm">
-          <VideoCover src={undefined} />
+          <VideoCover
+            src={undefined}
+            hideMissing={isExternalSite(provider.id)}
+          />
           <span>正在加载影片信息…</span>
         </div>
       ) : (

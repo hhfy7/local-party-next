@@ -1,3 +1,4 @@
+import * as externalPlayback from '../externalPlayback'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   FileIdentity,
@@ -886,6 +887,39 @@ describe('在线影片换址', () => {
     },
   )
 
+  it('暂停的 HLS 成员长距离跳转无数据进展时只重新加载本机', () => {
+    const stream = {
+      version: 1,
+      url: 'https://test-streams.mux.dev/test.m3u8',
+      contentId: 'a'.repeat(64),
+    }
+    const { video, socket } = setup(false, {
+      ...online,
+      provider: { id: 'hls', name: 'HLS' },
+      stream,
+    })
+    const attach = vi
+      .spyOn(externalPlayback, 'attachDirectMedia')
+      .mockImplementation(() => {})
+    try {
+      video.readyState = 1
+      video.buffered = { length: 1, start: () => 0, end: () => 10 }
+      vi.advanceTimersByTime(30000)
+      expect(attach).not.toHaveBeenCalled()
+      video.currentTime = 75
+      video.seeking = true
+      vi.advanceTimersByTime(20000)
+      expect(attach).toHaveBeenCalledWith(video, stream)
+      expect(attach.mock.calls[0]![1]).not.toBe(stream)
+      expect(socket.emitWithAck).not.toHaveBeenCalledWith(
+        'refresh_stream',
+        expect.anything(),
+      )
+    } finally {
+      attach.mockRestore()
+    }
+  })
+
   it('哔哩哔哩网络：慢速下载、短暂等待、正常播放、暂停和片尾不换址、不新增网络诊断', async () => {
     const { video, socket } = setup(true, online)
     useAppStore.setState({ instanceId: 'session' })
@@ -1598,5 +1632,81 @@ describe('标签页重建原生播放器', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('公开点播的时长与跟随', () => {
+  const source: OnlineVideo = {
+    ...online,
+    provider: { id: 'hls', name: 'HLS' },
+    stream: { url: 'https://test-streams.mux.dev/test.m3u8', version: 1 },
+  }
+
+  it('独立音轨的时长尚未稳定时不上报就绪，收敛后立即恢复', () => {
+    const { video, socket, streamStatus, update } = setup(false, source)
+    Object.assign(video, {
+      videoWidth: 640,
+      videoHeight: 360,
+      duration: 98.53,
+      readyState: 2,
+    })
+    video.dispatchEvent(new Event('loadeddata'))
+    video.readyState = 4
+    video.dispatchEvent(new Event('canplay'))
+    update(snapshot(1, 'heartbeat', 0, true))
+    vi.advanceTimersByTime(200)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'online_ready',
+      expect.anything(),
+    )
+    video.duration = 100
+    video.dispatchEvent(new Event('durationchange'))
+    expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+      revision: 1,
+      duration: 100,
+    })
+    vi.advanceTimersByTime(3000)
+    expect(streamStatus).not.toHaveBeenCalledWith('removed')
+  })
+
+  it('持续不匹配仍拒绝，不让重复的 canplay 无限推迟判断', () => {
+    const { video, streamStatus } = setup(false, source)
+    Object.assign(video, {
+      videoWidth: 640,
+      videoHeight: 360,
+      duration: 90,
+      readyState: 4,
+    })
+    for (let i = 0; i < 10; i++) {
+      video.dispatchEvent(new Event('canplay'))
+      vi.advanceTimersByTime(200)
+    }
+    expect(streamStatus).toHaveBeenCalledWith('removed')
+  })
+
+  it('公开点播持续落后时直接对齐，细小抖动仍按原策略调速', () => {
+    const { video, update } = setup(false, source)
+    update(snapshot(1, 'play', 10, false))
+    video.currentTime = 10
+    update(snapshot(2, 'heartbeat', 10.8, false))
+    expect(video.playbackRate).toBe(1.04)
+    video.currentTime = 12.08
+    update(snapshot(3, 'heartbeat', 12.8, false))
+    expect(video.currentTime).toBeCloseTo(12.8, 1)
+    expect(video.playbackRate).toBe(1)
+    update(snapshot(4, 'heartbeat', 13.1, false))
+    expect(video.playbackRate).toBe(1.04)
+    expect(video.currentTime).toBeCloseTo(12.8, 1)
+  })
+
+  it('片尾已来不及调速追赶时不再等第二个心跳', () => {
+    const { video, update } = setup(false, {
+      ...source,
+      provider: { id: 'mp4', name: 'MP4' },
+    })
+    update(snapshot(1, 'play', 96, false))
+    video.currentTime = 96
+    update(snapshot(2, 'heartbeat', 97, false))
+    expect(video.currentTime).toBeCloseTo(97, 1)
   })
 })

@@ -1,3 +1,6 @@
+import { isExternalSite, probeFailures } from '@local-party/shared/videoLinks'
+import { hasVideoPicture } from '../localMedia'
+import { resumeMedia } from '../externalPlayback'
 import type { Socket } from 'socket.io-client'
 import type {
   ClientToServerEvents,
@@ -11,7 +14,11 @@ import {
   matchesRoomVideo,
   type PlaybackIdentity,
 } from '@/features/player/videoIdentity'
-import { StreamRecovery, type StreamStatus } from './StreamRecovery'
+import {
+  StreamRecovery,
+  type StreamStatus,
+  type StreamFailure,
+} from './StreamRecovery'
 import { PlaybackDiagnostics } from './PlaybackDiagnostics'
 import { HEARTBEAT_MS, type PlaybackPosition } from './syncPolicy'
 import { reconcileTabPlayback, saveTabPlayback } from './tabPlayback'
@@ -41,6 +48,7 @@ export class PlaybackController {
   private readonly clock = new PlaybackClock()
   private publishedFollow: FollowState | null = null
   private waiting = false
+  private durationTimer: ReturnType<typeof setTimeout> | undefined
   private seekWaitTimer: ReturnType<typeof setTimeout> | undefined
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
@@ -71,9 +79,40 @@ export class PlaybackController {
 
   retryStream = () => this.stream?.retry()
 
-  private onMediaLoaded = () => {
+  private onMediaLoaded = () => this.checkMedia(false)
+
+  private checkMedia(final: boolean) {
+    const { media } = useAppStore.getState()
+    const source = media.source
+    if (
+      this.stream &&
+      matchesRoomVideo(this.identity, media) &&
+      source?.kind === 'online' &&
+      isExternalSite(source.provider.id) &&
+      this.video.readyState >= 2
+    ) {
+      if (this.video.readyState >= 3 && !hasVideoPicture(this.video))
+        return this.failStream(false, 'decode')
+      if (
+        this.hasMetadata() &&
+        Math.abs(this.video.duration - source.part.durationSeconds) > 1
+      ) {
+        // Separate HLS tracks can report different durations until both
+        // buffers are attached. Hold readiness, not a fixed startup delay.
+        if (source.provider.id !== 'hls' || final)
+          return this.failStream(false, 'removed')
+        this.durationTimer ??= setTimeout(() => this.checkMedia(true), 1500)
+        return
+      }
+    }
+    this.clearDurationCheck()
     if (this.hasMetadata()) this.stream?.loaded()
     this.refresh()
+  }
+
+  private clearDurationCheck() {
+    clearTimeout(this.durationTimer)
+    this.durationTimer = undefined
   }
 
   private onTimeUpdate = () => {
@@ -123,7 +162,7 @@ export class PlaybackController {
     )
       void this.stream.retry()
     else if (video.error) this.onError()
-    else this.refresh()
+    else this.onMediaLoaded()
   }
 
   dispose() {
@@ -133,6 +172,7 @@ export class PlaybackController {
     this.stream?.dispose()
     this.unsubscribe?.()
     this.clearSeekWait()
+    this.clearDurationCheck()
     clearTimeout(this.pauseTimer)
     clearInterval(this.heartbeat)
     this.clock.stop()
@@ -192,6 +232,7 @@ export class PlaybackController {
   }
 
   private refresh = () => {
+    if (this.durationTimer) return
     if (this.disposed || this.video.error || this.stream?.suspended) return
     if (!this.joined()) {
       this.clock.stop()
@@ -281,7 +322,7 @@ export class PlaybackController {
     )
       return
     this.requestedPausedFrame = true
-    this.video.load()
+    resumeMedia(this.video)
   }
 
   private updateSession(host: boolean): SessionChange {
@@ -501,10 +542,23 @@ export class PlaybackController {
     this.publishFollowState()
   }
 
-  private onError = () => this.failStream(false)
+  private onError = (event?: Event) => {
+    const reason = event instanceof CustomEvent ? event.detail : undefined
+    if (
+      reason === 'removed' ||
+      reason === 'unverified' ||
+      (typeof reason === 'string' &&
+        reason !== 'load' &&
+        Object.prototype.hasOwnProperty.call(probeFailures, reason))
+    )
+      this.failStream(false, reason)
+    else this.failStream(false)
+  }
 
-  private failStream(stalled: boolean) {
+  private failStream(stalled: boolean, failure?: StreamFailure) {
+    if (failure && this.stream?.suspended && this.stream.failureReported) return
     this.clearSeekWait()
+    this.clearDurationCheck()
     this.host.cancel()
     clearTimeout(this.pauseTimer)
     if (!this.stream) return this.diagnostics.error()
@@ -540,9 +594,9 @@ export class PlaybackController {
     }
     this.follower.resetSource()
     this.diagnostics = new PlaybackDiagnostics(this.video)
-    this.stream.failed(stalled)
+    this.stream.failed(stalled, failure)
     // The old request may come back while a replacement is in flight.
-    if (stalled) this.video.pause()
+    if (stalled || failure) this.video.pause()
   }
 
   private onVisibility = () => {
