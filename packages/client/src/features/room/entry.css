@@ -186,6 +186,31 @@
 .empty-cinema h2 {
   font-size: clamp(24px, 6.1cqw, 64px);
 }
+/* Reserve the two characters so the controls below never shift. Only a
+   live arrival opens the gap. An existing group appears in place. */
+.lobby-question span {
+  display: inline-block;
+  vertical-align: baseline;
+}
+.lobby-question span:first-child {
+  width: 2em;
+}
+.lobby-question span:empty {
+  opacity: 0;
+}
+.lobby-question span:empty + span {
+  translate: -2em 0;
+}
+.screening-art[data-motion='true']
+  + .lobby-content
+  .lobby-question[data-shift] {
+  span:first-child {
+    transition: opacity 135ms 150ms ease-out;
+  }
+  span:last-child {
+    transition: translate 285ms ease-in-out;
+  }
+}
 .lobby-content .cinema-button {
   min-height: 48px;
   color: #132a47;

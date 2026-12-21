@@ -43,7 +43,7 @@
 | 首位朋友加入 | 标题让出两个字的位置，「一起」显现。塔灯亮一下，第二只鸥沿弧线落到第一只旁边 | 标题与双鸥可以一直看见。灯光和翼后碎光只负责迎接。最后一位离开，恢复单鸥和单人问句。 |
 | 已经错过入场 | 回到前台直接看见双鸥和「一起」 | 原型用按钮模拟一人加入或离开。正式接入要分开判断谁还在场，以及刚才是否发生了值得迎接的首次到场。 |
 
-沿用[候场在场感研究](https://github.com/hhfy7/local-party-next/blob/master/docs/research/reviews/2026-12-21-lobby-presence.md)的两组例句。试映用手动时间对照，当地时段怎样划分仍待定。接入时仅调整[房主空场标题](../../../../packages/client/src/features/player/VideoEmptyState.tsx)，保持动作按钮位置、成员端「等待房主选片」及恢复场次的「继续看」。标题与双鸥应共用同一个已确认成员判断，邀请发出、尚未确认的入房都不算。短暂迎接沿用[首次到场判断](../../../../packages/client/src/features/room/useArrivals.ts)和[后续来客的星光](../../../../packages/client/src/features/room/useCompanion.ts)，改名、重连、打开侧栏不重演。有人在场不代表对方已经解码，也不改变选片权限。
+沿用[候场在场感研究](https://github.com/hhfy7/local-party-next/blob/master/docs/research/reviews/2026-12-21-lobby-presence.md)的两组例句。试映用手动时间对照，当地时段怎样划分仍待定。接入时仅调整[房主空场标题](../../../../packages/client/src/features/player/VideoEmptyState.tsx)，保持动作按钮位置、成员端「等待房主选片」及恢复场次的「继续看」。标题与双鸥应共用同一个已确认成员判断，邀请发出、尚未确认的入房都不算。短暂迎接沿用[首次到场判断](../../../../packages/client/src/features/room/useArrivals.ts)和[后续来客的星光](https://github.com/hhfy7/local-party-next/blob/f162558/packages/client/src/features/room/useCompanion.ts)，改名、重连、打开侧栏不重演。有人在场不代表对方已经解码，也不改变选片权限。
 
 ## 可以直接拿来提需求的词
 

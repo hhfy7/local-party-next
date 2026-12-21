@@ -1,30 +1,53 @@
 import type { User } from '@local-party/shared'
 import { useLayoutEffect, useState } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
+import { companionCount } from './hasCompany'
 
 // Lives with ActiveRoom, not the panel. An occupied seat can change socket ID
 // or disappear temporarily. Only the first confirmed visit is an arrival.
-export function useArrivals(): readonly User[] {
-  const [arrivals, setArrivals] = useState<readonly User[]>([])
+export interface Audience {
+  count: number
+  arrivals: readonly User[]
+}
+
+export function useArrivals(): Audience {
+  const [audience, setAudience] = useState<Audience>(() => ({
+    count: companionCount(useAppStore.getState()),
+    arrivals: [],
+  }))
   useLayoutEffect(() => {
     const seen = new Set(useAppStore.getState().users.map(u => u.clientId))
     let timer: number | undefined
     let showing: User[] = []
     let started = 0
+    // Publish the confirmed total and any entrance cue together. Playback
+    // updates may replace the user list without changing either value.
+    let count = companionCount(useAppStore.getState())
+    let published: readonly User[] = showing
+    function publish() {
+      const next = companionCount(useAppStore.getState())
+      if (next === count && published === showing) return
+      count = next
+      published = showing
+      setAudience({ count, arrivals: showing })
+    }
     function clear() {
       if (!showing.length) return
       window.clearTimeout(timer)
       showing = []
-      setArrivals(showing)
     }
     function onVisibility() {
-      if (document.hidden) clear()
+      if (document.hidden) {
+        clear()
+        publish()
+      }
     }
     document.addEventListener('visibilitychange', onVisibility)
     const unsubscribe = useAppStore.subscribe((state, previous) => {
       const { users, currentUser, socket } = state
       if (!state.connected || state.requestId !== previous.requestId) {
         clear()
+        publish()
         for (const user of users) seen.add(user.clientId)
         return
       }
@@ -57,10 +80,13 @@ export function useArrivals(): readonly User[] {
           showing = added
           started = now
           window.clearTimeout(timer)
-          timer = window.setTimeout(clear, 2300)
+          timer = window.setTimeout(() => {
+            clear()
+            publish()
+          }, 2300)
         }
-        setArrivals(showing)
       }
+      publish()
     })
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
@@ -68,5 +94,5 @@ export function useArrivals(): readonly User[] {
       unsubscribe()
     }
   }, [])
-  return arrivals
+  return audience
 }

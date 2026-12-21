@@ -1,4 +1,4 @@
-import type { User } from '@local-party/shared'
+import type { Audience } from './useArrivals'
 import {
   createContext,
   useContext,
@@ -27,7 +27,10 @@ export function useSceneMotion() {
   return enabled && !paused && !forced
 }
 
-export const ArrivalContext = createContext<readonly User[]>([])
+export const ArrivalContext = createContext<Audience>({
+  count: 0,
+  arrivals: [],
+})
 
 export interface SceneBounds {
   frame: DOMRect

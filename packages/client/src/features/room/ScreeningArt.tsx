@@ -1,17 +1,16 @@
 import {
   useCallback,
+  useContext,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type Ref,
 } from 'react'
-import { hasCompany } from './hasCompany'
 import { landscapeMotion } from './landscapeMotion'
-import { useAppStore } from '@/stores/useAppStore'
 import { useScreeningScene } from './screeningScenes'
-import { useSceneHandoff, useSceneMotion } from './sceneMotion'
-import { useCompanion } from './useCompanion'
+import { ArrivalContext, useSceneHandoff, useSceneMotion } from './sceneMotion'
+import { Gull, GullSeat } from './GullSeat'
 import { burst } from './skyFeedback'
 import './screening-art.css'
 
@@ -20,16 +19,6 @@ type Cue = keyof typeof hold
 
 export interface SkyRef {
   respond: (length: number, cue: 'focus' | 'input') => void
-}
-
-function Gull() {
-  return (
-    <svg viewBox="-40 -20 80 40" fill="currentColor">
-      <path d="M-3 2Q-13-12-22-10Q-29-10-40-3Q-25-8-20-5Q-9-1-2 6Z" />
-      <path d="M3 2Q13-12 22-10Q29-10 40-3Q25-8 20-5Q9-1 2 6Z" />
-      <path d="M-3 1Q0-6 3 1L2 6L6 10H-6L-2 6Z" />
-    </svg>
-  )
 }
 
 // Small clusters in the still's 1200 × 800 coordinate system. Animate the
@@ -76,12 +65,6 @@ function Seascape() {
       <div className="beacon">
         <span />
       </div>
-      <div className="distant-gulls">
-        <Gull />
-        <Gull />
-        <Gull />
-        <Gull />
-      </div>
       {glints}
     </>
   )
@@ -110,7 +93,9 @@ export function ScreeningArt({
   >(null)
   const seaside = scene.id === 'day'
   const night = scene.id === 'night'
-  const together = useAppStore(state => seaside && !entry && hasCompany(state))
+  const { count, arrivals } = useContext(ArrivalContext)
+  const landscapeRef = useRef<ReturnType<typeof landscapeMotion> | null>(null)
+
   const idle = useRef(0)
   // A room may wait for minutes. Pause the ambient CSS animations in place
   // after a full sweep, so new activity can resume them without a jump.
@@ -158,8 +143,6 @@ export function ScreeningArt({
     [],
   )
 
-  const companion = useCompanion(moving, wake)
-
   useLayoutEffect(() => {
     const screen = frame.current?.parentElement
     const sprite = lead.current
@@ -170,6 +153,7 @@ export function ScreeningArt({
 
     const beam = screen.querySelector<HTMLElement>('.beacon span')
     const flock = sprite.querySelector<HTMLElement>('.sky-flock')
+    const distant = screen.querySelector<HTMLElement>('.distant-gulls')
 
     let level: number | undefined
     let bearing = 0
@@ -178,6 +162,7 @@ export function ScreeningArt({
       bearing = 0
       beam?.style.removeProperty('rotate')
       flock?.style.removeProperty('rotate')
+      distant?.style.removeProperty('translate')
       screen.removeAttribute('data-steering')
     }
     const move = (x: number, y: number, cue: Cue, bounds?: DOMRect) => {
@@ -212,6 +197,9 @@ export function ScreeningArt({
       }
       wake()
       if (!screen.hasAttribute('data-steering')) screen.dataset.steering = ''
+      if (distant?.childElementCount)
+        distant.style.translate =
+          (left - 0.39) * 10 + 'cqw ' + (top - 0.31) * 9 + 'cqh'
       const point = 'translate(' + left * 100 + 'cqw,' + top * 100 + 'cqh)'
       sprite.style.transform = point
 
@@ -233,11 +221,24 @@ export function ScreeningArt({
   useLayoutEffect(() => {
     const art = frame.current
     const screen = art?.parentElement
-    if (!moving || !art || !screen) return
+    if (!art || !screen) return
     const landscape =
       scene.id !== 'day' && canvas.current
-        ? landscapeMotion(art, canvas.current, scene.id, progress)
+        ? landscapeMotion(
+            art,
+            canvas.current,
+            scene.id,
+            progress,
+            moving,
+            entry,
+          )
         : undefined
+    landscapeRef.current = landscape ?? null
+    if (!moving)
+      return () => {
+        landscape?.stop()
+        landscapeRef.current = null
+      }
     if (landscape) {
       // Nickname feedback is limited to the already-lit part of the scene.
       steer.current = (x, y, cue) =>
@@ -252,10 +253,10 @@ export function ScreeningArt({
       const press = event.type === 'click'
       if (
         !press &&
-        (seaside
-          ? (event as PointerEvent).pointerType !== 'mouse' || event.buttons
-          : (event as PointerEvent).pointerType !== 'mouse' &&
-            event.buttons !== 1)
+        !(
+          ((event as PointerEvent).pointerType === 'mouse' && !event.buttons) ||
+          event.buttons === 1
+        )
       )
         return
       if (
@@ -286,11 +287,15 @@ export function ScreeningArt({
       screen.removeEventListener('click', target)
       cancelAnimationFrame(raf)
       if (landscape) {
+        landscapeRef.current = null
         landscape.stop()
         steer.current = null
       }
     }
-  }, [moving, frame, image, scene, seaside, night, progress])
+  }, [moving, entry, frame, image, scene, seaside, night, progress])
+  useLayoutEffect(() => {
+    landscapeRef.current?.update(count, arrivals)
+  }, [scene, moving, count, arrivals])
 
   return (
     <div
@@ -298,6 +303,7 @@ export function ScreeningArt({
       className="screening-art"
       data-scene={scene.id}
       data-motion={moving}
+      data-viewers={count + 1}
       aria-hidden="true"
     >
       <div ref={image} className="scene-plane">
@@ -312,10 +318,10 @@ export function ScreeningArt({
           draggable={false}
         />
         {seaside && <Seascape />}
-        {!seaside && moving && (
+        {!seaside && (moving || !entry) && (
           <canvas
             key={'weather-' + scene.id}
-            className="scene-weather"
+            className={moving ? 'scene-weather' : 'scene-company'}
             ref={canvas}
             width={night ? 1200 : 1024}
             height={night ? 800 : 512}
@@ -324,19 +330,17 @@ export function ScreeningArt({
       </div>
       {seaside && (
         <>
+          <div className="distant-gulls">
+            {[2, 3, 4, 5, 6].map(seat => (
+              <GullSeat key={seat} seat={seat} moving={moving} wake={wake} />
+            ))}
+          </div>
           <div className="sky-lead" ref={lead}>
             <div className="sky-flock">
               <div className="sky-sprite">
                 <Gull />
               </div>
-              {together && (
-                <div className="sky-companion" ref={companion}>
-                  <div className="sky-sprite">
-                    <Gull />
-                  </div>
-                </div>
-              )}
-              {together && <span className="sky-visitors" />}
+              <GullSeat seat={1} moving={moving} wake={wake} />
             </div>
           </div>
           <div ref={pulses} />

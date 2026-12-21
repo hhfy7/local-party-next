@@ -127,7 +127,7 @@ test('五景单人、结伴和离场，只有晴海的近景海鸥随问句增�
   }
 })
 
-test('星蚀入房衔接保留，只有房主的问句随朋友进出更新', async ({
+test('星蚀静置后由朋友进出唤醒，同一画布接着绘制，只有房主问句变化', async ({
   page,
   browser,
 }) => {
@@ -185,14 +185,29 @@ test('星蚀入房衔接保留，只有房主的问句随朋友进出更新', as
   await expect(art).toHaveAttribute('data-resting', '')
   const snapshot = () =>
     weather.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const pick = button(page, '粘贴选片')
+  const controls = await pick.boundingBox()
+  await heading.evaluate(el => {
+    el.addEventListener('transitionrun', event => {
+      if ((event as TransitionEvent).propertyName === 'translate')
+        el.dataset.shifted = 'yes'
+    })
+  })
+  const original = await weather.elementHandle()
   const before = await snapshot()
   const friend = await RoomHelper.open(browser)
   try {
     await friend.joinRoom(page.url(), '小禾', true)
     await expect(page.locator('.sky-companion')).toHaveCount(0)
     await expect(heading).toHaveText('今晚一起看什么？')
+    await expect(heading).toHaveAttribute('data-shifted', 'yes')
+    expect(await pick.boundingBox()).toEqual(controls)
+    await expect(art).not.toHaveAttribute('data-resting', '')
+    await expect.poll(async () => (await snapshot()) !== before).toBe(true)
+    expect(await original!.evaluate(node => node.isConnected)).toBe(true)
+    await expect(art).toHaveAttribute('data-viewers', '2')
+    await page.clock.fastForward(17000)
     await expect(art).toHaveAttribute('data-resting', '')
-    expect((await snapshot()) === before).toBe(true)
     await expect(friend.page.locator('.empty-cinema h2')).toHaveText(
       '等待房主选片',
     )
@@ -207,6 +222,9 @@ test('星蚀入房衔接保留，只有房主的问句随朋友进出更新', as
     await expect(heading).toHaveText('今晚一起看什么？')
     await button(friend.page, '离开房间').click()
     await expect(heading).toHaveText('今晚看什么？')
+    await expect(art).toHaveAttribute('data-viewers', '1')
+    await expect(art).not.toHaveAttribute('data-resting', '')
+    await page.clock.fastForward(17000)
     await expect(art).toHaveAttribute('data-resting', '')
   } finally {
     await friend.page.close()
@@ -340,7 +358,7 @@ test('晴海保留最近四次落点，昵称响应跟随长度，光点自行�
   await expect(lead).not.toHaveAttribute('style', /translate/)
 })
 
-test('四景各自绘制在原图上，静置后停帧，昵称和点按可唤醒，密码不唤醒', async ({
+test('四景各自绘制在原图上，静置后停帧，昵称、悬停和点按可唤醒，密码不唤醒', async ({
   page,
 }) => {
   await page.clock.install()
@@ -388,6 +406,12 @@ test('四景各自绘制在原图上，静置后停帧，昵称和点按可唤�
     await page.getByLabel('你的昵称').fill(title)
     await expect(art).not.toHaveAttribute('data-resting', '')
     await expect.poll(sample).not.toBe(fixed)
+    await page.clock.fastForward(17000)
+    await expect(art).toHaveAttribute('data-resting', '')
+    const resting = await sample()
+    await page.locator('.entry-art').hover({ position: { x: 80, y: 60 } })
+    await expect(art).not.toHaveAttribute('data-resting', '')
+    await expect.poll(sample).not.toBe(resting)
     await page.clock.fastForward(17000)
     await expect(art).toHaveAttribute('data-resting', '')
     await page.locator('.entry-art').click({ position: { x: 100, y: 80 } })
@@ -664,3 +688,78 @@ for (const desktop of [true, false]) {
     )
   })
 }
+
+// With motion disabled each canvas is deterministic. Compare its contents,
+// not just the reported seat count, so missing guests cannot hide behind the title.
+test('一到七人候场，切换五景保留满员构图，非末位先离开也能收回远景', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000)
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  const { url } = await new RoomHelper(page).createRoom('船长')
+  const art = page.locator('.empty-cinema .screening-art')
+  const guests: RoomHelper[] = []
+  const verifyBirds = async (n: number) => {
+    await expect(art).toHaveAttribute('data-viewers', String(n))
+    await expect(art.locator('.sky-sprite svg')).toHaveCount(Math.min(2, n))
+    await expect(art.locator('.distant-gull svg')).toHaveCount(
+      Math.max(0, n - 2),
+    )
+  }
+  const images = async () => {
+    const signatures = []
+    for (const name of ['山林', '海岸', '沙丘', '星蚀']) {
+      await button(page, '外观').click()
+      await button(page, '选择' + name + '候场画面').click()
+      await page.keyboard.press('Escape')
+      const layer = art.locator('canvas.scene-company')
+      const sample = () =>
+        layer.evaluate((node: HTMLCanvasElement) => {
+          const ctx = node.getContext('2d')!
+          const data = ctx.getImageData(0, 0, node.width, node.height).data
+          let sum = 0
+          for (let i = 0; i < data.length; i += 4)
+            sum += data[i]! + data[i + 3]!
+          return sum
+        })
+      await expect.poll(sample).toBeGreaterThan(0)
+      const still = await sample()
+      signatures.push(still)
+      await expect(art.locator('.scene-weather')).toHaveCount(0)
+      expect(await sample()).toBe(still)
+    }
+    await button(page, '外观').click()
+    await button(page, '选择晴海候场画面').click()
+    await page.keyboard.press('Escape')
+    return signatures
+  }
+  try {
+    await verifyBirds(1)
+    const solo = await images()
+    for (let i = 1; i <= 6; i++) {
+      const guest = new RoomHelper(
+        await browser.newPage({ reducedMotion: 'reduce' }),
+      )
+      guests.push(guest)
+      await guest.joinRoom(url, '旅人' + i, true)
+      await verifyBirds(i + 1)
+    }
+    const full = await images()
+    await verifyBirds(7)
+    await button(guests[0]!.page, '离开房间').click()
+    await verifyBirds(6)
+    const six = await images()
+    for (let i = 0; i < 4; i++) {
+      expect(full[i]).not.toBe(six[i])
+      expect(six[i]).not.toBe(solo[i])
+    }
+    for (let i = 1; i < 6; i++) {
+      await button(guests[i]!.page, '离开房间').click()
+      await verifyBirds(6 - i)
+    }
+    expect(await images()).toEqual(solo)
+  } finally {
+    await Promise.all(guests.map(g => g.page.close()))
+  }
+})

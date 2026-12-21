@@ -275,7 +275,7 @@ test('候场迎客在画面留白处收尾，移交后两个席位换位，归�
   }
 })
 
-test('夜场固定晴海，第三位进房时单独发光汇入，身边的伙伴不中断，离开成员页不补欢迎', async ({
+test('夜场固定晴海，第三位进房时远鸥滑入，身边的伙伴不中断，离开成员页不补欢迎', async ({
   page,
   browser,
 }) => {
@@ -300,15 +300,19 @@ test('夜场固定晴海，第三位进房时单独发光汇入，身边的伙�
     await expect(companion).toBeAttached()
     await expect(page.locator('.panel-arrival')).toHaveCount(0)
     await page.getByRole('button', { name: '成员 · 2' }).tap()
+    await expect(companion).toHaveCSS('opacity', '1')
     const flight = await companion.evaluateHandle(friend => {
-      const seen = { disappeared: false, lit: false, finished: false }
+      const seen = { disappeared: false, flying: false, finished: false }
       const sample = () => {
         if (!friend.isConnected || Number(getComputedStyle(friend).opacity) < 1)
           seen.disappeared = true
-        const glint = friend.parentElement?.querySelector('.sky-visitors')
-        if (glint && Number(getComputedStyle(glint).opacity) > 0.5)
-          seen.lit = true
-        if (seen.lit && !glint?.getAnimations().length) seen.finished = true
+        const newcomer = friend
+          .closest('.screening-art')
+          ?.querySelector('.distant-gull')
+        if (newcomer?.getAnimations().some(a => a.id === 'distant-arrival'))
+          seen.flying = true
+        if (seen.flying && newcomer && !newcomer.getAnimations().length)
+          seen.finished = true
         if (!seen.finished) requestAnimationFrame(sample)
       }
       sample()
@@ -322,10 +326,16 @@ test('夜场固定晴海，第三位进房时单独发光汇入，身边的伙�
       .poll(() => flight.evaluate(f => f))
       .toEqual({
         disappeared: false,
-        lit: true,
+        flying: true,
         finished: true,
       })
-    await expect(page.locator('.sky-visitors')).toHaveCSS('opacity', '0')
+    const distant = page.locator('.distant-gull')
+    await expect(distant).toHaveCSS('opacity', '1')
+    await peer.page
+      .getByRole('button', { name: '离开房间', exact: true })
+      .click()
+    await expect(distant).toHaveCount(0)
+    await expect(companion).toHaveCSS('opacity', '1')
   } finally {
     await third.page.close()
     await peer.page.close()

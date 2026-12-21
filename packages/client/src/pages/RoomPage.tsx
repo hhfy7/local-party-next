@@ -139,7 +139,7 @@ const ActiveRoom = memo(function ActiveRoom({
     shareTarget,
     showMessage,
   } = useRoomLayout()
-  const arrivals = useArrivals()
+  const audience = useArrivals()
   const [leaving, setLeaving] = useState(false)
   const [sharing, setSharing] = useState<Publication>(null)
   const navigate = useNavigate()
@@ -342,7 +342,7 @@ const ActiveRoom = memo(function ActiveRoom({
               onFileDrop={handleFileDrop}
               busy={!!start || !!pending || replacingFile}
             >
-              <ArrivalContext value={arrivals}>
+              <ArrivalContext value={audience}>
                 <VideoStage
                   ref={videoRef}
                   videoUrl={videoUrl}
@@ -550,7 +550,7 @@ const ActiveRoom = memo(function ActiveRoom({
             }
           >
             <RoomPanel
-              arrivals={arrivals}
+              arrivals={audience.arrivals}
               queued={queue.items.length}
               shareTarget={shareTarget}
               tab={tab}

@@ -2,6 +2,7 @@ import { activeShareFor, formatDuration } from '@local-party/shared'
 import { useContext, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/CinemaUI'
 import { ShareContext } from '@/features/transfer/shareContext'
+import { ArrivalContext } from '@/features/room/sceneMotion'
 import { hasCompany } from '@/features/room/hasCompany'
 import { ScreeningArt } from '@/features/room/ScreeningArt'
 import { useAppStore } from '@/stores/useAppStore'
@@ -33,6 +34,7 @@ function localPeriod(now: Date) {
 
 function LobbyQuestion() {
   const together = useAppStore(hasCompany)
+  const { arrivals } = useContext(ArrivalContext)
   const [period, setPeriod] = useState(() => localPeriod(new Date()))
   useEffect(() => {
     let timer: number | undefined
@@ -53,10 +55,16 @@ function LobbyQuestion() {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
+  const word = together ? '一起' : ''
   return (
-    <h2>
+    <h2
+      className="lobby-question"
+      aria-label={period.word + word + '看什么？'}
+      data-shift={!together || arrivals.length > 0 || undefined}
+    >
       {period.word}
-      {together ? '一起' : ''}看什么？
+      <span>{word}</span>
+      <span>看什么？</span>
     </h2>
   )
 }
