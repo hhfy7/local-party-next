@@ -81,6 +81,52 @@ test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭�
   ).toBe(0)
 })
 
+test('五景单人、结伴和离场，只有晴海的近景海鸥随问句增减', async ({
+  page,
+  browser,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-21T15:00:00') })
+  const { url } = await new RoomHelper(page).createRoom('阿林')
+  const art = page.locator('.empty-cinema .screening-art')
+  const heading = page.locator('.empty-cinema h2')
+  const friend = await RoomHelper.open(browser)
+  async function checkScenes(together: boolean) {
+    const question = together ? '下午一起看什么？' : '下午看什么？'
+    await expect(heading).toHaveText(question)
+    for (const [name, id] of [
+      ['海岸', 'coast'],
+      ['沙丘', 'dune'],
+      ['山林', 'mountains'],
+      ['星蚀', 'night'],
+      ['晴海', 'day'],
+    ] as const) {
+      await button(page, '外观').click()
+      await button(page, '选择' + name + '候场画面').click()
+      await page.keyboard.press('Escape')
+      await expect(art).toHaveAttribute('data-scene', id)
+      // Count every foreground bird, including any decorative wingmate
+      // rendered outside the presence-controlled companion.
+      const count = id === 'day' ? (together ? 2 : 1) : 0
+      await expect(art.locator('.sky-sprite svg')).toHaveCount(count)
+      await expect(art.locator('.sky-companion')).toHaveCount(
+        count === 2 ? 1 : 0,
+      )
+      await expect(heading).toHaveText(question)
+    }
+  }
+  try {
+    await checkScenes(false)
+    await friend.joinRoom(url, '小禾', true)
+    await expect(art.locator('.sky-sprite svg')).toHaveCount(2)
+    await checkScenes(true)
+    await button(friend.page, '离开房间').click()
+    await expect(art.locator('.sky-sprite svg')).toHaveCount(1)
+    await checkScenes(false)
+  } finally {
+    await friend.page.close()
+  }
+})
+
 test('星蚀入房衔接保留，只有房主的问句随朋友进出更新', async ({
   page,
   browser,
