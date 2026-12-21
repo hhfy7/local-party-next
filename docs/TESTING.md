@@ -28,7 +28,7 @@
 | `pnpm verify bilibili` | [在线点播专项](testing/online.md)，含相关单测和排除 YouTube 的在线浏览器用例。 |
 
 - 在任一入口末尾加 `--list` 预览步骤、单测范围和浏览器清单，不启动服务。完整验证只启动一次测试服务，已包含 quick、edge 和离线专项的默认用例，无需再跑这些入口。
-- `pnpm verify edge --slow` 追加真实等待、断网恢复、多人排队、大文件直传和中断续传。也可按组追加，如 `pnpm verify edge resume --slow`。快速路径用可控时钟和小分段检查状态，长路径保留实际超时、真实通道、字节数和整片校验。
+- `pnpm verify edge --slow` 追加真实等待、断网恢复、多人排队、大文件直传和中断续传。也可按组追加，如 `pnpm verify edge resume --slow`。房间组 `pnpm verify edge room --slow` 也覆盖[手机分享](../e2e/specs/mobile-safe-area.spec.ts)与[房间恢复](../e2e/specs/room-recovery.spec.ts)中标题带 `P2P` 的直传用例。快速路径用可控时钟和小分段检查状态，长路径保留实际超时、真实通道、字节数和整片校验。
 - `pnpm verify --large` 在全量基础上追加四条 GiB 级测试，预留至少 20 GiB 磁盘。`edge`、`edge resume`、`edge storage` 也可加 `--large`，与 `--slow` 独立。默认和 CI 都不生成 GiB 样片。真实平台、性能探针和 Docker 环境仍按需另测。
 - 只跑浏览器用 `pnpm test`，可接文件、`--grep`、`--ui` 或 `--repeat-each`。例如 `pnpm test p2p-network.spec.ts` 复测[本地 UDP](testing/transfer.md#本地-udp-网络回归)，`pnpm test --grep P2P` 跑全部直传，`pnpm test --grep-invert P2P` 排除直传。
 - 只跑一层可用 `pnpm lint`、`pnpm typecheck`、`pnpm test:unit`、`pnpm test:coverage` 或 `pnpm build`。编辑文档时可用 `node scripts/check-doc-links.mjs` 快速预检。生产页面测量见[性能探针](PERFORMANCE.md)。

@@ -40,6 +40,17 @@ test('edge merges unit files and runs overlapping selections in one browser suit
   )
 })
 
+test('room edges include transfer cases in mobile and recovery suites only with --slow', () => {
+  const room = (...flags) =>
+    new RegExp(plan(['edge', 'room', ...flags]).commands.at(-1).at(-1))
+  for (const file of ['mobile-safe-area', 'room-recovery']) {
+    const title = `chromium ${file}.spec.ts P2P 分享`
+    assert.match(title, room('--slow'))
+    assert.doesNotMatch(title, room())
+    assert.doesNotMatch(`chromium ${file}.spec.ts 普通操作`, room('--slow'))
+  }
+})
+
 test('matrix names match exactly and invalid selections fail closed', () => {
   const workflow = readFileSync(
     new URL('../.github/workflows/verify.yml', import.meta.url),

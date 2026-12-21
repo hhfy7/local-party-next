@@ -61,7 +61,7 @@ export const edges = {
     client: ['roomRequests.test.ts', 'RoomPanel.test.tsx'],
     server: ['authHandler.test.ts'],
     fast: /@quick P1-04/,
-    slow: /下行延迟 8\.45 秒|1\.75倍速稳定跟随|P2P 两人接收一人排队|screening-transfer\.spec/,
+    slow: /下行延迟 8\.45 秒|1\.75倍速稳定跟随|P2P 两人接收一人排队|screening-transfer\.spec|(?:mobile-safe-area|room-recovery)\.spec\.ts.*P2P/,
   },
   bilibili,
 }
