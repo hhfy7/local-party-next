@@ -10,7 +10,7 @@
 
 ## 播放器与媒体版本
 
-- 两种播放器共用 [FollowPolicy](../../packages/client/src/features/player/playback/syncPolicy.ts) 解释过期快照、应用与纠偏、临时暂停、等待和恢复。[PlaybackClock](../../packages/client/src/features/player/playback/PlaybackClock.ts) 用低延迟样本估算上下行时间，心跳绑定最新序号。原生播放器起播时相差不超过 250 毫秒可用原帧起播，按一个心跳周期调速，最多偏离基础速度 4%。常规播放相差不足 200 毫秒不会触发调速，已开始的调速在差距缩至 50 毫秒以内时结束。显式跳转单独执行。YouTube 层依据缓冲期间实际媒体位移和平台倍速处理，避免把停顿当成手动跳转。
+- 两种播放器共用 [FollowPolicy](../../packages/client/src/features/player/playback/syncPolicy.ts) 解释过期快照、应用与纠偏、临时暂停、等待和恢复。[PlaybackClock](../../packages/client/src/features/player/playback/PlaybackClock.ts) 用低延迟样本估算上下行时间，心跳绑定最新序号。原生播放器起播时相差不超过 250 毫秒可用原帧起播，按一个心跳周期调速，最多偏离基础速度 4%。常规播放相差不足 200 毫秒不会触发调速，已开始的调速在差距缩至 50 毫秒以内时结束。公开 MP4 和 HLS 若已在调速且仍相差至少 0.5 秒，或按 4% 的调整幅度到片尾也无法把差距缩至 0.5 秒内，就直接定位到房主进度。显式跳转单独执行。YouTube 层依据缓冲期间实际媒体位移和平台倍速处理，避免把停顿当成手动跳转。
 
 - [PlaybackController](../../packages/client/src/features/player/playback/PlaybackController.ts) 负责订阅和卸载、发送心跳、判断缓冲并分派原生媒体事件。[HostPlayback](../../packages/client/src/features/player/playback/HostPlayback.ts) 区分首次进入、房主重连和成员接任。接任期间等待新 revision，恢复定位和播放完成后只发一次状态。[FollowerPlayback](../../packages/client/src/features/player/playback/FollowerPlayback.ts) 处理命令去重、漂移修正与临时暂停，区分同步命令触发的浏览器事件和成员操作。两个角色模块均不访问 Socket 或全局状态。
 - [在线会话标识](../../packages/shared/src/types.ts) 由房间内的 revision、平台 ID、视频 ID 和分集 ID 共同确定。字幕、同步控制器、资源清理和异步换址使用同一标识。相同会话收到新的快照对象时，更新标题和字幕，保留本机可用地址。即使重放相同分集，新 revision 也会让上一次播放的事件和换址结果失效。

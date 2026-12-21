@@ -1,6 +1,6 @@
 # 测试与验收
 
-[直连与跨网](testing/transfer.md) · [P2P 快速检查](#p2p-快速检查) · [在线片源和竖屏](testing/online.md) · [场景验收](#场景验收) · [管理与存储](#管理与存储回归) · [服务端日志](#服务端日志)
+[直连与跨网](testing/transfer.md) · [P2P 快速检查](#p2p-快速检查) · [在线片源和竖屏](testing/online.md) · [公开点播直链](testing/online.md#公开点播直链) · [场景验收](#场景验收) · [管理与存储](#管理与存储回归) · [服务端日志](#服务端日志)
 
 使用 .nvmrc 的 Node 和 package.json 指定的 pnpm，在根目录先执行 `pnpm install --frozen-lockfile`。首次运行浏览器测试前执行 `pnpm test:install`。移动视口与触屏输入由 Chromium 模拟；iOS WebKit、Android 实机、后台回收和不同运营商之间的连接需要相应设备另行验证。
 
