@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>五幕风景 · 候场试映 | Local Party</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f8ff;
+      color: #142f51;
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(94vw, 1200px, max(670px, calc(150svh - 235px)));
+      padding: 16px 0 20px;
+      max-width: 94vw;
+    }
+    header,
+    footer,
+    nav,
+    h1 {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font:
+        700 23px/1.2 'Songti SC',
+        'Noto Serif CJK SC',
+        serif;
+      margin: 0;
+      letter-spacing: 2px;
+    }
+    h1 small {
+      font: 500 13px system-ui;
+      letter-spacing: 1px;
+      color: #486587;
+      border-left: 1px solid #aec4dd;
+      padding-left: 12px;
+    }
+    svg {
+      vertical-align: middle;
+      flex: none;
+    }
+    nav {
+      gap: 5px;
+    }
+    button {
+      min-height: 44px;
+      padding: 0 16px;
+      color: inherit;
+      border: 1px solid #ccddf1;
+      background: #fff;
+      font: 600 14px system-ui;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    button:hover {
+      background: #e3efff;
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    button[aria-pressed='true'] {
+      color: white;
+      background: #185fcb;
+      border-color: #185fcb;
+    }
+    button:focus-visible,
+    canvas:focus-visible {
+      outline: 3px solid #226bca;
+      outline-offset: 3px;
+    }
+    figure {
+      position: relative;
+      margin: 14px 0;
+      border-radius: 19px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px #12376518;
+      background: #165580;
+    }
+    img,
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    canvas {
+      cursor: crosshair;
+      position: absolute;
+      inset: 0;
+      touch-action: manipulation;
+    }
+    canvas:focus-visible {
+      outline-offset: -6px;
+      outline-color: white;
+    }
+    #pause {
+      position: absolute;
+      right: 14px;
+      top: 14px;
+      background: #08264480;
+      border: 1px solid #ffffff59;
+      color: white;
+      min-width: 44px;
+      padding: 0;
+      border-radius: 50%;
+    }
+    footer {
+      color: #486587;
+      font-size: 14px;
+    }
+    footer button {
+      color: #193d6b;
+    }
+    button svg {
+      margin-right: 7px;
+    }
+    #hint {
+      margin: 0;
+    }
+    @media (max-width: 680px) {
+      main {
+        padding: 12px 0;
+      }
+      h1 {
+        font-size: 21px;
+        gap: 8px;
+      }
+      h1 small {
+        display: none;
+      }
+      button {
+        padding: 0 11px;
+        font-size: 13px;
+      }
+      footer {
+        display: grid;
+        justify-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      footer nav {
+        grid-row: 1;
+      }
+      figure {
+        border-radius: 15px;
+        aspect-ratio: 1/1.12;
+      }
+      figure img,
+      figure canvas {
+        position: absolute;
+        width: auto;
+        max-width: none;
+        height: 100%;
+        top: 0;
+        left: 57%;
+        transform: translateX(-57%);
+      }
+      figure #caption {
+        font-size: 8.4cqw;
+        padding: 22% 6% 9%;
+      }
+      canvas:focus-visible {
+        outline: 0;
+      }
+      figure:has(canvas:focus-visible) {
+        outline: 3px solid #226bca;
+        outline-offset: 3px;
+      }
+      #pause {
+        right: 6px;
+        top: 6px;
+      }
+    }
+
+    figure {
+      container-type: inline-size;
+    }
+    #caption {
+      margin: 0;
+      padding: 10% 5% 4%;
+      position: absolute;
+      pointer-events: none;
+      inset: auto 0 0;
+      background: linear-gradient(transparent, #061934bc);
+      color: white;
+      font:
+        700 6.1cqw/1.3 'Songti SC',
+        'Noto Serif CJK SC',
+        serif;
+      text-shadow: 0 2px 10px #00204770;
+    }
+    #pair,
+    #end {
+      display: inline-block;
+    }
+    #pair {
+      color: #ffdd9d;
+    }
+    #clock {
+      padding: 0 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 380px) {
+      h1 svg {
+        display: none;
+      }
+      footer nav {
+        gap: 4px;
+      }
+      footer button {
+        padding: 0 7px;
+      }
+      button svg {
+        margin-right: 3px;
+      }
+    }
+    @media (orientation: landscape) and (max-height: 510px) and (min-width: 540px) {
+      main {
+        display: grid;
+        width: min(96vw, calc(150svh + 180px));
+        max-width: 96vw;
+        padding: 0;
+        grid-template-columns: minmax(0, 1fr) 176px;
+        gap: 14px;
+        align-items: center;
+      }
+      header,
+      footer {
+        grid-column: 2;
+        display: grid;
+        justify-content: center;
+        justify-items: center;
+        gap: 8px;
+      }
+      header {
+        grid-row: 1;
+        align-self: end;
+      }
+      footer {
+        grid-row: 2;
+        align-self: start;
+      }
+      h1 small,
+      #hint {
+        display: none;
+      }
+      nav button {
+        font-size: 13px;
+        padding: 0 10px;
+      }
+      footer nav {
+        display: grid;
+        width: 150px;
+      }
+      figure {
+        grid-column: 1;
+        grid-row: 1/3;
+        margin: 0;
+        aspect-ratio: 3/2;
+      }
+      figure #caption {
+        font-size: 6.5cqw;
+        padding: 12% 5% 5%;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button:active {
+        transform: none;
+      }
+    }
+
+    body {
+      --accent: #185fcb;
+    }
+    main {
+      width: min(94vw, 1200px, max(675px, calc(150svh - 351px)));
+    }
+    figure {
+      aspect-ratio: 3/2;
+      --focus: 57%;
+      margin: 12px 0 14px;
+    }
+    figure img {
+      height: 100%;
+      object-fit: cover;
+      object-position: 64% center;
+    }
+    body[data-theme='1'] canvas,
+    body[data-theme='3'] canvas {
+      touch-action: none;
+    }
+    .outgoing {
+      pointer-events: none;
+    }
+    button[aria-pressed='true'] {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    #themes {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      margin-top: 13px;
+      gap: 8px;
+    }
+    #themes button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 5px 8px;
+    }
+    #themes img {
+      width: 46px;
+      height: 32px;
+      border-radius: 6px;
+      object-fit: cover;
+    }
+    #themes button[aria-pressed='true'] {
+      background: white;
+      color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    #wind {
+      color: var(--accent);
+      min-width: 89px;
+    }
+    @media (max-width: 680px) and (orientation: portrait),
+      (max-width: 539px),
+      (max-width: 680px) and (min-height: 511px) {
+      figure {
+        aspect-ratio: 1/1.12;
+      }
+      figure img,
+      figure canvas {
+        width: auto;
+        height: 100%;
+        left: var(--focus);
+        transform: translateX(calc(-1 * var(--focus)));
+      }
+      figure img {
+        width: 168%;
+      }
+      #themes {
+        gap: 4px;
+      }
+      #themes button {
+        display: grid;
+        justify-items: center;
+        padding: 4px;
+        gap: 3px;
+      }
+      #themes img {
+        width: 44px;
+        height: 26px;
+      }
+      #wind {
+        min-width: 70px;
+      }
+    }
+    @media (orientation: landscape) and (max-height: 510px) and (min-width: 540px) {
+      main {
+        width: min(96vw, calc(150svh + 180px));
+        grid-template-rows: 1fr auto 1fr;
+      }
+      figure {
+        grid-row: 1/4;
+        margin: 0;
+      }
+      #themes {
+        grid-column: 2;
+        grid-row: 2;
+        gap: 4px;
+        margin: 0;
+        align-self: center;
+      }
+      #themes button {
+        font-size: 12px;
+        padding: 0;
+        gap: 0;
+        min-height: 39px;
+        border-radius: 8px;
+      }
+      #themes img,
+      header h1 {
+        display: none;
+      }
+      footer {
+        grid-row: 3;
+      }
+      figure img,
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        left: 0;
+        transform: none;
+      }
+    }
+    @media (min-width: 681px) and (min-height: 511px) and (max-width: 810px) {
+      footer {
+        justify-content: center;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>
+        <svg width="32" height="23" viewBox="0 0 32 23" aria-hidden="true">
+          <path d="M4 3h10l-4 17H0z" fill="#df8052" />
+          <path d="M14 3h9l-4 17h-9z" fill="#efb65d" />
+          <path d="M23 3h9l-4 17h-9z" fill="#609887" /></svg
+        >五幕风景<small>候场动效试映</small>
+      </h1>
+      <nav aria-label="对照模式">
+        <button id="base" aria-pressed="false">基础动效</button
+        ><button id="rich" aria-pressed="true">增强版</button>
+      </nav>
+    </header>
+    <nav id="themes" aria-label="切换场景"></nav>
+    <figure>
+      <img
+        src="../../../../packages/client/src/assets/stills/night.webp"
+        width="1200"
+        height="800"
+        alt="星蚀原画，夜空与远山"
+      />
+      <canvas
+        width="1200"
+        height="800"
+        tabindex="0"
+        role="button"
+        aria-label="沿亮边轻划，光会顺着弧线走。"
+      ></canvas>
+      <h2 id="caption" aria-live="polite" aria-atomic="true">
+        <span id="period">下午</span><span id="pair"></span
+        ><span id="end">看什么？</span>
+      </h2>
+      <button id="pause" aria-label="暂停动效"></button>
+    </figure>
+    <footer>
+      <p id="hint" role="status"></p>
+      <nav aria-label="试映动作">
+        <button
+          id="clock"
+          title="切换房主当地时间"
+          aria-label="房主时间 15 点，切为 20 点"
+        >
+          15:00 ⇄
+        </button>
+        <button id="wind">吹一阵风</button>
+        <button id="join">
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-width="1.6"
+          >
+            <path
+              d="M1 7Q4 3 9 9Q12 3 17 5M8 14Q10 12 13 15Q15 11 19 12"
+            /></svg
+          ><span>朋友加入</span>
+        </button>
+      </nav>
+    </footer>
+  </main>
+  <script src="landscapes.js"></script>
+  <script>
+    const $ = s => document.querySelector(s),
+      canvas = $('canvas'),
+      c = canvas.getContext('2d')
+    const { sin, cos, PI, pow, exp, abs, min, max } = Math,
+      tau = PI * 2
+    const clamp = n => max(0, min(1, n)),
+      smooth = x => clamp(x) ** 2 * (3 - 2 * clamp(x))
+    const rand = n => ((sin(n * 78.233 + 56.1) * 43758.5453) % 1) / 2 + 0.5
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+    let time = 0,
+      gust = -0.65,
+      joined = -99,
+      lamp = -99,
+      enhanced = true,
+      paused = reduced.matches
+    let priorGust = -99,
+      frame = 0,
+      last = 0,
+      active = 16,
+      taps = [],
+      buddy = false
+    let heading = -0.12
+    const bird = { x: 423, y: 238, vx: 0, vy: 0 }
+    function oval(x, y, w, h, color, a) {
+      c.globalAlpha = clamp(a)
+      c.fillStyle = color
+      c.beginPath()
+      c.ellipse(x, y, w, h, 0, 0, tau)
+      c.fill()
+    }
+    // The palette is fixed. Reuse each glow across the small glints and mist.
+    const glows = new Map()
+    function halo(x, y, r, color, a, ratio = 1) {
+      if (a < 0.004) return
+      let tile = glows.get(color)
+      if (!tile) {
+        tile = document.createElement('canvas')
+        tile.width = tile.height = 128
+        const ctx = tile.getContext('2d')
+        const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+        g.addColorStop(0, color)
+        g.addColorStop(0.26, color + '72')
+        g.addColorStop(1, color + '00')
+        ctx.fillStyle = g
+        ctx.fillRect(0, 0, 128, 128)
+        glows.set(color, tile)
+      }
+      const saved = c.globalAlpha
+      c.globalAlpha = clamp(a)
+      c.drawImage(tile, x - r, y - r * ratio, r * 2, r * 2 * ratio)
+      c.globalAlpha = saved
+    }
+    function shine(x, y, r, a) {
+      c.save()
+      c.translate(x, y)
+      c.scale(r, r)
+      c.globalAlpha = clamp(a)
+      c.fillStyle = '#fffef0'
+      c.beginPath()
+      c.moveTo(0, -1.45)
+      c.quadraticCurveTo(0.08, -0.08, 1, 0)
+      c.quadraticCurveTo(0.08, 0.08, 0, 1.45)
+      c.quadraticCurveTo(-0.08, 0.08, -1, 0)
+      c.quadraticCurveTo(-0.08, -0.08, 0, -1.45)
+      c.fill()
+      c.restore()
+    }
+    function gull(x, y, size, bank, flap, near) {
+      c.save()
+      c.translate(x, y)
+      c.rotate(bank)
+      c.scale(size, size)
+      c.globalAlpha = 1
+      if (near) {
+        c.shadowColor = '#154a81aa'
+        c.shadowBlur = 5
+        c.shadowOffsetY = 2
+        c.strokeStyle = '#28619370'
+        c.lineWidth = 1.35
+        c.lineJoin = 'round'
+      }
+      const ink = near ? '#fffef4' : '#193956'
+      for (const side of [-1, 1]) {
+        c.save()
+        c.scale(side, 1)
+        const elbow = -11 + flap * 8,
+          tip = -4 + flap * 21
+        c.fillStyle = ink
+        c.beginPath()
+        c.moveTo(0, 1)
+        c.quadraticCurveTo(14, elbow - 3, 22, elbow)
+        c.quadraticCurveTo(30, elbow, 44, tip)
+        c.quadraticCurveTo(29, elbow + 3, 22, elbow + 5)
+        c.quadraticCurveTo(13, elbow + 5, 1, 6)
+        if (near) {
+          c.closePath()
+          c.stroke()
+        }
+        c.fill()
+        c.shadowColor = 'transparent'
+        if (near) {
+          c.fillStyle = '#c6dfed'
+          c.beginPath()
+          c.moveTo(1, 6)
+          c.quadraticCurveTo(13, elbow + 5, 22, elbow + 5)
+          c.lineTo(17, elbow + 4)
+          c.quadraticCurveTo(8, elbow + 5, 1, 6)
+          if (near) {
+            c.closePath()
+            c.stroke()
+          }
+          c.fill()
+          c.shadowColor = 'transparent'
+        }
+        c.restore()
+      }
+      c.fillStyle = ink
+      c.beginPath()
+      c.moveTo(-5, 10)
+      c.lineTo(0, 8)
+      c.lineTo(5, 10)
+      c.bezierCurveTo(0, 1, 6, -3, 0, -3)
+      c.bezierCurveTo(-6, -3, 0, 1, -5, 10)
+      c.fill()
+      c.restore()
+    }
+    // The shore follows the existing still in 1200 × 800 coordinates.
+    const water = new Path2D(
+      'M0 511 L622 513 L579 542 L518 588 L428 646 L330 669 L213 685 L198 738 L0 796 Z',
+    )
+    function sea(t, power) {
+      c.save()
+      c.clip(water)
+      const front = 700 - 425 * (t - gust - 0.18)
+      if (enhanced) {
+        halo(368 + cos(t) * 35, 564, 245, '#aefbff', 0.24, 0.3)
+        if (power > 0) halo(front, 570, 215, '#fffcb3', 0.32 * power, 0.35)
+      }
+      for (let i = 0; i < (enhanced ? 280 : 68); i++) {
+        const depth = rand(i + 32) ** 1.55,
+          y = 515 + depth * 178
+        const x = rand(i + 504) * 624 + sin(t * 1.6 + i) * 6
+        const wave = sin(t * (2 + rand(i) * 1.8) + i * 4.71 + x * 0.02)
+        const breeze = enhanced ? power * exp(-((x - front) ** 2) / 13500) : 0
+        const flash = pow(max(0, wave), 7)
+        const alpha = 0.14 + 0.68 * flash + 0.6 * breeze
+        if (enhanced)
+          oval(
+            x,
+            y + wave * 2,
+            (2 + rand(i + 9) * 15) * (1 + depth),
+            0.55 + depth * 0.48,
+            '#d8ffff',
+            alpha * 0.88,
+          )
+        if (i % 4 === 0 || !enhanced) {
+          const k = enhanced ? flash + breeze * 0.75 : flash * 0.65
+          if (k > 0.04) {
+            const s = 2 + rand(i + 29) * 5 + 3 * breeze
+            if (enhanced) halo(x, y, s * 3, '#c7ffff', 0.65 * k)
+            shine(x, y, s, k)
+          }
+        }
+      }
+      for (const point of taps) {
+        if (!enhanced || !point.water) continue
+        const p = (t - point.t) / 1.85
+        for (let j = 0; j < 3; j++) {
+          const age = p - j * 0.115
+          if (age < 0 || age > 1) continue
+          const r = 8 + 126 * (1 - (1 - age) ** 2)
+          c.strokeStyle = '#e9ffff'
+          c.lineWidth = 2.5 * (1 - age) + 0.4
+          c.globalAlpha = (1 - age) ** 1.5
+          for (let k = 0; k < 4; k++) {
+            c.beginPath()
+            const start = (k * PI) / 2 + age + j * 0.7
+            c.ellipse(point.x, point.y, r, r * 0.22, 0, start, start + 1.23)
+            c.stroke()
+          }
+        }
+      }
+      c.restore()
+    }
+    function wind(t, started) {
+      const phase = t - started
+      if (!enhanced || phase < 0 || phase > 4.7) return
+      for (let n = 0; n < 4; n++) {
+        const p = (phase - n * 0.12) / 1.68
+        if (p < 0 || p > 1) continue
+        c.lineWidth = n === 1 ? 2.2 : 1.2
+        c.strokeStyle = '#fffde7'
+        c.globalAlpha = 0.6 * sin(PI * p) ** 2
+        c.beginPath()
+        for (let j = 0; j <= 32; j++) {
+          const u = p - j * 0.009
+          const x = 1240 - 1520 * u
+          const y =
+            408 +
+            54 * sin(u * 6 + n * 0.07) +
+            n * 11 -
+            126 * u -
+            64 * sin(u * PI)
+          c.lineTo(x, y)
+        }
+        c.stroke()
+      }
+      for (let n = 0; n < 17; n++) {
+        const p =
+          (phase - 0.14 - rand(3 + n) * 0.97) / (1.85 + rand(58 + n) * 1.45)
+        if (p < 0 || p > 1) continue
+        const size = 5 + rand(n + 14) ** 2 * 16
+        const angle = 5.2 * p + n * 1.3
+        const x = 825 + 405 * rand(n + 8) - 1300 * p + 75 * sin(angle)
+        const y =
+          439 +
+          rand(n) * 90 -
+          (96 + rand(n + 70) * 215) * sin(PI * p) +
+          64 * sin(angle + p * 6)
+        const roll = cos(n + 11 * p)
+        c.save()
+        c.translate(x, y)
+        c.rotate(sin(angle * 1.9) + 0.5)
+        c.scale(size, size * (0.16 + 0.84 * abs(roll)))
+        c.globalAlpha = 0.96 * smooth(p * 7) * smooth((1 - p) * 6)
+        c.fillStyle = roll > 0 ? '#c8db64' : '#83ac50'
+        c.beginPath()
+        c.moveTo(-1, 0)
+        c.quadraticCurveTo(0, -0.82, 1, -0.16)
+        c.quadraticCurveTo(0.28, 0.74, -1, 0)
+        c.fill()
+        c.fillStyle = roll > 0 ? '#ffef96' : '#bbce53'
+        c.beginPath()
+        c.moveTo(-1, 0)
+        c.quadraticCurveTo(0, -0.82, 1, -0.16)
+        c.quadraticCurveTo(0.2, -0.23, -1, 0)
+        c.fill()
+        c.restore()
+      }
+    }
+    function light(t, power, dt) {
+      const arrival = t - joined
+      const glow = enhanced
+        ? max(
+            exp(-(((arrival - 0.16) * 4) ** 2)),
+            exp(-(((t - lamp - 0.17) * 2.8) ** 2)),
+          )
+        : 0
+      c.save()
+      c.translate(819, 312)
+      const tracking = taps.length && t - taps.at(-1).t < 2
+      const goal = tracking
+        ? Math.atan2(312 - bird.y, 819 - bird.x)
+        : -0.12 + 0.14 * sin(t * 0.73) + glow * 0.24
+      heading +=
+        Math.atan2(sin(goal - heading), cos(goal - heading)) *
+        (1 - exp(-6 * dt))
+      c.rotate(heading)
+      const beam = c.createLinearGradient(-474, 0, 0, 0)
+      beam.addColorStop(0, '#fff4b500')
+      beam.addColorStop(1, '#ffe486')
+      c.fillStyle = beam
+      c.globalAlpha = 0.32 + glow * 0.63
+      c.beginPath()
+      c.moveTo(0, -3)
+      c.lineTo(-474, -58)
+      c.lineTo(-474, 58)
+      c.lineTo(0, 3)
+      c.fill()
+      c.restore()
+      halo(819, 312, 43 + glow * 72, '#ffd76a', 0.84)
+      if (!enhanced) return
+      shine(819, 312, 4 + glow * 23, 0.7 + glow)
+      halo(819, 312, 150, '#fff6ae', glow, 0.04)
+      const intensity = 0.55 + 0.22 * sin(t * 1.2) + 0.22 * power
+      halo(685, 260, 72, '#fff9dc', intensity)
+      shine(685, 260, 8 + intensity * 7, intensity)
+      halo(685, 260, 105, '#fff7ca', 0.58 * intensity, 0.028)
+      for (let i = 0; i < 4; i++) {
+        const x = [490, 538, 591, 641][i] + sin(0.64 * t) * 20
+        const g = c.createLinearGradient(x, 300, x - 207, 618)
+        g.addColorStop(0, '#f9fbff00')
+        g.addColorStop(0.54, '#fff9da')
+        g.addColorStop(1, '#fff0b400')
+        c.globalAlpha = (0.055 + 0.065 * power) * [1, 0.6, 0.8, 0.35][i]
+        c.fillStyle = g
+        c.beginPath()
+        c.moveTo(x, 298)
+        c.lineTo(x + 22, 298)
+        c.lineTo(x - 160, 610)
+        c.lineTo(x - 250, 610)
+        c.fill()
+      }
+      for (let i = 0; i < 46; i++) {
+        const p = (rand(i + 22) + t * (0.09 + rand(i + 99) * 0.06)) % 1
+        const x = 1240 * (1 - p),
+          y = 440 + rand(i + 70) * 289 - 148 * sin(p * 3.2 + i * 0.65)
+        const s = 1.2 + rand(i + 25) * 3.2
+        const a = sin(PI * p) * (0.42 + 0.34 * cos(t * 2.4 + i))
+        oval(x, y, s, s * 0.73, '#fff7bd', a)
+        if (i % 4 === 0) halo(x, y, s * 3, '#ffea96', a * 0.65)
+      }
+    }
+    let viewLeft = 0,
+      viewRight = 1200
+    function bounds() {
+      const crop = (1 - $('figure').clientWidth / canvas.clientWidth) * 1200
+      viewLeft = max(0, (crop * scenes[scene].focus) / 100)
+      viewRight = min(1200, 1200 - crop * (1 - scenes[scene].focus / 100))
+    }
+    window.addEventListener('resize', () => {
+      bounds()
+      paint()
+    })
+    bounds()
+    function flock(t, dt, power) {
+      for (let i = 0; i < 4; i++) {
+        const phase = t * 0.11 + i * 0.24
+        gull(
+          785 + 92 * i + 125 * cos(phase),
+          146 + 24 * sin(i * 2) + 37 * sin(phase),
+          0.24 + 0.055 * sin(i * 8),
+          0.13 * cos(phase),
+          0.57 * sin(t * 5 + i) * max(0.11, cos(i + t * 1.6)),
+          false,
+        )
+      }
+      const lastTap = taps.at(-1),
+        aimed = lastTap && t - lastTap.t < 2.2
+      const x = aimed
+        ? max(viewLeft + 53, min(viewRight - (buddy ? 158 : 54), lastTap.x))
+        : 440 + 72 * sin(0.54 * t)
+      const y = aimed ? max(95, min(421, lastTap.y)) : 224 + 32 * cos(0.9 * t)
+      const lift = enhanced ? power : 0
+      // A new target keeps the bird's current speed. Integrate with small time steps.
+      for (let left = dt; left > 0; left -= 0.008) {
+        const step = min(0.008, left)
+        const k = aimed ? 9.2 : 4.5
+        bird.vx +=
+          ((x - 50 * lift - bird.x) * k * k - 1.84 * k * bird.vx) * step
+        bird.vy +=
+          ((y - 66 * lift - bird.y) * k * k - 1.84 * k * bird.vy) * step
+        bird.x += bird.vx * step
+        bird.y += bird.vy * step
+      }
+      const flap = a =>
+        sin(a * 8.7) * max(0.09, cos(a * 1.45)) * 0.88 - lift * 0.31
+      const bank = 0.12 * sin(t * 1.6) + 0.32 * Math.tanh(bird.vx / 560)
+      gull(bird.x, bird.y, 1.08, bank, flap(t), true)
+      if (buddy) {
+        const q = clamp((t - joined - (enhanced ? 0.12 : 0)) / 1.05)
+        const u = (1 - q) ** 2.2
+        const dx = 114 + 12 * sin(t * 1.17),
+          dy = 46 + 13 * sin(t * 1.3)
+        const meet = min(bird.x + dx, viewRight - 34)
+        const bx = meet + (viewRight + 55 - meet) * u
+        const by = bird.y + dy - 115 * sin(PI * u) - 45 * u
+        gull(
+          bx,
+          by,
+          0.8 - 0.42 * u,
+          bank * 0.66 + 0.39 * sin(q * 6.28),
+          flap(t - 0.31),
+          true,
+        )
+        if (enhanced && q < 1)
+          for (let i = 1; i < 9; i++) {
+            const tail = clamp(q - 0.019 * i),
+              v = (1 - tail) ** 2.2
+            shine(
+              meet + (viewRight + 55 - meet) * v,
+              bird.y + dy - 115 * sin(PI * v) - 45 * v + 7 * sin(i * 2),
+              6 - i * 0.38,
+              (1 - i / 10) * sin(q * PI),
+            )
+          }
+      }
+    }
+    function paint(dt = 0) {
+      c.clearRect(0, 0, 1200, 800)
+      if (scene !== 0) return atmosphere(dt)
+
+      const t = time,
+        power = sin(PI * clamp((t - gust) / 2.24)) ** 2
+      sea(t, power)
+      light(t, power, dt)
+      flock(t, dt, sin(PI * clamp((t - gust - 0.25) / 1.82)) ** 2)
+      wind(t, priorGust)
+      wind(t, gust)
+      taps = taps.filter(point => t - point.t < 2.3)
+      for (const pt of taps) {
+        const p = clamp((t - pt.t) / 1.22)
+        if (p >= 1) continue
+        halo(pt.x, pt.y, 35 + 92 * p, '#fff3ad', (1 - p) ** 3)
+        if (enhanced && pt.water) {
+          if (p < 0.46) {
+            const age = p / 0.46
+            for (let n = 0; n < 11; n++) {
+              const x = pt.x + age * (rand(n + 78) - 0.5) * 146,
+                y = pt.y - (38 + rand(n + 51) * 58) * 4 * age * (1 - age)
+              oval(x, y, 2.5, 3.5, '#e7ffff', 1 - age)
+              if (n % 3 === 0) shine(x, y, 6, (1 - age) * 0.8)
+            }
+          }
+          continue
+        }
+        for (let i = 0; i < 13; i++) {
+          const r = 102 * (1 - (1 - p) ** 3) * (0.42 + rand(i) * 0.67)
+          shine(
+            pt.x + r * sin(i * 7.2) - p * 55,
+            pt.y + r * cos(i * 7.2) - p * 75,
+            4 + rand(i + 30) * 3,
+            (1 - p) ** 1.7,
+          )
+        }
+      }
+    }
+    let evening = false
+    function labels() {
+      const spec = scenes[scene]
+      $('#wind').disabled = paused
+      $('#wind').textContent = spec.action
+      $('#base').textContent = scene ? '静景' : '基础动效'
+      $('#rich').textContent = scene ? '动景' : '增强版'
+      canvas.setAttribute(
+        'aria-label',
+        spec.title + '。' + spec.hint + '按回车体验。',
+      )
+      $('#base').setAttribute('aria-pressed', String(!enhanced))
+      $('#rich').setAttribute('aria-pressed', String(enhanced))
+      $('#pause').setAttribute('aria-label', paused ? '播放动效' : '暂停动效')
+      $('#pause').innerHTML = paused ? '▶' : 'Ⅱ'
+      $('#hint').textContent = paused
+        ? '动效已暂停，可切换时间和在场状态。'
+        : enhanced
+          ? spec.hint
+          : scene
+            ? '正在查看原画。选择动景，或轻点画面。'
+            : '基础版保留主动作，方便对照。'
+      $('#clock').textContent = (evening ? '20' : '15') + ':00 ⇄'
+      $('#clock').setAttribute(
+        'aria-label',
+        evening ? '房主时间 20 点，切为 15 点' : '房主时间 15 点，切为 20 点',
+      )
+      $('#join span').textContent = buddy ? '朋友离开' : '朋友加入'
+      const period = evening ? '今晚' : '下午'
+      if ($('#period').textContent !== period) $('#period').textContent = period
+      const pair = buddy ? '一起' : ''
+      if ($('#pair').textContent !== pair) $('#pair').textContent = pair
+    }
+    function tick(now) {
+      frame = 0
+      if (paused || document.hidden) return
+      const dt = last ? min(0.06, (now - last) / 1000) : 0
+      last = now
+      time += dt
+      paint(dt)
+      if (time < active && (!scene || enhanced))
+        frame = requestAnimationFrame(tick)
+      else last = 0
+    }
+    function wake(redraw = true) {
+      if (document.hidden) return
+      active = time + 16
+      if (!paused && !document.hidden && !frame)
+        frame = requestAnimationFrame(tick)
+      if (redraw) paint()
+    }
+    function settle() {
+      clearWeather()
+      for (const a of $('#caption').getAnimations({ subtree: true })) a.cancel()
+      taps = []
+      priorGust = -99
+      lamp = gust = joined = -99
+    }
+    function pause(on) {
+      paused = on
+      if (on) {
+        resetFade()
+        cancelAnimationFrame(frame)
+        frame = last = 0
+        if (buddy && time - joined < 1.2) {
+          joined = -99
+          paint()
+        }
+        for (const a of $('#caption').getAnimations({ subtree: true }))
+          a.cancel()
+      } else wake()
+      labels()
+    }
+    function breeze() {
+      if (scene && time - gust < 3.1) {
+        if (time - gust > 1.25) gust = time - 1.25
+        return
+      }
+      if (time - gust > 0.85) {
+        priorGust = gust
+        gust = time
+      }
+    }
+    function tap(x, y) {
+      if (paused) return
+      if (scene) {
+        if (!enhanced) {
+          enhanced = true
+          labels()
+        }
+        if (scene >= 2) {
+          x = x / photoScale + photoLeft
+          y /= photoScale
+        }
+        steer(x, y)
+        wake(false)
+        return
+      }
+      const waterTap = c.isPointInPath(water, x, y)
+      taps.push({ x, y, water: waterTap, t: time })
+      taps = taps.slice(-4)
+      if (enhanced) {
+        if (Math.hypot(x - 819, y - 314) < 78) lamp = time
+        else if (!waterTap) breeze()
+      }
+      wake()
+    }
+    function point(e) {
+      const b = canvas.getBoundingClientRect()
+      tap(
+        ((e.clientX - b.left) * 1200) / b.width,
+        ((e.clientY - b.top) * 800) / b.height,
+      )
+    }
+    canvas.onclick = point
+    canvas.onpointermove = e => {
+      if (scene && e.buttons === 1 && !paused && enhanced) point(e)
+    }
+    canvas.onkeydown = e => {
+      if (['Enter', ' '].includes(e.key)) {
+        e.preventDefault()
+        if (!e.repeat) {
+          const [x, y] = scenes[scene].key
+          if (scene < 2) tap(x, y)
+          else tap((x - photoLeft) * photoScale, y * photoScale)
+        }
+      }
+    }
+    $('#pause').onclick = () => pause(!paused)
+    $('#clock').onclick = () => {
+      evening = !evening
+      labels()
+      wake()
+      if (!paused)
+        $('#period').animate([{ opacity: 0.38 }, { opacity: 1 }], {
+          duration: 190,
+        })
+    }
+    $('#join').onclick = () => {
+      const before = $('#end').getBoundingClientRect().x
+      for (const a of $('#caption').getAnimations({ subtree: true })) a.cancel()
+      buddy = !buddy
+      joined = !scene && buddy && !paused && !document.hidden ? time : -99
+      labels()
+      if (scene === 0 && !paused && enhanced && !document.hidden) {
+        const delta = before - $('#end').getBoundingClientRect().x
+        $('#end').animate(
+          [{ transform: 'translateX(' + delta + 'px)' }, { transform: 'none' }],
+          { duration: buddy ? 240 : 160, easing: 'cubic-bezier(.2,.8,.2,1)' },
+        )
+        if (buddy)
+          $('#pair').animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: 180,
+            delay: 110,
+            fill: 'backwards',
+          })
+      }
+      if (!scene) wake()
+    }
+    $('#wind').onclick = () => {
+      if (paused) return
+      enhanced = true
+      breeze()
+      labels()
+      wake()
+    }
+    for (const id of ['base', 'rich'])
+      $('#' + id).onclick = () => {
+        enhanced = id === 'rich'
+        settle()
+        labels()
+        wake()
+      }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        resetFade()
+        cancelAnimationFrame(frame)
+        frame = last = 0
+        settle()
+      } else wake()
+    })
+    reduced.addEventListener('change', () => {
+      settle()
+      pause(reduced.matches)
+      paint()
+    })
+    mountThemes()
+    showScene(scene, backdrop.src)
+  </script>
+</html>
