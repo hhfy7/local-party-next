@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#101518" />
+    <title>等你一起 · 七人试映</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --fg: #f8f3e9;
+        --muted: #b7bdbe;
+        --gold: #f1ce96;
+        --line: #edf2ff27;
+        --tone: #294763;
+      }
+      body {
+        margin: 0;
+        display: grid;
+        place-items: center;
+        min-height: 100svh;
+        background: #0e1315;
+        color: var(--fg);
+        font:
+          15px/1.5 'PingFang SC',
+          'Noto Sans CJK SC',
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      #air {
+        position: fixed;
+        inset: 0;
+        background: radial-gradient(
+          ellipse 86% 75% at 56% 17%,
+          var(--tone),
+          transparent
+        );
+        opacity: 0.45;
+        pointer-events: none;
+        transition: background-color 1s;
+        z-index: -1;
+      }
+      main {
+        width: min(94vw, 1380px, max(870px, calc((100svh - 214px) * 1.84)));
+        display: grid;
+        grid-template: 'brand scenes tools' auto 'stage stage stage' auto 'crowd crowd crowd' auto 'assist assist assist' auto / auto 1fr auto;
+        align-items: center;
+        padding: 22px 0;
+      }
+      h1,
+      nav,
+      header,
+      .tools,
+      button,
+      .meter,
+      .counter,
+      section,
+      footer {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        grid-area: brand;
+        gap: 10px;
+        padding-right: 22px;
+      }
+      h1 {
+        font:
+          600 23px/1.4 'Noto Serif CJK SC',
+          'Songti SC',
+          serif;
+        letter-spacing: 0.105em;
+        margin: 0;
+        white-space: nowrap;
+      }
+      header svg {
+        width: 33px;
+      }
+      button {
+        cursor: pointer;
+        justify-content: center;
+        gap: 7px;
+        border: 0;
+        background: none;
+        border-radius: 10px;
+        color: inherit;
+        min-height: 42px;
+        font: inherit;
+        padding: 0 11px;
+        transition:
+          background 0.2s,
+          color 0.2s,
+          opacity 0.2s;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.3;
+      }
+      button:hover:enabled {
+        color: #fff;
+        background: #ffffff12;
+      }
+      button:focus-visible,
+      canvas:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      button svg,
+      section svg,
+      footer svg {
+        width: 19px;
+        height: 19px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.55;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      nav {
+        grid-area: scenes;
+        gap: clamp(2px, 1vw, 16px);
+        justify-content: center;
+      }
+      nav button {
+        gap: 9px;
+        padding: 6px 9px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      nav img {
+        width: 48px;
+        height: 30px;
+        opacity: 0.74;
+        object-fit: cover;
+        border-radius: 6px;
+        transition: opacity 0.3s;
+      }
+      nav button[aria-pressed='true'] {
+        color: var(--gold);
+      }
+      nav button[aria-pressed='true'] img {
+        outline: 1.5px solid;
+        outline-offset: 3px;
+        opacity: 1;
+      }
+      nav button:hover img {
+        opacity: 1;
+      }
+      .tools {
+        grid-area: tools;
+        color: #d0d5d6;
+        font-size: 14px;
+        gap: 3px;
+        margin-right: -6px;
+      }
+      .tools button {
+        padding: 0 9px;
+      }
+      #expand {
+        border-left: 1px solid var(--line);
+        border-radius: 0;
+        margin-left: 6px;
+        min-height: 26px;
+        padding: 0 5px 0 15px;
+      }
+      #expand:hover {
+        background: transparent;
+        color: var(--gold);
+      }
+      [aria-pressed='false'] .on,
+      [aria-pressed='true'] .off {
+        display: none;
+      }
+      figure {
+        grid-area: stage;
+        position: relative;
+        margin: 20px 0 22px;
+        aspect-ratio: 1.84;
+        overflow: hidden;
+        border-radius: 16px;
+        background: #1c272b;
+        box-shadow: 0 16px 60px #050c111c;
+        isolation: isolate;
+        width: 100%;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: crosshair;
+        touch-action: pan-y;
+      }
+      canvas:focus-visible {
+        outline-offset: -4px;
+      }
+      #bar {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        height: 3px;
+        background: var(--gold);
+        transform-origin: left;
+        transform: scaleX(0);
+        pointer-events: none;
+      }
+      section {
+        grid-area: crowd;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+      }
+      .counter {
+        justify-self: start;
+        gap: 11px;
+        font-size: 15px;
+      }
+      .counter svg {
+        width: 23px;
+        height: 23px;
+        color: var(--muted);
+      }
+      .counter b {
+        font-family: Georgia, serif;
+        font-weight: 400;
+        font-size: 24px;
+      }
+      .counter span {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .counter em {
+        font: inherit;
+        color: var(--gold);
+        font-style: normal;
+      }
+      .meter {
+        gap: 10px;
+        justify-self: center;
+      }
+      .meter button {
+        padding: 0;
+        min-height: 44px;
+        min-width: 44px;
+        border-radius: 50%;
+        position: relative;
+        touch-action: manipulation;
+      }
+      #counts {
+        display: flex;
+        gap: 3px;
+        position: relative;
+        align-items: center;
+      }
+      #counts button {
+        color: #a4abad;
+        font:
+          500 16px/1 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        isolation: isolate;
+        transition: none;
+      }
+      #counts button:before {
+        content: '';
+        position: absolute;
+        inset: 3px;
+        border-radius: 50%;
+        z-index: -1;
+      }
+      #counts button[aria-pressed='true'] {
+        color: #271e15;
+        font-weight: 650;
+      }
+      #counts button[aria-pressed='true']:before {
+        background: var(--gold);
+      }
+      #counts button[data-lit] {
+        color: var(--gold);
+      }
+      #counts button[data-lit]:before {
+        background: #efc58a12;
+      }
+      #minus,
+      #plus {
+        border: 1px solid #ffffff35;
+        color: var(--fg);
+      }
+      #demo {
+        background: var(--gold);
+        color: #201c16;
+        min-height: 46px;
+        padding: 0 25px;
+        border-radius: 40px;
+        justify-self: end;
+        font-weight: 600;
+        margin-left: 8px;
+      }
+      #demo:hover {
+        color: #211911;
+        background: #ffdfaf;
+      }
+      #demo[aria-pressed='true'] {
+        color: var(--gold);
+        background: #e7ba7b15;
+      }
+      #demo svg {
+        width: 17px;
+        fill: currentColor;
+      }
+      footer {
+        grid-area: assist;
+        justify-content: space-between;
+        color: #aeb7b8;
+        font-size: 13px;
+        margin: 17px 0 0;
+        letter-spacing: 0.035em;
+      }
+      #hint {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      #hint svg {
+        width: 17px;
+        height: 17px;
+        color: var(--gold);
+      }
+      #status {
+        position: absolute;
+        clip-path: inset(100%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      #back {
+        display: none;
+      }
+      body.large {
+        overflow: hidden;
+      }
+      .large main {
+        padding: 0;
+      }
+      .large figure {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        width: min(100vw, 200svh);
+        height: min(100svh, 125vw);
+        aspect-ratio: auto;
+        border-radius: 0;
+        z-index: 3;
+        box-shadow: 0 0 0 200vmax #060a0d;
+      }
+      .large #back {
+        display: flex;
+        position: absolute;
+        right: 14px;
+        top: 14px;
+        border-radius: 50%;
+        background: #13203155;
+        color: white;
+        min-width: 44px;
+        min-height: 44px;
+        opacity: 0.65;
+      }
+      .large #back:hover {
+        opacity: 1;
+      }
+      @media (max-width: 1130px) {
+        nav {
+          gap: 1px;
+        }
+        nav img {
+          width: 38px;
+          height: 26px;
+        }
+        nav button {
+          padding: 5px 7px;
+          gap: 6px;
+        }
+        .tools button {
+          padding: 0 7px;
+        }
+        header {
+          padding-right: 5px;
+        }
+        h1 {
+          font-size: 21px;
+        }
+        .meter {
+          gap: 6px;
+        }
+        #counts {
+          gap: 0;
+        }
+      }
+      @media (max-width: 990px) {
+        .tools #pause span {
+          display: none;
+        }
+        .tools #pause {
+          min-width: 39px;
+        }
+        header svg {
+          width: 28px;
+        }
+        #demo {
+          padding: 0 17px;
+        }
+      }
+      @media (max-width: 920px) {
+        main {
+          width: min(94vw, 800px);
+          grid-template: 'brand tools' auto 'stage stage' auto 'scenes scenes' auto 'crowd crowd' auto 'assist assist' auto / 1fr auto;
+          padding: 14px 0;
+        }
+        .tools #pause span {
+          display: inline;
+        }
+        figure {
+          margin: 14px 0;
+          aspect-ratio: 1.65;
+        }
+        nav {
+          justify-content: space-between;
+          gap: 6px;
+        }
+        nav button {
+          flex: 1;
+          gap: 9px;
+        }
+        nav img {
+          width: 50%;
+          height: 36px;
+        }
+        section {
+          margin-top: 15px;
+        }
+        #demo {
+          font-size: 14px;
+          padding: 0 15px;
+        }
+        .meter {
+          gap: 3px;
+        }
+        .counter {
+          gap: 7px;
+        }
+        .counter em {
+          display: none;
+        }
+      }
+      @media (max-width: 720px) {
+        main {
+          width: min(93vw, 545px);
+          padding: 12px 0;
+        }
+        .tools {
+          margin-right: 0;
+          gap: 0;
+          font-size: 13px;
+        }
+        .tools button {
+          gap: 5px;
+          padding: 0 6px;
+        }
+        #expand {
+          padding: 0 3px 0 11px;
+        }
+        header {
+          gap: 7px;
+        }
+        h1 {
+          font-size: 20px;
+          letter-spacing: 0.06em;
+        }
+        figure {
+          aspect-ratio: auto;
+          height: clamp(68vw, calc(100svh - 298px), min(115vw, 618px));
+          border-radius: 12px;
+          margin: 9px 0 12px;
+        }
+        nav {
+          gap: 4px;
+        }
+        nav button {
+          flex-direction: column;
+          font-size: 13px;
+          gap: 6px;
+          padding: 5px;
+          min-width: 0;
+        }
+        nav img {
+          width: 100%;
+          height: 34px;
+        }
+        section {
+          grid-template-columns: 1fr auto;
+          gap: 13px 0;
+          margin-top: 11px;
+        }
+        .meter {
+          grid-column: 1/-1;
+          grid-row: 1;
+          gap: 4px;
+          width: 100%;
+        }
+        #counts {
+          flex: 1;
+        }
+        #counts button {
+          min-width: 0;
+          flex: 1;
+          min-height: 44px;
+          font-size: 15px;
+        }
+        #counts button:before {
+          width: min(34px, 9vw);
+          height: min(34px, 9vw);
+          inset: 0;
+          margin: auto;
+        }
+        .meter button {
+          min-width: 39px;
+          min-height: 39px;
+        }
+        .counter {
+          gap: 8px;
+        }
+        .counter em {
+          display: inline;
+        }
+        .counter b {
+          font-size: 20px;
+        }
+        #demo {
+          min-height: 42px;
+          padding: 0 19px;
+        }
+        footer {
+          margin: 13px auto 0;
+          font-size: 12px;
+        }
+        #hint {
+          gap: 6px;
+        }
+        #hint svg {
+          height: 15px;
+          width: 15px;
+        }
+        footer > span {
+          display: none;
+        }
+      }
+      @media (max-width: 380px) {
+        .tools #pause span {
+          display: none;
+        }
+        #counts button:before {
+          width: 27px;
+          height: 27px;
+        }
+        .meter button {
+          min-width: 34px;
+          min-height: 34px;
+        }
+        header svg {
+          width: 24px;
+        }
+        .counter em {
+          display: none;
+        }
+      }
+      @media (min-width: 921px) and (max-height: 685px) {
+        main {
+          padding: 8px 0;
+        }
+        figure {
+          margin: 10px 0;
+        }
+        footer {
+          margin-top: 8px;
+        }
+      }
+      @media (min-width: 721px) and (max-width: 920px) and (orientation: portrait) {
+        figure {
+          aspect-ratio: 1.09;
+        }
+      }
+      @media (max-height: 510px) and (min-aspect-ratio: 3/2) {
+        main {
+          padding: 4px 0;
+          width: 96vw;
+          grid-template: 'brand tools' auto 'stage scenes' auto 'crowd crowd' auto/1fr auto;
+          column-gap: 10px;
+        }
+        figure {
+          margin: 3px 0 6px;
+          width: 100%;
+          height: calc(100svh - 111px);
+          min-height: 220px;
+        }
+        nav {
+          flex-direction: column;
+          justify-content: space-evenly;
+          height: 100%;
+          gap: 0;
+        }
+        nav button {
+          font-size: 13px;
+          flex-direction: row;
+          gap: 8px;
+          padding: 0 5px;
+        }
+        nav img {
+          width: 41px;
+          height: 26px;
+        }
+        .meter button {
+          min-width: 34px;
+          min-height: 34px;
+        }
+        #demo {
+          padding: 0 12px;
+          min-height: 38px;
+        }
+        .counter em,
+        footer {
+          display: none;
+        }
+        section {
+          margin-top: 0;
+          grid-template-columns: 1fr auto 1fr;
+        }
+        .meter {
+          grid-column: 2;
+          grid-row: auto;
+        }
+        #counts button {
+          width: 31px;
+          height: 35px;
+          min-height: 35px;
+        }
+        #counts button:before {
+          width: 28px;
+          height: 28px;
+          inset: 0;
+          margin: auto;
+        }
+        .counter {
+          gap: 5px;
+        }
+        .counter svg {
+          width: 18px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button,
+        nav img {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="air"></div>
+    <main>
+      <header>
+        <svg viewBox="0 0 32 23" aria-hidden="true">
+          <path d="M5 3H15L10 20H0Z" fill="#db8b5c" />
+          <path d="M15 3H24L19 20H10Z" fill="#f2cd8d" />
+          <path d="M24 3H32L27 20H19Z" fill="#85b0a9" />
+        </svg>
+        <h1>等你一起</h1>
+      </header>
+      <nav aria-label="选择风景"></nav>
+      <div class="tools">
+        <button id="clean" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+            <circle cx="12" cy="12" r="3.5" />
+            <path class="on" d="M3 3L21 21" /></svg
+          ><span>纯风景</span>
+        </button>
+        <button id="pause" aria-pressed="false" aria-label="暂停">
+          <svg viewBox="0 0 24 24">
+            <path class="off" d="M8 5V19M16 5V19" stroke-width="2.8" />
+            <path class="on" d="M6 4L19 12L6 20Z" /></svg
+          ><span>暂停</span>
+        </button>
+        <button id="expand" aria-label="放大画面" title="放大画面">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15" />
+          </svg>
+        </button>
+      </div>
+      <figure>
+        <canvas
+          id="picture"
+          width="1600"
+          height="900"
+          role="button"
+          tabindex="0"
+          aria-label="移动鼠标、轻点画面或按回车与风景互动"
+        ></canvas>
+        <div id="bar"></div>
+        <button id="back" aria-label="退出放大" title="退出放大">
+          <svg viewBox="0 0 24 24"><path d="M6 6L18 18M6 18L18 6" /></svg>
+        </button>
+      </figure>
+      <section aria-label="模拟进出">
+        <div class="counter">
+          <svg viewBox="0 0 24 24">
+            <circle cx="9" cy="8" r="3.5" />
+            <path d="M2 20Q2 14 9 14T16 20M15 5Q21 8 15 11M18 14Q22 15 22 20" />
+          </svg>
+          <b id="number">1</b><span>/ 7 人</span><em id="who">独自候场</em>
+        </div>
+        <div class="meter">
+          <button id="minus" aria-label="离开一位" title="离开一位" disabled>
+            <svg viewBox="0 0 24 24"><path d="M5 12H19" /></svg>
+          </button>
+          <div id="counts" role="group" aria-label="选择房间总人数"></div>
+          <button id="plus" aria-label="加入一位" title="加入一位">
+            <svg viewBox="0 0 24 24"><path d="M5 12H19M12 5V19" /></svg>
+          </button>
+        </div>
+        <button id="demo" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path class="off" d="M6 4L19 12L6 20Z" />
+            <rect class="on" x="5" y="5" width="14" height="14" rx="2" /></svg
+          ><span>依次入场</span>
+        </button>
+      </section>
+      <footer>
+        <div id="hint">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M2 8H13C19 8 17 1 13 4M2 12H19C24 12 22 6 19 7M4 16H14C20 16 18 23 14 20"
+            /></svg
+          ><span></span>
+        </div>
+        <span>数字键 1–7 切换人数　·　← → 切换风景</span>
+      </footer>
+      <div id="status" role="status" aria-live="polite"></div>
+    </main>
+    <script>
+      /* PLAYER */
+    </script>
+  </body>
+</html>

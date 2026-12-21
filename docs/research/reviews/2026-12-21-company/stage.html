@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>等你一起 · 候场试映 | Local Party</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f4f1e8;
+        --muted: #aaaead;
+        --line: #ffffff24;
+        --gold: #edca92;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #111615;
+        color: var(--ink);
+        font:
+          15px/1.6 'PingFang SC',
+          'Noto Sans CJK SC',
+          sans-serif;
+      }
+      main {
+        width: min(94vw, 1320px, max(680px, calc((100svh - 192px) * 5 / 3)));
+        padding: 17px 0 20px;
+      }
+      header,
+      footer,
+      .group,
+      .identity,
+      button,
+      nav {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+      }
+      header {
+        margin: 0 0 15px;
+      }
+      h1 {
+        font:
+          600 23px/1.2 'Songti SC',
+          'Noto Serif CJK SC',
+          serif;
+        letter-spacing: 0.11em;
+        margin: 0 15px 0 11px;
+      }
+      small {
+        color: var(--muted);
+        font-size: 13px;
+        padding-left: 14px;
+        border-left: 1px solid var(--line);
+        letter-spacing: 0.11em;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        border: 0;
+        background: none;
+        gap: 8px;
+        justify-content: center;
+        min-height: 44px;
+        border-radius: 10px;
+        padding: 0 12px;
+        transition:
+          background 0.18s,
+          color 0.18s;
+      }
+      button:hover {
+        background: #ffffff0f;
+        color: white;
+      }
+      button:focus-visible,
+      canvas:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      button svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 1.6;
+      }
+      header button {
+        color: #cdd1cc;
+        font-size: 14px;
+      }
+      .group {
+        gap: 4px;
+      }
+      figure {
+        position: relative;
+        overflow: hidden;
+        aspect-ratio: 5/3;
+        margin: 0;
+        border-radius: 14px;
+        background: #1d2624;
+        isolation: isolate;
+      }
+      #picture {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: crosshair;
+        touch-action: pan-y;
+      }
+      #picture:focus-visible {
+        outline-offset: -4px;
+      }
+      #pause {
+        position: absolute;
+        bottom: 18px;
+        right: 18px;
+        border-radius: 50%;
+        width: 44px;
+        min-height: 44px;
+        background: #121b2355;
+        color: #fffc;
+        backdrop-filter: blur(6px);
+        border: 1px solid #fff4;
+      }
+      #pause:hover {
+        background: #121b2399;
+        color: white;
+      }
+      #pause svg {
+        width: 17px;
+      }
+      #pause[aria-pressed='false'] .go,
+      #pause[aria-pressed='true'] .stop {
+        display: none;
+      }
+      #bar {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        height: 3px;
+        transform-origin: left;
+        background: var(--gold);
+        width: 100%;
+        transform: scaleX(0);
+        pointer-events: none;
+      }
+      footer {
+        padding: 18px 0 0;
+        gap: 12px;
+      }
+      nav {
+        gap: 7px;
+      }
+      nav button {
+        color: #b6bbb7;
+        padding: 6px 10px;
+      }
+      nav img {
+        width: 46px;
+        height: 33px;
+        object-fit: cover;
+        border-radius: 5px;
+        opacity: 0.72;
+      }
+      nav button[aria-pressed='true'] {
+        color: var(--gold);
+        background: #ffffff0b;
+      }
+      nav button[aria-pressed='true'] img {
+        opacity: 1;
+        outline: 1px solid var(--gold);
+        outline-offset: 2px;
+      }
+      #presence {
+        border-radius: 30px;
+        background: var(--gold);
+        color: #291e12;
+        font-weight: 600;
+        min-width: 134px;
+        padding: 0 19px;
+      }
+      #presence:hover {
+        background: #f8daaa;
+      }
+      #presence[aria-pressed='true'] {
+        background: #343d3b;
+        color: #f1ede3;
+      }
+      #replay {
+        color: #cdd1cc;
+      }
+      p {
+        color: var(--muted);
+        margin: 12px 8px 0;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      p b {
+        font-weight: 500;
+        color: #ebe4d5;
+      }
+      p span {
+        margin-left: auto;
+        font-size: 13px;
+      }
+      #status {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(100%);
+      }
+      @media (max-width: 870px) {
+        main {
+          width: 95vw;
+        }
+        nav {
+          gap: 0;
+        }
+        nav button {
+          padding: 6px 7px;
+          gap: 6px;
+        }
+        nav img {
+          width: 37px;
+          height: 28px;
+        }
+        #presence {
+          min-width: 117px;
+          padding: 0 12px;
+        }
+      }
+      @media (max-width: 710px) {
+        main {
+          width: min(93vw, 490px);
+          padding: 14px 0;
+        }
+        header {
+          margin-bottom: 12px;
+        }
+        h1 {
+          font-size: 20px;
+          letter-spacing: 0.07em;
+          margin: 0 0 0 8px;
+        }
+        small {
+          display: none;
+        }
+        header button {
+          gap: 4px;
+          padding: 0 7px;
+          font-size: 13px;
+        }
+        header button svg {
+          width: 16px;
+        }
+        figure {
+          aspect-ratio: 4/5;
+          max-height: 63svh;
+        }
+        footer {
+          flex-direction: column;
+          gap: 13px;
+          padding: 13px 0 0;
+        }
+        nav {
+          justify-content: space-between;
+          gap: 5px;
+          width: 100%;
+        }
+        nav button {
+          flex-direction: column;
+          font-size: 13px;
+          flex: 1;
+          gap: 4px;
+        }
+        nav img {
+          width: 100%;
+          height: 32px;
+        }
+        footer .group {
+          width: 100%;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        #replay {
+          flex: 1;
+          border: 1px solid var(--line);
+          border-radius: 30px;
+        }
+        #presence {
+          flex: 1.4;
+        }
+        p {
+          display: block;
+          font-size: 13px;
+          margin: 13px 0 0;
+          text-align: center;
+        }
+        p b {
+          margin-right: 9px;
+        }
+        p span {
+          display: none;
+        }
+        #pause {
+          bottom: 12px;
+          right: 12px;
+        }
+      }
+      @media (max-width: 360px) {
+        header button svg,
+        .identity svg {
+          display: none;
+        }
+        header button {
+          padding: 0 5px;
+        }
+        h1 {
+          margin: 0;
+          font-size: 18px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="identity">
+          <svg width="31" height="23" viewBox="0 0 32 23" aria-hidden="true">
+            <path d="M5 3H15L10 20H0Z" fill="#d8875b" />
+            <path d="M15 3H24L19 20H10Z" fill="#efc584" />
+            <path d="M24 3H32L27 20H19Z" fill="#80a69b" />
+          </svg>
+          <h1>等你一起</h1>
+          <small>候场试映</small>
+        </div>
+        <div class="group">
+          <button id="clean" aria-pressed="false">
+            <svg viewBox="0 0 24 24">
+              <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+              <circle cx="12" cy="12" r="3.5" /></svg
+            ><span>纯风景</span>
+          </button>
+          <button id="show">
+            <svg viewBox="0 0 24 24"><path d="M4 5L15 12L4 19ZM19 5V19" /></svg
+            ><span>连播四景</span>
+          </button>
+        </div>
+      </header>
+      <figure>
+        <canvas
+          id="picture"
+          width="1500"
+          height="900"
+          tabindex="0"
+          role="button"
+          aria-label="轻点风景，或按回车让光与风回应"
+        ></canvas>
+        <button id="pause" aria-label="暂停" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path class="stop" d="M8 5V19M16 5V19" stroke-width="3.2" />
+            <path class="go" d="M6 4L19 12L6 20Z" fill="currentColor" />
+          </svg>
+        </button>
+        <div id="bar"></div>
+      </figure>
+      <footer>
+        <nav aria-label="选择风景"></nav>
+        <div class="group">
+          <button id="replay">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 5V11H10M4 11A8 8 0 1 1 6 17" /></svg
+            >重看相遇
+          </button>
+          <button id="presence" aria-pressed="false">
+            <svg viewBox="0 0 24 24">
+              <circle cx="9" cy="8" r="3.5" />
+              <path d="M2 20Q2 14 9 14T16 20M19 7V15M15 11H23" /></svg
+            ><span>朋友加入</span>
+          </button>
+        </div>
+      </footer>
+      <p>
+        <b id="label"></b><em id="hint" style="font-style: normal"></em
+        ><span>轻点画面，试试风与光</span>
+      </p>
+      <div id="status" role="status" aria-live="polite"></div>
+    </main>
+    <script>
+      /* PLAYER */
+    </script>
+  </body>
+</html>
