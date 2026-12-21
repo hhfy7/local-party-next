@@ -14,12 +14,12 @@ function Player({ canSeek = true }: { canSeek?: boolean }) {
   )
 }
 
-function start() {
+function start(duration = 30) {
   const view = render(<Player />)
   const player = view.getByRole('region')
   const slider = view.getByRole('slider')
   const video = player.querySelector('video')!
-  Object.defineProperty(video, 'duration', { value: 30 })
+  Object.defineProperty(video, 'duration', { value: duration })
   let time = 12
   const writes = vi.fn((next: number) => {
     time = next
@@ -76,14 +76,26 @@ it('失焦取消，丢失的抬键和后续重复事件不会提交；新手势�
   expect(writes).toHaveBeenCalledExactlyOnceWith(0)
 })
 
-it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进度', () => {
-  const { slider, writes } = start()
+function touchTimeline(duration?: number) {
+  const view = start(duration)
+  const { slider } = view
   const capture = vi.fn()
   Object.defineProperty(slider, 'setPointerCapture', { value: capture })
   vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(
     new DOMRect(0, 0, 100, 10),
   )
-  const pointer = { pointerId: 5, isPrimary: true, button: 0, clientX: 50 }
+  const pointer = {
+    pointerId: 5,
+    isPrimary: true,
+    button: 0,
+    clientX: 50,
+    pointerType: 'touch',
+  }
+  return { ...view, pointer, capture }
+}
+
+it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进度', () => {
+  const { slider, writes, pointer, capture } = touchTimeline()
   fireEvent.pointerDown(slider, pointer)
   expect(capture).toHaveBeenCalledWith(5)
   fireEvent.pointerMove(slider, { ...pointer, clientX: 60 })
@@ -98,6 +110,42 @@ it('拖动只预览，忽略其他指针，取消后迟到的松手不改变进�
   fireEvent.pointerDown(slider, pointer)
   fireEvent.pointerUp(slider, { ...pointer, clientX: 80 })
   expect(writes).toHaveBeenCalledExactlyOnceWith(24)
+})
+
+it('触屏连续前后拖动时，移动中的 input 和松手后精度不同的 change 都不额外跳转', () => {
+  const { slider, video, pointer, writes } = touchTimeline(52.477211)
+  const targets = [16, 41, 18, 36, 21]
+  for (const [index, second] of targets.entries()) {
+    const target = second + 0.25
+    const end = { ...pointer, clientX: (100 * target) / video.duration }
+    fireEvent.pointerDown(slider, pointer)
+    fireEvent.pointerMove(slider, end)
+    fireEvent.input(slider, { target: { value: String(second) } })
+    expect(writes).toHaveBeenCalledTimes(index)
+    fireEvent.pointerUp(slider, end)
+    fireEvent.change(slider, { target: { value: String(target + 0.0000001) } })
+    expect(writes).toHaveBeenCalledTimes(index + 1)
+    expect(video.currentTime).toBeCloseTo(target, 6)
+  }
+})
+
+it('换址清空媒体后旧手势不能定位新片，下一次拖到轨道外仍可回到片头', () => {
+  const { slider, video, pointer, writes } = touchTimeline()
+  fireEvent.pointerDown(slider, pointer)
+  fireEvent.emptied(video)
+  fireEvent.durationChange(video)
+  fireEvent.pointerUp(slider, pointer)
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.pointerDown(slider, pointer)
+  fireEvent.pointerUp(slider, { ...pointer, clientX: -5 })
+  expect(writes).toHaveBeenCalledExactlyOnceWith(0)
+})
+
+it('没有指针手势时仍接受原生进度输入，连续微调各提交一次', () => {
+  const { slider, writes } = start()
+  fireEvent.input(slider, { target: { value: '12.2' } })
+  fireEvent.input(slider, { target: { value: '12.3' } })
+  expect(writes.mock.calls).toEqual([[12.2], [12.3]])
 })
 
 it('按键与拖动交替时取消旧预览，Escape 和带修饰键的快捷键不提交', () => {

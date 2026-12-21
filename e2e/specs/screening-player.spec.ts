@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import {
   identify,
   link,
@@ -48,6 +48,127 @@ test('触屏片名和分 P 不横滚，轻触详情、旋屏、关闭后保留�
   } finally {
     await phone.close()
   }
+})
+
+test.describe('手机房主拖动进度条', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+
+  // A mouse drag or a tap alone doesn't exercise the native range's touch events.
+  async function drag(
+    page: Page,
+    from: number,
+    to: number,
+    duringPreview?: () => Promise<void>,
+  ) {
+    const slider = page.getByRole('slider', { name: '播放进度' })
+    const box = (await slider.boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove', fraction: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: [
+          { x: box.x + box.width * fraction, y: box.y + box.height / 2 },
+        ],
+      })
+    try {
+      await touch('touchStart', from)
+      await touch('touchMove', (from + to) / 2)
+      await expect(page.locator('.player-scrub-time')).toBeVisible()
+      await duringPreview?.()
+      await touch('touchMove', to)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+      })
+    } finally {
+      await cdp.detach()
+    }
+  }
+
+  test('哔哩哔哩连续前后拖动，松手才更新成员暂停画面，两端每次只记一条', async ({
+    page,
+    browser,
+  }) => {
+    const guest = await peerPage(browser)
+    try {
+      await offline(page)
+      await Promise.all([serveVideo(page), serveVideo(guest)])
+      const { url } = await new RoomHelper(page).createRoom('房主')
+      await new RoomHelper(guest).joinRoom(url, '小林', true)
+      await identify(page)
+      await page.getByRole('button', { name: '放入房间' }).tap()
+      const video = page.locator('video')
+      const other = guest.locator('video')
+      await expect(page.getByRole('slider', { name: '播放进度' })).toBeEnabled()
+      await page.getByRole('button', { name: '播放', exact: true }).tap()
+      await guest.getByRole('button', { name: '暂停', exact: true }).click()
+      await expect(guest.getByText(/临时暂停 · 点击播放/)).toBeVisible()
+      const time = () => other.evaluate((v: HTMLVideoElement) => v.currentTime)
+      const duration = await video.evaluate((v: HTMLVideoElement) => v.duration)
+      const messages = page.getByText(/^跳转到了 /)
+      let from = 0.05
+      const targets = [0.31, 0.78, 0.35, 0.68, 0.41]
+      for (const [index, to] of targets.entries()) {
+        const held = await time()
+        await drag(page, from, to, async () => {
+          expect(await time()).toBe(held)
+          await expect(messages).toHaveCount(index)
+        })
+        await expect.poll(time).toBeCloseTo(to * duration, 1)
+        await expect(other).toHaveJSProperty('paused', true)
+        await expect(video).toHaveJSProperty('paused', false)
+        await expect(messages).toHaveCount(index + 1)
+        from = to
+      }
+      await page.getByRole('button', { name: '暂停', exact: true }).tap()
+      // The pause reaches both clients after any trailing seek from the last drag.
+      for (const side of [page, guest]) {
+        await expect(
+          side.getByText('暂停了视频', { exact: true }),
+        ).toBeVisible()
+        await expect(side.getByText(/^跳转到了 /)).toHaveCount(targets.length)
+      }
+    } finally {
+      await guest.close()
+    }
+  })
+
+  test('本地暂停时取消拖动后不误跳，重新拖动和点按同一秒各记一次', async ({
+    page,
+  }) => {
+    const host = new RoomHelper(page)
+    await host.createRoom('房主')
+    await host.injectVideoFile(testVideo)
+    const video = page.locator('video')
+    const play = page.getByRole('button', { name: '播放', exact: true })
+    const messages = page.getByText(/^跳转到了 /)
+    for (const cancel of [
+      () => page.keyboard.press('Escape'),
+      () => play.focus(),
+    ]) {
+      await drag(page, 0.1, 0.75, cancel)
+      await expect(video).toHaveJSProperty('currentTime', 0)
+      await expect(messages).toHaveCount(0)
+    }
+    const slider = page.getByRole('slider', { name: '播放进度' })
+    const box = (await slider.boundingBox())!
+    const duration = await video.evaluate((v: HTMLVideoElement) => v.duration)
+    const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await drag(page, 0.1, 22.2 / duration)
+    await expect.poll(time).toBeCloseTo(22.2, 1)
+    await slider.tap({
+      position: { x: (box.width * 22.8) / duration, y: box.height / 2 },
+    })
+    await expect.poll(time).toBeCloseTo(22.8, 0)
+    await expect(video).toHaveJSProperty('paused', true)
+    await play.tap()
+    await expect(page.getByText('开始了播放', { exact: true })).toBeVisible()
+    await expect(messages).toHaveText(['跳转到了 00:22', '跳转到了 00:22'])
+  })
 })
 
 test('手机轻触隐藏的进度条和分享标记只唤醒，点同排的画面中央仍能暂停', async ({

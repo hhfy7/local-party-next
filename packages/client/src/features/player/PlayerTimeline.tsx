@@ -129,6 +129,12 @@ export function PlayerTimeline({
     }
     const listeners = new AbortController()
     const { signal } = listeners
+    // Pointer events own the drag. Otherwise the range keeps emitting input
+    // on each touchmove even after Escape, focus loss or a source change.
+    slider.addEventListener('touchstart', event => event.preventDefault(), {
+      passive: false,
+      signal,
+    })
     player.addEventListener('keydown', keyDown, { signal })
     player.addEventListener('keyup', keyUp, { signal })
     player.addEventListener('focusout', reset, { signal })
@@ -201,7 +207,9 @@ export function PlayerTimeline({
             }}
             onLostPointerCapture={cancelPointer}
             onPointerCancel={cancelPointer}
-            onChange={event => {
+            // Touch drags already commit on pointerup. Listen for native
+            // input only, since a trailing change would seek a second time.
+            onInput={event => {
               if (pointer.current === null)
                 seek(event.currentTarget.valueAsNumber)
             }}

@@ -103,6 +103,20 @@ describe('YouTube 房间控制', () => {
     ])
     expect(commands()[4]).toMatchObject({ timestamp: 5, state: 'paused' })
   })
+  it('房主暂停微调，平台回调和定时采样读到同一位置时只发布一次', () => {
+    const { player, sync, commands } = setup(true)
+    player.state = 2
+    sync.sample()
+    for (const time of [16.2, 16.7]) {
+      player.time = time
+      sync.sample()
+      vi.advanceTimersByTime(500)
+    }
+    expect(commands().filter(cmd => cmd.kind === 'seek')).toMatchObject([
+      { timestamp: 16.2, state: 'paused' },
+      { timestamp: 16.7, state: 'paused' },
+    ])
+  })
   it('长时间缓冲仅通知一次，恢复时发布实际进度，失效的播放器不能控制新片', () => {
     const { player, sync, commands } = setup(true)
     player.state = 1

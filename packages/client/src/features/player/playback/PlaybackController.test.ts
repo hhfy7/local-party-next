@@ -589,6 +589,33 @@ it('松手立即发布一次目标，短暂解码不会暂停其他成员', () =
   )
 })
 
+it('上一帧未解码时再次微调，两次目标都立即发送，只从最后一次跳转计算缓冲等待', () => {
+  const { video, socket } = setup(true, online)
+  socket.emit.mockClear()
+  video.paused = false
+  video.seeking = true
+  const seek = (timestamp: number) => {
+    video.currentTime = timestamp
+    video.dispatchEvent(new Event('seeking'))
+    video.dispatchEvent(new Event('waiting'))
+    expect(socket.emit).toHaveBeenLastCalledWith(
+      'playback_command',
+      expect.objectContaining({ kind: 'seek', timestamp, state: 'playing' }),
+    )
+  }
+  seek(16.2)
+  vi.advanceTimersByTime(100)
+  seek(16.7)
+  vi.advanceTimersByTime(1999)
+  expect(socket.emit).toHaveBeenCalledTimes(2)
+  vi.advanceTimersByTime(1)
+  expect(socket.emit).toHaveBeenCalledTimes(3)
+  expect(socket.emit).toHaveBeenLastCalledWith(
+    'playback_command',
+    expect.objectContaining({ kind: 'waiting', timestamp: 16.7 }),
+  )
+})
+
 it('目标持续缺帧时确实通知等待，暂停与恢复在解码期间也能同步', () => {
   const { video, socket } = setup(true)
   video.paused = false

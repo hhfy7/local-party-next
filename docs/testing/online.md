@@ -27,6 +27,16 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 手机回归模拟首帧时长为 0、缺失 `loadeddata` 和有声播放受限，检查补报、只读进度条、静音跟随及开启声音。成员临时暂停后房主快进只更新画面。房间暂停期间成员点播放，应回到跟随状态并等待房主开播。[本地文件回归](../../e2e/specs/multiplayer.spec.ts)检查房主拖动前后暂停画面、普通成员的操作权限、三端成员列表和聊天记录。控制器单测还覆盖连续跳转、换址和重连错过跳转、元数据延迟与静音播放也被拒绝。
 
+### 触屏拖动进度条
+
+`pnpm --filter @local-party/client exec vitest run timeline.test.tsx PlaybackController.test.ts YouTubePlayback.test.ts` 可离线复测。[时间轴](../../packages/client/src/features/player/__tests__/timeline.test.tsx)按原片时长和五次跳转顺序检查进度写入，覆盖拖动中的 `input`、松手后迟到的 `change` 和换址清空旧手势。[原生播放器](../../packages/client/src/features/player/playback/PlaybackController.test.ts)在上一帧尚未解码时接受第二次微调，只从新目标开始计时等待。[YouTube](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)检查回调与定时采样读到同一位置时只报告一次。
+
+`pnpm test screening-player --grep 手机房主拖动进度条` 运行[触屏回归](../../e2e/specs/screening-player.spec.ts)。用哔哩哔哩离线样片让成员临时暂停，房主播放中前后拖动五次。拖动中成员画面不动，每次松手后更新到目标并保持暂停，两端各见五条记录。本地文件暂停时分别用 Esc 和失焦取消拖动，手指继续移动不能引起跳转。再拖到 22.2 秒、点到 22.8 秒，两次都应生效，聊天应保留两条显示为 00:22 的记录。
+
+2026-12-21 在 Chromium 160 模拟 390 × 844 手机，用本地生产构建播放哔哩哔哩 `BV1yJUfz5E3r`，依次拖到 16、41、18、36、21 秒。修复前收到十条跳转命令，修复后五条，聊天记录与命令数一致。暂停后点按一次也只新增一条。部分尝试在出帧前遇到 `ERR_BLOCKED_BY_ORB`，重试后成功播放。
+
+另用离线样片从分 P、合集连播、聊天推荐、待播和本地文件分别跳转五次，各从十条降至五条。YouTube 使用独立的嵌入播放器，测试替身的五次进度变更前后均记录五条。代理拒绝访问官方播放器脚本（HTTP 403），真实 YouTube 播放和手机实机仍待复测。
+
 ### 暂停后从邀请链接进房
 
 `pnpm test online-video --grep '暂停后手机入房'` 模拟两台手机忽略预加载，其中一台还忽略首次主动加载。房主停在第 10 秒后两人加入，再跳到第 20 秒。核对自动加载、提示时间、点击后只加载本机、三端暂停画面一致和恢复播放。[播放器界面单测](../../packages/client/src/features/player/__tests__/VideoStage.test.tsx)检查慢网络下延后提示与换片清理，控制器单测检查重复的 `suspend` 事件、仅有元数据时重载和最新定位。
