@@ -17,7 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
-| 0014 | [扩展可同步播放的视频链接](0014-video-sources.md) | 需求已确认，未实施 | [提示语](0014-video-sources.md#提示语) · [支持边界](0014-video-sources.md#支持边界) · [测试链接](0014-video-sources.md#测试链接) · [验收场景](0014-video-sources.md#验收场景) |
+| 0014 | [公开 MP4 与 HLS 点播直链](0014-video-sources.md) | 新版分支已实施，待大陆跨网和真机验收 | [范围与理由](0014-video-sources.md#为什么做) · [验收标准](0014-video-sources.md#验收标准) · [验证记录](0014-video-sources.md#验证记录) · [复测方法](../testing/online.md#公开点播直链) |
 | 0013 | [单机发布与回房续看](0013-deploy-recovery.md) | 已合入，双端重启复测通过，生产强制更新待验 | [双端重启实验](../research/reviews/2026-12-20-deploy/README.md) · [实施与待验](0013-deploy-recovery.md#实施与待验) · [验收场景](0013-deploy-recovery.md#验收场景) |
 | 0012 | [房间状态一致性与中断恢复](0012-room-consistency.md) | 已合入，单测与浏览器专项通过，真机待验 | [复测结果与真机待验项](0012-room-consistency.md#交付记录) |
 | 0011 | [建房到开播的交互与样式重设计](0011-screening-interaction.md) | [五景一到七人候场](0011-screening-interaction.md#五景一到七人候场)已实现，手机真机待验 | [统一研究](../research/reviews/2026-12-19-screening/README.md) · [动效复测](0011-screening-interaction.md#连播与多人互动复测) |

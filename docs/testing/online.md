@@ -109,3 +109,26 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 - 清空密钥后另用真实哔哩哔哩样本 `BV1B7411m7LV`，两端均解码 1080p、暂停、跳至未缓冲的约 484 秒并恢复播放。
 
 使用测试样本另行验证了密码房邀请加入，第三方脚本加载前地址栏已清除邀请令牌。开发云环境缺少有效平台密钥，且访问官方播放器脚本时代理返回 HTTP 403。真实 YouTube 播放、广告、地区和设备兼容性仍待验收。
+
+## 公开点播直链
+
+[0014 验收标准](../proposals/0014-video-sources.md#验收标准)区分可重复的故障测试和真实来源验收。
+
+```sh
+pnpm test online-video.public online-video.review online-video.reconnect --trace off
+pnpm build
+node e2e/smoke/room-restart.mjs --source=MP4
+node e2e/smoke/room-restart.mjs --source='HLS 主清单'
+```
+
+第一条使用本地媒体和两个独立浏览器会话。检查私下预览、聊天待播、首帧、跳转、稳定偏差、字幕、移交与单端重试。用等长红蓝片复现同址换片和断线重连。用清单不变、分片变化的样本检查 HLS。48 分片用例检查房主只取一次清单和首片、播放中晚加入、尾片被改时拒绝新成员，以及原有两端继续解码。后两条在临时数据库上重启服务，要求原房保留、直链重新选择。
+
+真实来源测试使用生产构建，默认样本为 MDN MP4 和 Mux 的两类清单。可用 `--samples=文件名` 提供预先登记的 JSON 字符串数组，每项为公开 HTTPS 点播地址。请只使用可以公开分享的内容，保留样本序号和环境记录。测试影片应足够长以便验证第 2 秒字幕、前后跳转和持续同步，且带音轨。
+
+```sh
+node e2e/smoke/public-video.mjs
+node e2e/smoke/public-video.mjs --samples=public-samples.json
+node e2e/smoke/public-video.mjs --samples=public-samples.json --late
+```
+
+默认流程让成员先入房，按格式汇总完整双端播放通过率。每个样本输出序号、首帧耗时、两次跳转耗时、是否跨出缓冲和最大稳定偏差。失败标明阶段。加 `--late` 单独统计晚到能自动跟随的数量，房主重选后恢复另计。两种结果都检查实际出帧，并记录连续三次稳定采样的最大偏差。两端同机的结果仅反映当前网络。大陆跨网请在真实设备按上述顺序操作，同时记录两端浏览器、运营商、所需手势与失败原因，微信内置浏览器单列。

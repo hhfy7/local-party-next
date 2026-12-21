@@ -303,6 +303,8 @@ Compose 把 `LOG_LEVEL` 传给 Node，把大小和份数交给 Docker 的 `local
 
 用无密码测试房检查首次 GET 的 HTML。无需登录或运行脚本就能读到 `og:title`、`og:type`、`og:url`、`og:image`、摘要、站点名和语言。只有 `og:url` 包含邀请原有的房号与场次，排除其他参数和免密片段。无效或重复的场次参数不生成卡片。标题、摘要与图片固定，不查询房间或影片。封面 `/local-party/invite.jpg` 应可匿名获取，返回 1200 × 630 的 `image/jpeg`。确保平台可访问 HTTPS 页面和图片。不要把免密链接提交给预览调试服务。平台试发步骤见[验收清单](TESTING.md#从建房到开播的验收)。
 
+**公开点播直链。** 房间使用 HTTPS（本机开发可用 localhost），确保部署子路径下能直接获取 `public-media-worker.js`，响应为 JavaScript，允许同源 Service Worker。反向代理不要把该文件重写成首页。浏览器直接请求源站，业务服务器无需开放任意外连或代理媒体。源站须允许匿名跨域 GET，建议支持 HEAD、Range、206 和正确的 Content-Length，跨域暴露 ETag、Content-Range。HLS 的清单、初始化文件和分片都需要相同的跨域策略。使用自定义 CSP 时允许本站脚本及 Worker、blob 媒体和目标 HTTPS 连接。见[直链范围](USAGE.md#公开点播直链)。
+
 哔哩哔哩点播需要 Node 进程能通过 HTTPS 访问 `api.bilibili.com`，浏览器能直连平台媒体域名。若部署另设 CSP，`media-src` 需保留本地 Blob 并允许 `https://*.bilivideo.com` 和 `https://*.akamaized.net`。无需配置 B 站账号或转发媒体请求。
 
 大文件 OPFS 暂存、Web Locks 与系统文件句柄要求相应浏览器能力及安全上下文。普通局域网 HTTP 可通过系统选片，接收大文件时若站点允许写入 IndexedDB，可使用本地分块暂存。跨网络 P2P 依赖可用的 ICE 直连路径；目前不提供 TURN 中继。部署成功不意味着所有 NAT、代理或防火墙环境都能直连。按[测试规范](TESTING.md)验证浏览器及可控网络场景。
