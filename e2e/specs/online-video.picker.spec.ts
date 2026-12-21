@@ -31,7 +31,9 @@ test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次�
   await expect(chat).toHaveValue(link)
   const picker = page.getByRole('region', { name: '选片' })
   await expect(picker).toHaveCount(0)
-  await page.getByRole('heading', { name: '今晚看什么？' }).click()
+  await page
+    .getByRole('heading', { name: /^(现在|上午|中午|下午|今晚)看什么？$/ })
+    .click()
   await paste(link + '/?p=2')
   await expect(picker.getByText('哔哩哔哩 · 00:32')).toBeVisible()
   const cover = picker.locator('img')

@@ -915,3 +915,80 @@ it('投屏入口跟随设备可用性，换片时连迟到的旧订阅也会释�
   unmount()
   expect(remote.cancelWatchAvailability.mock.calls).toEqual([[8], [9]])
 })
+
+it('空场房主问句随本机时段与确认在场的其他人更新，移交后显示成员提示', () => {
+  const me = useAppStore.getState().currentUser!
+  const guest = { ...me, id: 'other', clientId: 'guest' }
+  const third = { ...me, id: 'third', clientId: 'third' }
+  const afternoon = new Date()
+  afternoon.setDate(afternoon.getDate() + 1)
+  afternoon.setHours(15, 0, 0, 0)
+  vi.advanceTimersByTime(afternoon.getTime() - Date.now())
+  useAppStore.setState({
+    users: [
+      { ...me, id: 'old' },
+      { ...guest, awaitingReceipt: true },
+    ],
+  })
+  const { unmount, renderState } = mount()
+  renderState({ videoUrl: null })
+  const title = () => screen.getByRole('heading', { level: 2 }).textContent
+  expect(title()).toBe('下午看什么？')
+  act(() => useAppStore.setState({ users: [me, guest] }))
+  expect(title()).toBe('下午一起看什么？')
+  act(() => useAppStore.setState({ users: [me, guest, third] }))
+  act(() => useAppStore.setState({ users: [me, third] }))
+  expect(title()).toBe('下午一起看什么？')
+  act(() => {
+    vi.advanceTimersByTime(3 * 3600000 - 1)
+  })
+  expect(title()).toBe('下午一起看什么？')
+  act(() => {
+    vi.advanceTimersByTime(1)
+  })
+  expect(title()).toBe('今晚一起看什么？')
+  act(() => useAppStore.setState({ users: [me] }))
+  expect(title()).toBe('今晚看什么？')
+  act(() => useAppStore.setState({ hostId: guest.id, users: [me, guest] }))
+  expect(title()).toBe('等待房主选片')
+  unmount()
+})
+
+it('空场跨午夜和早午分界，后台恢复时直接校准时间和当前人数', () => {
+  const evening = new Date()
+  evening.setDate(evening.getDate() + 1)
+  evening.setHours(23, 59, 59, 999)
+  vi.advanceTimersByTime(evening.getTime() - Date.now())
+  const { renderState } = mount()
+  renderState({ videoUrl: null })
+  const title = () => screen.getByRole('heading', { level: 2 }).textContent
+  const until = (hour: number) => {
+    const next = new Date()
+    next.setHours(hour, 0, 0, 0)
+    act(() => {
+      vi.advanceTimersByTime(next.getTime() - Date.now())
+    })
+  }
+  expect(title()).toBe('今晚看什么？')
+  until(24)
+  expect(title()).toBe('现在看什么？')
+  until(5)
+  expect(title()).toBe('上午看什么？')
+  until(11)
+  expect(title()).toBe('中午看什么？')
+  until(14)
+  expect(title()).toBe('下午看什么？')
+  let hidden = true
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  fireEvent(document, new Event('visibilitychange'))
+  const me = useAppStore.getState().currentUser!
+  act(() =>
+    useAppStore.setState({
+      users: [me, { ...me, id: 'friend', clientId: 'another' }],
+    }),
+  )
+  until(20)
+  hidden = false
+  fireEvent(document, new Event('visibilitychange'))
+  expect(title()).toBe('今晚一起看什么？')
+})

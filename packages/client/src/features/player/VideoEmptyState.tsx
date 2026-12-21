@@ -1,7 +1,8 @@
 import { activeShareFor, formatDuration } from '@local-party/shared'
-import { useContext } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/CinemaUI'
 import { ShareContext } from '@/features/transfer/shareContext'
+import { hasCompany } from '@/features/room/hasCompany'
 import { ScreeningArt } from '@/features/room/ScreeningArt'
 import { useAppStore } from '@/stores/useAppStore'
 import { SourceChoices } from './SourceChoices'
@@ -16,6 +17,48 @@ interface Props {
   onPick: () => void
   onLink: () => void
   requiredVideo?: string | undefined
+}
+
+const periods = [
+  { until: 5, word: '现在' },
+  { until: 11, word: '上午' },
+  { until: 14, word: '中午' },
+  { until: 18, word: '下午' },
+  { until: 24, word: '今晚' },
+]
+
+function localPeriod(now: Date) {
+  return periods.find(period => now.getHours() < period.until)!
+}
+
+function LobbyQuestion() {
+  const together = useAppStore(hasCompany)
+  const [period, setPeriod] = useState(() => localPeriod(new Date()))
+  useEffect(() => {
+    let timer: number | undefined
+    function refresh() {
+      window.clearTimeout(timer)
+      if (document.hidden) return
+      const now = new Date()
+      const current = localPeriod(now)
+      setPeriod(current)
+      const next = new Date(now)
+      next.setHours(current.until, 0, 0, 0)
+      timer = window.setTimeout(refresh, next.getTime() - now.getTime())
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+  return (
+    <h2>
+      {period.word}
+      {together ? '一起' : ''}看什么？
+    </h2>
+  )
 }
 
 export function VideoEmptyState({
@@ -76,7 +119,7 @@ export function VideoEmptyState({
           </>
         ) : host ? (
           <>
-            <h2>今晚看什么？</h2>
+            <LobbyQuestion />
             <SourceChoices onLink={onLink} onPick={onPick} />
             <p className="drop-hint">也可以直接粘贴链接，或把视频拖到这里</p>
           </>

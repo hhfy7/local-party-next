@@ -180,9 +180,9 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 
 | 正式客户端入口 | 重点复核 |
 | --- | --- |
-| [首页、邀请与候场](../e2e/specs/screening-entry.spec.ts) | 默认只请求一张图。连续点按不同位置，核对余光共存、上限、尾迹转向及回收。[极短屏进房](../e2e/specs/screening-handoff.spec.ts)核对原位淡入和打断。外观、减少动效与强制颜色均保留操作。静置后动画暂停，昵称交互可续播，密码不参与。窄屏与横屏点邀请直接复制，检查无弹窗、顶栏反馈和剪贴板受限时的手动复制框。核对仅写入纯网址，用独立访客打开进入同场。核对草稿不变，房间网址原样显示，免密链接拦截和旧场次失效。[剪贴板授权迟到](../packages/client/src/features/room/__tests__/RoomInviteButton.test.tsx)时检查免密链接是否过期。[一次拖入多份或空文件](../e2e/specs/room-interaction.spec.ts)保留正在填写的地址。 |
+| [首页、邀请与候场](../e2e/specs/screening-entry.spec.ts) | 默认只请求一张图。晴海连点核对余光共存、上限和回收。四景逐一检查底图对齐、像素变化、停帧与唤醒，触屏点按星蚀检查亮点进入上半弧。朋友在静置时加入，房主问句加「一起」，星蚀画布保持不变。末位离开复原。跨午夜、后台恢复与待确认席位见[播放器单测](../packages/client/src/features/player/__tests__/VideoStage.test.tsx)。[极短屏进房](../e2e/specs/screening-handoff.spec.ts)核对原位淡入和打断。外观、减少动效与强制颜色均保留操作。静置后动画暂停，昵称交互可续播，密码不参与。窄屏与横屏点邀请直接复制，检查无弹窗、顶栏反馈和剪贴板受限时的手动复制框。核对仅写入纯网址，用独立访客打开进入同场。核对草稿不变，房间网址原样显示，免密链接拦截和旧场次失效。[剪贴板授权迟到](../packages/client/src/features/room/__tests__/RoomInviteButton.test.tsx)时检查免密链接是否过期。[一次拖入多份或空文件](../e2e/specs/room-interaction.spec.ts)保留正在填写的地址。 |
 | [私下选片](../e2e/specs/screening-picker.spec.ts) | 校验只发生在对应草稿，迟到权限不能抢回焦点。失败、长标题和坏封面保留取消与恢复入口。320 × 270 仍可填写链接、读到聊天草稿、核对本地文件。已放片时往返横竖屏并模拟键盘收起，换片焦点仍在可视区。 |
-| [到场、改名与移交](../e2e/specs/screening-members.spec.ts) | 第一位朋友飞近后再让两位朋友连续进入，原伙伴不消失，欢迎语原位合并成两人。检查手机迎客提示的落点与退场、确认后的行位移和最终房主顺序。窄栏中文组词、长昵称、出错、取消和移交均可见，切换标签、侧栏或重连不重播。[保存昵称](../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)后在按钮挂载时归还焦点，用户已转到聊天框时保留输入焦点。 |
+| [到场、改名与移交](../e2e/specs/screening-members.spec.ts) | 夜场固定晴海，第一位朋友的海鸥飞近后再让两位朋友连续进入，原伙伴不消失，欢迎语原位合并成两人。检查手机迎客提示的落点与退场、确认后的行位移和最终房主顺序。窄栏中文组词、长昵称、出错、取消和移交均可见，切换标签、侧栏或重连不重播。[保存昵称](../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)后在按钮挂载时归还焦点，用户已转到聊天框时保留输入焦点。 |
 | [聊天与推荐](../e2e/specs/screening-chat.spec.ts) | 旧消息、重复推荐与隐藏封面不触发误导动画。双方按同一集判断，换片在原卡确认。鼠标和触屏连点取消清聊，检查暂停、草稿、焦点及回车重开。[单测](../packages/client/src/components/ui/overlayMotion.test.ts)另查异步关闭和其他位置的操作。 |
 | [封面与首帧](../e2e/specs/screening-chat.spec.ts) | 两端等待飞行完成。封面抵达后、首帧前开启减少动效，检查投影立即清除。中途检查封面仍可见，点播放立即撤下。阻塞视频响应时保留暗封面，放行后核对揭幕和副本清理。 |
 | [待播与片尾](../e2e/specs/screening-queue.spec.ts) | 新增回弹，置顶、删除不回弹。可播放数和分享定位反馈能结束，减少动效仍可定位。同名分集置顶保留焦点，列表独立滚动。删除末项返回入口。连播优先，稍后再说保留待播。 |

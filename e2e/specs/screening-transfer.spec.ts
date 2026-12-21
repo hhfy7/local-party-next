@@ -175,7 +175,9 @@ test('P2P 双人房手机房主断线超时，归还后可把本机保留的影�
     await disconnect!()
     await expect(peer.getByText(/房主暂时离线/)).toBeVisible()
     await expect(
-      peer.getByRole('heading', { name: '今晚看什么？' }),
+      peer.getByRole('heading', {
+        name: /^(现在|上午|中午|下午|今晚)看什么？$/,
+      }),
     ).toBeVisible({
       timeout: 70_000,
     })

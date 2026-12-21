@@ -136,6 +136,18 @@
     )
     0 fill / 0 / var(--fade) 0 0;
 }
+/* Leave the sunset and the high side of the dune visible beside the title.
+   Keep the darker surface at the buttons and under long recovery text. */
+@container landscape (max-width: 570px) {
+  .screening-art:not([data-scene='day']) ~ .lobby-content[data-file='false'] {
+    border-image-source: radial-gradient(
+      ellipse 126% 100% at left bottom,
+      #061934ed 10%,
+      #061934af 55%,
+      transparent 99%
+    );
+  }
+}
 .lobby-content {
   max-height: 100%;
   overflow: auto;

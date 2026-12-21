@@ -59,13 +59,15 @@
 
 [放映室设计规范](../DESIGN.md)定义蓝白日场、蓝黑夜场、候场画面和播放界面的操作归属。日场与夜场共享语义变量（页面、面板、提升表面、文本、强调、状态和焦点），局部交互原语由 `CinemaUI` 提供。主题选择保存于设备的 `lp_theme`，自动模式响应系统变化。候场背景通过 `sessionStorage` 的 `lp_lobby_scene` 跟随当前标签，存储不可用时仍能在内存中切换。视频舞台始终使用暗色，切换主题不重挂载播放器、聊天或传输。
 
-[场景选择](../../packages/client/src/features/room/screeningScenes.ts)未指定时跟随解析后的明暗主题。明确选图后保留原标识，选择「随主题」时只清除该项。场景暂停仅在内存中。首页与候场共用 [ScreeningArt](../../packages/client/src/features/room/ScreeningArt.tsx)。空闲 16 秒后暂停环境动画，保留播放位置。画面指针、昵称交互和可见的新成员到场可以唤醒它们，不能覆盖手动关闭、后台或系统减少动效。场景只接收局部坐标、昵称聚焦和昵称长度，不接收密码或昵称原文，也不把互动发往房间。[点按和尾迹](../../packages/client/src/features/room/skyFeedback.ts)在各自的装饰层清理，夜景只在星光移动时采样。
+[场景选择](../../packages/client/src/features/room/screeningScenes.ts)未指定时跟随解析后的明暗主题。明确选图后保留原标识，选择「随主题」时只清除该项。场景暂停仅在内存中。首页与候场共用 [ScreeningArt](../../packages/client/src/features/room/ScreeningArt.tsx)。空闲 16 秒后暂停环境动画，保留播放位置。画面指针和昵称交互可唤醒场景，晴海也响应可见的新成员到场。手动关闭、后台、强制颜色或系统减少动效时停止。场景只接收局部坐标、昵称聚焦和昵称长度，不接收密码或昵称原文，也不把互动发往房间。晴海的[点按余光](../../packages/client/src/features/room/skyFeedback.ts)在装饰层清理。其余四景按需载入[绘制模块](../../packages/client/src/features/room/landscape.ts)，画布与原图共用取景。每个场景只有一个[绘制循环](../../packages/client/src/features/room/landscapeMotion.ts)，两次重绘间隔至少 32 毫秒。静置清除帧请求，切换、关闭或卸载时同时清除定时器，迟到的模块不再启动绘制。画布或模块不可用时保留原图。
 
-[转场](../../packages/client/src/features/room/sceneMotion.ts)只在同一次界面切换期间暂存画框、底图和海鸟或星光的几何信息。画框展开时对底图反向平移并等比缩放，海鸟或星光从原位置出发。新旧画框左边或顶边相差超过 40 像素时，只淡入新背景，避免从屏幕外拉回整张图。直接进入已有影片的房间不会留下等待重播的入场效果。图像或窗口不匹配、页面隐藏或用户减少动效时直接显示终态。
+[转场](../../packages/client/src/features/room/sceneMotion.ts)只在同一次界面切换期间传递画框、底图和海鸟的几何信息，以及其他四景的时间、位置与强度等数值。画框展开时底图和画布一起反向平移并等比缩放，新画布从旧进度接续，不保留旧节点。新旧画框左边或顶边相差超过 40 像素时，只淡入新背景，避免从屏幕外拉回整张图。直接进入已有影片的房间不会留下等待重播的入场效果。图像或窗口不匹配、页面隐藏或用户减少动效时直接显示终态。
 
 候场卸载时只把底图的当前裁切交给原生播放器幕布。[封面过渡](../../packages/client/src/features/chat/coverTransition.ts)在影片广播时取已加载的缩略图，界面提交后再核对场次、媒体版本和可见区域。外层避开放映区，幕布内的副本随首帧揭开，慢载时停在压暗的静帧，揭幕结束或取消后移除。飞行期间继续操作、视口调整或影片改变会撤回过渡。原生视频报告解码尺寸的 `resize` 不算视口变化。
 
-[到场记录](../../packages/client/src/features/room/useArrivals.ts)跟随当前场次，按稳定成员标识记住初始名单和已经到过的人。待回执的席位计入成员列表与容量，行内显示「正在进房」。确认后才计入顶栏在线人数，首个新到者立即触发提示，随后 900 毫秒内的确认合并人数，记录仍在首次确认后 2.3 秒清除。[迎客](../../packages/client/src/features/room/useCompanion.ts)按这一组的首人触发一次，已有朋友在场时单独亮起星光。切页、重连和后台错过的到场不用补播。聊天按消息标识处理，分享卡按真实阶段变化处理。侧栏关闭时保留内容并退出焦点顺序。
+[房主空场问句](../../packages/client/src/features/player/VideoEmptyState.tsx)与晴海双鸥共用[已确认在场判断](../../packages/client/src/features/room/hasCompany.ts)，按稳定成员标识排除自己和待回执席位。只在房主空场时订阅下一时段边界，页面隐藏清掉定时器，返回时重读本机时间。问句不依赖欢迎动画或网络授时。
+
+[到场记录](../../packages/client/src/features/room/useArrivals.ts)跟随当前场次，按稳定成员标识记住初始名单和已经到过的人。待回执的席位计入成员列表与容量，行内显示「正在进房」。确认后才计入顶栏在线人数，首个新到者立即触发提示，随后 900 毫秒内的确认合并人数，记录仍在首次确认后 2.3 秒清除。[晴海迎客](../../packages/client/src/features/room/useCompanion.ts)按这一组的首人触发一次，已有朋友在场时单独亮起星光。切页、重连和后台错过的到场不用补播。聊天按消息标识处理，分享卡按真实阶段变化处理。侧栏关闭时保留内容并退出焦点顺序。
 
 [成员列表](../../packages/client/src/features/room/UserList.tsx)只在视图内将房主排在前面。同一场次两人仍在线时，在房主标识变更前后测量可见行，以稳定成员标识保留节点和焦点。[短反馈](../../packages/client/src/components/ui/motion.ts)跳过不可交互区域，页面隐藏或开启减少动效时取消。
 

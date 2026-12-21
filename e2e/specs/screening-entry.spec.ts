@@ -81,24 +81,24 @@ test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭�
   ).toBe(0)
 })
 
-test('昵称只牵动本地场景，密码不触发，入房后只回应真实新来的人', async ({
+test('星蚀入房衔接保留，只有房主的问句随朋友进出更新', async ({
   page,
   browser,
 }) => {
+  await page.clock.install({ time: new Date('2026-12-21T20:00:00') })
   await page.goto('/')
   await button(page, '外观').click()
   await button(page, '夜场').click()
   await page.keyboard.press('Escape')
   await button(page, '房间名和密码 可选').click()
   await page.mouse.move(1, 1)
-  const sky = page.locator('.sky-lead')
+  const weather = page.locator('.scene-weather')
+  await expect(weather).toBeVisible()
   await page.getByLabel('你的昵称').fill('小林')
-  await expect(sky).toHaveAttribute('style', /translate/)
-  await expect(sky).not.toHaveAttribute('style', /translate/)
+  await expect(page.locator('.sky-lead')).toHaveCount(0)
   const password = page.getByLabel('房间密码', { exact: true })
   await password.fill('0123')
   await button(page, '显示密码').click()
-  await expect(sky).not.toHaveAttribute('style', /translate/)
   await password.fill('')
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {
@@ -132,10 +132,24 @@ test('昵称只牵动本地场景，密码不触发，入房后只回应真实�
     'night',
   )
   await expect(page.locator('.sky-companion')).toHaveCount(0)
+  const heading = page.locator('.empty-cinema h2')
+  const art = page.locator('.empty-cinema .screening-art')
+  await expect(heading).toHaveText('今晚看什么？')
+  await page.clock.fastForward(17000)
+  await expect(art).toHaveAttribute('data-resting', '')
+  const snapshot = () =>
+    weather.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const before = await snapshot()
   const friend = await RoomHelper.open(browser)
   try {
     await friend.joinRoom(page.url(), '小禾', true)
-    await expect(page.locator('.sky-companion')).toHaveCount(1)
+    await expect(page.locator('.sky-companion')).toHaveCount(0)
+    await expect(heading).toHaveText('今晚一起看什么？')
+    await expect(art).toHaveAttribute('data-resting', '')
+    expect((await snapshot()) === before).toBe(true)
+    await expect(friend.page.locator('.empty-cinema h2')).toHaveText(
+      '等待房主选片',
+    )
     await expect(friend.page.locator('.screening-art')).toHaveAttribute(
       'data-scene',
       'day',
@@ -143,7 +157,11 @@ test('昵称只牵动本地场景，密码不触发，入房后只回应真实�
     await button(page, '收起房间侧栏').click()
     await page.keyboard.press('Escape')
     await expect(page.getByLabel('聊天消息')).toBeVisible()
-    await expect(page.locator('.sky-companion')).toHaveCount(1)
+    await expect(page.locator('.sky-companion')).toHaveCount(0)
+    await expect(heading).toHaveText('今晚一起看什么？')
+    await button(friend.page, '离开房间').click()
+    await expect(heading).toHaveText('今晚看什么？')
+    await expect(art).toHaveAttribute('data-resting', '')
   } finally {
     await friend.page.close()
   }
@@ -238,11 +256,11 @@ test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保�
   }
 })
 
-test('星蚀保留最近四次落点，星尾沿实际飞行轨迹淡出，昵称聚焦不发射流星', async ({
+test('晴海保留最近四次落点，昵称响应跟随长度，光点自行回收', async ({
   page,
 }) => {
   await page.emulateMedia({
-    colorScheme: 'dark',
+    colorScheme: 'light',
     reducedMotion: 'no-preference',
   })
   await page.goto('/')
@@ -250,7 +268,6 @@ test('星蚀保留最近四次落点，星尾沿实际飞行轨迹淡出，昵�
   const nick = page.getByLabel('你的昵称')
   await nick.focus()
   await expect(picture.locator('.sky-pulse')).toHaveCount(1)
-  await expect(picture.locator('.sky-trail')).toHaveCount(0)
   await nick.fill('小林')
   const lead = picture.locator('.sky-lead')
   const first = await lead.getAttribute('style')
@@ -273,22 +290,101 @@ test('星蚀保留最近四次落点，星尾沿实际飞行轨迹淡出，昵�
     )
   })
   expect(points).toEqual([50, 60, 40, 15])
-  await expect(picture.locator('.sky-trail')).toHaveCount(4)
-  await expect
-    .poll(() =>
-      picture
-        .locator('.sky-trace')
-        .evaluateAll(
-          nodes =>
-            new Set(
-              nodes.map(node => Math.round(node.getBoundingClientRect().x)),
-            ).size,
-        ),
-    )
-    .toBeGreaterThan(1)
   await expect(picture.locator('.sky-burst')).toHaveCount(0)
   await expect(lead).not.toHaveAttribute('style', /translate/)
-  await expect(picture.locator('.sky-trace')).toHaveCount(0)
+})
+
+test('四景各自绘制在原图上，静置后停帧，昵称和点按可唤醒，密码不唤醒', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await button(page, '房间名和密码 可选').click()
+  const art = page.locator('.screening-art')
+  const layer = art.locator('canvas')
+  for (const title of ['星蚀', '海岸', '沙丘', '山林']) {
+    await button(page, '外观').click()
+    await button(page, '选择' + title + '候场画面').click()
+    await page.keyboard.press('Escape')
+    await expect(art.locator('.scene-previous')).toHaveCount(0)
+    await expect(layer).toHaveCount(1)
+    await expect(art.locator('.sky-lead,.sky-burst,.sky-dust')).toHaveCount(0)
+    const sample = () =>
+      layer.evaluate((canvas: HTMLCanvasElement) => {
+        const still = canvas.parentElement!.querySelector('img')!
+        const rect = canvas.getBoundingClientRect()
+        const image = still.getBoundingClientRect()
+        if (
+          canvas.width !== still.naturalWidth ||
+          canvas.height !== still.naturalHeight ||
+          rect.x !== image.x ||
+          rect.y !== image.y ||
+          rect.width !== image.width ||
+          rect.height !== image.height
+        )
+          return -1
+        const ctx = canvas.getContext('2d')!
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+        let sum = 0
+        for (let i = 3; i < data.length; i += 68) sum += data[i]!
+        return sum
+      })
+    await expect.poll(sample).toBeGreaterThan(0)
+    const first = await sample()
+    await expect.poll(sample).not.toBe(first)
+    await page.clock.fastForward(17000)
+    await expect(art).toHaveAttribute('data-resting', '')
+    const fixed = await sample()
+    await page.getByLabel('房间密码', { exact: true }).fill('0123')
+    await page.clock.fastForward(1000)
+    expect(await sample()).toBe(fixed)
+    await page.getByLabel('你的昵称').fill(title)
+    await expect(art).not.toHaveAttribute('data-resting', '')
+    await expect.poll(sample).not.toBe(fixed)
+    await page.clock.fastForward(17000)
+    await expect(art).toHaveAttribute('data-resting', '')
+    await page.locator('.entry-art').click({ position: { x: 100, y: 80 } })
+    await expect(art).not.toHaveAttribute('data-resting', '')
+  }
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect(layer).toHaveCount(0)
+  await page.emulateMedia({ forcedColors: 'none' })
+  await expect(layer).toHaveCount(1)
+  await button(page, '外观').click()
+  await button(page, '场景动效').click()
+  await expect(layer).toHaveCount(0)
+})
+
+// On the original night still the bright point starts below the
+// equator. A touch above it should move it along the upper right arc.
+function upperRim(page: Page) {
+  return page
+    .locator('.scene-weather')
+    .evaluate((canvas: HTMLCanvasElement) => {
+      const pixels = canvas
+        .getContext('2d')!
+        .getImageData(817, 176, 61, 105).data
+      for (let i = 3; i < pixels.length; i += 4)
+        if (pixels[i]! > 240) return true
+      return false
+    })
+}
+
+test('星蚀亮点沿上弧进入房间，影片接管即释放画布', async ({ page }) => {
+  await page.emulateMedia({
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  await page.getByLabel('你的昵称').fill('小林')
+  await page.locator('.entry-art').click({ position: { x: 110, y: 60 } })
+  await expect.poll(() => upperRim(page)).toBe(true)
+  await button(page, '创建并进入').click()
+  await expect(page.locator('.empty-cinema canvas')).toBeVisible()
+  await expect.poll(() => upperRim(page), { timeout: 1500 }).toBe(true)
+  await new RoomHelper(page).injectVideoFile('e2e/test-assets/small-video.mp4')
+  await expect(page.locator('.scene-weather')).toHaveCount(0)
 })
 
 test('夜场轻点一次只在本机回应，减少动效和强制颜色保留创建与邀请入口', async ({
@@ -303,22 +399,19 @@ test('夜场轻点一次只在本机回应，减少动效和强制颜色保留�
     await page.goto('/')
     const picture = page.locator('.entry-art')
     await picture.waitFor()
-    await page.evaluate(() => {
-      const run = Element.prototype.animate
-      document.documentElement.dataset.taps = '0'
-      Element.prototype.animate = function (...args) {
-        const html = document.documentElement
-        if (this.matches('.sky-trail,.sky-pulse'))
-          html.dataset.taps = String(Number(html.dataset.taps) + 1)
-        return run.apply(this, args)
-      }
-    })
+    const layer = picture.locator('canvas')
+    await expect(layer).toBeVisible()
+    expect(await upperRim(page)).toBe(false)
     await picture.tap({ position: { x: 60, y: 60 } })
-    await expect(page.locator('html')).toHaveAttribute('data-taps', '2')
+    await expect.poll(() => upperRim(page)).toBe(true)
+    await expect(
+      picture.locator('.sky-pulse,.sky-trail,.sky-lead'),
+    ).toHaveCount(0)
     await expect(page.getByLabel('你的昵称')).toHaveValue('')
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(layer).toHaveCount(0)
     await picture.tap({ position: { x: 100, y: 58 } })
-    await expect(page.locator('html')).toHaveAttribute('data-taps', '2')
+    await expect(layer).toHaveCount(0)
     await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' })
     await expect(page.locator('.screening-art')).toBeHidden()
     await page.getByLabel('你的昵称').fill('青山')
@@ -402,20 +495,20 @@ test('剪贴板不可用时，手机在顶栏选中链接，退出后可继续�
   await page.getByLabel('聊天消息').fill('继续聊')
 })
 
-for (const day of [true, false]) {
-  test.describe(day ? '电脑' : '触屏', () => {
-    test.use({ hasTouch: !day })
+for (const desktop of [true, false]) {
+  test.describe(desktop ? '电脑' : '触屏', () => {
+    test.use({ hasTouch: !desktop })
     test(
-      day
+      desktop
         ? '晴海伙伴飞近后随行，静置停在原处'
-        : '手机夜场双星会合后随行，减少动效直接停下',
+        : '手机晴海双鸥会合后随行，减少动效直接停下',
       async ({ page, browser }) => {
-        if (day) await page.clock.install()
+        if (desktop) await page.clock.install()
         await page.setViewportSize(
-          day ? { width: 1440, height: 900 } : { width: 390, height: 844 },
+          desktop ? { width: 1440, height: 900 } : { width: 390, height: 844 },
         )
         await page.emulateMedia({
-          colorScheme: day ? 'light' : 'dark',
+          colorScheme: 'light',
           reducedMotion: 'no-preference',
         })
         const { url } = await new RoomHelper(page).createRoom('小林')
@@ -472,7 +565,7 @@ for (const day of [true, false]) {
           const joined = await relativePositions()
           expect(joined.distance).toBeLessThan(0.15)
           const box = await art.boundingBox()
-          if (day) {
+          if (desktop) {
             await page.mouse.move(
               box!.x + box!.width * 0.77,
               box!.y + box!.height * 0.25,
@@ -498,7 +591,7 @@ for (const day of [true, false]) {
               )
             })
             .toBe(true)
-          if (day) {
+          if (desktop) {
             await page.clock.fastForward(17_000)
             await expect
               .poll(() =>

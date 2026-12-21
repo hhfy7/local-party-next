@@ -6,11 +6,13 @@ import {
   useState,
   type Ref,
 } from 'react'
+import { hasCompany } from './hasCompany'
+import { landscapeMotion } from './landscapeMotion'
 import { useAppStore } from '@/stores/useAppStore'
 import { useScreeningScene } from './screeningScenes'
 import { useSceneHandoff, useSceneMotion } from './sceneMotion'
 import { useCompanion } from './useCompanion'
-import { burst, starWake } from './skyFeedback'
+import { burst } from './skyFeedback'
 import './screening-art.css'
 
 const hold = { click: 2200, hover: 1200, focus: 900, input: 900 }
@@ -32,33 +34,22 @@ function Gull() {
 
 // Small clusters in the still's 1200 × 800 coordinate system. Animate the
 // opacity of a whole cluster, without redrawing the landscape every frame.
-function glitter(water: boolean) {
-  const sites: [number, number][] = water
-    ? [
-        [74, 564],
-        [157, 620],
-        [227, 550],
-        [316, 607],
-        [397, 558],
-        [479, 532],
-      ]
-    : [
-        [125, 167],
-        [225, 304],
-        [320, 108],
-        [541, 40],
-        [814, 78],
-        [958, 167],
-        [1012, 334],
-        [1118, 254],
-      ]
+function glitter() {
+  const sites: [number, number][] = [
+    [74, 564],
+    [157, 620],
+    [227, 550],
+    [316, 607],
+    [397, 558],
+    [479, 532],
+  ]
   return sites.map(([cx, cy], n) => {
-    const marks = Array.from({ length: water ? 14 : 10 }, (_, i) => {
+    const marks = Array.from({ length: 14 }, (_, i) => {
       const phase = i * 2.4 + n
       const x = Math.round(80 + Math.sin(phase) * (75 - i * 3))
-      const y = Math.round(80 + Math.cos(phase) * (water ? 9 + i : 55 - i))
+      const y = Math.round(80 + Math.cos(phase) * (9 + i))
       const r = i === 0 ? 6 : (i % 3) + 1
-      const h = water && i ? 1 : r
+      const h = i ? 1 : r
       return `M${x - r} ${y}q${r} 0 ${r} -${h}q0 ${h} ${r} ${h}q-${r} 0 -${r} ${h}q0 -${h} -${r} -${h}Z`
     })
     return (
@@ -77,33 +68,7 @@ function glitter(water: boolean) {
     )
   })
 }
-const glints = glitter(true)
-const stars = glitter(false)
-
-// Ninety specks in six small drifting groups on the photographic scenes.
-const dust = Array.from({ length: 6 }, (_, n) => (
-  <svg
-    key={n}
-    className="sky-dust"
-    viewBox="0 0 200 160"
-    style={{
-      left: (n % 3) * 33 + '%',
-      top: (n < 3 ? 0 : 46) + '%',
-      animationDelay: -n * 2.3 + 's',
-    }}
-  >
-    {Array.from({ length: 15 }, (_, i) => (
-      <circle
-        key={i}
-        fill="#ffe19d"
-        cx={(i * 71 + n * 57) % 200}
-        cy={(i * 37 + n * 43) % 160}
-        r={0.7 + (i % 4) * 0.5}
-        opacity={0.4 + (i % 3) * 0.3}
-      />
-    ))}
-  </svg>
-))
+const glints = glitter()
 
 function Seascape() {
   return (
@@ -131,22 +96,21 @@ export function ScreeningArt({
 }) {
   const scene = useScreeningScene()
   const moving = useSceneMotion()
-  const { frame, image, lead } = useSceneHandoff(entry, scene.id, moving)
+  const { frame, image, lead, progress } = useSceneHandoff(
+    entry,
+    scene.id,
+    moving,
+  )
   const [shown, setShown] = useState(scene)
   const previous = useRef<HTMLImageElement>(null)
   const pulses = useRef<HTMLDivElement>(null)
-  const trace = useRef<HTMLDivElement>(null)
-  const steer = useRef<((x: number, y: number, cue: Cue) => void) | null>(null)
-  const together = useAppStore(
-    s =>
-      !entry &&
-      s.users.some(
-        u => !u.awaitingReceipt && u.clientId !== s.currentUser?.clientId,
-      ),
-  )
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const steer = useRef<
+    ((x: number, y: number, cue: Cue, bounds?: DOMRect) => void) | null
+  >(null)
   const seaside = scene.id === 'day'
   const night = scene.id === 'night'
-  const photo = !seaside && !night
+  const together = useAppStore(state => seaside && !entry && hasCompany(state))
   const idle = useRef(0)
   // A room may wait for minutes. Pause the ambient CSS animations in place
   // after a full sweep, so new activity can resume them without a jump.
@@ -168,7 +132,11 @@ export function ScreeningArt({
     if (!old?.animate) return setShown(scene)
     const fade = old.animate(
       { opacity: [1, 0] },
-      { duration: 220, easing: 'ease-out', fill: 'forwards' },
+      {
+        duration: seaside ? 220 : 460,
+        easing: seaside ? 'ease-out' : 'ease-in-out',
+        fill: 'forwards',
+      },
     )
     fade.onfinish = () => {
       if (old === previous.current) setShown(scene)
@@ -199,10 +167,10 @@ export function ScreeningArt({
     if (!moving || !screen || !sprite || !light) return
     wake()
     let rest: number | undefined
-    let raf = 0
+
     const beam = screen.querySelector<HTMLElement>('.beacon span')
     const flock = sprite.querySelector<HTMLElement>('.sky-flock')
-    const tail = trace.current && flock && starWake(trace.current, flock)
+
     let level: number | undefined
     let bearing = 0
     const returnHome = () => {
@@ -246,21 +214,48 @@ export function ScreeningArt({
       if (!screen.hasAttribute('data-steering')) screen.dataset.steering = ''
       const point = 'translate(' + left * 100 + 'cqw,' + top * 100 + 'cqh)'
       sprite.style.transform = point
-      tail?.follow(230)
+
       window.clearTimeout(rest)
-      rest = window.setTimeout(() => {
-        returnHome()
-        tail?.follow(900)
-      }, hold[cue])
-      if (cue === 'click' || cue === 'focus')
-        burst(light, x, y, night && cue === 'click')
+      rest = window.setTimeout(returnHome, hold[cue])
+      if (cue === 'click' || cue === 'focus') burst(light, x, y)
     }
     steer.current = move
+    return () => {
+      window.clearTimeout(rest)
+      window.clearTimeout(level)
+      window.clearTimeout(idle.current)
+
+      light.replaceChildren()
+      returnHome()
+      steer.current = null
+    }
+  }, [moving, frame, lead, scene, wake])
+  useLayoutEffect(() => {
+    const art = frame.current
+    const screen = art?.parentElement
+    if (!moving || !art || !screen) return
+    const landscape =
+      scene.id !== 'day' && canvas.current
+        ? landscapeMotion(art, canvas.current, scene.id, progress)
+        : undefined
+    if (landscape) {
+      // Nickname feedback is limited to the already-lit part of the scene.
+      steer.current = (x, y, cue) =>
+        landscape.move(
+          x,
+          night ? 0.19 + (x - 0.68) * 1.6 : y,
+          cue === 'focus' ? 0.58 : 0.38,
+        )
+    }
+    let raf = 0
     const target = (event: MouseEvent) => {
       const press = event.type === 'click'
       if (
         !press &&
-        ((event as PointerEvent).pointerType !== 'mouse' || event.buttons)
+        (seaside
+          ? (event as PointerEvent).pointerType !== 'mouse' || event.buttons
+          : (event as PointerEvent).pointerType !== 'mouse' &&
+            event.buttons !== 1)
       )
         return
       if (
@@ -274,14 +269,12 @@ export function ScreeningArt({
         return
       cancelAnimationFrame(raf)
       const respond = () => {
-        const box = screen.getBoundingClientRect()
-        if (box.width && box.height)
-          move(
-            (event.clientX - box.left) / box.width,
-            (event.clientY - box.top) / box.height,
-            press ? 'click' : 'hover',
-            box,
-          )
+        const box = (seaside ? screen : image.current)?.getBoundingClientRect()
+        if (!box?.width || !box.height) return
+        const x = (event.clientX - box.left) / box.width
+        const y = (event.clientY - box.top) / box.height
+        if (landscape) landscape.move(x, y, press || event.buttons ? 1 : 0.28)
+        else steer.current?.(x, y, press ? 'click' : 'hover', box)
       }
       if (press) respond()
       else raf = requestAnimationFrame(respond)
@@ -292,15 +285,13 @@ export function ScreeningArt({
       screen.removeEventListener('pointermove', target)
       screen.removeEventListener('click', target)
       cancelAnimationFrame(raf)
-      window.clearTimeout(rest)
-      window.clearTimeout(level)
-      window.clearTimeout(idle.current)
-      tail?.stop()
-      light.replaceChildren()
-      returnHome()
-      steer.current = null
+      if (landscape) {
+        landscape.stop()
+        steer.current = null
+      }
     }
-  }, [moving, frame, lead, scene, wake, night])
+  }, [moving, frame, image, scene, seaside, night, progress])
+
   return (
     <div
       ref={frame}
@@ -321,34 +312,36 @@ export function ScreeningArt({
           draggable={false}
         />
         {seaside && <Seascape />}
-        {night && (
-          <>
-            {stars}
-            <div className="eclipse-rim">
-              <i />
-            </div>
-          </>
+        {!seaside && moving && (
+          <canvas
+            key={'weather-' + scene.id}
+            className="scene-weather"
+            ref={canvas}
+            width={night ? 1200 : 1024}
+            height={night ? 800 : 512}
+          />
         )}
       </div>
-      {photo && dust}
-      {night && moving && <div ref={trace} className="star-wake" />}
-      <div className="sky-lead" ref={lead}>
-        <div className="sky-flock">
-          <div className="sky-sprite">{night ? <span /> : <Gull />}</div>
-          {photo && (
-            <div className="sky-sprite sky-wing">
-              <Gull />
+      {seaside && (
+        <>
+          <div className="sky-lead" ref={lead}>
+            <div className="sky-flock">
+              <div className="sky-sprite">
+                <Gull />
+              </div>
+              {together && (
+                <div className="sky-companion" ref={companion}>
+                  <div className="sky-sprite">
+                    <Gull />
+                  </div>
+                </div>
+              )}
+              {together && <span className="sky-visitors" />}
             </div>
-          )}
-          {together && (
-            <div className="sky-companion" ref={companion}>
-              <div className="sky-sprite">{night ? <span /> : <Gull />}</div>
-            </div>
-          )}
-          {together && <span className="sky-visitors" />}
-        </div>
-      </div>
-      <div ref={pulses} />
+          </div>
+          <div ref={pulses} />
+        </>
+      )}
       {shown !== scene && (
         <img
           key={scene.id}

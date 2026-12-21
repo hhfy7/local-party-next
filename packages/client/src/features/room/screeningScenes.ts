@@ -14,7 +14,7 @@ export const scenes = [
   { id: 'mountains', name: '山林', image: mountains },
 ] as const
 
-type Scene = (typeof scenes)[number]
+export type Scene = (typeof scenes)[number]
 const key = 'lp_lobby_scene'
 function initialScene() {
   try {

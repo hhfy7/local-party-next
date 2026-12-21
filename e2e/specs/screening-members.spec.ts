@@ -275,7 +275,7 @@ test('候场迎客在画面留白处收尾，移交后两个席位换位，归�
   }
 })
 
-test('第三位进房时单独发光汇入，身边的伙伴不中断，离开成员页不补欢迎', async ({
+test('夜场固定晴海，第三位进房时单独发光汇入，身边的伙伴不中断，离开成员页不补欢迎', async ({
   page,
   browser,
 }) => {
@@ -285,6 +285,13 @@ test('第三位进房时单独发光汇入，身边的伙伴不中断，离开�
     reducedMotion: 'no-preference',
   })
   const { url } = await new RoomHelper(page).createRoom('小林')
+  // The URL changes before the entry toolbar is replaced by the room's.
+  const art = page.locator('.empty-cinema .screening-art')
+  await expect(art).toHaveAttribute('data-scene', 'night')
+  await page.getByRole('button', { name: '外观', exact: true }).tap()
+  await page.getByRole('button', { name: '选择晴海候场画面' }).tap()
+  await page.keyboard.press('Escape')
+  await expect(art).toHaveAttribute('data-scene', 'day')
   const peer = await RoomHelper.open(browser)
   const third = await RoomHelper.open(browser)
   try {

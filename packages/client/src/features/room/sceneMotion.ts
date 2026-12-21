@@ -8,12 +8,23 @@ import {
   type RefObject,
 } from 'react'
 import { motionAllowed, observeMotion } from '@/components/ui/motion'
+import type { Weather } from './landscape'
 import { useScene } from './screeningScenes'
 
+const forcedColors = window.matchMedia?.('(forced-colors: active)')
+function observeColors(change: () => void) {
+  forcedColors?.addEventListener('change', change)
+  return () => forcedColors?.removeEventListener('change', change)
+}
 export function useSceneMotion() {
+  const forced = useSyncExternalStore(
+    observeColors,
+    () => !!forcedColors?.matches,
+  )
+
   const enabled = useSyncExternalStore(observeMotion, motionAllowed)
   const paused = useScene(state => state.paused)
-  return enabled && !paused
+  return enabled && !paused && !forced
 }
 
 export const ArrivalContext = createContext<readonly User[]>([])
@@ -21,7 +32,8 @@ export const ArrivalContext = createContext<readonly User[]>([])
 export interface SceneBounds {
   frame: DOMRect
   image: DOMRect
-  lead: DOMRect
+  weather: Weather | null
+  lead: DOMRect | undefined
   id: string
   viewportWidth: number
   viewportHeight: number
@@ -101,13 +113,14 @@ function watchHandoff(
     })
 }
 
-// Carry geometry only through the route change. The new controls are
+// Carry geometry and the current weather through the route change. The new controls are
 // interactive immediately. The still stays proportional as its edges open.
 export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
   const savedRef = useContext(EntryBounds)
   const frame = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLDivElement>(null)
   const lead = useRef<HTMLDivElement>(null)
+  const progress = useRef<Weather | null>(null)
   useLayoutEffect(() => {
     const node = frame.current
     const plane = image.current
@@ -118,14 +131,15 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
     const node = frame.current
     const plane = image.current
     const sprite = lead.current
-    if (!node || !plane || !sprite || !savedRef) return
+    if (!node || !plane || !savedRef) return
     if (entry) {
       return () => {
         if (!motion || !node.isConnected) return
         const saved = {
           frame: node.getBoundingClientRect(),
           image: plane.getBoundingClientRect(),
-          lead: sprite.getBoundingClientRect(),
+          lead: sprite?.getBoundingClientRect(),
+          weather: progress.current,
           id,
           viewportWidth: innerWidth,
           viewportHeight: innerHeight,
@@ -149,9 +163,10 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
       old.viewportHeight !== innerHeight
     )
       return
+    progress.current = old.weather
     const box = node.getBoundingClientRect()
     const still = plane.getBoundingClientRect()
-    const mark = sprite.getBoundingClientRect()
+    const mark = sprite?.getBoundingClientRect()
     if (!box.width || !still.width || !old.frame.width) return
     if (
       Math.abs(old.frame.top - box.top) > 40 ||
@@ -190,15 +205,18 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
       ],
       timing,
     )
-    const glide = sprite.animate(
-      {
-        translate: [
-          `${old.lead.left - mark.left + right}px ${old.lead.top - mark.top + bottom}px`,
-          'none',
-        ],
-      },
-      timing,
-    )
+    const glide =
+      mark &&
+      old.lead &&
+      sprite?.animate(
+        {
+          translate: [
+            `${old.lead.left - mark.left + right}px ${old.lead.top - mark.top + bottom}px`,
+            'none',
+          ],
+        },
+        timing,
+      )
     // Bring in the new controls independently of the image zoom.
     const room = node.closest('.room-body')
     const enter = (selector: string, delay: number, id: string) =>
@@ -213,5 +231,5 @@ export function useSceneHandoff(entry: boolean, id: string, motion: boolean) {
     const panel = enter('.cinema-room-panel', 85, 'room-panel-in')
     return watchHandoff(node, id, crop, fit, glide, actions, panel)
   }, [entry, id, motion, savedRef])
-  return { frame, image, lead }
+  return { frame, image, lead, progress }
 }
