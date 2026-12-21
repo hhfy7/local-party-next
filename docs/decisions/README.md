@@ -75,6 +75,8 @@
 
 ## 在线片源
 
+**五类来源共用现有选片流程。** 2026-12-21，项目所有者确认将 Internet Archive、MP4 直链、WebM 直链、M3U8 / HLS 点播和 Wikimedia Commons 合为[一项需求](../proposals/0014-video-sources.md)。用户仍粘贴一个链接，不增加选平台或选格式的步骤。为让首次使用的人知道可以直接粘贴哔哩哔哩链接，[辅助语](../proposals/0014-video-sources.md#提示语)先列哔哩哔哩，再列 YouTube，完整范围放在使用说明。新增来源缺图或加载图片失败时隐藏图片区，保留文字和选片操作。外部片源受权限、网络及设备限制，按[支持边界](../proposals/0014-video-sources.md#支持边界)尽力支持。五类一起验收，无法可靠同步的情形单列复核。尚未实施。
+
 **粘贴后自动识别，房主确认才换片。** 2026-12-12 两版原型后保留确认步骤，避免误粘贴打断全房。裸 BV 和手动识别留在[原型讨论](../history/2026-12-12-video-sources.md#哪些早期设想改了)。哔哩哔哩同一地址在不同端可能分别返回 206 和 403，因此只给故障端换址。[双端证据](../research/multi-video-sources/bilibili/README.md) · [恢复策略](../architecture/sources.md#首帧与地址恢复)
 
 **按能否同步跳转选择平台。** 项目所有者要求房主能前后跳转，成员跟随。2026-12-12 的样本中 YouTube 可读进度并控制播放，密钥可选。抖音只验证了嵌入播放，取得可验证的控制和进度接口时再评估。[平台实验](../research/multi-video-sources/youtube-douyin/README.md) · [验收与重新评估条件](../proposals/0003-youtube-sync.md#验收与未决事项)
