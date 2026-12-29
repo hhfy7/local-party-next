@@ -1,6 +1,10 @@
 import { screening } from '../sessions/screening'
 import { discardCandidate, type RoomState } from './RoomState'
-import { ROOM_CAPACITY, type User } from '@local-party/shared'
+import {
+  MAINTENANCE_DRAIN_MS,
+  ROOM_CAPACITY,
+  type User,
+} from '@local-party/shared'
 import { log, roomFields } from '../logger'
 
 const rooms = new Map<string, RoomState>()
@@ -14,9 +18,15 @@ export const hostTransferTimers = new Map<
 export const EMPTY_ROOM_TTL = 5 * 60 * 1000
 
 export const roomStore = {
-  isDraining: () => draining,
+  maintenanceDeadline: null as number | null,
+  // Check on admission too: even a busy event loop must enforce the cutoff.
+  isDraining: () =>
+    draining ||
+    (roomStore.maintenanceDeadline !== null &&
+      Date.now() >= roomStore.maintenanceDeadline - MAINTENANCE_DRAIN_MS),
   setDraining: (value: boolean) => {
     draining = value
+    if (!value) roomStore.maintenanceDeadline = null
   },
   activeRoomCount: () =>
     [...rooms.values()].filter(

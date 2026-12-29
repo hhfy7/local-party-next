@@ -31,4 +31,9 @@
 
 ## 进度
 
-提案已确认。开发及测试记录随实现补充。生产环境的计划发布和移动设备后台恢复另行观察。
+2026-12-29 · 已实现。详见[部署顺序与故障恢复](../DEPLOYMENT_GUIDE.md#空闲自动发布与强制更新)、[事件定义](../COMMUNICATION_PROTOCOL.md#页面版本)和[复测方法](../TESTING.md)。本地使用 Linux、Node 24.24.0、临时 SQLite 和 Chromium 验证。
+
+- [服务端时间与权限](../../packages/server/src/__tests__/unit/app.test.ts)和[直接建房请求](../../packages/server/src/__tests__/unit/authHandler.test.ts)覆盖第 15 分钟前后、计划复用、抢先建房、取消和自动解锁。[脚本回归](../../e2e/smoke/deploy-guards.sh)采用本地 Git 克隆、可控时钟与 Docker 命令替身。
+- [浏览器用例](../../e2e/specs/room-maintenance.spec.ts)覆盖手机宽度、邀请、重连和全屏播放。检查了 320 和 360 像素宽的页面。双端[进程重启](../../e2e/smoke/room-restart.mjs)实测公告期间继续播放，到期先保存再停服，恢复后暂停，进度误差小于 1 秒，房主继续后成员跟播。
+
+待观察新服务上线后首次有活动房间的计划发布，以及手机真机切后台后的恢复。系统接管视频的原生全屏无法保证显示网页提示。

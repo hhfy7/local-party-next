@@ -143,6 +143,28 @@ async function verifyBrowser() {
         )
         .toBe(true)
     }
+    // Run the timed cutover against the real service during synchronized playback.
+    const post = async (action, deadline) => {
+      const response = await fetch(
+        'http://127.0.0.1:' + port + '/maintenance/' + action,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deadline }),
+        },
+      )
+      assert.equal(response.status, 200)
+      assert.equal((await response.json()).activeRooms, 1)
+    }
+    const deadline = Date.now() + 2000
+    await post('schedule', deadline)
+    for (const page of [host, guest]) {
+      await expect(page.getByText('即将更新')).toBeVisible()
+      await expect(page.locator('video')).toHaveJSProperty('paused', false)
+    }
+    await expect(host.getByText('服务更新中')).toBeVisible()
+    await post('drain', deadline)
+    await post('checkpoint')
     const before = await hv.evaluate(v => v.currentTime)
     await first.stop()
     const second = launch(port)
@@ -151,6 +173,7 @@ async function verifyBrowser() {
       const video = page.locator('video')
       await expect(video).toHaveJSProperty('paused', true, { timeout: 15000 })
       await expect(page.getByRole('article')).toHaveCount(2, { timeout: 15000 })
+      await expect(page.getByText('服务更新中')).toHaveCount(0)
       await expect(video).toHaveJSProperty('playbackRate', 1.25)
       await expect
         .poll(async () =>

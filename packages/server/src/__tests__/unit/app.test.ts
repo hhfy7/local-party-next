@@ -142,6 +142,7 @@ it('维护排空时保留已有房间，健康检查和恢复接口反映实际�
       return response.json()
     }
     const health = {
+      maintenanceDeadline: null,
       ready: true,
       draining: false,
       activeRooms: 0,
@@ -202,6 +203,80 @@ it('记录线程退出只告警一次，保留存活状态并明确禁止新建�
     expect(console.info).not.toHaveBeenCalled()
   } finally {
     post.mockRestore()
+    await close()
+  }
+})
+
+it('计划发布只认最早的截止时间，拒绝提前、过时和已取消的定时切换，失联后解锁', async () => {
+  vi.useRealTimers()
+  const { httpServer, close } = await createPartyServer(
+    undefined,
+    ':memory:',
+    '',
+  )
+  try {
+    httpServer.listen(0, '127.0.0.1')
+    await once(httpServer, 'listening')
+    const address = httpServer.address()
+    if (!address || typeof address === 'string') throw Error('服务未监听 TCP')
+    const base = 'http://127.0.0.1:' + address.port
+    const post = (action: string, deadline?: number) =>
+      fetch(base + '/maintenance/' + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deadline }),
+      })
+    const health = async () => (await fetch(base + '/health')).json()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const end = Date.now() + 1_200_000
+    for (const invalid of [undefined, Date.now(), end + 1])
+      expect((await post('schedule', invalid)).status).toBe(400)
+    expect(await (await post('schedule', end)).json()).toEqual({
+      activeRooms: 0,
+      deadline: end,
+    })
+    const room = createRoom()
+    const raced = await fetch(base + '/maintenance/drain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ onlyIfIdle: true }),
+    })
+    expect(await raced.json()).toEqual({ activeRooms: 1, skipped: true })
+    expect(await health()).toMatchObject({
+      maintenanceDeadline: end,
+      canCreateRoom: true,
+    })
+    roomStore.deleteRoom(room.id)
+    vi.advanceTimersByTime(899_999)
+    expect(await health()).toMatchObject({ canCreateRoom: true })
+    expect((await post('drain', end)).status).toBe(409)
+    expect(await (await post('schedule', end + 5000)).json()).toMatchObject({
+      deadline: end,
+    })
+    vi.advanceTimersByTime(1)
+    expect(await health()).toMatchObject({
+      draining: true,
+      canCreateRoom: false,
+    })
+    vi.advanceTimersByTime(300_000)
+    expect((await post('drain', end - 1)).status).toBe(409)
+    expect((await post('drain', end)).status).toBe(200)
+    await post('resume')
+    expect((await post('drain', end)).status).toBe(409)
+    expect(await health()).toMatchObject({
+      canCreateRoom: true,
+      maintenanceDeadline: null,
+    })
+    await post('schedule', Date.now() + 60_000)
+    vi.advanceTimersByTime(179_999)
+    expect(await health()).toMatchObject({ canCreateRoom: false })
+    vi.advanceTimersByTime(1)
+    expect(await health()).toMatchObject({
+      canCreateRoom: true,
+      maintenanceDeadline: null,
+    })
+  } finally {
+    vi.useRealTimers()
     await close()
   }
 })

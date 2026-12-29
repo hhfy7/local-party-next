@@ -146,7 +146,8 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
   - 四档倍速都等两端播放、就绪、定位结束且偏差不超过 250 ms 后开始采样。每 500 ms 采一次，1.75× 取 20 点，其他各取 5 点。偏差 P95 超过 250 ms、出现额外定位或定位计数丢失时，检查该用例 `test-results` 里的 `playback-drift.json`。
   - 房主播放中触发 `waiting` 且未定位、就绪度低于 3 时，将中断前的样本、两端状态、首次等待和成员首次定位时间写入 `buffering-*.json`。中断前偏差超限或成员提前定位仍报错。只有两端在 12 秒内恢复播放并回到 250 ms 内，才从第 2 秒重新采完整一轮。同档重采时再次缓冲即失败。详见[同步复测](PERFORMANCE.md#两人开播和跟随)。
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke production`。[直传](../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
-- 隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。默认等待空闲，强制用例显式指定 `ALLOW_ACTIVE_ROOMS=1`。隔离检查不会切换真实服务。
+- 隔离发布检查用 `bash e2e/smoke/deploy-guards.sh`，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。模拟时钟测试截止前一秒、到期先快照、并发推送沿用截止时间、抢先建房、旧服务、构建和保存失败。手动强制用例显式指定 `ALLOW_ACTIVE_ROOMS=1`。隔离检查不会切换真实服务。
+- 用 `pnpm test room-maintenance` 验证[手机房间和首页接收公告、刷新、加入和取消](../e2e/specs/room-maintenance.spec.ts)。[倒计时单测](../packages/client/src/components/ui/MaintenanceNotice.test.tsx)模拟后台唤醒和最后十秒。构建后用 `node e2e/smoke/room-restart.mjs --browser` 验证双端播放中收到通知，到期排空、保存、重启，回房暂停并由房主继续播放。
 - 无障碍扫描使用单独的工具目录。按[性能探针](PERFORMANCE.md#2026-12-12-工程复测方法)创建临时目录 `$WORK`，执行 `npm install --prefix "$WORK/audit" --ignore-scripts --no-audit --no-save axe-core@4.14.1`。生产构建后运行 `AXE_PATH="$WORK/audit/node_modules/axe-core/axe.min.js" CINEMA_SCREENSHOTS="$WORK/screens" pnpm review:cinema`，保存截图、可访问树和 audit.json。按可见文字、读屏名称、层级、焦点顺序和关闭后返回位置复核。自动检查不能替代读屏器实听。
 
 ### 读屏与键盘复核

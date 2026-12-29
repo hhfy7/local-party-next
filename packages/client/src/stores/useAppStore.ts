@@ -47,6 +47,7 @@ export interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
   connected: boolean
   connectionError: boolean
+  maintenanceAt: number | null
   clientUpdate: 'available' | 'deferred' | null
   deferUpdate: () => void
   currentUser: User | null
@@ -145,6 +146,7 @@ export const useAppStore = create<AppState>((set, get) => {
     socket: null,
     connected: false,
     connectionError: false,
+    maintenanceAt: null,
     clientUpdate: null,
     deferUpdate: () => set({ clientUpdate: 'deferred' }),
 
@@ -159,6 +161,15 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       bind(socket)
       bindTransferInbox(socket, get, set)
+      socket.on('maintenance', plan => {
+        if (get().socket !== socket) return
+        // Translate server time once, so a device clock offset doesn't shift the cutoff.
+        set({
+          maintenanceAt: plan
+            ? Date.now() + (plan.deadline - plan.serverTime)
+            : null,
+        })
+      })
       socket.on('client_build', buildTime => {
         if (get().socket !== socket) return
         set({

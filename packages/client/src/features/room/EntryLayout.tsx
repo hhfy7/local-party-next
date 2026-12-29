@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react'
+import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import { Brand } from '@/components/ui/CinemaUI'
 import { RoomAppearance } from './RoomAppearance'
 import './entry.css'
@@ -65,6 +66,7 @@ export function EntryLayout({
       onDragOver={preventFileNavigation}
       onDrop={preventFileNavigation}
     >
+      <MaintenanceNotice />
       <header className="cinema-topbar">
         <Brand />
         <div className="flex items-center gap-2">

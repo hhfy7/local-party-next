@@ -120,6 +120,7 @@ export async function createPartyServer(
   app.get('/health', (_req, res) =>
     res.json({
       ready: true,
+      maintenanceDeadline: roomStore.maintenanceDeadline,
       ...journal.health,
       canCreateRoom: !roomStore.isDraining() && journal.writable,
       draining: roomStore.isDraining(),
@@ -127,6 +128,38 @@ export async function createPartyServer(
     }),
   )
   let maintenanceTimeout: NodeJS.Timeout | undefined
+  const plan = () => {
+    const deadline = roomStore.maintenanceDeadline
+    return deadline === null ? null : { deadline, serverTime: Date.now() }
+  }
+  function resume() {
+    clearTimeout(maintenanceTimeout)
+    const scheduled = roomStore.maintenanceDeadline !== null
+    roomStore.setDraining(false)
+    if (scheduled) io.emit('maintenance', null)
+  }
+  const json = express.json({ limit: '1kb' })
+  app.post('/maintenance/schedule', json, (req, res) => {
+    const requested = req.body?.deadline
+    const now = Date.now()
+    if (
+      !Number.isSafeInteger(requested) ||
+      requested <= now ||
+      requested > now + 20 * 60_000
+    )
+      return res.sendStatus(400)
+    // Replacing a pending image must not restart the audience's countdown.
+    if (roomStore.maintenanceDeadline === null) {
+      if (roomStore.isDraining()) return res.sendStatus(409)
+      roomStore.maintenanceDeadline = requested
+      maintenanceTimeout = setTimeout(resume, requested - now + 120_000).unref()
+      io.emit('maintenance', plan())
+    }
+    return res.json({
+      activeRooms: roomStore.activeRoomCount(),
+      deadline: roomStore.maintenanceDeadline,
+    })
+  })
   app.post('/maintenance/checkpoint', async (_req, res) => {
     const saved = await checkpointRooms(journal)
     res
@@ -134,17 +167,27 @@ export async function createPartyServer(
       .json({ activeRooms: roomStore.activeRoomCount() })
   })
   for (const action of ['drain', 'resume'] as const) {
-    app.post('/maintenance/' + action, (_req, res) => {
-      clearTimeout(maintenanceTimeout)
-      roomStore.setDraining(action === 'drain')
-      if (action === 'drain')
-        maintenanceTimeout = setTimeout(
-          () => roomStore.setDraining(false),
-          120000,
-        ).unref()
+    app.post('/maintenance/' + action, json, (req, res) => {
       const activeRooms = roomStore.activeRoomCount()
+      if (action === 'drain') {
+        // Keep the existing announcement intact if a room just opened.
+        if (req.body?.onlyIfIdle && activeRooms > 0)
+          return res.json({ activeRooms, skipped: true })
+        // Timed cutovers require the very same announcement to still be live.
+        const expected = req.body?.deadline
+        if (
+          expected !== undefined &&
+          (expected !== roomStore.maintenanceDeadline ||
+            expected === null ||
+            Date.now() < expected)
+        )
+          return res.sendStatus(409)
+        clearTimeout(maintenanceTimeout)
+        roomStore.setDraining(true)
+        maintenanceTimeout = setTimeout(resume, 120_000).unref()
+      } else resume()
       log('server.maintenance', { action, activeRooms })
-      res.json({ activeRooms })
+      return res.json({ activeRooms })
     })
   }
 
@@ -159,6 +202,7 @@ export async function createPartyServer(
     log('socket.handshake_failed', { code: error.code })
   })
   io.on('connection', socket => {
+    socket.emit('maintenance', plan())
     if (clientBuild !== null) socket.emit('client_build', clientBuild)
     registerRoomHandlers(io, socket, journal)
   })

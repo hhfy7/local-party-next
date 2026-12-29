@@ -11,6 +11,7 @@ import {
 import { Navigate, useLocation, useParams, useNavigate } from 'react-router'
 import { useAppStore } from '@/stores/useAppStore'
 import toast from 'react-hot-toast'
+import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import { ClientUpdateNotice } from '@/components/ui/ClientUpdateNotice'
 import { Dialog } from '@/components/ui/Dialog'
 import { formatFileSize } from '@/utils/fileHelpers'
@@ -331,6 +332,7 @@ const ActiveRoom = memo(function ActiveRoom({
         onDragOver={preventFileNavigation}
         className="room-layout bg-page relative flex h-[100dvh] flex-col overflow-hidden"
       >
+        <MaintenanceNotice placement="room" />
         <RoomHeader
           onLeave={requestLeave}
           sidebarOpen={sidebarOpen}

@@ -270,7 +270,7 @@ export function createRoomRequests(
     )
     socket.on('connect', () => {
       if (get().socket !== socket) return
-      set({ connected: true, connectionError: false })
+      set({ connected: true, connectionError: false, maintenanceAt: null })
       void recover()
     })
     socket.on('disconnect', () => {

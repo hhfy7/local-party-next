@@ -1,3 +1,4 @@
+import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { onlineSessionKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
@@ -192,6 +193,7 @@ function Embed({
       data-portrait={portrait}
       data-page-fullscreen={pageFullscreen}
     >
+      {fullscreen && <MaintenanceNotice placement="fullscreen" />}
       <div
         ref={root}
         className="youtube-viewport"

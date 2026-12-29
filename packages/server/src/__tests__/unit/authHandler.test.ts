@@ -1555,3 +1555,15 @@ describe('昵称、邀请与移除', () => {
     expect(console.log).not.toHaveBeenCalled()
   })
 })
+
+it('计划更新前十五分钟可建房，最后五分钟直接建房也被拒绝，仍可加入活动房间', () => {
+  const { room, guest, io } = fixture()
+  roomStore.maintenanceDeadline = Date.now() + 1_200_000
+  vi.advanceTimersByTime(899_999)
+  expect(browser(io, 'early').create().success).toBe(true)
+  vi.advanceTimersByTime(1)
+  expect(guest.create()).toMatchObject({ success: false, code: 'maintenance' })
+  expect(guest.join(room.id).success).toBe(true)
+  roomStore.setDraining(false)
+  expect(browser(io, 'late').create().success).toBe(true)
+})

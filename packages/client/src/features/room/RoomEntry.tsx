@@ -7,6 +7,7 @@ import { useEffect, useState, useRef, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { BackIcon, EyeIcon, EyeOffIcon, RejoinIcon } from '@/components/icons'
 import { ControlIcon } from '@/components/icons/ControlIcon'
+import { useCreationPaused } from '@/components/ui/useMaintenance'
 import { Button, fieldClass } from '@/components/ui/CinemaUI'
 import { useAppStore } from '@/stores/useAppStore'
 import { getNickname } from '@/utils/storage'
@@ -66,7 +67,13 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
     invitation?.error ||
     (invalid ? '免密邀请已失效，请输入房间密码' : '')
   const username = normalizeNickname(name)
-  const canSubmit = connected && !pending && !!username && !quick.reading
+  const creationPaused = useCreationPaused()
+  const canSubmit =
+    !(creating && creationPaused) &&
+    connected &&
+    !pending &&
+    !!username &&
+    !quick.reading
   const createLabel =
     quick.candidate?.kind === 'online'
       ? '创建并放入影片'

@@ -1,3 +1,4 @@
+import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
 import './controlPlacement.css'
@@ -387,6 +388,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       data-controls-below={controlsBelow}
       className="cinema-player relative h-full w-full overflow-hidden rounded-xl bg-black"
     >
+      {fullscreen && <MaintenanceNotice placement="fullscreen" />}
       <video
         ref={captureRef}
         className="h-full w-full object-contain"

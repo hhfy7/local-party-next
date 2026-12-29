@@ -1,3 +1,4 @@
+import { useCreationPaused } from '@/components/ui/useMaintenance'
 import { Button } from '@/components/ui/CinemaUI'
 import { EntryLayout } from './EntryLayout'
 
@@ -12,14 +13,20 @@ export function RoomNotFoundScreen({
   onBack: () => void
   pending?: boolean
 }) {
+  const creationPaused = useCreationPaused()
   return (
     <EntryLayout>
       <div className="home-form" role="status">
         <h2 className="text-2xl font-semibold">房间已失效</h2>
         <p className="text-muted text-base wrap-anywhere">
-          房间 {roomId} 已关闭或过期。可以创建新的放映室。
+          房间 {roomId} 已关闭或过期。
+          {creationPaused ? '维护结束后可新建房间。' : '可以创建新的放映室。'}
         </p>
-        <Button variant="primary" disabled={pending} onClick={onCreateNew}>
+        <Button
+          variant="primary"
+          disabled={pending || creationPaused}
+          onClick={onCreateNew}
+        >
           {pending ? '正在创建…' : '立即新建房间'}
         </Button>
         <Button disabled={pending} onClick={onBack}>

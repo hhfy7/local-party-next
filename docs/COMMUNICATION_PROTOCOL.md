@@ -8,6 +8,8 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 提供前端静态文件的服务端在每次连接建立时向该连接发送一次 `client_build(buildTime)`，包含当前前端构建时间字符串。首页和房间页都接收，重连时重新比较。客户端只检查是否与本页构建时间相同，回滚同样适用。版本差异只用于提醒，不阻止入房或恢复，不触发自动刷新。开发环境由 Vite 单独提供页面，后端不发送该事件。
 
+服务端在连接和重连时下发当前计划，开始或取消计划时广播 `maintenance({ deadline, serverTime } | null)`。两个字段都是 Unix 毫秒数。客户端以两者之差估算剩余时间，切回前台重新计算。空值清除提示。最后 5 分钟服务端独立拒绝建房并返回 `maintenance`，已有活动房间仍可加入。详见[限时发布](DEPLOYMENT_GUIDE.md#空闲自动发布与强制更新)。
+
 ## 房间会话
 
 - 首页在连接成功、重新可见或本地记录变化时发 `check_room_resume({roomId, instanceId, clientId, resumeToken})`。只读核对原场次、恢复身份及席位，不占座、不续期、不轮换凭据。原场不存在、已过空房期限或同号换场返回 `ended`。身份不可用、场次正在关闭或暂不能入房返回 `unavailable`。可回时返回 `available` 和 `remainingMs`，空房传剩余毫秒，有人传 null。实际入房仍须完整核验。

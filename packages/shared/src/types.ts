@@ -302,9 +302,16 @@ export function emptyMedia(revision = 0): RoomMedia {
   return { revision, source: null, playback: null, subtitle: null }
 }
 
+export const MAINTENANCE_DRAIN_MS = 5 * 60_000
+export interface MaintenancePlan {
+  deadline: number
+  serverTime: number
+}
+
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
   room_closed: (instanceId: string, stopped: boolean) => void
+  maintenance: (plan: MaintenancePlan | null) => void
   client_build: (buildTime: string) => void
   confirm_room: (requestId: string, reply: (current: boolean) => void) => void
   user_joined: (user: User) => void

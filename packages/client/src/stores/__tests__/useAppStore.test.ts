@@ -68,6 +68,23 @@ describe('房间 Socket 状态', () => {
     useAppStore.setState(useAppStore.getInitialState(), true)
     useAppStore.getState().connect()
   })
+  it('维护倒计时按服务器剩余时间校准，取消或重连到旧版本不会残留', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(2_000_000)
+    try {
+      const report = listeners.get('maintenance')!
+      report({ serverTime: 1000, deadline: 61_000 })
+      expect(useAppStore.getState().maintenanceAt).toBe(2_060_000)
+      report(null)
+      expect(useAppStore.getState().maintenanceAt).toBeNull()
+      report({ serverTime: 1000, deadline: 61_000 })
+      listeners.get('disconnect')?.()
+      expect(useAppStore.getState().maintenanceAt).toBe(2_060_000)
+      listeners.get('connect')?.()
+      expect(useAppStore.getState().maintenanceAt).toBeNull()
+    } finally {
+      clock.mockRestore()
+    }
+  })
   it('页面按每次连接的构建时间检查更新，稍后提醒不影响房间，回滚到同版后清除提示', () => {
     vi.stubGlobal('getAppVersion', () => ({ buildTime: 'current' }))
     try {

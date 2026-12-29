@@ -10,6 +10,7 @@ import {
   saveRoomSession,
   getRoomSession,
 } from '@/utils/storage'
+import { RoomNotFoundScreen } from '../StatusScreens'
 import { RoomEntry } from '../RoomEntry'
 import { useRoomLogic } from '../useRoomLogic'
 import { parseRoomLink } from '../roomLink'
@@ -647,4 +648,47 @@ it('只在大图接收单份非空影片，误拖不替换候选，建房期间�
   const reply = { success: true, roomId: 'ROOM1' }
   await act(async () => pending.resolve(reply))
   expect(start).toHaveBeenCalledExactlyOnceWith({ kind: 'file', file }, reply)
+})
+
+it('保持已填昵称，最后五分钟拦截按钮和表单提交，取消后立即可创建', () => {
+  vi.useFakeTimers()
+  try {
+    useAppStore.setState({ maintenanceAt: Date.now() + 1_200_000 })
+    home()
+    change('你的昵称', '小明')
+    const button = screen.getByRole('button', { name: '创建并进入' })
+    act(() => {
+      vi.advanceTimersByTime(899_999)
+    })
+    expect(button).toBeEnabled()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(button).toBeDisabled()
+    fireEvent.submit(button.closest('form')!)
+    expect(requestRoom).not.toHaveBeenCalled()
+    act(() => useAppStore.setState({ maintenanceAt: null }))
+    expect(screen.getByLabelText('你的昵称')).toHaveValue('小明')
+    expect(button).toBeEnabled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('失效邀请的快捷建房也遵守暂停，仍可返回首页，恢复接入后允许新建', () => {
+  const create = vi.fn()
+  const back = vi.fn()
+  useAppStore.setState({ maintenanceAt: Date.now() + 60_000 })
+  render(
+    <MemoryRouter>
+      <RoomNotFoundScreen roomId="ROOM1" onCreateNew={create} onBack={back} />
+    </MemoryRouter>,
+  )
+  click('立即新建房间')
+  expect(create).not.toHaveBeenCalled()
+  click('回到首页')
+  expect(back).toHaveBeenCalledOnce()
+  act(() => useAppStore.setState({ maintenanceAt: null }))
+  click('立即新建房间')
+  expect(create).toHaveBeenCalledOnce()
 })

@@ -100,7 +100,7 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 | Compose 宿主机目录 | 例如 `LP_DATA_DIR=/srv/local-party/data` | `/srv/local-party/data/local-party.sqlite`                            |
 | 直接启动           | `LP_DATABASE` 可指定完整绝对文件名       | 默认 `~/.local/share/local-party/local-party.sqlite`                  |
 
-首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。原双容器沿用相同项目与卷时先停旧后端，避免同时持锁。
+首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。
 
 启动先检查独占锁、文件权限和结构版本。结构版本 1、2 和 3 在[同一事务](../packages/server/src/storage/migrations.ts)内升级到 4，保留已有记录。旧记录没有采集的房号、名称、昵称和任务摘要留空。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。新场次记录房号、房名、昵称、分享阶段和双端直连诊断，包含原始 IP、端口、浏览器错误和失败详情。历史不存个人播放采样、聊天、口令、片名、视频或播放链接。历史与短期快照分开保存。
 
@@ -133,25 +133,29 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 1. 每次推送到 `master` 都触发 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。也可在 Actions 中选择 `master` 手动运行 Deploy。[完整测试](TESTING.md#github-actions)默认每三次推送运行一次，最后一条提交消息带 `[full ci]` 时也会运行。部署不等待测试结果。PR 和手动运行 Verify 都只验证。
 2. Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定触发部署的提交。新发布会等待正在进行的检查或切换释放锁，取得锁后检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。如果已有更新的提交，就跳过旧版本，避免旧任务覆盖新版本。
 3. **服务器在本地重新构建镜像**，不依赖 CI 产物。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
-4. 推送及手动发布默认等空闲。手动运行 Deploy 可选 `idle` 或 `force`，服务器命令见[常用操作](#常用操作)。开关由 Bash 读取，写进 Compose 的 `.env` 不会生效。
+4. 推送及手动发布默认空闲即切换，有活动房间时限时等待。手动运行 Deploy 可选 `idle` 或 `force`，服务器命令见[常用操作](#常用操作)。开关由 Bash 读取，写进 Compose 的 `.env` 不会生效。
 5. [Compose](../docker-compose.yml) 用本机镜像替换单个容器，同时检查 `/health` 和 `/local-party/`。失败时尝试恢复上一个单容器标签，保留有标签的历史镜像。切换期间连接会短暂中断。脚本还会恢复接入并检查能否建房。
 
 ### 空闲自动发布与强制更新
 
-首次从没有快照功能的版本升级，先等空闲并在服务器快进到新脚本。旧版不能保存进度，回滚到旧版也不能恢复原场。不要用强制更新跨越不兼容的协议或数据版本。
+- **默认发布（`idle`）**。镜像构建成功后查活动房间，含候场、待确认席位和房主保护期。空闲则暂停建房并切换。有人时立即公告 20 分钟计划，前 15 分钟仍可建房，最后 5 分钟暂停建房，允许加入已有活动房间。[用户提示](USAGE.md#服务更新后续看)。
+- **等待与切换**。SSH 排队后结束。服务器上的 `nohup ./deploy.sh watch` 最多每 60 秒复查一次，临近截止缩短间隔。每次检查单独取锁，遇到其他发布跳过本轮。发现空闲或到期后，先核对本地提交与远端 master。提前切换时若有人抢先建房就继续等待。到期仍有人，必须先确认原公告仍有效，保存快照成功后才替换容器。锁竞争、网络故障和启动耗时会影响实际上线时间。
+- **强制更新（`force`）**。立即暂停建房并跳过公告等待。有活动房间时同样先保存快照。保存失败则恢复接入并退出。正常停服再保存最终进度。新服务先恢复有效场次，再开放连接。恢复依赖原卷和密钥。不要强制跨越不兼容的协议或数据版本。
+- **待发记录**。Actions 输出“等待空闲”代表已排队。用 `cat "$(git rev-parse --absolute-git-dir)/local-party.pending"` 查看提交、镜像标签、任务标识及截止时间（Unix 秒）。同目录的 `local-party-deploy.log` 记录后台结果。新构建沿用原截止时间，构建失败取消原计划。回滚遇到有人会取消，不自动排队。用 `docker inspect -f '{{.Config.Image}}' local-party` 核对实际版本。
+- **首次上线**。旧服务无法公告。旧脚本的三字段任务或计划接口返回 404 时只等空闲，截止时间缺省或为 0，不自动中断用户。旧页面须加载新版本才能显示公告。
+- **故障恢复**。后台进程需要部署账户能在 SSH 结束后继续运行并有 Git 访问权限。健康或远端检查失败会重试。超过截止时间 120 秒仍未排空，或排空后 120 秒未切换，服务自动撤销计划并恢复接入。过期计划不能强制切换。可用 `./deploy.sh pending` 复查一次，或用 `./deploy.sh` 重新发布。
 
-- **空闲发布**（默认）。活动房间含候场、待确认席位和房主保护期。有人时保留镜像并结束本次 SSH 操作，由服务器上的 `nohup` 任务每 60 秒检查一次。空闲时重新核对本地提交及远端 master，再短暂暂停建房并复查人数。若有人抢先建房就恢复接入继续等。两次检查之间释放锁。若检查时其他发布正在执行，后台任务跳过本轮。空闲模式不会自动转为强制。
-- **强制更新**。跳过等待，暂停建房，有活动房间时先调用容器内 `POST /maintenance/checkpoint`。保存失败则恢复接入并退出。正常停服再保存最终进度。新服务先恢复有效场次，再开放连接。恢复依赖原卷和密钥，播放暂停等待房主。聊天、字幕和传输连接不会恢复。
-- **待发记录**。Actions 输出“等待空闲”代表已排队。检查 `cat "$(git rev-parse --absolute-git-dir)/local-party.pending"` 查看提交和镜像标签，同目录的 `local-party-deploy.log` 记录后台结果。新发布取代旧申请，切换或执行回滚时撤销待发记录。回滚遇到有人会取消，不自动排队。用 `docker inspect -f '{{.Config.Image}}' local-party` 核对实际版本。
-- **故障恢复**。后台进程需要部署账户能在 SSH 结束后继续运行并有 Git 访问权限。健康或远端检查失败时保留待发记录，每 60 秒重查，避免临时网络故障使待发版本一直搁置。主机重启或会话被清理时，待发文件可能还在，重新执行 `./deploy.sh pending` 可复查一次，也可由同账户的定时任务定期调用。要重新排队用 `./deploy.sh`。切换失败后先排查再发布，避免反复切换。新服务收到 drain 后若一直没有 resume，120 秒后自动恢复接入。
+### 容器内维护接口
 
-## 首次从双容器切换
+[部署脚本](../deploy.sh)通过 `docker compose exec -T local-party node -e` 在容器内请求 `http://127.0.0.1:4000`，单次超时 5 秒。[Node 服务](../packages/server/src/application.ts)只接受来自回环地址的维护和健康检查请求。
 
-先在服务器检查 `git status`，保留并处理本地修改，确认可快进到已验证的 `master`。旧脚本可能不支持排空或完整提交校验，首次切换前先在项目目录执行 `git pull --ff-only origin master`，再运行新脚本。确认反向代理已将页面和 Socket 都指向主机 3000 端口。
-
-1. 用 `DEPLOY_COMMIT=<完整哈希> ./deploy.sh build` 先构建，旧服务可以继续运行。下列命令中的 `<完整哈希>` 都要替换成同一个已通过检查的 40 位提交哈希。
-2. 新脚本检测到 `lp-frontend` 或 `lp-backend` 仍在运行时会停止切换。确认没有观影会话后，在维护窗口执行 `docker update --restart=no lp-frontend lp-backend` 和 `docker stop lp-frontend lp-backend`，释放端口并保留旧容器。
-3. 运行 `TAG=<完整哈希> docker compose up -d --no-build --pull never --wait` 启动已构建的镜像，打开页面验证建房与加入。首次没有可自动恢复的单容器版本。如需恢复旧服务，先执行 `docker update --restart=no local-party` 和 `docker compose stop local-party`，再执行 `docker update --restart=always lp-backend lp-frontend` 和 `docker start lp-backend lp-frontend`。
+| 脚本动作 | 请求 | 用途 |
+| --- | --- | --- |
+| `health`、`ready` | `GET /health` | 等待时读取 `activeRooms`，可查看 `maintenanceDeadline`。启动后还要求 `canCreateRoom` 为真。 |
+| `schedule` | `POST /maintenance/schedule` | 提交未来 20 分钟内的 `deadline`（Unix 毫秒），返回首次登记的截止时间，广播[维护计划](COMMUNICATION_PROTOCOL.md#页面版本)。 |
+| `drain` | `POST /maintenance/drain` | `onlyIfIdle` 要求有活动房间时跳过排空。定时切换须提交匹配且已到期的 `deadline`，否则返回 409。 |
+| `checkpoint` | `POST /maintenance/checkpoint` | 到期或强制更新且仍有活动房间时保存快照。失败返回 503，取消切换。 |
+| `resume` | `POST /maintenance/resume` | 撤销公告，解除排空，恢复接入。 |
 
 ## 常用操作
 
@@ -286,7 +290,7 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
 
 ### 配置级别和轮转
 
-默认无需配置。可参考 [.env.example](../.env.example) 在项目根目录的 `.env` 中设置，或向启动 Compose 的进程注入同名环境变量。**进程环境优先**。变更在下次创建容器时生效。重建会断开连接，需要避免打断观影时使用默认的空闲发布。
+默认无需配置。可参考 [.env.example](../.env.example) 在项目根目录的 `.env` 中设置，或向启动 Compose 的进程注入同名环境变量。**进程环境优先**。变更在下次创建容器时生效。重建会断开连接，需要避免打断观影时请事先确认房间已空。
 
 | 变量            | 默认值 | 作用                                                                                  |
 | --------------- | ------ | ------------------------------------------------------------------------------------- |

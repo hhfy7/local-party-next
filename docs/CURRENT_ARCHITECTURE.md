@@ -53,4 +53,4 @@ Local Party Next 是最多七人同步观看本地文件和在线点播的个人
 
 [Vite](../packages/client/vite.config.ts) 将同一个 `buildTime` 写入入口脚本和 `dist/build-time.txt`。同一提交重新构建时，脚本中的构建时间和资源文件名也可能变化。[服务端](../packages/server/src/application.ts) 启动时从实际托管的目录读取一次，随 [Socket 连接](COMMUNICATION_PROTOCOL.md#页面版本)告知页面。发现版本不一致时提示用户自行刷新，选择「稍后提醒」后本次连接内不再提示。管理页独立使用 HTTP，不为检查版本建立观影连接。房间页、管理页或 YouTube 播放器分包加载失败时，[错误页](../packages/client/src/components/ui/ErrorBoundary.tsx) 提供整页刷新入口。只有已确认版本不一致时才提示网站已更新。
 
-容器只接受回环连接查询 `/health` 和调用维护排空接口。部署默认可以替换有活动房间的容器，替换会结束当前会话。指定 `ALLOW_ACTIVE_ROOMS=0` 时先排空，暂停建房并确认空闲后再切换。页面或服务健康检查失败时尝试恢复上一个单容器标签。详见[部署说明](DEPLOYMENT_GUIDE.md)。
+容器只接受回环连接查询 `/health` 和调用维护接口。`deploy.sh` 负责等待和切换，Node 服务记录维护截止时间、推送提醒并限制建房。有活动房间时默认最多等待 20 分钟，可用 `ALLOW_ACTIVE_ROOMS=1` 跳过等待。切换前保存活动房间快照。页面或服务健康检查失败时尝试恢复上一个单容器标签。详见[部署说明](DEPLOYMENT_GUIDE.md#空闲自动发布与强制更新)。

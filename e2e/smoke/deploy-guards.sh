@@ -37,7 +37,8 @@ set -eu
 case "$1 $2" in
     'compose build')
         [[ "$TAG" == "$(git rev-parse --short=7 HEAD)" && "$GIT_COMMIT_HASH" == "$(git rev-parse HEAD)" && "$GIT_HAS_CHANGES" == false ]]
-        echo build >> "$ACTIONS" ;;
+        echo build >> "$ACTIONS"
+        [[ "${FAIL_STEP:-}" != build ]] ;;
     'compose up')
         echo "up $TAG" >> "$ACTIONS"
         [[ "$TAG" != "${FAIL_TAG:-}" ]] ;;
@@ -56,6 +57,14 @@ case "$1 $2" in
         echo "${!#}" >> "$ACTIONS"
         [[ "${!#}" != "${FAIL_STEP:-}" ]] || exit 1
         case "${!#}" in
+          schedule)
+            # Keep the first deadline as the real Node service does.
+            at="${@: -2:1}"
+            [[ "$at" == "$((NOW + 1200))" || "$at" == "$(cat "$PLAN")" ]]
+            if [[ -n "${LEGACY:-}" ]]; then echo 0; exit; fi
+            if [[ ! -s "$PLAN" ]]; then echo "$at" > "$PLAN"; fi
+            cat "$PLAN" ;;
+          resume) : > "$PLAN"; echo 0 ;;
           health)
             if [[ -n "${CHECK_STARTED:-}" ]]; then
                 touch "$CHECK_STARTED"
@@ -65,12 +74,23 @@ case "$1 $2" in
                 touch "$FAIL_ONCE"; exit 1
             fi
             echo "$TEST_ROOMS" ;;
-          drain) echo "${DRAIN_ROOMS:-$TEST_ROOMS}" ;;
+          drain)
+            at="${@: -2:1}"
+            if [[ "$at" != 0 ]]; then
+                [[ "$at" == "$(cat "$PLAN")" && "$NOW" -ge "$at" ]]
+            fi
+            if [[ "${@: -3:1}" == 0 && -z "${LEGACY:-}" && "${DRAIN_ROOMS:-$TEST_ROOMS}" != 0 ]]; then
+                echo busy
+            else echo "${DRAIN_ROOMS:-$TEST_ROOMS}"
+            fi ;;
           *) echo 0 ;;
         esac ;;
     *) echo "unexpected Docker command: $1 $2" >> "$ACTIONS"; exit 2 ;;
 esac
 STUB
+export PLAN="$work/announced" NOW=1700000000
+printf '#!/usr/bin/env bash\n[[ "$1" == +%%s ]] && echo "$NOW"\n' > "$work/bin/date"
+chmod +x "$work/bin/date"
 export REAL_SLEEP="$(command -v sleep)"
 # Advance the queued job explicitly so tests do not leave background processes.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/nohup"
@@ -103,7 +123,7 @@ check_guard wrong-commit 0 '' 0000000000000000000000000000000000000000 跳过本
 check_guard empty-commit 1 '' '' 'DEPLOY_COMMIT 必须'
 check_guard short-commit 1 '' "${commit:0:7}" 'DEPLOY_COMMIT 必须'
 pre=$'build\nimage\nps\ninspect'
-check_guard protect-active-room 0 "$pre"$'\nhealth' "$commit" 等待空闲
+check_guard protect-active-room 0 "$pre"$'\nhealth\nschedule' "$commit" 等待空闲
 queued=.git/local-party.pending
 [[ $(cat "$queued") == "$commit "* ]]
 : > "$ACTIONS"
@@ -113,14 +133,17 @@ chmod +x "$work/bin/sleep"
 TEST_ROOMS=0 FAIL_ONCE="$work/health-error" ./deploy.sh watch "$(cat "$queued")"
 [[ ! -s "$queued" && $(cat "$ACTIONS") == $'health\nhealth\nimage\nps\ninspect\nhealth\ndrain\nup '"${commit:0:7}"$'\nresume\nready\nprune' ]]
 echo 'R1 pending release passed'
-TEST_ROOMS=0 DRAIN_ROOMS=1 check_guard raced-room 0 "$pre"$'\nhealth\ndrain\nresume' "$commit" 等待空闲
+TEST_ROOMS=0 DRAIN_ROOMS=1 check_guard raced-room 0 "$pre"$'\nhealth\ndrain\nschedule' "$commit" 等待空闲
 [[ -s "$queued" ]]
+old_ticket=$(cat "$queued")
+due=$(cat "$PLAN")
+NOW=$((NOW + 240))
 git -C "$work/origin" commit -qm 'New upstream release' --allow-empty
 : > "$ACTIONS"
 latest=$(git -C "$work/origin" rev-parse HEAD)
 if [[ "$has_flock" == 1 ]]; then
     # The old watcher owns the lock while the newer push reaches the server.
-    TEST_ROOMS=0 CHECK_STARTED="$work/check-started" ./deploy.sh pending &
+    TEST_ROOMS=1 CHECK_STARTED="$work/check-started" ./deploy.sh pending &
     watcher=$!
     for _ in {1..200}; do
         [[ ! -e "$work/check-started" ]] || break
@@ -131,23 +154,86 @@ if [[ "$has_flock" == 1 ]]; then
     DEPLOY_COMMIT="$latest" ./deploy.sh || status=$?
     wait "$watcher"
     [[ $status == 0 && $(cat "$queued") == "$latest "* ]]
-    [[ $(cat "$ACTIONS") == health$'\n'"$pre"$'\nhealth' ]]
+    [[ $(cat "$ACTIONS") == health$'\n'"$pre"$'\nhealth\nschedule' ]]
+    [[ $(cat "$queued") == *" $due" ]]
+    : > "$ACTIONS"
+    ./deploy.sh pending "$old_ticket"
+    [[ ! -s "$ACTIONS" && $(cat "$PLAN") == "$due" ]]
     echo 'R1 newer push survives pending check passed'
 else
     TEST_ROOMS=0 ./deploy.sh pending
-    [[ ! -s "$queued" && $(cat "$ACTIONS") == health ]]
+    [[ ! -s "$queued" && $(cat "$ACTIONS") == $'health\nresume' ]]
 fi
-echo 'R1 stale release passed'
+echo 'R1 concurrent release passed'
 tag=$(git -C "$work/origin" rev-parse --short=7 HEAD)
 deploy="$pre"$'\ndrain\ncheckpoint\nup '"$tag"
 expected="$deploy"$'\nresume\nready\nprune'
-check_guard manual-active-fast-forward 0 "$pre"$'\nhealth' manual 等待空闲
+check_guard manual-active-fast-forward 0 "$pre"$'\nhealth\nschedule' manual 等待空闲
 [[ $(cat "$queued") == "$latest "* ]]
 ALLOW_ACTIVE_ROOMS=1 check_guard pinned-active-release 0 "$expected" "$latest" "当前版本 $tag"
 [[ ! -s "$queued" ]]
 ALLOW_ACTIVE_ROOMS=1 FAIL_STEP=checkpoint check_guard failed-checkpoint 1 "$pre"$'\ndrain\ncheckpoint\nresume' "$latest" 快照失败
 TEST_ROOMS=0 check_guard protected-idle 0 "$pre"$'\nhealth\ndrain\nup '"$tag"$'\nresume\nready\nprune' "$latest" "当前版本 $tag"
 
+# End-to-end release decisions against a controllable host clock.
+waiting="$pre"$'\nhealth\nschedule'
+check_guard timed-queue 0 "$waiting" manual 等待空闲
+due=$((NOW + 1200))
+[[ $(cat "$queued") == *" $due" && $(cat "$PLAN") == "$due" ]]
+ticket=$(cat "$queued")
+: > "$ACTIONS"
+TEST_ROOMS=0 DRAIN_ROOMS=1 ./deploy.sh pending
+[[ $(cat "$ACTIONS") == $'health\nimage\nps\ninspect\nhealth\ndrain' ]]
+[[ $(cat "$queued") == "$ticket" && $(cat "$PLAN") == "$due" ]]
+: > "$ACTIONS"
+NOW=$((due - 1))
+./deploy.sh pending
+[[ $(cat "$ACTIONS") == health && -s "$queued" ]]
+: > "$ACTIONS"
+# The health check consumed most of the last minute. Sleep only the
+# remaining second and recheck the clock inside the locked command.
+printf '#!/usr/bin/env bash\n[[ "$1" == 1 && ! -s "$ACTIONS" ]] && touch "$WOKE"\n' > "$work/bin/sleep"
+printf '#!/usr/bin/env bash\nif [[ -e "$WOKE" ]]; then echo "$NOW"; else echo "$((NOW-1))"; fi\n' > "$work/bin/date"
+export WOKE="$work/woke"
+NOW=$due
+./deploy.sh watch "$ticket"
+[[ -e "$WOKE" ]]
+[[ ! -s "$queued" && ! -s "$PLAN" ]]
+[[ $(cat "$ACTIONS") == $'health\nimage\nps\ninspect\ndrain\ncheckpoint\nup '"$tag"$'\nresume\nready\nprune' ]]
+echo 'R1 deadline enforces checkpoint before switch passed'
+
+check_guard timed-failure 0 "$waiting" manual 等待空闲
+: > "$ACTIONS"
+NOW=$((NOW + 1200))
+if FAIL_STEP=checkpoint ./deploy.sh pending; then exit 1; fi
+[[ ! -s "$queued" && ! -s "$PLAN" ]]
+[[ $(cat "$ACTIONS") == $'health\nimage\nps\ninspect\ndrain\ncheckpoint\nresume' ]]
+check_guard before-build-error 0 "$waiting" manual 等待空闲
+: > "$ACTIONS"
+if FAIL_STEP=build ./deploy.sh; then exit 1; fi
+[[ $(cat "$ACTIONS") == $'build\nresume' && ! -s "$queued" && ! -s "$PLAN" ]]
+LEGACY=1 check_guard old-image 0 "$waiting" manual 旧服务
+: > "$ACTIONS"
+NOW=$((NOW + 3600))
+./deploy.sh pending
+[[ $(cat "$ACTIONS") == health && -s "$queued" ]]
+# During the very first rollout, the pre-pull script can still write three fields.
+read -r sha image nonce _ < "$queued"
+printf '%s %s %s\n' "$sha" "$image" "$nonce" > "$queued"
+: > "$ACTIONS"
+./deploy.sh pending
+[[ $(cat "$ACTIONS") == health && -s "$queued" ]]
+echo 'R1 legacy image and ticket never forced passed'
+
+# An idle watcher must never supersede a new upstream revision.
+git -C "$work/origin" commit -qm 'Superseded deployment' --allow-empty
+: > "$ACTIONS"
+TEST_ROOMS=0 ./deploy.sh pending
+[[ ! -s "$queued" && $(cat "$ACTIONS") == $'health\nresume' ]]
+echo 'R1 stale release passed'
+latest=$(git -C "$work/origin" rev-parse HEAD)
+tag=$(git -C "$work/origin" rev-parse --short=7 HEAD)
+deploy="$pre"$'\ndrain\ncheckpoint\nup '"$tag"
 # Docker output may be unsorted. Keep the running version plus the two newest.
 export TEST_IN_USE="local-party-next:$tag"
 export TEST_IMAGES="2026-12-11 10:00:00 +0000 UTC local-party-next:1111111

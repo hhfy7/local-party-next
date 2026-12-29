@@ -2,6 +2,8 @@
 
 2026-12-20 · 已合入 master，生产切换结果见 [Deploy 运行记录](https://github.com/hhfy7/local-party-next/actions/workflows/deploy.yml)。[项目决定](../decisions/README.md#管理与发布) · [调研、实验与设计建议](../research/reviews/2026-12-20-deploy/README.md) · [现行部署](../DEPLOYMENT_GUIDE.md#从推送到上线)
 
+2026-12-29 · 默认空闲等待的时限与提醒以[提案 0015](0015-scheduled-deploy.md)为准。
+
 ## 已确认范围
 
 同一台服务器支持空闲后自动上线，也允许部署者强制更新，跳过活动房间检查。用现有 SQLite 为每场覆盖保存一份快照，强制更新后保留影片进度。空房保留 5 分钟，管理员关房即失效，启动及每小时清理过期数据。暂不引入双版本并行。视频始终由浏览器直接传输。
