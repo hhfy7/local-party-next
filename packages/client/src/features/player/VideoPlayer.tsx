@@ -139,17 +139,15 @@ export const VideoPlayer = memo(function VideoPlayer({
     setMissingPicture(!picture && video.readyState >= 3 && !video.error)
     if (picture) setFrame({ ...frame, ready: true })
   }
-  const [portrait, setPortrait] = useState(false)
+  const [aspectRatio, setAspectRatio] = useState<number>()
   const updateSize = ({
     currentTarget: video,
   }: React.SyntheticEvent<HTMLVideoElement>) =>
-    setPortrait(video.videoWidth > 0 && video.videoHeight > video.videoWidth)
-  const { fullscreen, pageFullscreen, toggleFullscreen } = usePlayerFullscreen(
-    container,
-    portrait,
-    mediaRef,
-    controlsBelow,
-  )
+    setAspectRatio(
+      hasVideoPicture(video) ? video.videoWidth / video.videoHeight : undefined,
+    )
+  const { portrait, fullscreen, pageFullscreen, toggleFullscreen } =
+    usePlayerFullscreen(container, aspectRatio, mediaRef, controlsBelow)
   const [localRate, setLocalRate] = useState(1)
   const series = useAppStore(s =>
     s.media.source?.kind === 'online' ? s.media.source.series : undefined,
@@ -182,16 +180,13 @@ export const VideoPlayer = memo(function VideoPlayer({
   if (frame.src !== src || frame.sessionKey !== sessionKey) {
     // An ownership handover changes the session, not the decoded picture.
     const sameSource = frame.src === src
+    const nextEpisode = !sameSource && frame.sessionKey !== sessionKey
+    if (nextEpisode) setAspectRatio(undefined)
     setFrame({
       src,
       sessionKey,
       ready: sameSource && frame.ready,
-      reveal:
-        !sameSource && frame.sessionKey !== sessionKey
-          ? 'episode'
-          : frame.ready
-            ? 'none'
-            : frame.reveal,
+      reveal: nextEpisode ? 'episode' : frame.ready ? 'none' : frame.reveal,
     })
     setIdle(false)
     setMissingPicture(false)
@@ -403,7 +398,10 @@ export const VideoPlayer = memo(function VideoPlayer({
           updateSize(event)
           checkFrame(event)
         }}
-        onEmptied={() => {
+        onEmptied={event => {
+          // Renewing a signed URL also fires emptied on the same movie.
+          if (!event.currentTarget.getAttribute('src'))
+            setAspectRatio(undefined)
           setFrame(previous =>
             previous.ready
               ? {

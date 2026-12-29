@@ -730,6 +730,189 @@ it('中央双击进入全屏，长按 F 只退出一次，浏览器拒绝时可�
   expect(exit).toHaveBeenCalledTimes(2)
 })
 
+function fullscreenPlayer(pointer: 'coarse' | 'fine' = 'coarse') {
+  const view = mount({
+    onlineKey: 'episode-1',
+    seriesStart: 1,
+    videoUrl: 'https://test.bilivideo.com/1.mp4',
+  })
+  const panel = screen.getByRole('region', { name: '视频播放器' })
+  const lock = vi.fn<ScreenOrientation['lock']>().mockResolvedValue(undefined)
+  const unlock = vi.fn()
+  browserFeature(window.screen, 'orientation', { lock, unlock })
+  browserFeature(navigator, 'maxTouchPoints', 5)
+  browserFeature(window, 'matchMedia', (query: string) => ({
+    matches:
+      query === `(pointer: ${pointer})` || query === '(orientation: portrait)',
+  }))
+  browserFeature(document, 'fullscreenEnabled', true)
+  browserFeature(
+    panel,
+    'requestFullscreen',
+    vi.fn().mockResolvedValue(undefined),
+  )
+  const change = (element: Element | null) => {
+    browserFeature(document, 'fullscreenElement', element)
+    fireEvent(document, new Event('fullscreenchange'))
+  }
+  return { ...view, panel, lock, unlock, change }
+}
+
+it('触屏横片仅在本播放器确认系统全屏后锁定横屏，系统返回时释放', () => {
+  const { video, panel, lock, unlock, change } = fullscreenPlayer()
+  fireEvent.loadedMetadata(video)
+  fireEvent.click(button('全屏'))
+  expect(panel.requestFullscreen).toHaveBeenCalledOnce()
+  expect(lock).not.toHaveBeenCalled()
+  change(document.body)
+  expect(lock).not.toHaveBeenCalled()
+  change(panel)
+  expect(lock).toHaveBeenCalledExactlyOnceWith('landscape')
+  fireEvent.resize(video)
+  change(panel)
+  expect(lock).toHaveBeenCalledOnce()
+  expect(unlock).not.toHaveBeenCalled()
+  change(null)
+  expect(unlock).toHaveBeenCalledOnce()
+  expect(button('全屏')).toBeVisible()
+})
+
+it('全屏中等到横片尺寸有效才锁定，切到竖片、清空和卸载都释放', () => {
+  const { video, panel, lock, unlock, change, unmount } = fullscreenPlayer()
+  const resize = (width: number, height: number) => {
+    browserFeature(video, 'videoWidth', width)
+    browserFeature(video, 'videoHeight', height)
+    fireEvent.resize(video)
+  }
+  change(panel)
+  resize(0, 0)
+  resize(640, 0)
+  resize(640, 640)
+  resize(360, 640)
+  expect(lock).not.toHaveBeenCalled()
+  resize(640, 360)
+  expect(lock).toHaveBeenCalledExactlyOnceWith('landscape')
+  resize(360, 640)
+  expect(unlock).toHaveBeenCalledOnce()
+  resize(800, 450)
+  video.removeAttribute('src')
+  fireEvent.emptied(video)
+  expect(unlock).toHaveBeenCalledTimes(2)
+  video.src = 'https://test.bilivideo.com/2.mp4'
+  fireEvent.loadedMetadata(video)
+  expect(lock).toHaveBeenCalledTimes(3)
+  unmount()
+  expect(unlock).toHaveBeenCalledTimes(3)
+})
+
+it('同片换址等待元数据时保留竖片布局和网页全屏，连播下一集不沿用旧尺寸', () => {
+  const { video, panel, renderState, props, lock } = fullscreenPlayer()
+  browserFeature(video, 'videoWidth', 270)
+  browserFeature(video, 'videoHeight', 480)
+  fireEvent.loadedMetadata(video)
+  // StreamRecovery renews the existing element's URL without a new session.
+  video.src = 'https://test.bilivideo.com/renewed.mp4'
+  fireEvent.emptied(video)
+  expect(panel).toHaveAttribute('data-portrait', 'true')
+  fireEvent.click(button('全屏'))
+  expect(panel.requestFullscreen).not.toHaveBeenCalled()
+  expect(panel).toHaveAttribute('data-page-fullscreen', 'true')
+  fireEvent.click(button('退出全屏'))
+  renderState({
+    onlineKey: 'episode-2',
+    videoUrl: 'https://test.bilivideo.com/2.mp4',
+  })
+  expect(props.ref.current).toBe(video)
+  expect(panel).toHaveAttribute('data-portrait', 'false')
+  expect(lock).not.toHaveBeenCalled()
+})
+
+it('同一横片换址不重复申请，连播切集时先释放再等新片尺寸', () => {
+  const { video, panel, change, renderState, lock, unlock } = fullscreenPlayer()
+  fireEvent.loadedMetadata(video)
+  change(panel)
+  video.src = 'https://test.bilivideo.com/renewed.mp4'
+  fireEvent.emptied(video)
+  fireEvent.loadedMetadata(video)
+  expect(lock).toHaveBeenCalledOnce()
+  expect(unlock).not.toHaveBeenCalled()
+  renderState({
+    onlineKey: 'episode-2',
+    videoUrl: 'https://test.bilivideo.com/2.mp4',
+  })
+  expect(unlock).toHaveBeenCalledOnce()
+  expect(lock).toHaveBeenCalledOnce()
+  fireEvent.loadedMetadata(video)
+  expect(lock).toHaveBeenCalledTimes(2)
+})
+
+it('触屏电脑以鼠标为主时不请求横屏', () => {
+  const { video, panel, lock, unlock, change } = fullscreenPlayer('fine')
+  fireEvent.loadedMetadata(video)
+  change(panel)
+  expect(button('退出全屏')).toBeVisible()
+  change(null)
+  expect(lock).not.toHaveBeenCalled()
+  expect(unlock).not.toHaveBeenCalled()
+})
+
+it('手机缺少屏幕方向接口时仍可进入和退出横片全屏', () => {
+  const { video, panel, change } = fullscreenPlayer()
+  browserFeature(window.screen, 'orientation', undefined)
+  fireEvent.loadedMetadata(video)
+  change(panel)
+  expect(button('退出全屏')).toBeVisible()
+  change(null)
+  expect(button('全屏')).toBeVisible()
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('锁定横屏被拒绝或同步抛错时保留系统全屏，下次进入可重试', async () => {
+  const { video, panel, lock, unlock, change } = fullscreenPlayer()
+  const denied = new DOMException('blocked', 'SecurityError')
+  lock.mockRejectedValueOnce(denied).mockImplementationOnce(() => {
+    throw denied
+  })
+  fireEvent.loadedMetadata(video)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await act(async () => change(panel))
+    expect(button('退出全屏')).toBeVisible()
+    expect(panel).toHaveAttribute('data-page-fullscreen', 'false')
+    change(null)
+  }
+  expect(unlock).not.toHaveBeenCalled()
+  change(panel)
+  expect(lock).toHaveBeenCalledTimes(3)
+  unlock.mockImplementationOnce(() => {
+    throw denied
+  })
+  change(null)
+  expect(unlock).toHaveBeenCalledOnce()
+  expect(button('全屏')).toBeVisible()
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('退出时取消尚未完成的方向锁，迟到的拒绝不干扰下一次全屏', async () => {
+  const { video, panel, lock, unlock, change } = fullscreenPlayer()
+  let cancel!: () => void
+  lock.mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        cancel = () => reject(new DOMException('cancelled', 'AbortError'))
+      }),
+  )
+  fireEvent.loadedMetadata(video)
+  change(panel)
+  change(null)
+  expect(unlock).toHaveBeenCalledOnce()
+  change(panel)
+  await act(async () => cancel())
+  expect(lock).toHaveBeenCalledTimes(2)
+  expect(unlock).toHaveBeenCalledOnce()
+  change(null)
+  expect(unlock).toHaveBeenCalledTimes(2)
+})
+
 it('手机网页控件可移到画面外，播放不中断，成员沿用跟播权限，视频全屏改用网页全屏', async () => {
   useAppStore.setState({
     media: {

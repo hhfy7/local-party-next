@@ -30,5 +30,7 @@
 
 ## 画面方向和全屏
 
+本地和哔哩哔哩横片在播放器容器成为 `document.fullscreenElement` 后，才向支持方向锁的触屏设备请求 `landscape`。主指针为鼠标等精确指针时跳过。只在解码宽高有效且宽大于高时请求，尺寸迟到时补判。同片换址沿用已知比例，连播切集时等待新片尺寸。退出系统全屏、卸载、清空媒体或画面转为非横片时调用 `unlock()`，也取消尚未完成的请求。方向接口缺失或请求失败时保留全屏，不影响房间同步。网页全屏、系统接管的视频和 YouTube 嵌入播放器不申请这个锁。[方向回归](../testing/online.md#横片全屏与屏幕方向)
+
 - 原生影片按 `videoWidth` 和 `videoHeight` 判断竖片，元数据就绪、解码尺寸变化和媒体清空时重新判断。YouTube 在同一次 `videos.list` 请求中指定宽高上限，只读取 `player.embedWidth` 和 `player.embedHeight` 计算比例。短链和普通链接可以指向同一影片，封面也可能横向，均不作为方向依据。比例小于 1 时用 [`fs=0`](https://developers.google.com/youtube/player_parameters#fs) 关闭嵌入播放器的全屏按钮，保留官方播放控制与字幕。
 - 原生播放器与 YouTube 竖片共用 [usePlayerFullscreen](../../packages/client/src/features/player/usePlayerFullscreen.ts)。触屏设备竖持播放竖片时直接用网页布局展开，因为有些浏览器接受 `requestFullscreen()` 后仍会强制横屏。其他情况下优先请求容器全屏，竖片在不支持或请求失败时也用网页布局。支持 `CloseWatcher` 的浏览器在网页全屏期间监听返回手势，退出或卸载时释放监听。切换只改变原容器的布局，不移动或重建 iframe，也不改变房间播放状态。

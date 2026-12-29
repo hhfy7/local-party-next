@@ -174,6 +174,38 @@ test('连续发送消息后最新消息和输入框仍可见', async ({ page }, 
   })
 })
 
+test('竖持平板播放本地横片，拒绝方向锁后保留全屏、暂停位置和退出按钮', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 1024 })
+  const host = new RoomHelper(page)
+  await host.createRoom('房主用户')
+  const calls = await page.evaluateHandle(() => {
+    const events: string[] = []
+    screen.orientation.lock = async direction => {
+      events.push(direction)
+      throw new DOMException('Blocked', 'SecurityError')
+    }
+    screen.orientation.unlock = () => events.push('unlock')
+    return events
+  })
+  await host.injectVideoFile('e2e/test-assets/small-video.mp4')
+  const video = page.locator('video')
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 4
+  })
+  await expect(video).toHaveJSProperty('seeking', false)
+  const enter = page.getByRole('button', { name: '全屏', exact: true })
+  await enter.tap()
+  await expect.poll(() => calls.jsonValue()).toEqual(['landscape'])
+  await expect(page.locator('.cinema-player:fullscreen')).toBeVisible()
+  await page.getByRole('button', { name: '退出全屏' }).tap()
+  await expect(enter).toBeInViewport()
+  expect(await calls.jsonValue()).toEqual(['landscape'])
+  await expect(video).toHaveJSProperty('paused', true)
+  await expect(video).toHaveJSProperty('currentTime', 4)
+})
+
 test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同一视频与草稿', async ({
   page,
 }) => {

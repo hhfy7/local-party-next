@@ -13,6 +13,75 @@ import { RoomHelper } from '../fixtures/room-helper'
 
 test.beforeEach(({ page }) => offline(page))
 
+test.describe('横片全屏', () => {
+  test.use({
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  })
+
+  test('手机播放哔哩哔哩横片，全屏才锁方向，旋转和系统返回都不中断播放', async ({
+    page,
+  }) => {
+    await new RoomHelper(page).createRoom('房主用户')
+    // Chromium reports the lock through DevTools. Only rotate the virtual
+    // device after the browser accepts it, keeping both web APIs intact.
+    const device = await page.context().newCDPSession(page)
+    const rotate = (landscape: boolean) =>
+      device.send('Emulation.setDeviceMetricsOverride', {
+        mobile: true,
+        deviceScaleFactor: 1,
+        width: landscape ? 844 : 390,
+        height: landscape ? 390 : 844,
+        screenOrientationLockEmulation: true,
+        screenOrientation: landscape
+          ? { type: 'landscapePrimary', angle: 90 }
+          : { type: 'portraitPrimary', angle: 0 },
+      })
+    await rotate(false)
+    const locks: string[] = []
+    device.on(
+      'Emulation.screenOrientationLockChanged',
+      ({ locked, orientation }) => {
+        locks.push(locked ? orientation!.type : 'unlocked')
+      },
+    )
+    await serveVideo(page)
+    await identify(page)
+    await page.getByRole('button', { name: '放入房间' }).tap()
+    const video = page.locator('video')
+    await expect(video).toHaveJSProperty('videoWidth', 1920)
+    await expect(video).toHaveJSProperty('videoHeight', 1080)
+    await page.getByRole('button', { name: '播放', exact: true }).tap()
+    const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await expect.poll(time).toBeGreaterThan(0)
+    const original = await video.elementHandle()
+    expect(locks).toEqual([])
+    const enter = page.getByRole('button', { name: '全屏', exact: true })
+    await enter.tap()
+    await expect(page.locator('.cinema-player:fullscreen')).toBeVisible()
+    await expect.poll(() => locks).toEqual(['landscapePrimary'])
+    await rotate(true)
+    await expect(page.locator('.cinema-player:fullscreen')).toHaveCSS(
+      'width',
+      '844px',
+    )
+    const rotated = await time()
+    await expect.poll(time).toBeGreaterThan(rotated)
+    await page.evaluate(() => document.exitFullscreen())
+    await expect.poll(() => locks).toEqual(['landscapePrimary', 'unlocked'])
+    await rotate(false)
+    await expect(enter).toBeInViewport()
+    expect(
+      await original.evaluate(el => el === document.querySelector('video')),
+    ).toBe(true)
+    const restored = await time()
+    await expect.poll(time).toBeGreaterThan(restored)
+    await expect(video).toHaveJSProperty('paused', false)
+    await device.detach()
+  })
+})
+
 test('在线选片、分 P、同步、换片取消、字幕、移交与切回本地', async ({
   page,
   browser,

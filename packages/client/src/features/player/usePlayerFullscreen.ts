@@ -12,13 +12,48 @@ export function exitPageFullscreen() {
   document.dispatchEvent(new Event('exitpagefullscreen'))
 }
 
+function hasTouchInput() {
+  return (
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia?.('(pointer: coarse)').matches
+  )
+}
+
+function requestLandscape() {
+  // A laptop can have a touchscreen alongside a primary mouse or trackpad.
+  if (!hasTouchInput() || window.matchMedia?.('(pointer: fine)').matches) return
+  const orientation = window.screen.orientation
+  if (!orientation?.lock || !orientation.unlock) return
+  let rejected = false
+  try {
+    void orientation.lock('landscape').catch(() => {
+      rejected = true
+    })
+  } catch {
+    // Locking is optional even after the browser accepts fullscreen.
+    return
+  }
+  return () => {
+    if (rejected) return
+    // unlock also cancels an in-flight request. Waiting for it to settle
+    // could undo the lock of a newer fullscreen session.
+    try {
+      orientation.unlock()
+    } catch {
+      // An inactive document can no longer change orientation.
+    }
+  }
+}
+
 export function usePlayerFullscreen(
   container: RefObject<HTMLDivElement | null>,
-  portrait: boolean,
+  aspectRatio: number | undefined,
   media?: RefObject<AppleVideo | null>,
   keepControls = false,
 ) {
   const [mode, setMode] = useState<'inline' | 'system' | 'page'>('inline')
+  const portrait = aspectRatio !== undefined && aspectRatio < 1
+  const landscape = aspectRatio !== undefined && aspectRatio > 1
 
   useEffect(() => {
     const changed = () => {
@@ -29,6 +64,19 @@ export function usePlayerFullscreen(
     document.addEventListener('fullscreenchange', changed)
     return () => document.removeEventListener('fullscreenchange', changed)
   }, [container])
+
+  // Only the native video container owns this lock. The YouTube iframe
+  // manages its own landscape fullscreen, and page fullscreen stays inline.
+  useEffect(() => {
+    if (
+      mode !== 'system' ||
+      !media ||
+      !landscape ||
+      document.fullscreenElement !== container.current
+    )
+      return
+    return requestLandscape()
+  }, [mode, media, landscape, container])
 
   useEffect(() => {
     if (mode !== 'page') return
@@ -65,8 +113,7 @@ export function usePlayerFullscreen(
       !exiting &&
       portrait &&
       window.matchMedia?.('(orientation: portrait)').matches &&
-      (navigator.maxTouchPoints > 0 ||
-        window.matchMedia('(pointer: coarse)').matches)
+      hasTouchInput()
     )
       return setMode('page')
     try {
@@ -85,6 +132,7 @@ export function usePlayerFullscreen(
   }
 
   return {
+    portrait,
     fullscreen: mode !== 'inline',
     pageFullscreen: mode === 'page',
     toggleFullscreen,

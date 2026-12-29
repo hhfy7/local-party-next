@@ -46,11 +46,8 @@ function Embed({
   retry,
 }: Props & { retry: () => void }) {
   const stage = useRef<HTMLDivElement>(null)
-  const portrait = aspectRatio !== undefined && aspectRatio < 1
-  const { fullscreen, pageFullscreen, toggleFullscreen } = usePlayerFullscreen(
-    stage,
-    portrait,
-  )
+  const { portrait, fullscreen, pageFullscreen, toggleFullscreen } =
+    usePlayerFullscreen(stage, aspectRatio)
   const root = useRef<HTMLDivElement>(null)
   const controller = useRef<YouTubePlayback | null>(null)
   const [status, setStatus] = useState<PlayerStatus>()
