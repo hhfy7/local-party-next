@@ -60,12 +60,23 @@ function glitter() {
 const glints = glitter()
 
 function Seascape() {
+  // Keep the timing stable across pointer and presence updates.
+  const [delays] = useState(() => {
+    const first = 0.8 + Math.random() * 1.2
+    const pair = 7.5 + Math.random() * 4
+    return [first, pair, pair + 1.15 + Math.random() * 0.65]
+  })
   return (
     <>
       <div className="beacon">
         <span />
       </div>
       {glints}
+      <div className="sky-meteor">
+        {delays.map((delay, index) => (
+          <span key={index} style={{ animationDelay: delay + 's' }} />
+        ))}
+      </div>
     </>
   )
 }

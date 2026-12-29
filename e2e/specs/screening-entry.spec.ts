@@ -31,6 +31,50 @@ test('静置后停止绘制候场，昵称让原动画接着走，密码不唤�
     .toBe(true)
 })
 
+test('晴海主流星单独划过，静候后两颗小流星错开，循环时保持分组', async ({
+  page,
+}) => {
+  await page.emulateMedia({
+    colorScheme: 'light',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  const sky = page.locator('.sky-meteor')
+  await expect(sky.locator('span')).toHaveCount(3)
+  const passes = await sky.evaluate(el => {
+    const stars = el.querySelectorAll('span')
+    const animations = el.getAnimations({ subtree: true })
+    const delay = (i: number) =>
+      parseFloat(getComputedStyle(stars.item(i)).animationDelay) * 1000
+    const visible = (time: number) => {
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = time
+      }
+      return Array.from(
+        stars,
+        star => Number(getComputedStyle(star).opacity) > 0,
+      )
+    }
+    return [0, 20800].map(start => [
+      visible(start + delay(0) + 1200),
+      visible(start + 5500),
+      visible(start + delay(1) + 600),
+      visible(start + delay(2) + 400),
+      visible(start + 16000),
+    ])
+  })
+  for (const pass of passes) {
+    expect(pass).toEqual([
+      [true, false, false],
+      [false, false, false],
+      [false, true, false],
+      [false, true, true],
+      [false, false, false],
+    ])
+  }
+})
+
 test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭动效保留全部入口', async ({
   page,
 }) => {
