@@ -1,0 +1,152 @@
+@property --eclipse-position {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.eclipse-switch {
+  --eclipse-position: 0;
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-height: 44px;
+  border-radius: 22px;
+  transition: --eclipse-position 1050ms cubic-bezier(0.5, 0.08, 0.4, 1);
+}
+.eclipse-switch[aria-checked='true'] {
+  --eclipse-position: 1;
+  transition-duration: 760ms;
+}
+.eclipse-track {
+  --shade: clamp(0, calc((var(--eclipse-position) - 0.45) * 2.2), 1);
+  position: relative;
+  pointer-events: none;
+  font-size: 34px;
+  width: 2.12em;
+  height: 1em;
+  border-radius: 1em;
+  background: linear-gradient(112deg, #dadbdd, #fff9eb 72%, #fff);
+  box-shadow:
+    inset 1px 1px 2px #49302042,
+    inset 0 -1px 2px #fff,
+    0 1px 1px #fff7;
+}
+
+@media (width < 48rem) {
+  .eclipse-track {
+    font-size: 28px;
+  }
+}
+
+.eclipse-track::before,
+.eclipse-sun::before,
+.eclipse-moon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: var(--shade);
+}
+.eclipse-track::before {
+  background: linear-gradient(125deg, #090c14, #10141e);
+  box-shadow:
+    inset 0 1px 3px #000a,
+    0 0 0 1px #101929;
+}
+
+.eclipse-track::after {
+  content: '';
+  position: absolute;
+  inset: -0.42em -0.28em;
+  opacity: var(--shade);
+  background:
+    radial-gradient(circle at 11% 24%, #f2f6ffb5, transparent 0.026em),
+    radial-gradient(circle at 25% 13%, #c3cdff99, transparent 0.017em),
+    radial-gradient(circle at 63% 9%, #fff3de96, transparent 0.023em),
+    radial-gradient(circle at 83% 18%, #ebefff8a, transparent 0.036em),
+    radial-gradient(circle at 42% 87%, #e1ecff78, transparent 0.028em),
+    radial-gradient(circle at 15% 78%, #cde7ffa1, transparent 0.02em);
+}
+
+.eclipse-sun,
+.eclipse-moon {
+  position: absolute;
+  top: 0.06em;
+  width: 0.88em;
+  height: 0.88em;
+  border-radius: 50%;
+}
+
+.eclipse-sun {
+  right: 0.06em;
+  background: radial-gradient(
+    #fffff2 30%,
+    #fffedf 58%,
+    #fff1a0 67%,
+    #fff6bb 70%
+  );
+  box-shadow:
+    0 0 6px rgb(255 247 169 / calc(1 - var(--shade))),
+    0 0 26px 3px rgb(255 220 139 / calc(0.6 - var(--shade) * 0.6));
+}
+.eclipse-sun::before {
+  background: radial-gradient(#fff5a1 15%, #ffac53 52%, #bf4c16 69%);
+  box-shadow: 0 0 18px 3px
+    rgb(255 135 35 / calc((1 - var(--eclipse-position)) * 2.8));
+}
+
+.eclipse-sun canvas {
+  position: absolute;
+  width: 500%;
+  height: 500%;
+  max-width: none;
+  inset: -200%;
+  z-index: 1;
+}
+
+.eclipse-moon {
+  left: 0.06em;
+  translate: calc(1.12em * var(--eclipse-position));
+  background: #d7d5d3 url('./moon.svg') center / cover;
+  rotate: calc(var(--eclipse-position) * 95deg);
+  box-shadow: -1px 1px 3px #3829224d;
+}
+
+.eclipse-moon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  rotate: calc(var(--eclipse-position) * -95deg);
+  background: linear-gradient(
+    90deg,
+    transparent 62%,
+    #fff2cd63 74%,
+    #fffef2 97%
+  );
+}
+
+.eclipse-moon::after {
+  background: radial-gradient(circle at 24% 60%, #0b101ce5, #020408fa 78%);
+  box-shadow:
+    0 0 0 0.36px #e7dece9e,
+    0 0 3px #ffebd771;
+}
+@media (forced-colors: active) {
+  .eclipse-track {
+    outline: 1px solid ButtonText;
+  }
+  .eclipse-moon {
+    background: ButtonText;
+  }
+  .eclipse-track::before,
+  .eclipse-track::after,
+  .eclipse-moon::before,
+  .eclipse-moon::after,
+  .eclipse-sun {
+    display: none;
+  }
+}

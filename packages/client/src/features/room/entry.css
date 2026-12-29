@@ -89,6 +89,8 @@
 }
 
 .cinema-home {
+  background-color: var(--page);
+  transition: background-color 360ms cubic-bezier(0, 0.7, 0.25, 1);
   min-height: 100dvh;
   padding-block: env(safe-area-inset-top) var(--inset-bottom);
   display: flex;
@@ -607,5 +609,11 @@
     .text-action[aria-haspopup='dialog'] {
       justify-self: center;
     }
+  }
+}
+
+@media (max-width: 380px) {
+  .cinema-topbar .brand-mark {
+    display: none;
   }
 }

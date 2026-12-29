@@ -474,6 +474,7 @@ button:not(:disabled) {
   padding-inline: 8px;
 }
 .appearance-panel {
+  overflow-x: hidden;
   position: fixed;
   inset: calc(env(safe-area-inset-top) + 56px) var(--inset-end) auto auto;
   width: min(330px, calc(100% - var(--inset-start) - var(--inset-end)));

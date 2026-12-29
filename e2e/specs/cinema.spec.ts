@@ -230,3 +230,61 @@ test('编辑昵称时改变布局，草稿与保存操作仍可用', async ({ pa
   await page.getByRole('button', { name: /^成员 · \d+$/ }).click()
   await expect(page.getByRole('article', { name: '新昵称' })).toBeVisible()
 })
+
+test('日月开关记住手动选择，恢复自动后继续跟随系统', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  await expect(toggle).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: '外观' })).toBeInViewport({
+    ratio: 1,
+  })
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await expect(toggle).toBeChecked()
+  await toggle.dblclick()
+  await expect(toggle).toBeChecked()
+  await theme(page, 'system')
+  await expect(toggle).not.toBeChecked()
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await expect(toggle).toBeChecked()
+  await toggle.press('Space')
+  await expect(toggle).not.toBeChecked()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+})
+
+test('日月开关可中途拖回，松手越过中点才保存选择', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  const moon = toggle.locator('.eclipse-moon')
+  await expect(moon).toBeVisible()
+  const { x, y, width } = (await moon.boundingBox())!
+  const start = x + width / 2
+  const middle = y + width / 2
+  await page.mouse.move(start, middle)
+  await page.mouse.down()
+  await page.mouse.move(start + width, middle)
+  await expect
+    .poll(async () => (await moon.boundingBox())!.x)
+    .toBeGreaterThan(x + width / 2)
+  await page.mouse.move(start + width / 3, middle)
+  await page.mouse.up()
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('lp_theme'))).toBeNull()
+
+  await page.mouse.move(start, middle)
+  await page.mouse.down()
+  await page.mouse.move(start + width * 2, middle)
+  await page.mouse.up()
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await expect(toggle).toBeChecked()
+  await page.mouse.move(start + width, middle)
+  await page.mouse.down()
+  await page.mouse.move(start, middle)
+  await page.mouse.up()
+  await expect(toggle).not.toBeChecked()
+})
