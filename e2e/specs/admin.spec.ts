@@ -131,9 +131,8 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     await expect(detail).toContainText('专场访客')
     await page.reload()
     await expect(detail).toContainText(sessionId)
-    const logRef = detail.getByRole('button', { name: '复制房间日志编号' })
-    await expect(logRef).toHaveText(/^[a-f0-9]{12}$/)
-    const roomLogRef = await logRef.innerText()
+    const sessionNumber = detail.getByRole('button', { name: '复制场次编号' })
+    await expect(sessionNumber).toHaveText(sessionId!)
     await page.screenshot({ path: test.info().outputPath('desktop.png') })
     await page.route('**/api/admin/live', route => route.abort())
     await page.getByRole('button', { name: '刷新' }).click()
@@ -177,14 +176,13 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     expect(history).toContain('专场访客')
     expect(history).toContain(roomId)
     expect(JSON.parse(history)).toMatchObject({
-      selected: { sessionId, roomLogRef, peak: 2, reason: 'admin' },
+      selected: { sessionId, peak: 2, reason: 'admin' },
       operations: [{ result: 'closed', people: 2, reason: 'support' }],
     })
-    await expect(logRef).toHaveText(roomLogRef)
+    await expect(sessionNumber).toHaveText(sessionId!)
     await page.setViewportSize({ width: 375, height: 730 })
     await page.getByText('← 返回列表').click()
     await page.getByLabel('搜索历史房间').fill('专场访客')
-    await page.getByLabel('场次编号', { exact: true }).fill(sessionId)
     await page.getByRole('button', { name: '查询' }).click()
     await page
       .getByRole('complementary')
@@ -198,9 +196,7 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     ).toBe(375)
     await page.getByText('← 返回列表').click()
     await expect(page.getByRole('button', { name: /峰值 2 人/ })).toBeFocused()
-    await expect(page.getByLabel('场次编号', { exact: true })).toHaveValue(
-      sessionId,
-    )
+    await expect(page.getByLabel('搜索历史房间')).toHaveValue('专场访客')
   } finally {
     await hostContext.close()
     await guest.close()
@@ -299,7 +295,7 @@ test('P2P 两人接收一人排队时关房，四端退出且排队成员未被�
     await expect(page.getByRole('article')).toContainText('排队')
     const shareRefs = page
       .getByRole('article')
-      .getByRole('button', { name: '复制分享日志编号' })
+      .getByRole('button', { name: '复制任务编号' })
     const liveRefs = new Set(await shareRefs.allInnerTexts())
     expect(liveRefs.size).toBe(3)
     await expect(shareRefs).toHaveCount(3)

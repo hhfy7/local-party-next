@@ -10,9 +10,12 @@ import {
   type Diagnostic,
 } from '@local-party/shared'
 import type { RoomState } from '../state/RoomState'
-import { pathEvidence, type TransferEvidence } from '../state/iceStatus'
-import { logRef, log, roomFields, memberNumber } from '../logger'
-import { generateRecordId } from '../utils/idGenerator'
+import {
+  formatIceTimeline,
+  pathEvidence,
+  type TransferEvidence,
+} from '../state/iceStatus'
+import { log, roomFields, memberNumber } from '../logger'
 
 interface Task {
   transfer: TransferEvidence
@@ -35,6 +38,15 @@ function snapshot(t: Task): TransferDiagnosis {
     t.transfer
   return {
     ...t.marks,
+    ...(t.transfer.senderBuild && { senderBuild: t.transfer.senderBuild }),
+    ...(t.transfer.receiverBuild && {
+      receiverBuild: t.transfer.receiverBuild,
+    }),
+    ...(t.transfer.senderTrace && { senderTrace: t.transfer.senderTrace }),
+    ...(t.transfer.receiverTrace && {
+      receiverTrace: t.transfer.receiverTrace,
+    }),
+    ...(iceRounds?.length && { iceTimeline: formatIceTimeline(iceRounds) }),
     ...(t.feedback !== undefined && { feedbackAt: t.feedback }),
 
     ...(signals && {
@@ -77,8 +89,7 @@ export class TransferQuality {
       record: {
         senderName: sender.username,
         receiverName: receiver.username,
-        taskId: generateRecordId(),
-        transferLogRef: logRef(transfer),
+        taskId: transfer.taskId,
         started: now,
         updated: now,
         sender: this.alias(sender.clientId),
@@ -114,7 +125,7 @@ export class TransferQuality {
       ...roomFields(room),
       ...this.people(t.transfer.id),
       revision: room.media.revision,
-      transfer: t.record.transferLogRef ?? undefined,
+      taskId: t.record.taskId,
       step: t.record.step,
       percent: t.marks.percent,
     }
@@ -184,8 +195,8 @@ export class TransferQuality {
     if (result.status === 'completed') r.diagnosis.percent = 100
     if (result.status === 'failed') {
       if (result.checkpoint) r.diagnosis.checkpoint = result.checkpoint
-      // The Socket boundary already validated both enums. Keep raw player
-      // messages strictly on the peer-to-peer reply path.
+      r.diagnosis.failureReason = result.reason
+      if (result.details) r.diagnosis.failureDetails = result.details
       r.side = side
       r.failure = result.failure ?? 'unknown'
       if (result.step) r.step = result.step

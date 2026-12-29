@@ -2,7 +2,7 @@ import type { RestoredRoom, RoomSnapshot } from '../state/recovery'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import type { CloseRecord, HistoryPage } from '@local-party/shared'
+import type { CloseRecord, HistoryPage, TaskRecord } from '@local-party/shared'
 import type { Filters, Request } from './messages'
 import type { Change } from '../sessions/records'
 import { Backlog, capacity, type Batch } from './backlog'
@@ -162,6 +162,12 @@ export class Journal {
   }
   lookup(operation: string) {
     return this.request<CloseRecord | undefined>({ kind: 'lookup', operation })
+  }
+  liveTask(number: string) {
+    return this.request<{ sessionId: string; task: TaskRecord } | undefined>({
+      kind: 'liveTask',
+      number,
+    })
   }
   history(filters: Filters) {
     return this.request<HistoryPage>({ kind: 'history', filters })

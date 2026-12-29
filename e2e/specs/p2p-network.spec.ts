@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { controlIce, observations } from '../fixtures/controlled-ice'
 import { UdpNetwork } from '../fixtures/udp-network'
+import { loginAdmin } from '../fixtures/auth-helper'
 import { RoomHelper } from '../fixtures/room-helper'
 import { rtcBrowserArgs } from '../fixtures/rtc-browser'
 
@@ -170,6 +171,14 @@ for (const policy of [
           })
           await card.getByText('传输详情').click()
           await expect(card).toContainText('双方都发出了直连探测')
+          await expect(card).toContainText('VPN 的局域网访问权限')
+          await expect(card).toContainText('实际探测路径')
+          await expect(card).toContainText(/按对端类型.*srflx [1-9]\d*\//)
+          await expect(card).toContainText(/按对端地址族.*IPv4 [1-9]\d*\//)
+          await expect(card).toContainText(/srflx 127\.0\.0\.1:\d+/)
+          if (policy === 'one-way')
+            await expect(card).toContainText(/入站 [1-9]\d* \/ 收应答 0/)
+          else await expect(card).not.toContainText(/入站 [1-9]/)
           await expect(card).toContainText('各轮探测峰值')
           for (const round of ['首轮', '第 1 次重试', '第 2 次重试']) {
             const incoming = policy === 'blocked' ? '0' : '[1-9]\\d*'
@@ -235,15 +244,23 @@ for (const policy of [
           '备用连接 · ' + (race ? '已启动' : '未观察到启动'),
         )
         await expect(card).toContainText(/接收端首片 · \d+ ms/)
-        await expect(card).toContainText(/分享日志编号 [0-9a-f]{12}/)
-        logIds.add(
-          (await card.innerText()).match(/分享日志编号 [0-9a-f]{12}/)![0],
-        )
+        await expect(card).toContainText(/任务编号 [0-9a-f]{20}/)
+        logIds.add((await card.innerText()).match(/任务编号 [0-9a-f]{20}/)![0])
         for (const side of ['发送端', '接收端'])
           await expect(card).toContainText(
             new RegExp(side + '选中路径.*IPv4.*UDP.*(srflx|prflx)'),
           )
-        await expect(card).not.toContainText('127.0.0.1')
+        await expect(card).toContainText(/127\.0\.0\.1:\d+/)
+        await expect(card).toContainText('实际探测路径')
+        await expect(card).toContainText('按对端类型')
+        await expect(card).toContainText('收应答')
+        if (policy === 'open') {
+          await expect(card).not.toContainText('连通 0')
+          const report = card.locator('.share-report')
+          expect(
+            await report.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+          ).toBe(true)
+        }
         await expect(card).not.toContainText('未收到诊断')
       }
       expect(logIds.size).toBe(1)
@@ -319,3 +336,90 @@ for (const policy of [
     }
   })
 }
+
+test('P2P 复制任务编号查实时诊断，关房后从复制内容找回双方原始路径', async ({
+  browser,
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000)
+  const net = new UdpNetwork('open')
+  const host = await RoomHelper.open(browser)
+  const guest = await RoomHelper.open(browser)
+  try {
+    const { roomId, url } = await host.createRoom('房主用户')
+    await host.injectVideoFile(videoPath)
+    await guest.joinRoom(url, '排查成员')
+    await controlIce(host.page, await net.config('host', true))
+    await controlIce(guest.page, await net.config('guest', true))
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    await verifyFile(host, guest, 40000)
+    const card = guest.page.getByRole('region', { name: '文件传输' }).last()
+    await card.getByRole('button', { name: '传输详情' }).click()
+    await expect(card).toContainText(/任务编号 [a-f0-9]{20}/)
+    const id = (await card.innerText()).match(/任务编号 ([a-f0-9]{20})/)![1]!
+    await guest.page
+      .context()
+      .grantPermissions(['clipboard-read', 'clipboard-write'])
+    await guest.page.bringToFront()
+    await card.getByRole('button', { name: '复制详情' }).click()
+    await expect
+      .poll(() => guest.page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('任务编号 ' + id)
+    const cardReport = await guest.page.evaluate(() =>
+      navigator.clipboard.readText(),
+    )
+    expect(cardReport).toContain('实际探测路径')
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.bringToFront()
+    await loginAdmin(page)
+    const search = page.getByLabel('搜索实时房间')
+    await search.fill(cardReport)
+    await expect(search).toHaveValue(id)
+    await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
+    const detail = page.getByRole('article')
+    await expect(detail).toContainText('匹配的分享')
+    await expect(detail.getByText(/实际探测路径/)).toBeVisible()
+    const copyId = detail.getByRole('button', { name: '复制任务编号' })
+    await copyId.click()
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(id)
+    await detail.getByRole('button', { name: '复制诊断' }).click()
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('实际探测路径')
+    const report = await page.evaluate(() => navigator.clipboard.readText())
+    expect(report).toContain('任务编号 ' + id)
+    expect(report).toContain('发送端选中路径')
+    expect(report).toContain('接收端选中路径')
+    const address = report.match(/127\.0\.0\.1:\d+/)![0]
+    await page.getByRole('button', { name: '强制关房' }).click()
+    await page.getByRole('button', { name: '关房原因' }).click()
+    await page.getByRole('option', { name: '房间故障', exact: true }).click()
+    await page.getByRole('button', { name: '确认关闭' }).click()
+    await expect(detail).toContainText('关房操作')
+    await page.setViewportSize({ width: 375, height: 740 })
+    await page.getByText('← 返回列表').click()
+    const query = page.getByLabel('搜索历史房间')
+    await query.focus()
+    await query.press('ControlOrMeta+v')
+    await expect(query).toHaveValue(id)
+    await page.getByRole('button', { name: '查询' }).click()
+    await page.getByRole('complementary').getByText(new RegExp(roomId)).click()
+    await expect(copyId).toHaveText(id)
+    await expect(detail.getByText(/实际探测路径/)).toBeVisible()
+    await expect(detail).toContainText(address)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(375)
+    await detail.getByRole('button', { name: '查看全部分享' }).click()
+    await expect(
+      detail.getByRole('heading', { name: '影片分享' }),
+    ).toBeVisible()
+  } finally {
+    net.close()
+    await Promise.all([host.page.close(), guest.page.close()])
+  }
+})

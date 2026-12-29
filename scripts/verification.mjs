@@ -49,6 +49,9 @@ export const edges = {
   },
   network: {
     client: [
+      'iceTrace.test.ts',
+      'ShareCard.test.tsx',
+      'TransferEvidence.test.tsx',
       'TransferSession.test.ts',
       'useP2PManager.test.ts',
       'transferSamples.test.ts',

@@ -1,8 +1,12 @@
 import {
   iceKinds,
+  iceProbeCounters,
   iceProtocols,
+  MAX_ICE_PROBES,
   type IceAttempt,
   type IceEndpoint,
+  type IcePath,
+  type IceProbe,
   type IceTrace,
 } from '@local-party/shared'
 import { summarizeChecks } from './transferDiagnostics'
@@ -18,12 +22,33 @@ function protocol(value: unknown) {
   return iceProtocols.find(p => p.toLowerCase() === value)
 }
 
-function endpoint(
-  candidate: { address?: unknown; candidateType?: unknown } | undefined,
-): IceEndpoint {
-  const ip = family(candidate?.address)
+function endpoint(candidate?: {
+  address?: string
+  ip?: string
+  port?: number
+  candidateType?: string
+}): IceEndpoint {
+  const address = candidate?.address || candidate?.ip
+  const port = candidate?.port
+  const ip = family(address)
   const kind = iceKinds.find(k => k === candidate?.candidateType)
-  return { ...(ip && { family: ip }), ...(kind && { kind }) }
+  return {
+    ...(ip && { family: ip }),
+    ...(kind && { kind }),
+    ...(address && { address }),
+    ...(port !== undefined && { port }),
+  }
+}
+
+function path(stats: RTCStatsReport, pair: RTCIceCandidatePairStats): IcePath {
+  const local = stats.get(pair.localCandidateId)
+  const remote = stats.get(pair.remoteCandidateId)
+  const transport = protocol(local?.protocol ?? remote?.protocol)
+  return {
+    local: endpoint(local),
+    remote: endpoint(remote),
+    ...(transport && { protocol: transport }),
+  }
 }
 
 // A succeeded or nominated pair alone is not evidence of selection.
@@ -32,14 +57,7 @@ function selectedPair(stats: RTCStatsReport) {
     if (stat.type !== 'transport' || !stat.selectedCandidatePairId) continue
     const pair = stats.get(stat.selectedCandidatePairId)
     if (pair?.type !== 'candidate-pair') continue
-    const local = stats.get(pair.localCandidateId)
-    const remote = stats.get(pair.remoteCandidateId)
-    const transport = protocol(local?.protocol ?? remote?.protocol)
-    return {
-      local: endpoint(local),
-      remote: endpoint(remote),
-      ...(transport && { protocol: transport }),
-    }
+    return path(stats, pair)
   }
   return undefined
 }
@@ -62,6 +80,7 @@ function observePeaks(attempt: IceAttempt, checks: IceAttempt['peaks']) {
 export class IceTraceRecorder {
   private readonly start = performance.now()
   private readonly mappings = new Map<number, Set<string>>()
+  private readonly probes = new Map<number, Map<string, IceProbe>>()
   readonly data: IceTrace = { attempts: [] }
 
   private elapsed() {
@@ -106,9 +125,49 @@ export class IceTraceRecorder {
     }
   }
 
+  // Only count pairs with observed traffic. The counters are cumulative
+  // and reports can lose candidates or arrive out of order.
+  private observeProbes(attempt: IceAttempt, stats: RTCStatsReport) {
+    let seen = this.probes.get(attempt.round)
+    if (!seen) {
+      seen = new Map()
+      this.probes.set(attempt.round, seen)
+    }
+    for (const [id, stat] of stats) {
+      if (
+        stat.type !== 'candidate-pair' ||
+        !iceProbeCounters.some(key => stat[key] > 0)
+      )
+        continue
+      let probe = seen.get(id)
+      if (!probe) {
+        if (seen.size >= MAX_ICE_PROBES) {
+          attempt.moreProbes = true
+          continue
+        }
+        probe = path(stats, stat)
+        seen.set(id, probe)
+        attempt.probes ??= []
+        attempt.probes.push(probe)
+      } else {
+        const current = path(stats, stat)
+        Object.assign(probe.local, current.local)
+        Object.assign(probe.remote, current.remote)
+        if (current.protocol) probe.protocol = current.protocol
+      }
+      for (const key of iceProbeCounters) {
+        const value = stat[key]
+        if (Number.isSafeInteger(value) && value >= 0)
+          probe[key] = Math.max(value, probe[key] ?? 0)
+      }
+    }
+  }
+
   sample(round: number, stats: RTCStatsReport) {
     const checks = summarizeChecks(stats)
-    observePeaks(this.attempt(round), checks)
+    const attempt = this.attempt(round)
+    observePeaks(attempt, checks)
+    this.observeProbes(attempt, stats)
     if (this.data.ready?.round === round)
       Object.assign(this.data.ready, selectedPair(stats))
     return checks

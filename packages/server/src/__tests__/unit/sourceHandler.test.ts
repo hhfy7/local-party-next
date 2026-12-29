@@ -49,10 +49,10 @@ function setup() {
   })
   roomStore.createRoom(room)
   const emit = vi.fn()
-  const io = { to: () => ({ emit }) } as unknown as Server<
-    ClientToServerEvents,
-    ServerToClientEvents
-  >
+  const io = {
+    sockets: { sockets: new Map() },
+    to: () => ({ emit }),
+  } as unknown as Server<ClientToServerEvents, ServerToClientEvents>
   const client = (socketId: string) => {
     const events = new Map<string, (...args: unknown[]) => void>()
     const socket = {
@@ -944,7 +944,7 @@ describe('YouTube 官方播放器', () => {
         result: 'unavailable',
       })
       expect(JSON.parse(line)).toMatchObject({
-        room: session.summary.roomLogRef,
+        sessionId: session.summary.sessionId,
         phase: event?.phase,
         result: event?.result,
         durationMs: event?.elapsed,

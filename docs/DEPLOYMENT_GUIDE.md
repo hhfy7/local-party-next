@@ -102,7 +102,7 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 
 首次使用宿主机目录时，在普通 Linux Docker 上为镜像内的 node 用户（UID/GID 1000）创建私有目录，例如 `sudo install -d -m 700 -o 1000 -g 1000 /srv/local-party/data`。Rootless 或启用用户映射的 Docker 按实际映射授权。存放在代码、前端静态目录和构建上下文之外。启动后可用 `docker compose exec -T local-party ls -l /app/data` 核对。不要用 `down -v` 更新服务。更改目录、卷名或 Compose 项目名不会自动迁移历史。原双容器沿用相同项目与卷时先停旧后端，避免同时持锁。
 
-启动先检查独占锁、文件权限和结构版本。结构版本 1、2 和 3 在[同一事务](../packages/server/src/storage/migrations.ts)内升级到 4，保留已有记录。旧记录没有采集的房号、名称、昵称和任务摘要留空。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。新场次记录房间号、房间名、昵称、分享阶段和双端诊断摘要。历史不存 IP、个人播放采样、聊天、口令、片名、视频或播放链接。历史与短期快照分开保存。
+启动先检查独占锁、文件权限和结构版本。结构版本 1、2 和 3 在[同一事务](../packages/server/src/storage/migrations.ts)内升级到 4，保留已有记录。旧记录没有采集的房号、名称、昵称和任务摘要留空。遇到不支持的版本或不可写目录时启动失败，请核对目录、属主、空间及版本，保留原库排查。场次、关键事件和分享任务在结束 7 天后清理，中断且结束时间未知时从发现时起算。关房操作保留 30 天。启动时及每小时清理。新场次记录房号、房名、昵称、分享阶段和双端直连诊断，包含原始 IP、端口、浏览器错误和失败详情。历史不存个人播放采样、聊天、口令、片名、视频或播放链接。历史与短期快照分开保存。
 
 **短期快照。** 同库的 `room_snapshots` 每场一行，覆盖保存[房间与播放状态](architecture/room.md#重启后恢复)。专用密钥文件 `local-party.sqlite.room-key` 首次启动时生成，权限 0600。保护整个数据目录，拿到库和密钥即可读取恢复数据。不要单独删除或替换密钥。快照不向管理历史开放，管理登录不会恢复。未过期快照需使用原卷及密钥才可恢复。
 
@@ -206,7 +206,7 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 
 ## 服务端日志
 
-首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。可[按房号和昵称检索](#按房号和昵称检索)，再用分享编号追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
+首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。可[按房号和昵称检索](#按房号和昵称检索)，再用任务编号追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
 
 - `room.renamed` 保留新旧昵称。`media.issue` 与 `media.recovered` 标记播放异常变化。
 - `transfer.queued`、`transfer.started`、`transfer.retry`、`transfer.first_write` 依次标记排队、分配槽位、重试与首次写入。`transfer.retry` 的可选 `reason` 是发送端报告的[重试触发条件](COMMUNICATION_PROTOCOL.md#webrtc-文件)，无法单凭它定位网络故障。`transfer.stalled` 和 `transfer.resumed` 对应写入停滞和恢复，`transfer.feedback_missing` 和 `transfer.feedback_received` 只说明是否收到反馈。
@@ -218,28 +218,28 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 docker compose logs --no-log-prefix --tail 100 -f local-party
 ```
 
-应用每行输出一条 JSON，包含 UTC 时间 `time`、级别 `level`、事件名 `event` 和中文说明 `message`。先按发生时间找到告警，再用其中的 `room` 查看前后经过。可以从管理看板或历史详情复制房间、分享日志编号，替换下例中的 12 位编号。旧场次没有这些引用。
+应用每行输出一条 JSON，包含 UTC 时间 `time`、级别 `level`、事件名 `event` 和中文说明 `message`。先按发生时间找到告警，再用 `sessionId` 查看整场或用 `taskId` 定位一笔分享。从管理看板或历史详情点击编号即可复制。旧日志仍使用 `room` 和 `transfer`，可用保留的 12 位编号检索。
 
 ```sh
 docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -E '"level":"(warn|error)"'
-docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"room":"a4f3086d12bc"'
-docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"transfer":"302cd176a8fe"'
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"sessionId":"a4f3086d12bc984fc901"'
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 | grep -F '"taskId":"302cd176a8fe1bf3c776"'
 ```
 
 | 排查问题                   | 先看哪些字段                                                                                                                                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 服务是否更新、是否还在维护 | `server.listening` 的 `port` 和 `commit`（构建时提供完整哈希才有）。`server.maintenance` 的 `action` 为 `drain` 或 `resume`，`activeRooms` 含恢复期房间。                                                           |
-| 加入失败或房主变更         | `request.rejected` 的 `action` 和 `code` 区分密码错误、邀请过期、房满等。房间不存在时没有 `room`。房主断线后看 `room.left` 的 `reason`、`recoveryMs`，再找 `room.resumed` 或 `room.host_changed`。                  |
+| 加入失败或房主变更         | `request.rejected` 的 `action` 和 `code` 区分密码错误、邀请过期、房满等。房间不存在时没有 `sessionId`。房主断线后看 `room.left` 的 `reason`、`recoveryMs`，再找 `room.resumed` 或 `room.host_changed`。                  |
 | 在线选片和换址失败         | `source.failed` 给出平台 `source`、阶段 `action`、耗时 `durationMs` 和错误码。缺密钥时 `reason=missing_api_key`，平台 HTTP 错误附 `status`。设备播放失败看 `media.playback_failed`，换址成功看 `source.refreshed`。 |
-| 分享在哪一步结束           | 按 `transfer` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房、换片或管理员关房）。`transfer.started` 只说明已分配槽位。查看管理页双端诊断或聊天分享卡。            |
+| 分享在哪一步结束           | 按 `taskId` 找到同一份邀请。看 `phase`（邀请、排队、已分配槽位）、`status` 和 `trigger`（发送端、接收端、邀请超时、接收者已匹配、离房、换片或管理员关房）。`transfer.started` 只说明已分配槽位。查看管理页双端诊断或聊天分享卡。            |
 
-`room` 和 `transfer` 是随机生成的日志编号，无法用来进房。`member` 是房内首次加入序号，同一身份恢复后保持不变。`revision` 区分房间的不同影片版本。房间上下文含 `roomCode` 和 `roomName`，成员事件带 `memberName`，分享带 `senderName`、`receiverName` 和两端场内序号。日志按容量轮转，与场次的 7 天保留期独立。限制主机日志、备份和采集端权限，对外提供前删除昵称、房号和房名。应用日志不写入 IP、凭据、聊天和字幕内容、文件信息、视频链接或 WebRTC 信令。另有反向代理时，单独检查其访问日志是否保留邀请路径及查询参数。
+`sessionId` 和 `taskId` 分别使用场次和分享任务自身的编号。房间上下文记录 `roomCode`、`roomName`，成员事件记录 `memberName` 和加入序号 `member`，分享记录 `senderName`、`receiverName` 和两端加入序号。`revision` 区分影片版本。按[诊断信息与编号](decisions/README.md#诊断信息与编号)保存排障字段。日志按容量轮转，与场次的 7 天保留期独立。限制日志、备份和采集端权限，另检查反向代理是否记录了带凭据的链接。
 
 - 入房确认成功才发出 `room.created`、`room.joined` 或 `room.resumed`。未确认席位释放时 `room.left` 含 `confirmed=false` 和 `departure`，例如 `timeout`。
 - 请求的 `phase`、`result` 和 `durationMs` 对应历史中的阶段、结果和耗时。`upstream=false` 表示尚未发出平台请求。设备恢复首帧记录 `media.frame_recovered`，恢复同步播放记录 `media.resumed`，首次共同开播记录 `media.together`。
 - 分享失败用 `side`、`step` 和 `failure` 对照历史任务。比如 `receiver`、`preparing`、`quota` 表示接收端准备存储时空间不足。`phase` 表示服务端分配状态，`step` 表示具体传输步骤。两者可以不同。
-- `transfer.rejoined` 表示原页面在保护期内重新入房，服务端已恢复双方信令。它无法证明文件通道已恢复。查看 `transfer.ended` 或 `transfer.failed` 的 `iceRestarts`，0 表示没有转发重启请求对应的 offer，1 或 2 表示已尝试的重启轮次。候选计数跨轮累计。`transfer.failed` 的 `senderMappedRound` 和 `receiverMappedRound` 分别表示最后一次转发该端独立 srflx 候选时的轮次，0 为首轮。缺少字段表示未在独立候选消息中看到映射地址。只记录轮次，不保存地址。
-- 可从失败卡的「复制详情」取得 `transfer` 对应的分享日志编号。已分配槽位的 `transfer.failed` 另有 `offerForwarded`、`answerForwarded` 和 `senderCandidates`、`receiverCandidates`。后两项只数独立转发的非空候选消息，不统计描述里自带的候选。转发不保证对端收到或成功应用。浏览器提供的 `checkpoint` 只描述报告端当时在等什么，按[排查表](testing/transfer.md)与卡片对照。常规日志级别即可检索，不记录地址、候选原文、文件字节数或卡片文本。
+- `transfer.rejoined` 表示原页面在保护期内重新入房，服务端已恢复双方信令。它无法证明文件通道已恢复。查看 `transfer.ended` 或 `transfer.failed` 的 `iceRestarts`，0 表示没有转发重启请求对应的 offer，1 或 2 表示已尝试的重启轮次。候选计数跨轮累计。`transfer.failed` 的 `senderMappedRound` 和 `receiverMappedRound` 分别表示最后一次转发该端独立 srflx 候选时的轮次，0 为首轮。缺少字段表示未在独立候选消息中看到映射地址。实际探测端点另见 `diagnosis`。
+- 可从分享卡的「复制详情」取得任务编号。已分配槽位的 `transfer.failed` 另有 `offerForwarded`、`answerForwarded` 和 `senderCandidates`、`receiverCandidates`。后两项只数独立转发的非空候选消息，不统计描述里自带的候选。转发不保证对端收到或成功应用。浏览器提供的 `checkpoint` 只描述报告端当时在等什么，按[排查表](testing/transfer.md)与卡片对照。终态日志的 `diagnosis` 与后台任务记录一致。查看 `senderTrace` 和 `receiverTrace` 中的 `ready` 及各轮 `probes` 对照原始端点与次数。失败看 `failureReason` 和 `failureDetails`。
 - `admin.room_closed` 对每次关房只记录一次，含固定原因、影响人数、任务数和结果是否已落库的 `recorded`。若为假，稍后在管理页复核操作结果。写入意图后影响对象改变会记录 `admin.close_changed`。
 
 管理配置错误会记录 `admin.disabled`，错误码区分哈希和受信代理，日志不含配置值。管理员关房中止分享时，`transfer.ended` 的 `trigger` 为 `admin_close`。
@@ -253,12 +253,21 @@ docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
   jq -Rr --arg room '53821' --arg name '小林' '
     fromjson? | select(.roomCode == $room and
       ([.memberName,.senderName,.receiverName,.previousName] | index($name))) |
-    [.time,.roomName,.room,.transfer,.event,.message] | @tsv'
+    [.time,.roomName,.sessionId,.taskId,.event,.message] | @tsv'
 
 docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
-  jq -Rr --arg id '302cd176a8fe' '
-    fromjson? | select(.transfer == $id) |
+  jq -Rr --arg id '302cd176a8fe1bf3c776' '
+    fromjson? | select(.taskId == $id) |
     [.time,.senderName,.receiverName,.event,.step,.checkpoint,.message] | @tsv'
+```
+
+查看一笔分享的双端原始诊断时，将 `id` 换成复制的任务编号。旧版 12 位分享日志编号也可以使用，旧日志只会返回当时记录的字段。
+
+```sh
+docker compose logs --no-log-prefix --since 1h local-party 2>&1 |
+  jq -R --arg id '302cd176a8fe1bf3c776' '
+    fromjson? | select((.taskId // .transfer) == $id) |
+    select(.event == "transfer.failed" or .event == "transfer.ended")'
 ```
 
 ### 判断场次存储是否可用

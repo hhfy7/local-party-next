@@ -568,12 +568,15 @@ export const iceStates = [
   'failed',
   'closed',
 ] as const
+export const ICE_LAN_HINT =
+  '已连同一 Wi-Fi 或手机热点时，请检查 VPN 的局域网访问权限、设备隔离和防火墙设置。'
+
 export interface IceStatus {
   sampleAgeMs?: number
   round: number
   ice: (typeof iceStates)[number]
   rejected: number
-  errors: { server: number; code: number }[]
+  errors: { server: number; code: number; text?: string; url?: string }[]
   checks?: {
     tested: number
     responded: number
@@ -582,29 +585,45 @@ export interface IceStatus {
   }
 }
 
-// Private to the two transfer participants. Never put this in ShareMessage.
+// Available to the participants and admin diagnostics. Keep out of room broadcasts.
 export const iceFamilies = ['IPv4', 'IPv6'] as const
 export const iceProtocols = ['UDP', 'TCP'] as const
 export const iceKinds = ['host', 'srflx', 'prflx', 'relay'] as const
 export interface IceEndpoint {
   family?: (typeof iceFamilies)[number]
   kind?: (typeof iceKinds)[number]
+  address?: string
+  port?: number
 }
+export interface IcePath {
+  protocol?: (typeof iceProtocols)[number]
+  local: IceEndpoint
+  remote: IceEndpoint
+}
+export const MAX_ICE_PROBES = 32
+export const iceProbeCounters = [
+  'requestsSent',
+  'requestsReceived',
+  'responsesReceived',
+  'responsesSent',
+] as const
+export type IceProbe = IcePath &
+  Partial<Record<(typeof iceProbeCounters)[number], number>>
 export interface IceAttempt {
   round: number
   families: (typeof iceFamilies)[number][]
   protocols: (typeof iceProtocols)[number][]
   mappingChanged?: boolean
   peaks?: NonNullable<IceStatus['checks']>
+  probes?: IceProbe[]
+  moreProbes?: true
 }
 export interface IceTrace {
   attempts: IceAttempt[]
-  ready?: {
+  rejected?: number
+  ready?: IcePath & {
     round: number
     ms: number
-    protocol?: (typeof iceProtocols)[number]
-    local: IceEndpoint
-    remote: IceEndpoint
   }
   firstChunkMs?: number
 }
@@ -612,7 +631,7 @@ export interface IceReceipt {
   peer?: IceTrace
   overlap: boolean
   rounds: number[]
-  logRef: string
+  taskId: string
   senderBuild: string
   receiverBuild: string
 }

@@ -467,7 +467,7 @@ test('P2P 双方没有可用候选时提示建连停滞，失败后可复制详�
       await expect(card).toContainText('重试 2 次（末轮重叠连接）')
       await expect(card).toContainText(/发送端 · 第 2 次重试 · ICE/)
       await expect(card).toContainText(/接收端 · 第 2 次重试 · ICE/)
-      const id = (await card.innerText()).match(/分享日志编号 [0-9a-f]{12}/)
+      const id = (await card.innerText()).match(/任务编号 [0-9a-f]{20}/)
       expect(id).not.toBeNull()
       logIds.add(id![0])
     }

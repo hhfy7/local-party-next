@@ -1,5 +1,4 @@
 import type { RoomMedia, SessionSummary } from '@local-party/shared'
-import { logRef } from '../logger'
 import { loadEpisode } from '../sources/bilibili'
 import { BAN_MS } from './roomAdmission'
 import { screening } from '../sessions/screening'
@@ -140,7 +139,6 @@ export function restoreRoom(
     emptyUntil: saved.expires,
   })
   room.memberOrder = new Map(saved.order)
-  logRef(room, summary.roomLogRef)
   Object.assign(screening(room).summary, summary)
   const source = media.source
   if (source?.kind === 'online' && source.player === 'native' && cid) {

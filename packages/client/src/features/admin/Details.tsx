@@ -72,18 +72,23 @@ function CopyNumber({
   )
 }
 
-function LogReference({
-  id,
-  task = false,
+function SessionNumber({
+  session,
 }: {
-  id: string | null
-  task?: boolean
+  session: { sessionId: string; roomLogRef?: string | null }
 }) {
-  const label = task ? '分享日志' : '房间日志'
   return (
-    <span className="adm-log">
-      {label} {id ? <CopyNumber id={id} label={label + '编号'} /> : '未记录'}
-    </span>
+    <div className="adm-between">
+      <span className="adm-log">
+        场次编号 <CopyNumber id={session.sessionId} />
+      </span>
+      {session.roomLogRef && (
+        <span className="adm-log">
+          旧房间日志编号{' '}
+          <CopyNumber id={session.roomLogRef} label="旧房间日志编号" />
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -155,7 +160,17 @@ function joinOrder(alias: string) {
   )
 }
 
-function TaskLine({ task, at }: { task: LiveTask | TaskRecord; at?: number }) {
+function TaskLine({
+  task,
+  at,
+  sessionId,
+  matched,
+}: {
+  task: LiveTask | TaskRecord
+  at?: number | undefined
+  sessionId: string
+  matched?: boolean | undefined
+}) {
   const same = task.senderName && task.receiverName === task.senderName
   const percent = 'percent' in task ? task.percent : task.diagnosis?.percent
   return (
@@ -170,7 +185,15 @@ function TaskLine({ task, at }: { task: LiveTask | TaskRecord; at?: number }) {
         · {labels[task.status]}
         {at !== undefined && ' · 已持续 ' + readableTime(at - task.updated)}
       </span>
-      <LogReference id={task.transferLogRef} task />
+      <span className="adm-log">
+        任务编号 <CopyNumber id={task.taskId} label="任务编号" />
+      </span>
+      {task.transferLogRef && (
+        <span className="adm-log">
+          旧分享日志编号{' '}
+          <CopyNumber id={task.transferLogRef} label="旧分享日志编号" />
+        </span>
+      )}
       {task.failure && (
         <span className="text-danger">
           {task.side && labels[task.side] + ' · '}
@@ -209,7 +232,12 @@ function TaskLine({ task, at }: { task: LiveTask | TaskRecord; at?: number }) {
         </time>
       )}
       {task.diagnosis && (
-        <TransferEvidence task={task} now={at ?? task.updated} />
+        <TransferEvidence
+          task={task}
+          now={at ?? task.updated}
+          sessionId={sessionId}
+          matched={matched}
+        />
       )}
     </div>
   )
@@ -250,7 +278,7 @@ function CloseDialog({
       </p>
       <p>所有成员将退出，{room.tasks.length} 笔分享将停止。</p>
       {room.tasks.map(t => (
-        <TaskLine key={t.taskId} task={t} />
+        <TaskLine key={t.taskId} task={t} sessionId={room.sessionId} />
       ))}
       <form
         onSubmit={async event => {
@@ -328,6 +356,7 @@ function CloseDialog({
 }
 
 export function RoomDetails({
+  number,
   room,
   at,
   disabled,
@@ -336,11 +365,17 @@ export function RoomDetails({
 }: {
   room: LiveRoom
   at: number
+  number?: string | undefined
   disabled: boolean
   done: (id: string) => void
   refresh: () => void
 }) {
   const [confirm, setConfirm] = useState<LiveRoom>()
+  const match =
+    number &&
+    [...room.tasks, ...(room.recentTasks ?? [])].find(
+      t => t.taskId === number || t.transferLogRef === number,
+    )
 
   return (
     <>
@@ -355,11 +390,23 @@ export function RoomDetails({
           房间 {room.code} · {date(room.started)} 创建 · 房主{' '}
           {room.members.find(m => m.host)?.name ?? '离线'}
         </p>
-        <div className="adm-between">
-          <CopyNumber id={room.sessionId} />
-          <LogReference id={room.roomLogRef} />
-        </div>
+        <SessionNumber session={room} />
         {!!room.gap && <p className="adm-notice">本场记录可能不完整</p>}
+        {match && (
+          <div
+            className="adm-history-task"
+            id={'task-' + match.taskId}
+            tabIndex={-1}
+          >
+            <h3>匹配的分享 · {clock(match.started)}</h3>
+            <TaskLine
+              task={match}
+              sessionId={room.sessionId}
+              matched
+              at={'stalled' in match ? at : undefined}
+            />
+          </div>
+        )}
         <PlaybackPanel room={room} />
         <Guidance room={room} at={at} />
       </section>
@@ -439,30 +486,34 @@ export function RoomDetails({
           </div>
         ))}
       </section>
-      {room.tasks.length > 0 && (
+      {room.tasks.some(t => t !== match) && (
         <section className="adm-section">
           <h3>进行中的分享</h3>
-          {room.tasks.map(t => (
-            <div
-              className="adm-history-task"
-              key={t.taskId}
-              id={'task-' + t.taskId}
-              tabIndex={-1}
-            >
-              <TaskLine task={t} at={at} />
-            </div>
-          ))}
+          {room.tasks
+            .filter(t => t !== match)
+            .map(t => (
+              <div
+                className="adm-history-task"
+                key={t.taskId}
+                id={'task-' + t.taskId}
+                tabIndex={-1}
+              >
+                <TaskLine task={t} at={at} sessionId={room.sessionId} />
+              </div>
+            ))}
         </section>
       )}
-      {!!room.recentTasks?.length && (
+      {room.recentTasks?.some(t => t !== match) && (
         <section className="adm-section">
           <h3>最近分享结果</h3>
-          {room.recentTasks.map(t => (
-            <div className="adm-history-task" key={t.taskId}>
-              <time>{clock(t.updated)}</time>
-              <TaskLine task={t} />
-            </div>
-          ))}
+          {room.recentTasks
+            .filter(t => t !== match)
+            .map(t => (
+              <div className="adm-history-task" key={t.taskId}>
+                <time>{clock(t.updated)}</time>
+                <TaskLine task={t} sessionId={room.sessionId} />
+              </div>
+            ))}
         </section>
       )}
       <Timeline events={room.events} />
@@ -547,10 +598,7 @@ export function HistoryDetails({
             </h2>
             <StatusBadge>{s.reason && labels[s.reason]}</StatusBadge>
           </div>
-          <div className="adm-between">
-            <CopyNumber id={s.sessionId} />
-            <LogReference id={s.roomLogRef} />
-          </div>
+          <SessionNumber session={s} />
           <p className="adm-meta">
             {date(s.started)} — {date(s.ended)} · 峰值 {s.peak} 人
           </p>
@@ -586,14 +634,33 @@ export function HistoryDetails({
       )}
       {s && (page.tasks.length > 0 || params.has('taskOffset')) && (
         <section className="adm-section">
-          <h3>影片分享</h3>
+          <div className="adm-between">
+            <h3>{page.taskMatch ? '匹配的分享' : '影片分享'}</h3>
+            {page.taskMatch && (
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  const next = new URLSearchParams(params)
+                  next.delete('query')
+                  next.delete('taskOffset')
+                  setParams(next)
+                }}
+              >
+                查看全部分享
+              </Button>
+            )}
+          </div>
           {pager('tasks')}
           {page.tasks.map(t => (
             <div className="adm-history-task" key={t.taskId}>
               <time>
                 {clock(t.started)} — {clock(t.updated)}
               </time>
-              <TaskLine task={t} />
+              <TaskLine
+                task={t}
+                sessionId={s.sessionId}
+                matched={page.taskMatch}
+              />
             </div>
           ))}
         </section>

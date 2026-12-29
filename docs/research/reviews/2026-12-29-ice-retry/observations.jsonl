@@ -1,0 +1,14 @@
+{"batch":1,"policy":"restore","request":false,"offers":[0,24971],"requestAt":null,"firstMs":25896,"verified":true,"created":{"host":[0,24975],"guest":[261,25055]},"data":[0,1088]}
+{"batch":1,"policy":"restore","request":true,"offers":[0,18109],"requestAt":18008,"firstMs":19805,"verified":true,"created":{"host":[0,18132],"guest":[152,18175]},"data":[0,1098]}
+{"batch":1,"policy":"renew","request":false,"offers":[0,24934],"requestAt":null,"firstMs":26566,"verified":true,"created":{"host":[0,24651],"guest":[0,24852]},"data":[0,1084]}
+{"batch":1,"policy":"renew","request":true,"offers":[0,18052],"requestAt":18001,"firstMs":19110,"verified":true,"created":{"host":[0,18056],"guest":[33,18102]},"data":[0,1048]}
+{"batch":1,"policy":"slow","request":false,"offers":[0],"requestAt":null,"firstMs":21827,"verified":true,"created":{"host":[0],"guest":[358]},"data":[1059]}
+{"batch":1,"policy":"slow","request":true,"offers":[0,18116,25265],"requestAt":18001,"firstMs":null,"verified":false,"created":{"host":[0,18113,25190],"guest":[69,18145,25411]},"data":[0,0,0]}
+{"batch":1,"policy":"lateTail","request":false,"offers":[0,25037,32478],"requestAt":null,"firstMs":null,"verified":false,"created":{"host":[0,25048,32484],"guest":[100,25537,32580]},"data":[0,0,0]}
+{"batch":1,"policy":"lateTail","request":true,"offers":[0,18438,25180],"requestAt":18003,"firstMs":42016,"verified":true,"created":{"host":[0,18393,25170],"guest":[48,18477,25187]},"data":[0,0,1076]}
+{"batch":1,"policy":"blocked","request":false,"offers":[0,24851,32449],"requestAt":null,"firstMs":null,"verified":false,"created":{"host":[0,24787,32367],"guest":[80,24902,32400]},"data":[0,0,0]}
+{"batch":1,"policy":"blocked","request":true,"offers":[6,18219,25341],"requestAt":18001,"firstMs":null,"verified":false,"created":{"host":[0,18240,25347],"guest":[49,18293,25404]},"data":[0,0,0]}
+{"batch":2,"policy":"slow","request":false,"offers":[0],"requestAt":null,"firstMs":22153,"verified":true,"created":{"host":[0],"guest":[196]},"data":[1067]}
+{"batch":2,"policy":"slow","request":true,"offers":[0,18131,25161],"requestAt":18005,"firstMs":null,"verified":false,"created":{"host":[0,18265,25285],"guest":[197,18299,25381]},"data":[0,0,0]}
+{"batch":2,"policy":"lateTail","request":false,"offers":[0,25005,32629],"requestAt":null,"firstMs":null,"verified":false,"created":{"host":[1,25019,32637],"guest":[24,25047,32665]},"data":[0,0,0]}
+{"batch":2,"policy":"lateTail","request":true,"offers":[0,18106,25107],"requestAt":18037,"firstMs":41850,"verified":true,"created":{"host":[0,18211,25202],"guest":[478,18246,25229]},"data":[0,0,1053]}

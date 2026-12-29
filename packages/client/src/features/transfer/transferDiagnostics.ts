@@ -21,7 +21,8 @@ export const observations: Record<TransferCheckpoint, string> = {
 }
 
 // Current descriptions include both embedded and subsequently applied candidates.
-// Only these fixed type names may leave the browser, never the address or SDP.
+// The room-wide failure message only includes types. Endpoint details are
+// carried separately in the participants' IceTrace.
 function candidates(description: RTCSessionDescription | null) {
   const types = new Set<string>()
   for (const match of (description?.sdp ?? '').matchAll(

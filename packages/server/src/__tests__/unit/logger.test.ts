@@ -112,14 +112,14 @@ it('级别过滤只留下达到门槛的单行 JSON，未知设置回退到 info
 
 it('建房、拒绝加入、短断恢复、交接和回收使用同一房间编号并保留房号与昵称', () => {
   const { host, guest, connect, member, resume } = setup()
-  const { room } = records()[0]
-  expect(room).toMatch(/^[a-f0-9]{12}$/)
+  const { sessionId } = records()[0]
+  expect(sessionId).toBe(resume.session.instanceId)
   guest.send('join_room', member, vi.fn())
   guest.send('join_room', { ...member, password: 'private-wrong' }, vi.fn())
   guest.send('join_room', { ...member, token: 'private-invite' }, vi.fn())
   expect(records('warn')).toMatchObject([
-    { room, action: 'join_room', code: 'wrong_password' },
-    { room, action: 'join_room', code: 'invalid_invite' },
+    { sessionId, action: 'join_room', code: 'wrong_password' },
+    { sessionId, action: 'join_room', code: 'invalid_invite' },
   ])
   guest.send('join_room', { ...member, password: '8371' }, vi.fn())
   guest.send('room_received', member.requestId, true)
@@ -129,25 +129,29 @@ it('建房、拒绝加入、短断恢复、交接和回收使用同一房间编�
   restored.send('room_received', resume.requestId, true)
   vi.advanceTimersByTime(60_000)
   expect(records()).toMatchObject([
-    { event: 'room.created', room, member: 1 },
-    { event: 'room.joined', room, member: 2, members: 2 },
+    { event: 'room.created', sessionId, member: 1 },
+    { event: 'room.joined', sessionId, member: 2, members: 2 },
     {
       event: 'room.left',
-      room,
+      sessionId,
       member: 1,
       reason: 'ping timeout',
       recoveryMs: 60_000,
     },
-    { event: 'room.resumed', room, member: 1, host: true },
+    { event: 'room.resumed', sessionId, member: 1, host: true },
   ])
   restored.send('leave_room', resume.requestId)
   vi.advanceTimersByTime(0)
   expect(records()).toContainEqual(
-    expect.objectContaining({ room, event: 'room.host_changed', member: 2 }),
+    expect.objectContaining({
+      sessionId,
+      event: 'room.host_changed',
+      member: 2,
+    }),
   )
   guest.send('leave_room', member.requestId)
   vi.advanceTimersByTime(300_000)
-  expect(records().pop()).toMatchObject({ room, event: 'room.expired' })
+  expect(records().pop()).toMatchObject({ sessionId, event: 'room.expired' })
   expect(records()[0]).toMatchObject({
     roomCode: resume.roomId,
     roomName: 'private-room',
@@ -163,7 +167,6 @@ it('建房、拒绝加入、短断恢复、交接和回收使用同一房间编�
     '"8371"',
     '127.0.0.1',
     resume.session.resumeToken,
-    resume.session.instanceId,
 
     host.socket.id,
   ])
@@ -192,7 +195,7 @@ it('未收到最终确认时记录席位超时，不报告加入成功', () => {
   ])
 })
 
-it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳、文件、信令和失败原文', () => {
+it('debug 仅记录离散播放，按邀请跟踪分享，保留失败原文，省略聊天、心跳、文件和信令', () => {
   vi.stubEnv('LOG_LEVEL', 'debug')
   const { host, guest, member } = setup()
   guest.send('join_room', { ...member, password: '8371' }, vi.fn())
@@ -261,10 +264,10 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     reason: 'private-reason',
     details: 'private-details',
   })
-  const { room, transfer } = records().find(
+  const { sessionId, taskId } = records().find(
     entry => entry.event === 'transfer.offered',
   )
-  expect(transfer).toMatch(/^[a-f0-9]{12}$/)
+  expect(taskId).toMatch(/^[a-f0-9]{20}$/)
   expect(records().map(entry => entry.event)).toEqual([
     'room.created',
     'room.joined',
@@ -274,15 +277,15 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     'transfer.started',
   ])
   expect(records('debug')).toMatchObject([
-    { event: 'media.playback', action: 'play', sequence: 1, room },
-    { event: 'media.follow', state: 'paused', member: 2, room },
+    { event: 'media.playback', action: 'play', sequence: 1, sessionId },
+    { event: 'media.follow', state: 'paused', member: 2, sessionId },
   ])
   expect(records('warn')).toMatchObject([
     {
       event: 'transfer.failed',
       message: '直连超时，双方未完成连接协商',
-      room,
-      transfer,
+      sessionId,
+      taskId,
       phase: 'active',
       senderName: 'private-name',
       receiverName: 'private-user',
@@ -302,7 +305,11 @@ it('debug 仅记录离散播放，按邀请跟踪分享，省略聊天、心跳�
     ...records('debug'),
     ...records('warn'),
   ])
-  expect(output).not.toMatch(/private(?!-room|-name|-user)/)
+  expect(records('warn')[0].diagnosis).toMatchObject({
+    failureReason: 'private-reason',
+    failureDetails: 'private-details',
+  })
+  expect(output).not.toMatch(/private(?!-room|-name|-user|-reason|-details)/)
   expect(output).not.toContain(file.fileHash)
   expect(output).not.toContain('"fileSize"')
 })

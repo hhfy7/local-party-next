@@ -20,4 +20,5 @@ export type Request =
   | { kind: 'save'; changes: Change[] }
   | { kind: 'intent'; record: CloseRecord }
   | { kind: 'lookup'; operation: string }
+  | { kind: 'liveTask'; number: string }
   | { kind: 'history'; filters: Filters }

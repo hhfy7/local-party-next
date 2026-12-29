@@ -101,24 +101,26 @@ try {
     { success: true, revision: 1, changed: true },
   )
   const id = 'private-transfer'
-  const offered = await host.emitWithAck(
-    'send_transfer_offer',
-    {
-      name: file.fileName,
-      size: file.fileSize,
-      type: 'video/mp4',
-      sha256: file.fileHash,
-    },
-    1,
-    [{ id, receiverId: guest.id }],
-  )
-  assert.equal(offered.success, true)
+  const offer = id =>
+    host.emitWithAck(
+      'send_transfer_offer',
+      {
+        name: file.fileName,
+        size: file.fileSize,
+        type: 'video/mp4',
+        sha256: file.fileHash,
+      },
+      1,
+      [{ id, receiverId: guest.id }],
+    )
+  assert.equal((await offer(id)).success, true)
   const [room] = (await admin('live')).rooms
   assert.equal(room.online, 2)
   assert.equal(room.peak, 2)
   const [task] = room.tasks
-  assert.match(room.roomLogRef, /^[a-f0-9]{12}$/)
-  assert.match(task.transferLogRef, /^[a-f0-9]{12}$/)
+  assert.equal(room.sessionId, reply.instanceId)
+  assert.match(task.taskId, /^[a-f0-9]{20}$/)
+  assert.ok(!room.roomLogRef && !task.transferLogRef)
   const ends = [],
     sent = []
   host.on('transfer_ended', (_, outcome) => sent.push(outcome))
@@ -127,8 +129,8 @@ try {
     status: 'failed',
     step: 'preparing',
     failure: 'quota',
-    reason: 'private-reason',
-    details: 'private-details',
+    reason: '测试配额不足',
+    details: '测试详情',
   }
   guest.emit('end_transfer', id, failure)
   guest.emit('end_transfer', id, { status: 'cancelled' })
@@ -136,7 +138,26 @@ try {
   await host.emitWithAck('measure_latency')
   assert.equal(ends.length, 1)
   assert.deepEqual(sent, ends)
+  assert.match(ends[0].details, new RegExp('任务编号 ' + task.taskId))
+  // Push the failure out of the normal live list. A targeted query must
+  // recover it without changing the order or contents of subsequent polls.
+  for (let n = 0; n < 5; n++) {
+    const next = id + n
+    assert.equal((await offer(next)).success, true)
+    host.emit('end_transfer', next, { status: 'cancelled' })
+    await host.emitWithAck('measure_latency')
+  }
   const [after] = (await admin('live')).rooms
+  assert.equal(after.recentTasks.length, 5)
+  assert.ok(after.recentTasks.every(t => t.status === 'cancelled'))
+  const [matched] = (await admin('live?number=' + task.taskId)).rooms
+  assert.deepEqual(matched.recentTasks.slice(0, 5), after.recentTasks)
+  assert.equal(matched.recentTasks[5].taskId, task.taskId)
+  assert.equal(matched.recentTasks[5].diagnosis.failureReason, failure.reason)
+  assert.deepEqual(
+    (await admin('live')).rooms[0].recentTasks,
+    after.recentTasks,
+  )
   const command = {
     sessionId: room.sessionId,
     impact: after.impact,
@@ -147,13 +168,19 @@ try {
   assert.equal(closed.result, 'closed')
   assert.deepEqual(await admin('close', command), closed)
   const page = await admin('history?sessionId=' + room.sessionId)
-  assert.equal(page.selected.roomLogRef, room.roomLogRef)
-  assert.equal(page.tasks.length, 1)
-  const [stored] = page.tasks
+  assert.equal(page.selected.sessionId, room.sessionId)
+  assert.equal(page.tasks.length, 6)
+  const stored = page.tasks.find(t => t.taskId === task.taskId)
   assert.equal(stored.taskId, task.taskId)
-  assert.equal(stored.transferLogRef, task.transferLogRef)
+  assert.equal(stored.diagnosis.failureReason, failure.reason)
+  assert.equal(stored.diagnosis.failureDetails, failure.details)
+  const found = await admin(
+    'history?query=' + task.taskId + '&selected=' + room.sessionId,
+  )
+  assert.equal(found.taskMatch, true)
+  assert.deepEqual(found.tasks, [stored])
   const entries = name =>
-    logs.filter(e => e.event === name && e.room === room.roomLogRef)
+    logs.filter(e => e.event === name && e.sessionId === room.sessionId)
   assert.equal(entries('room.created').length, 1)
   assert.equal(entries('room.joined').length, 1)
   assert.equal(entries('room.left').length, 1)
@@ -174,9 +201,11 @@ try {
   )
   assert.equal(entries('admin.room_closed').length, 1)
   assert.equal(entries('transfer.failed').length, 1)
-  assert.equal(entries('transfer.ended').length, 0)
+  assert.equal(entries('transfer.ended').length, 5)
+  assert.ok(entries('transfer.ended').every(e => e.taskId !== task.taskId))
   const [logged] = entries('transfer.failed')
-  assert.equal(logged.transfer, task.transferLogRef)
+  assert.equal(logged.taskId, task.taskId)
+  assert.deepEqual(logged.diagnosis, stored.diagnosis)
   assert.equal(logged.roomName, '测试专场')
   assert.equal(logged.roomCode, reply.roomId)
   assert.equal(logged.senderName, '房主')
@@ -209,8 +238,7 @@ try {
     pending.socket.id,
   ])
     assert.ok(!JSON.stringify([logs, page]).includes(secret))
-  for (const secret of [room.sessionId, task.taskId, command.operation])
-    assert.ok(!JSON.stringify(logs).includes(secret))
+  assert.ok(!JSON.stringify(logs).includes(command.operation))
 } finally {
   for (const socket of peers) socket.disconnect()
   await server?.close()

@@ -67,10 +67,10 @@ it('长场次只读取当前页，分页没有重叠或遗漏，概况始终覆�
       entry('buffering', { outcome: 'recovered', elapsed: 2017 }),
     ]
     for (let i = 0; i < 405; i++) {
-      const taskId = String(i).padStart(4, '0')
+      const taskId = i === 1 ? '0'.repeat(19) + '1' : String(i).padStart(4, '0')
       const task: TaskRecord = {
         taskId,
-        transferLogRef: null,
+        transferLogRef: i === 1 ? 'b'.repeat(12) : null,
         sender: 'A',
         receiver: 'B',
         started: now,
@@ -86,11 +86,18 @@ it('长场次只读取当前页，分页没有重叠或遗漏，概况始终覆�
           : entry('matched', { at: now + i }),
       )
     }
-    changes.push({
-      ...entry('empty'),
-      session: { ...session, ended: now, reason: 'empty' },
-    })
     run({ kind: 'save', changes })
+    expect(run({ kind: 'liveTask', number: 'b'.repeat(12) })).toMatchObject({
+      sessionId: session.sessionId,
+      task: { taskId: '0'.repeat(19) + '1' },
+    })
+    const ending = {
+      ...entry('empty'),
+      session: { ...session, ended: now, reason: 'empty' as const },
+    }
+    changes.push(ending)
+    run({ kind: 'save', changes: [ending] })
+    expect(run({ kind: 'liveTask', number: 'b'.repeat(12) })).toBeUndefined()
     const history = (args: Partial<Filters> = {}) =>
       run({
         kind: 'history',
@@ -124,6 +131,13 @@ it('长场次只读取当前页，分页没有重叠或遗漏，概况始终覆�
         requests: [{ phase: 'identify', total: 2, failed: 1 }],
       },
     })
+    for (const query of ['b'.repeat(12), '0'.repeat(19) + '1']) {
+      const found = history({ query: query.toUpperCase(), taskOffset: 50 })
+      expect(found.rows.map(s => s.sessionId)).toEqual([session.sessionId])
+      expect(found.tasks.map(t => t.taskId)).toEqual(['0'.repeat(19) + '1'])
+      expect(found.moreTasks).toBe(false)
+    }
+    expect(history({ query: session.sessionId }).rows).toHaveLength(1)
     const middle = history({ eventOffset: 200, taskOffset: 50 })
     const earliest = history({ eventOffset: 400, taskOffset: 100 })
     expect(earliest.playback).toEqual(newest.playback)
@@ -206,6 +220,7 @@ it('先筛选再分页，结束时间相同仍能逐场查全，精确查询遵�
       ids.filter((_, i) => i % 2),
     )
     expect(page.rows[0]).not.toHaveProperty('roomLogRef')
+    expect(history({ query: 'a'.repeat(12) }).rows).toHaveLength(50)
     expect(history({ sessionId: itemAt(ids, 1) }).rows).toHaveLength(1)
     expect(
       history({ sessionId: itemAt(ids, 1), from: now - 1, to: now }).rows,

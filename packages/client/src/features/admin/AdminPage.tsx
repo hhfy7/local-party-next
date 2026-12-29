@@ -10,7 +10,7 @@ import night from '@/assets/stills/night.webp'
 import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
 import { HistoryList } from './HistoryList'
-import { historyPath, selectSession } from './historyQuery'
+import { diagnosticNumber, historyPath, selectSession } from './historyQuery'
 import { useAdminSnapshot } from './useAdminSnapshot'
 import { request, RequestError } from './api'
 import { attention, labels, stage, readiness, presence } from './labels'
@@ -83,22 +83,34 @@ function Login({ success }: { success: () => void }) {
 
 type Select = (id: string, row?: HTMLButtonElement) => void
 function LiveList({
+  query,
+  setQuery,
+  searchHistory,
   rooms,
   selected,
   select,
 }: {
+  query: string
+  setQuery: (value: string) => void
+  searchHistory: (number: string) => void
   rooms: LiveRoom[]
   selected: string
   select: Select
 }) {
   const [source, setSource] = useState('')
-  const [query, setQuery] = useState('')
   const q = query.trim()
+  const number = diagnosticNumber(q)
   const matching = rooms.filter(
     r =>
       !q ||
       r.code === q.toUpperCase() ||
       r.name.includes(q) ||
+      (number &&
+        (r.sessionId === number ||
+          r.roomLogRef === number ||
+          [...r.tasks, ...(r.recentTasks ?? [])].some(
+            t => t.taskId === number || t.transferLogRef === number,
+          ))) ||
       r.members.some(m => m.name.includes(q)),
   )
   const active = matching.filter(
@@ -165,14 +177,19 @@ function LiveList({
           aria-label="搜索实时房间"
           className="cinema-field w-full"
           type="search"
-          placeholder="房号、房间名或昵称"
+          placeholder="房号、房间名、昵称、场次或任务编号"
           value={query}
           onChange={e => {
-            setQuery(e.target.value)
+            setQuery(diagnosticNumber(e.target.value) ?? e.target.value)
             if (selected) select('')
           }}
         />
       </div>
+      {number && !matching.length && (
+        <Button variant="quiet" onClick={() => searchHistory(number)}>
+          按此编号查房间记录
+        </Button>
+      )}
       {!active.length && (
         <p className="adm-empty">
           {source || q ? '暂无匹配房间' : '当前无人观影'}
@@ -226,7 +243,13 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const history = params.get('view') === 'history'
   const id = params.get('selected') ?? ''
-  const path = history ? historyPath(params) : 'live'
+  const [query, setQuery] = useState('')
+  const number = diagnosticNumber(query)
+  const path = history
+    ? historyPath(params)
+    : number
+      ? 'live?number=' + number
+      : 'live'
   const { snapshot, login, error, resuming, refresh, logout, onLogin } =
     useAdminSnapshot(path)
   const current = snapshot?.path === path
@@ -318,7 +341,16 @@ export default function AdminPage() {
                   />
                 )}
                 {board && (
-                  <LiveList rooms={board.rooms} selected={id} select={select} />
+                  <LiveList
+                    rooms={board.rooms}
+                    selected={id}
+                    select={select}
+                    query={query}
+                    setQuery={setQuery}
+                    searchHistory={value =>
+                      setParams({ view: 'history', query: value })
+                    }
+                  />
                 )}
                 {page && (
                   <HistoryList
@@ -350,6 +382,7 @@ export default function AdminPage() {
                 ) : room && board ? (
                   <RoomDetails
                     room={room}
+                    number={number}
                     at={board.at}
                     disabled={resuming || !!error || !board.writable}
                     refresh={refresh}

@@ -13,7 +13,7 @@ import type {
   TaskRecord,
   User,
 } from '@local-party/shared'
-import { log, roomFields, logRef, memberNumber } from '../logger'
+import { log, roomFields, memberNumber } from '../logger'
 import type { RoomState, RoomMember } from '../state/RoomState'
 import type { Change } from './records'
 import { livePlayback } from './sourceQuality'
@@ -62,7 +62,6 @@ class Screening {
       roomCode: room.id,
       roomName: room.name,
       sessionId: room.instanceId,
-      roomLogRef: logRef(room),
       started: now,
       lastActive: now,
       peak: this.online,

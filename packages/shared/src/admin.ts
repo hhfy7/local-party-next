@@ -3,6 +3,7 @@ import type { VideoSiteId } from './videoLinks'
 import type {
   FailureKind,
   IceStatus,
+  IceTrace,
   TransferCheckpoint,
   PlaybackSample,
   FollowState,
@@ -43,7 +44,8 @@ export type Ending = 'empty' | 'admin' | 'interrupted'
 export interface SessionSummary {
   roomCode?: string | null
   roomName?: string | null
-  roomLogRef: string | null
+  /** Only populated on records created before ID unification. */
+  roomLogRef?: string | null
   sessionId: string
   started: number
   lastActive: number
@@ -65,6 +67,13 @@ export interface TransferSignals {
   receiverMappedRound?: number
 }
 export interface TransferDiagnosis {
+  senderTrace?: IceTrace
+  receiverTrace?: IceTrace
+  senderBuild?: string
+  receiverBuild?: string
+  iceTimeline?: string
+  failureReason?: string
+  failureDetails?: string
   signals?: TransferSignals
   overlap?: boolean
   interrupted?: boolean
@@ -90,7 +99,8 @@ export interface TaskRecord {
   senderName?: string | null
   receiverName?: string | null
   diagnosis?: TransferDiagnosis
-  transferLogRef: string | null
+  /** Only populated on records created before ID unification. */
+  transferLogRef?: string | null
   taskId: string
   sender: string
   receiver: string
@@ -251,6 +261,7 @@ export interface PlaybackSummary {
   bufferMs: number | null
 }
 export interface HistoryPage {
+  taskMatch?: boolean
   moreEvents: boolean
   moreTasks: boolean
   playback?: PlaybackSummary

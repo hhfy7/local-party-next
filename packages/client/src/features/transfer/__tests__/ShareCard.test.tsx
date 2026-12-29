@@ -493,7 +493,7 @@ it('迟到的确认不推断磁盘问题，复制失败时原始记录和双端�
   const { update } = setup([])
   const reason = '传输超时。请检查两端网络和接收设备的可用空间后重新分享。'
   const details =
-    '发送端 · 第 2 次重试\n接收端 · 第 2 次重试\n分享日志编号 00000000abcd'
+    '发送端 · 第 2 次重试\n接收端 · 第 2 次重试\n任务编号 0000000000000000abcd'
   update({
     status: 'failed',
     reason,
@@ -510,12 +510,10 @@ it('迟到的确认不推断磁盘问题，复制失败时原始记录和双端�
   fireEvent.click(screen.getByText('复制详情'))
   expect(await screen.findByText(/手动选择/)).toBeVisible()
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByText(/分享日志编号/).textContent).toBe(
-    reason + '\n' + details,
-  )
+  expect(screen.getByText(/任务编号/).textContent).toBe(reason + '\n' + details)
   expect(writeText).toHaveBeenCalledExactlyOnceWith(reason + '\n' + details)
   fireEvent.click(toggle)
-  expect(screen.queryByText(/分享日志编号/)).toBeNull()
+  expect(screen.queryByText(/任务编号/)).toBeNull()
 })
 
 it('写入等待只在接收端提示检查可用空间', () => {
@@ -597,21 +595,23 @@ it.each(['completed', 'failed'] as const)(
   async status => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
-    const iceDetails = '发送端 · 发出 2\n接收端 · 发出 4'
+    const iceDetails =
+      '发送端 · 发出 2\n接收端 · 发出 4\n10.0.0.2:54321 → [2001:db8::1]:9000'
     const { update } = setup([{ ...view, phase: status, iceDetails }])
     update(
       status === 'completed'
         ? { status }
-        : { status, reason: '直连超时', details: '分享日志编号 123' },
+        : { status, reason: '直连超时', details: '任务编号 123' },
     )
     expect(screen.queryByText(/发送端 · 发出/)).toBeNull()
     if (status === 'completed') fireEvent.click(screen.getByText('传输详情'))
+    expect(screen.getByText(/IP 地址和端口/)).toBeVisible()
     fireEvent.click(screen.getByText('复制详情'))
     expect(await screen.findByText('已复制')).toBeVisible()
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
       status === 'completed'
         ? iceDetails
-        : '直连超时\n分享日志编号 123\n' + iceDetails,
+        : '直连超时\n任务编号 123\n' + iceDetails,
     )
   },
 )

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TRANSFER_REJOIN_MS } from '@local-party/shared'
+import { MAX_ICE_PROBES, TRANSFER_REJOIN_MS } from '@local-party/shared'
 import type {
   ClientToServerEvents,
   IceTrace,
@@ -9,7 +9,6 @@ import type {
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { activeTransfers, rejoinTransfers } from '../../state/transferState'
 import { screening } from '../../sessions/screening'
-import { logRef } from '../../logger'
 import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
 import {
@@ -181,15 +180,24 @@ function negotiated(guests = ['guest', 'other']) {
   return r
 }
 
-it('直连摘要仅交给传输对端，过滤地址、未协商轮次、越权上报和越界统计', () => {
+it('实际路径和选中地址原样交给传输对端，拒绝未协商轮次、越权上报和越界统计', () => {
   const { host, guest, sent, peer, room } = negotiated()
   const id = 't-guest'
   const address = '2001:db8::1'
+  const probe = {
+    local: { kind: 'host', address: 'phone.local', port: 51000 },
+    remote: { kind: 'srflx', address, port: 52000 },
+    protocol: 'UDP',
+    requestsSent: 7,
+    requestsReceived: 1,
+    responsesReceived: 3,
+  } as const
   const attempt = {
     round: 0,
     families: ['IPv6', address],
     protocols: ['UDP'],
     peaks: { tested: 1, responded: 0, succeeded: 0, address },
+    probes: [{ ...probe, note: 'untrusted' }],
     address,
   } as const
   const ready = {
@@ -213,12 +221,30 @@ it('直连摘要仅交给传输对端，过滤地址、未协商轮次、越权�
     [{ ...item, round: 1 }],
     [item, item],
     [{ ...item, peaks: { tested: 1, responded: 2, succeeded: 0 } }],
+    [{ ...item, probes: [{ ...probe, requestsSent: -1 }] }],
+    [{ ...item, probes: [{ ...probe, responsesReceived: 1.1 }] }],
+    [
+      {
+        ...item,
+        probes: [
+          {
+            ...probe,
+            requestsSent: 0,
+            requestsReceived: 0,
+            responsesReceived: 0,
+          },
+        ],
+      },
+    ],
+    [{ ...item, probes: Array(MAX_ICE_PROBES + 1).fill(probe) }],
   ])
     guest('report_ice_trace', id, { ...trace, attempts })
   expect(activeTransfers.get(id)?.receiverTrace).toBeUndefined()
   expect(activeTransfers.get(id)?.senderTrace?.firstChunkMs).toBeUndefined()
   guest('report_ice_trace', id, trace)
-  expect(JSON.stringify(activeTransfers.get(id))).not.toContain(address)
+  expect(activeTransfers.get(id)?.receiverTrace?.attempts[0]?.probes).toEqual([
+    probe,
+  ])
   expect(sent).not.toHaveBeenCalled()
   guest('end_transfer', id, { status: 'completed' })
   const summaries = sent.mock.calls.filter(
@@ -232,23 +258,73 @@ it('直连摘要仅交给传输对端，过滤地址、未协商轮次、越权�
         families: ['IPv6'],
         protocols: ['UDP'],
         peaks: { tested: 1, responded: 0, succeeded: 0 },
+        probes: [probe],
       },
     ],
     ready: {
       ms: 73,
       round: 0,
-      local: { family: 'IPv6', kind: 'host' },
-      remote: { kind: 'srflx' },
+      local: { family: 'IPv6', kind: 'host', address },
+      remote: { kind: 'srflx', address },
       protocol: 'UDP',
     },
     firstChunkMs: 85,
   })
   expect(summaries[1]![4].peer.firstChunkMs).toBeUndefined()
-  expect(JSON.stringify(sent.mock.calls)).not.toContain(address)
+  expect(
+    JSON.stringify(
+      sent.mock.calls.filter(([, event]) => event !== 'transfer_ended'),
+    ),
+  ).not.toContain(address)
+  expect(JSON.stringify(room.messages)).not.toContain(address)
+  const task = screening(room).transfers.recent[0]!
+  expect(task.taskId).toBe(summaries[0]![4].taskId)
+  expect(task.diagnosis?.receiverTrace).toEqual(summaries[0]![4].peer)
+  expect(task.diagnosis?.senderTrace).toEqual(summaries[1]![4].peer)
   expect(JSON.stringify(room.messages)).not.toContain('attempts')
-  expect(JSON.stringify(screening(room).transfers.recent)).not.toContain(
-    'attempts',
+  expect(JSON.stringify(task)).not.toContain('untrusted')
+})
+
+it('连接超时也交付单侧的原始入站路径，房间只收摘要，管理员可查路径明细', () => {
+  const { host, guest, room, sent } = negotiated()
+  const id = 't-guest'
+  const probe = {
+    local: { kind: 'host', address: '192.0.2.11', port: 4567 },
+    remote: { kind: 'prflx', address: '192.0.2.9', port: 53281 },
+    protocol: 'UDP',
+    requestsReceived: 2,
+  } as const
+  const trace: IceTrace = {
+    rejected: 1,
+    attempts: [
+      { round: 0, families: ['IPv4'], protocols: ['UDP'], probes: [probe] },
+    ],
+  }
+  host('report_ice_trace', id, trace)
+  guest('end_transfer', id, {
+    status: 'failed',
+    step: 'connecting',
+    failure: 'timeout',
+    reason: '直连超时',
+    checkpoint: 'ice',
+  })
+  const receipts = sent.mock.calls.filter(
+    ([, event]) => event === 'transfer_ended',
   )
+  expect(receipts.map(([to]) => to)).toEqual(['host', 'guest'])
+  expect(receipts[0]![4].peer).toBeUndefined()
+  expect(receipts[1]![4].peer).toEqual(trace)
+  expect(screening(room).transfers.recent[0]?.diagnosis).toMatchObject({
+    senderTrace: trace,
+    failureReason: '直连超时',
+  })
+  const publicData = JSON.stringify([
+    room.messages,
+    receipts[1]![3],
+    sent.mock.calls.filter(([, event]) => event !== 'transfer_ended'),
+  ])
+  expect(publicData).toContain('直连超时')
+  expect(publicData).not.toMatch(/192\.0\.2\.|"probes"/)
 })
 
 it('只有完成上一轮应答的发送方能发起最后一轮重叠，旧候选仅保留 8 秒且不会覆盖新轮次', () => {
@@ -364,7 +440,9 @@ it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错�
     round: 0,
     ice: 'checking' as const,
     rejected: 1,
-    errors: [{ server: 1, code: 701, url: 'private' }],
+    errors: [
+      { server: 1, code: 701, url: 'private', text: 'STUN lookup failed' },
+    ],
     checks: { tested: 2, responded: 0, succeeded: 0, ip: 'private' },
   }
   host('report_ice_status', 't-guest', status)
@@ -403,11 +481,17 @@ it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错�
   expect(ended.recentTasks?.[0]?.diagnosis).toMatchObject({
     noResponse: true,
     checkpoint: 'ice',
-    senderIce: { checks: { tested: 2 } },
+    senderIce: {
+      checks: { tested: 2 },
+      errors: [
+        { url: 'stun:stun.qq.com:3478', code: 701, text: 'STUN lookup failed' },
+      ],
+    },
     receiverIce: { checks: { incoming: 1 } },
   })
   expect(JSON.stringify(ended.recentTasks)).not.toContain('private')
   const card = JSON.stringify(room.messages)
+  expect(card).not.toContain('STUN lookup failed')
   expect(card).toContain('双方都发出了直连探测')
   expect(card).toMatch(/发送端 · 首轮 .*拒绝 1 个候选地址.*stun.qq.com 701/)
   expect(card).toMatch(/接收端 · 首轮 .*未报告 STUN 错误/)
@@ -468,6 +552,8 @@ it.each([
     const card = JSON.stringify(room.messages)
     expect(card).toContain('收到对端探测 0 组')
     expect(card.includes('同一个非访客 Wi-Fi')).toBe(suggest)
+    expect(card.includes('VPN 的局域网访问权限')).toBe(suggest)
+    expect(card.includes('设备隔离和防火墙')).toBe(suggest)
     expect(card.includes('原始建议')).toBe(!suggest)
     expect(card).not.toContain('private')
   },
@@ -742,13 +828,13 @@ describe('两人房间的文件分享', () => {
     guest('accept_transfer', 't-guest')
     sent.mockClear()
     const reason = '错'.repeat(500)
-    const details = '详'.repeat(300)
-    const ref = logRef(activeTransfers.get('t-guest')!)
+    const details = '详'.repeat(4096)
+    const ref = activeTransfers.get('t-guest')!.taskId
     guest('end_transfer', 't-guest', {
       status: 'failed',
       reason: reason + '超长',
       details: details + '超长',
-      // @ts-expect-error 未经验证的浏览器不能向日志注入原始诊断
+      // @ts-expect-error 未经验证的浏览器不能向日志注入任意阶段
       checkpoint: 'private-ice',
     })
     host('end_transfer', 't-guest', { status: 'cancelled' })
@@ -760,7 +846,7 @@ describe('两人房间的文件分享', () => {
         details,
         '发送端版本 0123456789ab · 接收端版本 未知',
         '服务端转发 offer 否 / answer 否 · ICE 发送端 0 / 接收端 0 · 重试 0 次',
-        '分享日志编号 ' + ref,
+        '任务编号 ' + ref,
       ].join('\n'),
     }
     for (const id of ['host', 'guest'])
@@ -816,6 +902,7 @@ describe('两人房间的文件分享', () => {
       { state: { status: 'offered' }, revision: 1, position: 0 },
     ])
     r.guest('accept_transfer', 'first')
+    const taskId = activeTransfers.get('first')!.taskId
     r.host('end_transfer', 'first', { status: 'completed' })
     expect(r.room.messages).toMatchObject([
       { type: 'share', content: file.name, state: { status: 'accepted' } },
@@ -825,9 +912,16 @@ describe('两人房间的文件分享', () => {
     expect(r.room.messages).toMatchObject([
       { type: 'share', state: { status: 'completed' } },
     ])
-    expect(r.sent).toHaveBeenCalledWith('host', 'transfer_ended', 'first', {
-      status: 'completed',
-    })
+    // The receipt identifies the same task even without an ICE report.
+    for (const member of ['host', 'guest'])
+      expect(r.sent).toHaveBeenCalledWith(
+        member,
+        'transfer_ended',
+        'first',
+        { status: 'completed' },
+        expect.objectContaining({ taskId, rounds: [] }),
+      )
+    expect(screening(r.room).live(false).recentTasks?.[0]?.taskId).toBe(taskId)
     expect(activeTransfers.size).toBe(0)
   })
   it('拒绝、取消或离房会释放会话，迟到的旧事件不会结束下一笔传输', () => {

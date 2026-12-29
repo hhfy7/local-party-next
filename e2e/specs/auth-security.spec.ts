@@ -50,6 +50,8 @@ test.describe('Authentication & Security', () => {
     await notice.click()
     await expect(dialog).toContainText('播放和传输状态')
     await expect(dialog).toContainText('不显示片名或链接')
+    await expect(dialog).toContainText(/原始 IP\s*地址、端口/)
+    await expect(dialog).toContainText('场次记录及服务器日志')
     await expect(dialog).toContainText('P2P 直传')
     await expect(dialog).toContainText(/哔哩哔哩和\s*YouTube/)
     await expect(dialog).toContainText(/7 天.*30 天/)

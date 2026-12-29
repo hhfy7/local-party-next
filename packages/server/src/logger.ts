@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import type { TransferDiagnosis } from '@local-party/shared'
 import type { ClientToServerEvents, Reply } from '@local-party/shared'
 import type { RoomState } from './state/RoomState'
 
@@ -90,7 +90,7 @@ const contextKeys = [
   'noResponse',
   'bothMapped',
   'overlap',
-  'room',
+  'sessionId',
   'member',
   'host',
   'members',
@@ -105,7 +105,7 @@ const contextKeys = [
   'replaced',
   'recoveryMs',
   'keptMedia',
-  'transfer',
+  'taskId',
   'checkpoint',
   'offerForwarded',
   'answerForwarded',
@@ -138,12 +138,15 @@ const contextKeys = [
   'dropped',
   'replayed',
 ] as const
-const logKeys = ['time', 'level', 'event', 'message', ...contextKeys]
 type Context = Partial<
   Record<(typeof contextKeys)[number], string | number | boolean | undefined>
 >
 
-export function log(event: keyof typeof events, fields: Context = {}) {
+export function log(
+  event: keyof typeof events,
+  fields: Context = {},
+  diagnosis?: TransferDiagnosis,
+) {
   const [level, message] = events[event]
   const configured = process.env.LOG_LEVEL?.trim().toLowerCase()
   const threshold = levels.find(value => value === configured) ?? 'info'
@@ -166,29 +169,28 @@ export function log(event: keyof typeof events, fields: Context = {}) {
     else if (fields.failure === 'integrity') messageText = '文件校验失败'
     else if (fields.failure === 'disconnected') messageText = '分享期间连接中断'
   }
-  console[level](
-    JSON.stringify(
-      {
-        ...fields,
-        time: new Date().toISOString(),
-        level,
-        event,
-        message: messageText,
-      },
-      logKeys,
-    ),
-  )
-}
-
-// Separate from join codes and client-provided IDs. No retained history after GC.
-const references = new WeakMap<object, string>()
-export function logRef(value: object, restored?: string | null) {
-  let ref = references.get(value)
-  if (!ref) {
-    ref = restored ?? randomBytes(6).toString('hex')
-    references.set(value, ref)
+  // Nested diagnostics come from the validated task snapshot only. Never
+  // spread a client event (or arbitrary extra fields) into a log entry.
+  const context: Context = {}
+  for (const key of contextKeys) {
+    const value = fields[key]
+    if (
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean'
+    )
+      context[key] = value
   }
-  return ref
+  console[level](
+    JSON.stringify({
+      time: new Date().toISOString(),
+      level,
+      event,
+      message: messageText,
+      ...context,
+      diagnosis,
+    }),
+  )
 }
 
 export function roomFields(
@@ -196,7 +198,7 @@ export function roomFields(
   user?: { clientId: string; username: string },
 ) {
   return {
-    room: logRef(room),
+    sessionId: room.instanceId,
     roomName: room.name,
     roomCode: room.id,
     ...(user && {

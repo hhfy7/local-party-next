@@ -25,7 +25,6 @@ import {
 import { roomStore } from '../../state/roomStore'
 import {
   transferContext,
-  transferBuild,
   activeTransfers,
   inviteTransfer,
   finishTransfer,
@@ -433,14 +432,9 @@ export const registerP2PHandlers = (
             transferCheckpoints.includes(result.checkpoint) && {
               checkpoint: result.checkpoint,
             }),
-          details: [
-            typeof result.details === 'string'
-              ? result.details.slice(0, 300)
-              : '',
-            `发送端版本 ${transferBuild(io, transfer.senderId)} · 接收端版本 ${transferBuild(io, transfer.receiverId)}`,
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          ...(typeof result.details === 'string' && {
+            details: result.details.slice(0, 4096),
+          }),
         },
         reporter,
       )

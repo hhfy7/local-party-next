@@ -667,7 +667,7 @@ describe('TransferSession', () => {
     ['srflx', 'srflx', 'checking', 'ice', '已交换网络地址'],
     ['srflx', 'host', 'connected', 'channel', '正在等待双方确认'],
   ] as const)(
-    '建连停滞 %s / %s / %s 时保留分类和错误码，丢弃地址与原文',
+    '建连停滞 %s / %s / %s 时按阶段提示排查，房间摘要保留分类和错误码',
     async (local, remote, ice, checkpoint, explanation) => {
       vi.useFakeTimers()
       const { session, socket } = setup('send')
@@ -707,9 +707,11 @@ describe('TransferSession', () => {
           details: expect.stringContaining(explanation),
         }),
       )
-      expect(JSON.stringify(socket.emit.mock.lastCall)).not.toMatch(
-        /private|192\.0\.2|9999|candidate:/,
+      const summary = JSON.stringify(socket.emit.mock.lastCall)
+      expect(summary.includes('VPN 的局域网访问权限')).toBe(
+        checkpoint === 'ice' || checkpoint === 'host_only',
       )
+      expect(summary).not.toMatch(/private|192\.0\.2|9999|candidate:/)
       session.settle({ status: 'cancelled' })
       expect(peer.onicecandidateerror).toBeNull()
     },
@@ -1018,6 +1020,11 @@ describe('TransferSession', () => {
     expect(peer.createAnswer).toHaveBeenCalledOnce()
     selectReceiver(peer)
     expect(session.view.phase).toBe('transferring')
+    expect(socket.emit).toHaveBeenCalledWith(
+      'report_ice_trace',
+      't1',
+      expect.objectContaining({ rejected: 1 }),
+    )
     expect(socket.emit).not.toHaveBeenCalledWith(
       'end_transfer',
       't1',
@@ -1025,7 +1032,7 @@ describe('TransferSession', () => {
     )
     session.settle({ status: 'cancelled' })
   })
-  it('按 STUN 服务去重错误，统计检查过的路径，不发送地址与浏览器错误原文', async () => {
+  it('按 STUN 服务去重，保留浏览器错误原文，不传未验证的服务地址', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()
     await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
@@ -1069,14 +1076,14 @@ describe('TransferSession', () => {
       ice: 'checking',
       rejected: 1,
       errors: [
-        { server: 1, code: 701 },
-        { server: -1, code: 701 },
+        { server: 1, code: 701, text: 'private' },
+        { server: -1, code: 701, text: 'private' },
       ],
       sampleAgeMs: 0,
       checks: { tested: 2, responded: 1, succeeded: 1 },
     })
     expect(JSON.stringify(socket.emit.mock.calls)).not.toMatch(
-      /private|192\.0\.2|stun:/,
+      /192\.0\.2|stun:/,
     )
     session.settle({ status: 'cancelled' })
   })
@@ -1151,11 +1158,14 @@ describe('TransferSession', () => {
     expect(details).toContain('原连接（第 2 次重试）')
     expect(details).toContain('未知 → IPv6 · TCP · host → prflx')
     expect(details).toContain('备用连接 · 未观察到启动')
-    expect(JSON.stringify([details, socket.emit.mock.calls])).not.toMatch(
-      /hidden\.local|2001:db8|54321|picked/,
+    expect(details).toContain('hidden.local:未知 → [2001:db8::1]:54321')
+    const traces = socket.emit.mock.calls.filter(
+      ([name]) => name === 'report_ice_trace',
     )
+    expect(JSON.stringify(traces)).toContain('2001:db8::1')
+    expect(JSON.stringify(traces)).not.toContain('picked')
   })
-  it('早期观测只记录候选类别和映射变化，按轮保存峰值，缺失的入站数保持未知', async () => {
+  it('不从 SDP 猜测实际路径，按轮保存峰值，缺失的入站数保持未知', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()
     const pair = {

@@ -86,7 +86,34 @@ export function adminRouter(
     res.clearCookie(cookie, { path: '/api/admin' })
     return res.json({ ok: true })
   })
-  router.get('/live', (_req, res) => res.json(dashboard(journal)))
+  router.get('/live', async (req, res) => {
+    const { number } = req.query
+    if (
+      number !== undefined &&
+      (typeof number !== 'string' ||
+        !/^(?:[a-f0-9]{12}|[a-f0-9]{20})$/.test(number))
+    )
+      return res.sendStatus(400)
+    const board = dashboard(journal)
+    if (
+      number &&
+      !board.rooms.some(
+        r =>
+          r.sessionId === number ||
+          r.roomLogRef === number ||
+          [...r.tasks, ...(r.recentTasks ?? [])].some(
+            t => t.taskId === number || t.transferLogRef === number,
+          ),
+      )
+    ) {
+      const found = await journal.liveTask(number)
+      const room =
+        found && board.rooms.find(r => r.sessionId === found.sessionId)
+      if (room && found)
+        room.recentTasks = [...(room.recentTasks ?? []), found.task]
+    }
+    return res.json(board)
+  })
   router.get('/history', async (req, res) => {
     const { sessionId, problem, selected, query } = req.query
     const from = Number(req.query.from ?? 0),

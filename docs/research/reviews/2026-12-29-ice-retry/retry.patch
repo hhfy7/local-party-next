@@ -1,0 +1,176 @@
+--- a/e2e/fixtures/udp-network.ts
++++ b/e2e/fixtures/udp-network.ts
+@@ -21,5 +21,14 @@
+ type Side = 'host' | 'guest'
+ type Policy =
+-  'open' | 'blocked' | 'one-way' | 'recover' | 'slow' | 'middle' | 'tail'
++  | 'open'
++  | 'blocked'
++  | 'one-way'
++  | 'recover'
++  | 'slow'
++  | 'middle'
++  | 'tail'
++  | 'renew'
++  | 'restore'
++  | 'lateTail'
+
+ // The guest immediately advertises an unreachable address. A usable
+@@ -29,4 +38,5 @@
+   middle: { round: 1, ms: 11_000 },
+   tail: { round: 2, ms: 10_000 },
++  lateTail: { round: 2, ms: 16_000 },
+ }
+
+@@ -47,4 +57,6 @@
+   private maps: Record<Side, Mapping[]> = { host: [], guest: [] }
+   lost = { host: 0, guest: 0 }
++  started = 0
++  created: Record<Side, number[]> = { host: [], guest: [] }
+   constructor(public policy: Policy) {}
+
+@@ -107,4 +119,6 @@
+         }
+         const index = maps.push(map) - 1
++        this.started ||= Date.now()
++        this.created[side].push(Date.now() - this.started)
+         socket.on('message', (data, remote) =>
+           this.forward(side, index, data, remote.port),
+@@ -139,4 +153,8 @@
+     if (
+       this.policy === 'blocked' ||
++      (this.policy === 'restore' && Date.now() - this.started < 16_000) ||
++      (this.policy === 'renew' &&
++        Math.min(this.created.host[index]!, this.created.guest[index]!) <
++          16_000) ||
+       (this.policy === 'one-way' && to === 'host') ||
+       (this.policy === 'recover' && index === 0) ||
+--- /dev/null
++++ b/e2e/specs/ice-retry-lab.spec.ts
+@@ -0,0 +1,126 @@
++import { test, expect } from '@playwright/test'
++import { createHash } from 'node:crypto'
++import { readFileSync } from 'node:fs'
++import { controlIce } from '../fixtures/controlled-ice'
++import { UdpNetwork } from '../fixtures/udp-network'
++import { RoomHelper } from '../fixtures/room-helper'
++import { testVideo } from '../fixtures/sized-video'
++
++const expected = createHash('sha256')
++  .update(readFileSync(testVideo))
++  .digest('hex')
++
++for (const policy of [
++  'slow',
++  'lateTail',
++  'renew',
++  'restore',
++  'blocked',
++] as const) {
++  for (const request of [false, true]) {
++    test(
++      'ice review ' + policy + ' ' + (request ? 'retry' : 'current'),
++      async ({ browser }) => {
++        test.setTimeout(110000)
++        const net = new UdpNetwork(policy)
++        const [host, guest] = await RoomHelper.openPair(browser)
++        try {
++          const { url } = await host.createRoom('房主用户')
++          await host.injectVideoFile(testVideo, 30000)
++          await guest.joinRoom(url, '成员')
++          await controlIce(host.page, await net.config('host', true))
++          await controlIce(guest.page, await net.config('guest'))
++          await guest.page.evaluate(async request => {
++            const name = '/src/stores/useAppStore.ts'
++            const { useAppStore } = await import(name)
++            const socket = useAppStore.getState().socket
++            const lab = {
++              offers: [] as number[],
++              requestAt: null as number | null,
++            }
++            Object.assign(window, { lab })
++            let zero = 0
++            socket.on(
++              'transfer_description',
++              (id: string, d: { round: number }) => {
++                if (d.round === 0) {
++                  zero = performance.now()
++                  if (request)
++                    setTimeout(() => {
++                      if (
++                        lab.offers.length !== 1 ||
++                        document.querySelector('video')
++                      )
++                        return
++                      lab.requestAt = Math.round(performance.now() - zero)
++                      socket.emit('request_ice_restart', id, 0)
++                    }, 18000)
++                }
++                lab.offers.push(Math.round(performance.now() - zero))
++              },
++            )
++          }, request)
++          await host.shareVideo()
++          await guest.acceptTransfer()
++          const done = host.page.getByText('2/2 可播放')
++          const card = guest.page.getByRole('region', { name: '文件传输' })
++          const failure = card.getByText(/两台设备暂时无法直连/).first()
++          await Promise.race([
++            done.waitFor({ timeout: 65000 }),
++            failure.waitFor({ timeout: 65000 }),
++          ])
++          const ok = await done.isVisible()
++          if (ok) {
++            const hash = await guest.page
++              .locator('video')
++              .evaluate(async (v: HTMLVideoElement) => {
++                const data = await (await fetch(v.src)).arrayBuffer()
++                return [
++                  ...new Uint8Array(
++                    await crypto.subtle.digest('SHA-256', data),
++                  ),
++                ]
++                  .map(b => b.toString(16).padStart(2, '0'))
++                  .join('')
++              })
++            expect(hash).toBe(expected)
++          } else {
++            await expect(guest.page.locator('video')).toHaveCount(0)
++          }
++          await card.getByText('传输详情').click()
++          const details = await card.innerText()
++          const ms = details.match(/接收端首片 · (\d+) ms/)
++          expect(!!ms).toBe(ok)
++          if (!ok) expect(details).toContain('已确认 0 /')
++          const lab = await guest.page.evaluate(
++            () =>
++              (
++                window as typeof window & {
++                  lab: { offers: number[]; requestAt: number | null }
++                }
++              ).lab,
++          )
++          const data = net.stats('host').map(m => m.data)
++          expect(data.filter(n => n > 0)).toHaveLength(Number(ok))
++          expect(lab.offers.length).toBeGreaterThan(0)
++          if (lab.requestAt !== null) expect(lab.offers[1]).toBeLessThan(22000)
++          console.log(
++            'OBS ' +
++              JSON.stringify({
++                policy,
++                request,
++                ...lab,
++                firstMs: ms ? Number(ms[1]) : null,
++                verified: ok,
++                created: net.created,
++                data,
++              }),
++          )
++        } finally {
++          net.close()
++          await Promise.all([host.page.close(), guest.page.close()])
++        }
++      },
++    )
++  }
++}

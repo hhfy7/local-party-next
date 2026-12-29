@@ -314,7 +314,12 @@ it('排队时不判断停滞，停滞由接收方写入反馈确认，终态拒�
     room,
     users: [host, guest, other],
   } = setup()
-  session.transfers.invite({ id: 'invite' }, host, guest, 100)
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: 'invite' },
+    host,
+    guest,
+    100,
+  )
   session.transfers.step('invite', 'queued')
   const data = {
     kind: 'receive' as const,
@@ -360,7 +365,12 @@ it('续传总进度含复用部分，首次写入和速度只统计新数据', (
     reused: 3072,
     stalled: false,
   }
-  session.transfers.invite({ id: report.transferId }, host, guest, 4096)
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: report.transferId },
+    host,
+    guest,
+    4096,
+  )
   session.transfers.step(report.transferId, 'connecting')
   session.report(guest, { ...report, reused: 4096 })
   expect(session.live(false).tasks[0]?.percent).toBeUndefined()
@@ -392,7 +402,12 @@ it('接收反馈满 30 秒过期，不能把停滞记成恢复，收到新进度
     bytes: 3,
     stalled: true,
   }
-  session.transfers.invite({ id: report.transferId }, host, guest, 100)
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: report.transferId },
+    host,
+    guest,
+    100,
+  )
   session.transfers.step(report.transferId, 'connecting')
   session.report(guest, report)
   vi.advanceTimersByTime(29_999)
@@ -432,6 +447,7 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
     const id = 'task' + index
     activeTransfers.set(id, {
       id,
+      taskId: generateRecordId(),
       roomId: room.id,
       senderId: users[0].id,
       receiverId: u.id,
@@ -493,10 +509,20 @@ it('意图落盘后即使人数未变，换人也需重新确认，同一人重�
   expect(await closeRoom(io, journal, request())).toMatchObject({
     result: 'changed',
   })
-  session.transfers.invite({ id: 'first' }, users[0], users[1], 99)
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: 'first' },
+    users[0],
+    users[1],
+    99,
+  )
   const original = { ...request(), operation: 'b'.repeat(32) }
   session.transfers.finish('first', { status: 'cancelled' })
-  session.transfers.invite({ id: 'retry' }, users[0], users[1], 99)
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: 'retry' },
+    users[0],
+    users[1],
+    99,
+  )
   expect(await closeRoom(io, journal, original)).toBeNull()
   expect(roomStore.getRoom(room.id)).toBe(room)
 })
@@ -931,7 +957,7 @@ it('房主快照过期时，即使定时检查还未运行，也不能记录首�
   expect(session.events.filter(e => e.kind === 'together')).toHaveLength(1)
 })
 
-it('无分享的关房、重复操作、实时页和历史使用同一个匿名引用，日志不泄露场次和操作 ID', async () => {
+it('关房、实时页、历史和日志统一用场次编号，重复操作不重复记账', async () => {
   journal = await openJournal(':memory:')
   const { io, session, request } = setup()
   await session.create()
@@ -943,11 +969,12 @@ it('无分享的关房、重复操作、实时页和历史使用同一个匿名�
   const entries = vi
     .mocked(console.info)
     .mock.calls.map(([line]) => JSON.parse(line))
-  expect(live.roomLogRef).toMatch(/^[a-f0-9]{12}$/)
-  expect(page.selected?.roomLogRef).toBe(live.roomLogRef)
+  expect(live.roomLogRef).toBeUndefined()
+  expect(page.selected?.roomLogRef).toBeNull()
+  expect(page.selected?.sessionId).toBe(live.sessionId)
   expect(entries).toMatchObject([
     {
-      room: live.roomLogRef,
+      sessionId: live.sessionId,
       event: 'admin.room_closed',
       reason: 'support',
       members: 4,
@@ -955,7 +982,6 @@ it('无分享的关房、重复操作、实时页和历史使用同一个匿名�
       recorded: true,
     },
   ])
-  expect(JSON.stringify(entries)).not.toContain(req.sessionId)
   expect(JSON.stringify(entries)).not.toContain(req.operation)
 })
 
@@ -972,7 +998,12 @@ it('历史按房号、房名、曾用昵称查同一场，姓名按事件保留�
   session.confirmed(guest, 'joined', false)
   guest.username = '阿%云'
   session.renamed(guest, '小林')
-  session.transfers.invite({ id: 'send' }, host, guest, 100)
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: 'send' },
+    host,
+    guest,
+    100,
+  )
   session.transfers.step('send', 'connecting')
   session.transfers.finish(
     'send',
@@ -1013,7 +1044,7 @@ it('历史按房号、房名、曾用昵称查同一场，姓名按事件保留�
       { member: 'B', memberName: '小林' },
       { kind: 'renamed', memberName: '阿%云', previousName: '小林' },
     ])
-    expect(JSON.stringify(page)).not.toContain('私密错误')
+    expect(page.tasks[0]?.diagnosis?.failureReason).toBe('私密错误')
   }
   expect(
     (await journal.history({ ...filters, query: '%不存在' })).rows,
@@ -1040,7 +1071,12 @@ it('同一连接并发两笔分享，里程碑只认本人首次反馈，最近�
     ['one', guest],
     ['two', other],
   ] as const) {
-    session.transfers.invite({ id }, host, receiver, 100)
+    session.transfers.invite(
+      { taskId: generateRecordId(), id },
+      host,
+      receiver,
+      100,
+    )
     session.transfers.step(id, 'connecting')
   }
   session.report(guest, base)
@@ -1075,7 +1111,12 @@ it('同一连接并发两笔分享，里程碑只认本人首次反馈，最近�
   expect(current.impact).toBe(original)
   expect(current.recentTasks?.[1]?.diagnosis?.acknowledgedAt).toBeUndefined()
   for (let index = 0; index < 6; index++) {
-    session.transfers.invite({ id: 'new' }, host, other, 100)
+    session.transfers.invite(
+      { taskId: generateRecordId(), id: 'new' },
+      host,
+      other,
+      100,
+    )
     session.transfers.finish('new', { status: 'rejected' })
   }
   expect(session.live(false).recentTasks).toHaveLength(5)

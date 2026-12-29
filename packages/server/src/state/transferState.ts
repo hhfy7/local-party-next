@@ -6,6 +6,7 @@ import {
 } from './iceStatus'
 import { screening } from '../sessions/screening'
 import {
+  ICE_LAN_HINT,
   isMatched,
   MAX_PARALLEL_TRANSFERS,
   TRANSFER_OFFER_TIMEOUT,
@@ -22,7 +23,8 @@ import type { Server } from 'socket.io'
 
 import { roomStore } from './roomStore'
 import type { RoomState } from './RoomState'
-import { log, logRef, roomFields } from '../logger'
+import { log, roomFields } from '../logger'
+import { generateRecordId } from '../utils/idGenerator'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 interface Rejoining {
@@ -30,8 +32,6 @@ interface Rejoining {
   requestId: string
 }
 interface Transfer extends TransferEvidence {
-  senderTrace?: IceTrace
-  receiverTrace?: IceTrace
   roomId: string
   revision: number
   senderId: string
@@ -53,7 +53,7 @@ export function transferContext(transfer: Transfer) {
   return {
     ...(room && roomFields(room)),
     ...(room && screening(room).transfers.people(transfer.id)),
-    transfer: logRef(transfer),
+    taskId: transfer.taskId,
     revision: transfer.revision,
   }
 }
@@ -83,6 +83,9 @@ export function inviteTransfer(
 ) {
   const transfer: Transfer = {
     id,
+    taskId: generateRecordId(),
+    senderBuild: transferBuild(io, sender.id),
+    receiverBuild: transferBuild(io, receiver.id),
     roomId: room.id,
     revision: room.media.revision,
     senderId: sender.id,
@@ -182,44 +185,48 @@ function finishTask(
   const context = transferContext(transfer)
   const task =
     room && screening(room).transfers.finish(transfer.id, result, side)
-  log(result.status === 'failed' ? 'transfer.failed' : 'transfer.ended', {
-    ...context,
-    percent: task?.diagnosis?.percent,
-    connectMs:
-      task?.diagnosis?.connectingAt !== undefined &&
-      (task.diagnosis.readyAt !== undefined || task.step === 'connecting')
-        ? Math.max(
-            0,
-            (task.diagnosis.readyAt ?? task.updated) -
-              task.diagnosis.connectingAt,
-          )
-        : undefined,
-    phase: transfer.phase,
-    status: result.status,
-    trigger,
-    step: task?.step,
-    failure: task?.failure ?? undefined,
-    side: task?.side ?? undefined,
-    iceRestarts: transfer.signals?.iceRestarts,
-    ...(result.status === 'failed' && {
-      ...transfer.signals,
-      ...(result.checkpoint === 'ice' && pathEvidence(transfer)),
-      overlap: !!transfer.overlapUntil,
-      senderRound: transfer.senderIce?.round,
-      receiverRound: transfer.receiverIce?.round,
-      senderTested: transfer.senderIce?.checks?.tested,
-      senderResponded: transfer.senderIce?.checks?.responded,
-      senderIncoming: transfer.senderIce?.checks?.incoming,
-      senderSucceeded: transfer.senderIce?.checks?.succeeded,
-      receiverTested: transfer.receiverIce?.checks?.tested,
-      receiverResponded: transfer.receiverIce?.checks?.responded,
-      receiverIncoming: transfer.receiverIce?.checks?.incoming,
-      receiverSucceeded: transfer.receiverIce?.checks?.succeeded,
-      answerForwarded: transfer.signals?.answeredRound !== undefined,
-      checkpoint: result.checkpoint,
-    }),
-    durationMs: task && Math.max(0, task.updated - task.started),
-  })
+  log(
+    result.status === 'failed' ? 'transfer.failed' : 'transfer.ended',
+    {
+      ...context,
+      percent: task?.diagnosis?.percent,
+      connectMs:
+        task?.diagnosis?.connectingAt !== undefined &&
+        (task.diagnosis.readyAt !== undefined || task.step === 'connecting')
+          ? Math.max(
+              0,
+              (task.diagnosis.readyAt ?? task.updated) -
+                task.diagnosis.connectingAt,
+            )
+          : undefined,
+      phase: transfer.phase,
+      status: result.status,
+      trigger,
+      step: task?.step,
+      failure: task?.failure ?? undefined,
+      side: task?.side ?? undefined,
+      iceRestarts: transfer.signals?.iceRestarts,
+      ...(result.status === 'failed' && {
+        ...transfer.signals,
+        ...(result.checkpoint === 'ice' && pathEvidence(transfer)),
+        overlap: !!transfer.overlapUntil,
+        senderRound: transfer.senderIce?.round,
+        receiverRound: transfer.receiverIce?.round,
+        senderTested: transfer.senderIce?.checks?.tested,
+        senderResponded: transfer.senderIce?.checks?.responded,
+        senderIncoming: transfer.senderIce?.checks?.incoming,
+        senderSucceeded: transfer.senderIce?.checks?.succeeded,
+        receiverTested: transfer.receiverIce?.checks?.tested,
+        receiverResponded: transfer.receiverIce?.checks?.responded,
+        receiverIncoming: transfer.receiverIce?.checks?.incoming,
+        receiverSucceeded: transfer.receiverIce?.checks?.succeeded,
+        answerForwarded: transfer.signals?.answeredRound !== undefined,
+        checkpoint: result.checkpoint,
+      }),
+      durationMs: task && Math.max(0, task.updated - task.started),
+    },
+    task?.diagnosis,
+  )
 }
 
 export function interruptTransfers(roomId: string) {
@@ -233,7 +240,7 @@ function lastMapping(round?: number) {
   return round === 0 ? '首轮' : `第 ${round} 次重试`
 }
 
-export function transferBuild(io: RoomServer, id: string) {
+function transferBuild(io: RoomServer, id: string) {
   const hash = io.sockets.sockets.get(id)?.handshake.auth?.build
   return typeof hash === 'string' && /^[0-9a-f]{7,64}$/.test(hash)
     ? hash.slice(0, 12)
@@ -248,6 +255,8 @@ export function finishTransfer(
   promote = true,
 ) {
   if (activeTransfers.get(transfer.id) !== transfer) return
+  // Preserve the reported failure before composing the room-facing summary.
+  finishTask(transfer, result, trigger)
   if (result.status === 'failed') {
     const signals = transfer.signals
     const { senderIce, receiverIce } = transfer
@@ -262,7 +271,9 @@ export function finishTransfer(
     const bothMapped = facts.bothMapped
     const reason =
       bothMapped && noResponse && result.failure === 'timeout'
-        ? '两台设备暂时无法直连，视频还没开始传。可先连同一个非访客 Wi-Fi 再试，或各自打开同一文件。'
+        ? '两台设备暂时无法直连，视频还没开始传。' +
+          ICE_LAN_HINT +
+          '也可连同一个非访客 Wi-Fi 再试，或各自打开同一文件。'
         : result.reason
     result = {
       ...result,
@@ -277,6 +288,7 @@ export function finishTransfer(
           ) &&
           '701 表示浏览器曾无法联系对应的 STUN 服务，其他轮次或网络接口仍可能成功。',
         result.details,
+        `发送端版本 ${transfer.senderBuild ?? '未知'} · 接收端版本 ${transfer.receiverBuild ?? '未知'}`,
         signals &&
           `服务端转发 offer ${signals.offerForwarded ? '是' : '否'} / answer ${signals.answeredRound !== undefined ? '是' : '否'} · ICE 发送端 ${signals.senderCandidates} / 接收端 ${signals.receiverCandidates} · 重试 ${signals.iceRestarts} 次${transfer.overlapUntil ? '（末轮重叠连接）' : ''}`,
         signals &&
@@ -285,30 +297,30 @@ export function finishTransfer(
         transfer.iceRounds &&
           (result.step === 'connecting' || result.checkpoint === 'ice') &&
           formatIceTimeline(transfer.iceRounds),
-        `分享日志编号 ${logRef(transfer)}`,
+        `任务编号 ${transfer.taskId}`,
       ]
         .filter(Boolean)
         .join('\n'),
     }
   }
-  finishTask(transfer, result, trigger)
   publishState(io, transfer, result)
-  // No traces in room history, durable task records or broadcast messages.
+  // Detailed paths stay out of room history and broadcasts.
   const receipt = (peer?: IceTrace): [IceReceipt?] => {
     if (
-      !transfer.iceRounds ||
-      (result.status !== 'completed' && result.status !== 'failed') ||
-      (!transfer.senderTrace && !transfer.receiverTrace)
+      result.status !== 'completed' &&
+      (result.status !== 'failed' ||
+        !transfer.iceRounds ||
+        (!transfer.senderTrace && !transfer.receiverTrace))
     )
       return []
     return [
       {
         ...(peer && { peer }),
         overlap: !!transfer.overlapUntil,
-        rounds: transfer.iceRounds.map(item => item.round),
-        logRef: logRef(transfer),
-        senderBuild: transferBuild(io, transfer.senderId),
-        receiverBuild: transferBuild(io, transfer.receiverId),
+        rounds: transfer.iceRounds?.map(item => item.round) ?? [],
+        taskId: transfer.taskId,
+        senderBuild: transfer.senderBuild ?? '未知',
+        receiverBuild: transfer.receiverBuild ?? '未知',
       },
     ]
   }

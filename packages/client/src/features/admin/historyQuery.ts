@@ -1,3 +1,14 @@
+// A copied report can contain a room number as well as a more specific task.
+export function diagnosticNumber(text: string) {
+  const value = text.trim()
+  const match =
+    value.match(
+      /(?:任务编号|分享日志编号)\s*([a-f0-9]{20}|[a-f0-9]{12})(?![a-f0-9])/i,
+    ) ??
+    value.match(/^(?:场次编号|房间日志编号)?\s*([a-f0-9]{20}|[a-f0-9]{12})$/i)
+  return match?.[1]?.toLowerCase()
+}
+
 export function historyPath(params: URLSearchParams) {
   const query = new URLSearchParams()
   for (const field of [

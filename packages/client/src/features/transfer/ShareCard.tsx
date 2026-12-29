@@ -74,8 +74,10 @@ function TransferDetails({
   report,
   details,
   failed,
+  hasTrace,
 }: {
   failed: boolean
+  hasTrace: boolean
   report: string
   details: string
 }) {
@@ -124,6 +126,9 @@ function TransferDetails({
         </button>
         {(failed || open) && <button onClick={copy}>复制详情</button>}
       </div>
+      {hasTrace && (failed || open) && (
+        <p>详情可能包含双方的 IP 地址和端口，复制后请谨慎分享。</p>
+      )}
       {copyStatus && (
         <p role="status">
           {copyStatus === 'copied'
@@ -452,6 +457,7 @@ export const ShareCard = memo(function ShareCard({
       )}
       {details && report ? (
         <TransferDetails
+          hasTrace={!!view?.iceDetails}
           failed={phase === 'failed'}
           report={report}
           details={details}

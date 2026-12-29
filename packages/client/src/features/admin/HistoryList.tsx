@@ -7,7 +7,7 @@ import {
 } from '@local-party/shared/admin'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { labels, date } from './labels'
-import { selectSession } from './historyQuery'
+import { diagnosticNumber, selectSession } from './historyQuery'
 
 export function HistoryList({
   page,
@@ -22,7 +22,8 @@ export function HistoryList({
 }) {
   const selected = params.get('selected')
   const offset = Number(params.get('offset') || 0)
-  const search = params.get('sessionId')
+  const search =
+    params.get('sessionId') ?? diagnosticNumber(params.get('query') ?? '')
   const key = ['from', 'to', 'sessionId', 'query', 'problem']
     .map(k => params.get(k))
     .join('/')
@@ -131,7 +132,11 @@ function HistoryFilters({
         const next = new URLSearchParams({ view: 'history' })
         for (const [key, value] of new FormData(event.currentTarget)) {
           const input = String(value).trim()
-          if (input) next.set(key, input)
+          if (input)
+            next.set(
+              key,
+              key === 'query' ? (diagnosticNumber(input) ?? input) : input,
+            )
         }
         change(next)
       }}
@@ -158,19 +163,17 @@ function HistoryFilters({
         name="query"
         maxLength={64}
         aria-label="搜索历史房间"
-        placeholder="房号、房间名或昵称"
-        defaultValue={params.get('query') ?? ''}
+        placeholder="房号、房间名、昵称、场次或任务编号"
+        onPaste={e => {
+          const number = diagnosticNumber(e.clipboardData.getData('text'))
+          if (number) {
+            e.preventDefault()
+            e.currentTarget.value = number
+          }
+        }}
+        defaultValue={params.get('query') ?? params.get('sessionId') ?? ''}
         className="cinema-field col-span-2"
         type="search"
-      />
-      <input
-        className="cinema-field col-span-2"
-        name="sessionId"
-        placeholder="场次编号"
-        aria-label="场次编号"
-        pattern="[0-9a-f]{20}"
-        title="请输入完整的 20 位场次编号"
-        defaultValue={params.get('sessionId') ?? ''}
       />
       <input type="hidden" name="problem" value={problem} />
       <ChoiceMenu

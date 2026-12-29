@@ -3,6 +3,7 @@ import { payload } from './resumeProtocol'
 import { report } from '@/features/room/diagnostics'
 import type { Socket } from 'socket.io-client'
 import {
+  ICE_LAN_HINT,
   STUN_SERVERS,
   TRANSFER_OFFER_TIMEOUT,
   TRANSFER_REJOIN_MS,
@@ -149,6 +150,8 @@ export class TransferSession {
       return
     // Both live paths can finish sampling in the same tick. Share only
     // changed evidence, except after rejoining when a report may be lost.
+    if (this.connection)
+      this.trace.data.rejected = this.connection.rejectedCandidates
     const snapshot = JSON.stringify(this.trace.data)
     if (!rejoin && snapshot === this.lastTrace) return
     this.lastTrace = snapshot
@@ -469,7 +472,7 @@ export class TransferSession {
       this.view.id,
       this.view.direction === 'send',
       {
-        onStunError: ({ errorCode: code, url }) => {
+        onStunError: ({ errorCode: code, url, errorText }) => {
           if (
             this.stopped ||
             !Number.isInteger(code) ||
@@ -483,7 +486,11 @@ export class TransferSession {
             this.stunErrors.some(e => e.server === server && e.code === code)
           )
             return
-          this.stunErrors.push({ server, code })
+          this.stunErrors.push({
+            server,
+            code,
+            ...(errorText && { text: errorText.slice(0, 512) }),
+          })
           this.reportIce()
         },
         onSelected: () => this.mark('selectedAt'),
@@ -826,7 +833,12 @@ export class TransferSession {
           : '请检查两端网络和接收设备的可用空间后重新分享。'
       if (this.view.phase === 'connecting') {
         diagnostic.splice(2, 0, reason + '。' + snapshot.observation + '。')
-        reason = '两台设备暂时无法直连，视频还没开始传。' + action
+        const hint =
+          failure === 'timeout' &&
+          (snapshot.checkpoint === 'ice' || snapshot.checkpoint === 'host_only')
+            ? ICE_LAN_HINT
+            : ''
+        reason = '两台设备暂时无法直连，视频还没开始传。' + hint + action
       } else reason = `${reason}。${snapshot.observation}。${action}`
     }
     this.requestEnd({

@@ -1,8 +1,12 @@
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { LiveTask, TransferDiagnosis } from '@local-party/shared/admin'
 import { TransferEvidence } from '../TransferEvidence'
-afterEach(cleanup)
+import { diagnosticNumber } from '../historyQuery'
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 const diagnosis: TransferDiagnosis = {
   connectingAt: 1000,
   signals: {
@@ -57,4 +61,87 @@ it('直连超时仅在同轮双端映射无应答时建议同网对照', () => {
     />,
   )
   expect(screen.getByText(/先在同一非访客/)).toBeTruthy()
+  expect(screen.getByText(/VPN 的局域网访问权限/)).toBeTruthy()
+})
+it('复制受限时手动复制仍包含可查询的编号、双端昵称、地址和错误原文', async () => {
+  vi.stubGlobal('navigator', {})
+  const taskId = 'abcdef012345678910ab'
+  const sessionId = '0'.repeat(20)
+  render(
+    <TransferEvidence
+      task={{
+        ...task,
+        taskId,
+        senderName: '小明',
+        receiverName: '小王',
+        status: 'failed',
+        failure: 'timeout',
+        diagnosis: {
+          ...diagnosis,
+          failureReason: '建立直连超时',
+          failureDetails: '本机 host / 对端 srflx',
+          senderIce: {
+            ...diagnosis.senderIce!,
+            errors: [
+              {
+                server: 0,
+                code: 701,
+                text: 'STUN host lookup received error.',
+              },
+            ],
+          },
+          receiverTrace: {
+            attempts: [
+              {
+                round: 0,
+                families: ['IPv4'],
+                protocols: ['UDP'],
+                probes: [
+                  {
+                    local: { address: '10.1.2.3', port: 35123 },
+                    remote: { address: '2001:db8::10', port: 45678 },
+                    requestsSent: 4,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }}
+      sessionId={sessionId}
+      now={45000}
+      matched
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '复制诊断' }))
+  const report = (
+    await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: '手动复制诊断',
+    })
+  ).value
+  for (const field of [
+    '任务编号 ' + taskId,
+    '场次编号 ' + sessionId,
+    '小明 → 小王',
+    '建立直连超时',
+    '本机 host / 对端 srflx',
+    '701 STUN host lookup received error.',
+    '10.1.2.3:35123',
+    '[2001:db8::10]:45678',
+    '发出 4',
+  ])
+    expect(report).toContain(field)
+  expect(diagnosticNumber(report)).toBe(taskId)
+})
+it('粘贴旧分享详情先取分享编号，版本号、截断编号不可误识别', () => {
+  expect(
+    diagnosticNumber(
+      '场次编号 ' +
+        '3'.repeat(20) +
+        '\n发送端版本 114f32f31ebc\n分享日志编号 C0F182FAFBDC',
+    ),
+  ).toBe('c0f182fafbdc')
+  expect(diagnosticNumber('发送端版本 114f32f31ebc')).toBeUndefined()
+  expect(diagnosticNumber('任务编号 ' + 'a'.repeat(19))).toBeUndefined()
+  expect(diagnosticNumber('房间日志编号 123456789012')).toBe('123456789012')
 })

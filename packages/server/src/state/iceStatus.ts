@@ -1,7 +1,10 @@
+import { isIP } from 'node:net'
 import {
   iceFamilies,
+  iceProbeCounters,
   iceProtocols,
   iceKinds,
+  MAX_ICE_PROBES,
   MAX_ICE_RESTARTS,
   iceStates,
   STUN_SERVERS,
@@ -9,6 +12,8 @@ import {
   type IceStatus,
   type IceTrace,
   type IceEndpoint,
+  type IcePath,
+  type IceProbe,
   type TransferSignals,
   type IceObservation,
 } from '@local-party/shared'
@@ -34,8 +39,8 @@ function readChecks(checks: IceStatus['checks']) {
   }
 }
 
-// These reports come from browsers and will be visible to the whole room.
-// Rebuild the allowed fields. Never retain raw WebRTC stats or URLs.
+// The room summary uses only server and code. Admin diagnostics also
+// retain the browser message and the configured STUN endpoint.
 export function readIceStatus(
   value: IceStatus,
   round: number,
@@ -59,7 +64,14 @@ export function readIceStatus(
       error.code > 799
     )
       return
-    errors.push({ server: error.server, code: error.code })
+    const url = STUN_SERVERS[error.server]
+    errors.push({
+      server: error.server,
+      code: error.code,
+      ...(url && { url }),
+      ...(typeof error.text === 'string' &&
+        error.text && { text: error.text.slice(0, 512) }),
+    })
   }
   const status: IceStatus = {
     round,
@@ -88,14 +100,50 @@ const time = (ms: number) =>
   Number.isSafeInteger(ms) && ms >= 0 && ms <= 86_400_000
 
 function endpoint(value: IceEndpoint): IceEndpoint {
-  const { family, kind } = value
+  const { family, kind, address, port } = value
+  const validAddress =
+    typeof address === 'string' &&
+    address.length <= 253 &&
+    (isIP(address) || /^(?:[a-z0-9_-]{1,63}\.)+local\.?$/i.test(address))
   return {
     ...(family && iceFamilies.includes(family) && { family }),
     ...(kind && iceKinds.includes(kind) && { kind }),
+    ...(validAddress && { address }),
+    ...(port !== undefined &&
+      Number.isInteger(port) &&
+      port >= 0 &&
+      port <= 65535 && { port }),
   }
 }
 
-// A bounded, private summary. Only rounds already forwarded by this server
+function path(value: IcePath): IcePath {
+  return {
+    local: endpoint(value.local),
+    remote: endpoint(value.remote),
+    ...(value.protocol &&
+      iceProtocols.includes(value.protocol) && { protocol: value.protocol }),
+  }
+}
+
+function readProbes(values: IceProbe[]) {
+  if (!Array.isArray(values) || values.length > MAX_ICE_PROBES) return
+  const probes: IceProbe[] = []
+  for (const value of values) {
+    if (!value?.local || !value.remote) return
+    const probe: IceProbe = path(value)
+    for (const key of iceProbeCounters) {
+      const n = value[key]
+      if (n === undefined) continue
+      if (!Number.isSafeInteger(n) || n < 0) return
+      probe[key] = n
+    }
+    if (!iceProbeCounters.some(key => probe[key])) return
+    probes.push(probe)
+  }
+  return probes
+}
+
+// A bounded report for the two peers and admin diagnostics. Only rounds forwarded
 // can be included. It must never change the live ICE state or retry budget.
 export function readIceTrace(
   value: IceTrace,
@@ -109,6 +157,10 @@ export function readIceTrace(
   )
     return
   const trace: IceTrace = { attempts: [] }
+  if (value.rejected !== undefined) {
+    if (!count(value.rejected)) return
+    trace.rejected = value.rejected
+  }
   for (const item of value.attempts) {
     if (
       !item ||
@@ -122,6 +174,8 @@ export function readIceTrace(
       return
     const peaks = readChecks(item.peaks)
     if (item.peaks !== undefined && !peaks) return
+    const probes = item.probes && readProbes(item.probes)
+    if (item.probes !== undefined && !probes) return
     trace.attempts.push({
       round: item.round,
       families: iceFamilies.filter(f => item.families.includes(f)),
@@ -131,6 +185,9 @@ export function readIceTrace(
           mappingChanged: item.mappingChanged,
         }),
       ...(peaks && { peaks }),
+      ...(probes && { probes }),
+      ...(probes?.length === MAX_ICE_PROBES &&
+        item.moreProbes === true && { moreProbes: true }),
     })
   }
   const ready = value.ready
@@ -145,10 +202,7 @@ export function readIceTrace(
     trace.ready = {
       round: ready.round,
       ms: ready.ms,
-      local: endpoint(ready.local),
-      remote: endpoint(ready.remote),
-      ...(ready.protocol &&
-        iceProtocols.includes(ready.protocol) && { protocol: ready.protocol }),
+      ...path(ready),
     }
     const first = value.firstChunkMs
     if (receiver && first !== undefined && time(first) && first >= ready.ms)
@@ -206,6 +260,11 @@ interface IceRound {
 }
 
 export interface TransferEvidence {
+  taskId: string
+  senderTrace?: IceTrace
+  receiverTrace?: IceTrace
+  senderBuild?: string
+  receiverBuild?: string
   id: string
   signals?: TransferSignals
   senderIce?: IceObservation

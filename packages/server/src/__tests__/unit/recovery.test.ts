@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
-import { logRef } from '../../logger'
 import { capture, checkpointRooms, restoreRoom } from '../../state/recovery'
 import { screening } from '../../sessions/screening'
 import { restoreRooms } from '../../state/roomLifecycle'
@@ -239,7 +238,7 @@ it('恢复仅重建身份与暂停位置，禁入和密码仍有效，不把离�
     state: 'paused',
     sequence: 5,
   })
-  expect(logRef(restored)).toBe(summary.roomLogRef)
+  expect(restored.instanceId).toBe(summary.sessionId)
   expect(restored.users).toEqual([])
   expect(restored.stream?.cid).toBe(42)
   const input = {

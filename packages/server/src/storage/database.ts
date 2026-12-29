@@ -5,7 +5,7 @@ import { mkdirSync, chmodSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Request } from './messages'
 import { terminalTasks, type Change } from '../sessions/records'
-import { history } from './history'
+import { history, liveTask } from './history'
 import type { CloseRecord } from '@local-party/shared'
 
 const day = 86400000
@@ -104,7 +104,7 @@ export function database(file: string) {
           t.step,
           t.side,
           t.failure,
-          t.transferLogRef,
+          t.transferLogRef ?? null,
           t.senderName ?? null,
           t.receiverName ?? null,
           t.diagnosis ? JSON.stringify(t.diagnosis) : null,
@@ -179,6 +179,8 @@ export function database(file: string) {
           )
           return undefined
         })
+      case 'liveTask':
+        return liveTask(db, request.number)
       case 'history':
         return history(db, request.filters)
     }

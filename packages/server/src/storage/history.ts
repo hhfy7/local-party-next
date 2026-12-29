@@ -1,9 +1,32 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { historyPageSize, problems } from '@local-party/shared/admin'
+import { terminalTasks } from '../sessions/records'
 import type { Filters } from './messages'
 
 const columns =
   'sessionId,started,lastActive,ended,reason,peak,together,gap,roomCode,roomName'
+const taskColumns =
+  'taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef,senderName,receiverName,diagnosis'
+function readTask({ diagnosis, ...task }: Record<string, unknown>) {
+  return diagnosis
+    ? { ...task, diagnosis: JSON.parse(String(diagnosis)) }
+    : task
+}
+
+// Older results may already have left the five-item live list.
+export function liveTask(db: DatabaseSync, number: string) {
+  const row = db
+    .prepare(
+      `SELECT sessionId,${taskColumns} FROM tasks
+    WHERE sessionId IN (SELECT sessionId FROM sessions WHERE reason IS NULL)
+    AND (taskId=? OR transferLogRef=?) AND status IN (${terminalTasks.map(() => '?').join(',')})`,
+    )
+    .get(number, number, ...terminalTasks)
+  if (!row) return
+  const { sessionId, ...task } = row
+  return { sessionId, task: readTask(task) }
+}
+
 const onlineError = "kind='playError' AND source IN ('bilibili','youtube')"
 
 // Aggregate across the complete session, even if the visible page is all
@@ -42,13 +65,19 @@ function playbackSummary(db: DatabaseSync, id: string) {
 }
 
 export function history(db: DatabaseSync, f: Filters) {
+  const number =
+    f.query && /^(?:[a-f0-9]{12}|[a-f0-9]{20})$/i.test(f.query)
+      ? f.query.toLowerCase()
+      : null
   // Page sessions before fetching the per-session statistics.
   const rows = db
     .prepare(
       `WITH page AS MATERIALIZED (
       SELECT ${columns},COALESCE(ended,discovered) AS recent
       FROM sessions s WHERE reason IS NOT NULL AND COALESCE(ended,discovered)>=? AND COALESCE(ended,discovered)<?
-      AND (? IS NULL OR roomCode=upper(?) OR instr(roomName,?)>0 OR EXISTS(
+      AND (? IS NULL OR sessionId=? OR roomLogRef=? OR
+        (? IS NOT NULL AND EXISTS(SELECT 1 FROM tasks WHERE sessionId=s.sessionId AND (taskId=? OR transferLogRef=?))) OR
+        roomCode=upper(?) OR instr(roomName,?)>0 OR EXISTS(
         SELECT 1 FROM events WHERE sessionId=s.sessionId AND (instr(memberName,?)>0 OR instr(previousName,?)>0)))
       AND (? IS NULL OR sessionId=?)
       AND (? IS NULL OR EXISTS(SELECT 1 FROM events WHERE sessionId=s.sessionId AND kind=?))
@@ -68,7 +97,9 @@ export function history(db: DatabaseSync, f: Filters) {
     .all(
       f.from,
       f.to,
-      ...Array(5).fill(f.query ?? null),
+      f.query ?? null,
+      ...Array(5).fill(number),
+      ...Array(4).fill(f.query ?? null),
       f.sessionId ?? null,
       f.sessionId ?? null,
       f.problem ?? null,
@@ -77,7 +108,7 @@ export function history(db: DatabaseSync, f: Filters) {
       f.offset,
       ...problems,
     )
-  const id = f.selected ?? f.sessionId ?? ''
+  const id = f.selected ?? f.sessionId ?? (number?.length === 20 ? number : '')
   const selected =
     db
       .prepare(
@@ -95,13 +126,30 @@ export function history(db: DatabaseSync, f: Filters) {
         )
         .all(id, historyPageSize.events + 1, f.eventOffset ?? 0)
     : []
+  // An exact task lookup must locate older shares beyond the first page.
+  const taskMatch =
+    detail &&
+    number &&
+    !!db
+      .prepare(
+        'SELECT 1 FROM tasks WHERE sessionId=? AND (taskId=? OR transferLogRef=?)',
+      )
+      .get(id, number, number)
   const tasks = detail
     ? db
         .prepare(
-          `SELECT taskId,sender,receiver,started,updated,status,step,side,failure,transferLogRef,senderName,receiverName,diagnosis
-      FROM tasks WHERE sessionId=? ORDER BY started DESC, taskId DESC LIMIT ? OFFSET ?`,
+          `SELECT ${taskColumns}
+      FROM tasks WHERE sessionId=? AND (? IS NULL OR taskId=? OR transferLogRef=?)
+      ORDER BY started DESC, taskId DESC LIMIT ? OFFSET ?`,
         )
-        .all(id, historyPageSize.tasks + 1, f.taskOffset ?? 0)
+        .all(
+          id,
+          taskMatch ? number : null,
+          number,
+          number,
+          historyPageSize.tasks + 1,
+          taskMatch ? 0 : (f.taskOffset ?? 0),
+        )
     : []
   return {
     rows: rows
@@ -116,14 +164,8 @@ export function history(db: DatabaseSync, f: Filters) {
     playback: detail ? playbackSummary(db, id) : undefined,
     events: events.slice(0, historyPageSize.events).reverse(),
     moreEvents: events.length > historyPageSize.events,
-    tasks: tasks
-      .slice(0, historyPageSize.tasks)
-      .reverse()
-      .map(({ diagnosis, ...task }) =>
-        diagnosis
-          ? { ...task, diagnosis: JSON.parse(String(diagnosis)) }
-          : task,
-      ),
+    tasks: tasks.slice(0, historyPageSize.tasks).reverse().map(readTask),
+    ...(taskMatch && { taskMatch: true }),
     moreTasks: tasks.length > historyPageSize.tasks,
     operations: db
       .prepare('SELECT * FROM operations WHERE sessionId=? ORDER BY at')

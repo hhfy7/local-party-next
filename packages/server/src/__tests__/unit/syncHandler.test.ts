@@ -42,10 +42,10 @@ function setupRoom() {
   })
   roomStore.createRoom(room)
   const notify = vi.fn()
-  const io = { to: () => ({ emit: notify }) } as unknown as Server<
-    ClientToServerEvents,
-    ServerToClientEvents
-  >
+  const io = {
+    sockets: { sockets: new Map() },
+    to: () => ({ emit: notify }),
+  } as unknown as Server<ClientToServerEvents, ServerToClientEvents>
   function connection(id: string) {
     const socket = createMockSocket({ id })
     const client = socket as unknown as Socket<
