@@ -1032,6 +1032,9 @@ for (const mib of sizes) {
           const history = await (
             await admin.request.get('/api/admin/history?sessionId=' + sessionId)
           ).json()
+          const quotaDiagnosis = {
+            failureReason: expect.stringContaining('QuotaExceededError'),
+          }
           expect(history.tasks).toMatchObject(
             mib === 129
               ? [
@@ -1040,18 +1043,21 @@ for (const mib of sizes) {
                     side: 'receiver',
                     failure: 'quota',
                     status: 'failed',
+                    diagnosis: quotaDiagnosis,
                   },
                   {
                     step: 'transferring',
                     side: 'receiver',
                     failure: 'quota',
                     status: 'failed',
+                    diagnosis: quotaDiagnosis,
                   },
                   { status: 'completed' },
                 ]
               : [{ status: 'completed' }],
           )
-          expect(JSON.stringify(history)).not.toContain('QuotaExceededError')
+          // A successful retry must not inherit an earlier attempt's error.
+          expect(history.tasks.at(-1).diagnosis?.failureReason).toBeUndefined()
         } finally {
           await admin.close()
         }

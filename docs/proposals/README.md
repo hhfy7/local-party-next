@@ -17,7 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
-| 0015 | [限时等待与更新提醒](0015-scheduled-deploy.md) | 已实现，本地回归通过 | [生产与真机待验](0015-scheduled-deploy.md#进度) · [验收场景](0015-scheduled-deploy.md#验收场景) |
+| 0015 | [限时等待与更新提醒](0015-scheduled-deploy.md) | 已上线，房间回归通过 | [计划发布与真机待验](0015-scheduled-deploy.md#进度) · [验收场景](0015-scheduled-deploy.md#验收场景) |
 | 0014 | [扩展可同步播放的视频链接](0014-video-sources.md) | 需求已确认，未实施 | [提示语](0014-video-sources.md#提示语) · [支持边界](0014-video-sources.md#支持边界) · [测试链接](0014-video-sources.md#测试链接) · [验收场景](0014-video-sources.md#验收场景) |
 | 0013 | [单机发布与回房续看](0013-deploy-recovery.md) | 已合入，双端重启复测通过，生产强制更新待验 | [双端重启实验](../research/reviews/2026-12-20-deploy/README.md) · [实施与待验](0013-deploy-recovery.md#实施与待验) · [验收场景](0013-deploy-recovery.md#验收场景) |
 | 0012 | [房间状态一致性与中断恢复](0012-room-consistency.md) | 已合入，单测与浏览器专项通过，真机待验 | [复测结果与真机待验项](0012-room-consistency.md#交付记录) |

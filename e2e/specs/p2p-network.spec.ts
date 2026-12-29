@@ -403,7 +403,13 @@ test('P2P 复制任务编号查实时诊断，关房后从复制内容找回双�
     await page.setViewportSize({ width: 375, height: 740 })
     await page.getByText('← 返回列表').click()
     const query = page.getByLabel('搜索历史房间')
-    await query.focus()
+    // The narrow layout keeps the list mounted while the detail is visible.
+    // Click waits until the search field actually accepts user input.
+    await query.click()
+    await expect(query).toBeFocused()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      report,
+    )
     await query.press('ControlOrMeta+v')
     await expect(query).toHaveValue(id)
     await page.getByRole('button', { name: '查询' }).click()
