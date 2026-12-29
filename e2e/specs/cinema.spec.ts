@@ -288,3 +288,76 @@ test('日月开关可中途拖回，松手越过中点才保存选择', async ({
   await page.mouse.up()
   await expect(toggle).not.toBeChecked()
 })
+
+test('拖动日月开关时星轨跟随遮挡率，取消后不残留', async ({ page }) => {
+  await page.emulateMedia({
+    colorScheme: 'light',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  const track = toggle.locator('.eclipse-track')
+  await expect(track).toBeVisible()
+  const { x, y, width, height } = (await track.boundingBox())!
+  const left = x + height / 2
+  const center = y + height / 2
+  const hasSparks = () =>
+    toggle.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!
+      return ctx
+        .getImageData(0, 0, canvas.width, canvas.height)
+        .data.some(v => v > 0)
+    })
+  await page.mouse.move(left, center)
+  await page.mouse.down()
+  await page.mouse.move(left + (width - height) * 0.83, center)
+  await expect.poll(hasSparks, { timeout: 1200 }).toBe(true)
+  await expect(toggle).not.toBeChecked()
+  await page.mouse.move(left, center)
+  await page.mouse.up()
+  await expect.poll(hasSparks).toBe(false)
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('lp_theme'))).toBeNull()
+})
+
+test.describe('触屏日月开关', () => {
+  test.use({
+    hasTouch: true,
+    viewport: { width: 375, height: 730 },
+    colorScheme: 'light',
+  })
+  test('手势取消后立即从左端短拖，不沿用上一次的偏移', async ({ page }) => {
+    await page.goto('/')
+    const toggle = page.getByRole('switch', { name: '夜场模式' })
+    const track = toggle.locator('.eclipse-track')
+    await expect(track).toBeVisible()
+    const { x, y, height, width } = (await track.boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
+      fraction?: number,
+    ) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints:
+          fraction === undefined
+            ? []
+            : [
+                {
+                  x: x + height / 2 + fraction * (width - height),
+                  y: y + height / 2,
+                },
+              ],
+      })
+    await touch('touchStart', 0)
+    await touch('touchMove', 0.8)
+    await touch('touchCancel')
+    await touch('touchStart', 0)
+    await touch('touchMove', 0.25)
+    await touch('touchEnd')
+    expect(
+      await page.evaluate(() => localStorage.getItem('lp_theme')),
+    ).toBeNull()
+    await expect(toggle).not.toBeChecked()
+  })
+})
