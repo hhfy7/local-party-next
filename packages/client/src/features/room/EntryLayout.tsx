@@ -92,7 +92,7 @@ export function EntryLayout({
               房间管理
             </a>
           )}
-          <RoomAppearance />
+          <RoomAppearance quickSwitch />
         </div>
       </header>
       <div className="home-split">

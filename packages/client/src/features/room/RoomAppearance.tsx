@@ -3,7 +3,11 @@ import { useAppStore } from '@/stores/useAppStore'
 import { useControlsBelow } from '@/features/player/controlPlacement'
 import { scenes, useScene } from './screeningScenes'
 
-export function RoomAppearance() {
+export function RoomAppearance({
+  quickSwitch = false,
+}: {
+  quickSwitch?: boolean
+}) {
   const { scene, select, paused, toggleMotion } = useScene()
   const native = useAppStore(s => {
     const source = s.media.source
@@ -11,7 +15,7 @@ export function RoomAppearance() {
   })
   const below = useControlsBelow()
   return (
-    <Appearance>
+    <Appearance quickSwitch={quickSwitch}>
       <p className="flex items-center justify-between">
         候场背景<span className="text-muted text-xs">仅自己可见</span>
       </p>

@@ -230,3 +230,188 @@ test('编辑昵称时改变布局，草稿与保存操作仍可用', async ({ pa
   await page.getByRole('button', { name: /^成员 · \d+$/ }).click()
   await expect(page.getByRole('article', { name: '新昵称' })).toBeVisible()
 })
+
+test('日月开关记住手动选择，恢复自动后继续跟随系统', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  await expect(toggle).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: '外观' })).toBeInViewport({
+    ratio: 1,
+  })
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await expect(toggle).toBeChecked()
+  await toggle.dblclick()
+  await expect(toggle).toBeChecked()
+  await theme(page, 'system')
+  await expect(toggle).not.toBeChecked()
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await expect(toggle).toBeChecked()
+  await toggle.press('Space')
+  await expect(toggle).not.toBeChecked()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+})
+
+test('日月开关可中途拖回，松手越过中点才保存选择', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  const moon = toggle.locator('.eclipse-moon')
+  await expect(moon).toBeVisible()
+  const { x, y, width } = (await moon.boundingBox())!
+  const start = x + width / 2
+  const middle = y + width / 2
+  await page.mouse.move(start, middle)
+  await page.mouse.down()
+  await page.mouse.move(start + width, middle)
+  await expect
+    .poll(async () => (await moon.boundingBox())!.x)
+    .toBeGreaterThan(x + width / 2)
+  await page.mouse.move(start + width / 3, middle)
+  await page.mouse.up()
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('lp_theme'))).toBeNull()
+
+  await page.mouse.move(start, middle)
+  await page.mouse.down()
+  await page.mouse.move(start + width * 2, middle)
+  await page.mouse.up()
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await expect(toggle).toBeChecked()
+  await page.mouse.move(start + width, middle)
+  await page.mouse.down()
+  await page.mouse.move(start, middle)
+  await page.mouse.up()
+  await expect(toggle).not.toBeChecked()
+})
+
+test('拖动日月开关时星轨跟随遮挡率，取消后不残留', async ({ page }) => {
+  await page.emulateMedia({
+    colorScheme: 'light',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  const track = toggle.locator('.eclipse-track')
+  await expect(track).toBeVisible()
+  const { x, y, width, height } = (await track.boundingBox())!
+  const left = x + height / 2
+  const center = y + height / 2
+  const hasSparks = () =>
+    toggle.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!
+      return ctx
+        .getImageData(0, 0, canvas.width, canvas.height)
+        .data.some(v => v > 0)
+    })
+  await page.mouse.move(left, center)
+  await page.mouse.down()
+  await page.mouse.move(left + (width - height) * 0.83, center)
+  await expect.poll(hasSparks, { timeout: 1200 }).toBe(true)
+  await expect(toggle).not.toBeChecked()
+  await page.mouse.move(left, center)
+  await page.mouse.up()
+  await expect.poll(hasSparks).toBe(false)
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('lp_theme'))).toBeNull()
+})
+
+test.describe('触屏日月开关', () => {
+  test.use({
+    hasTouch: true,
+    viewport: { width: 375, height: 730 },
+    colorScheme: 'light',
+  })
+  test('手势取消后立即从左端短拖，不沿用上一次的偏移', async ({ page }) => {
+    await page.goto('/')
+    const toggle = page.getByRole('switch', { name: '夜场模式' })
+    const track = toggle.locator('.eclipse-track')
+    await expect(track).toBeVisible()
+    const { x, y, height, width } = (await track.boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
+      fraction?: number,
+    ) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints:
+          fraction === undefined
+            ? []
+            : [
+                {
+                  x: x + height / 2 + fraction * (width - height),
+                  y: y + height / 2,
+                },
+              ],
+      })
+    await touch('touchStart', 0)
+    await touch('touchMove', 0.8)
+    await touch('touchCancel')
+    await touch('touchStart', 0)
+    await touch('touchMove', 0.25)
+    await touch('touchEnd')
+    expect(
+      await page.evaluate(() => localStorage.getItem('lp_theme')),
+    ).toBeNull()
+    await expect(toggle).not.toBeChecked()
+  })
+})
+
+test('拖动日月开关时天空同步预览，拖回还原，夜场只留一颗流星', async ({
+  page,
+}) => {
+  await page.emulateMedia({
+    colorScheme: 'light',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  const art = page.locator('.screening-art')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  const track = toggle.locator('.eclipse-track')
+  await expect(track).toBeVisible()
+  const { x, y, width, height } = (await track.boundingBox())!
+  const move = (p: number) =>
+    page.mouse.move(x + height / 2 + p * (width - height), y + height / 2)
+  const sky = art.locator('.scene-previous')
+  await move(0)
+  await page.mouse.down()
+  await move(0.52)
+  await expect(sky).toHaveAttribute('data-scene', 'night', { timeout: 2000 })
+  await sky.evaluate((el: HTMLImageElement) => el.decode())
+  const opacity = () => sky.evaluate(el => Number(getComputedStyle(el).opacity))
+  const home = page.locator('.cinema-home')
+  await expect(home).toHaveAttribute('data-sky-theme', 'dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  const half = await opacity()
+  expect(half).toBeGreaterThan(0.2)
+  expect(half).toBeLessThan(0.8)
+  await move(0.8)
+  await expect.poll(opacity).toBeGreaterThan(half)
+  await expect(toggle).not.toBeChecked()
+  await move(0)
+  await page.mouse.up()
+  await expect(sky).toHaveCount(0)
+  await expect(art).toHaveAttribute('data-scene', 'day')
+  await expect(home).not.toHaveAttribute('data-sky-theme', /.+/)
+  await toggle.click()
+  await expect(art).toHaveAttribute('data-scene', 'night')
+  await expect(art.locator('.night-meteor')).toHaveCount(1)
+  await expect(sky).toHaveCount(0)
+  await move(1)
+  await page.mouse.down()
+  await move(0.44)
+  await expect(sky).toHaveAttribute('data-scene', 'day')
+  await expect.poll(opacity).toBeGreaterThan(0.2)
+  await expect(home).toHaveAttribute('data-sky-theme', 'light')
+  await page.mouse.up()
+  await expect(toggle).not.toBeChecked()
+  await expect(sky).toHaveCount(0)
+  await expect(art.locator('.sky-meteor span')).toHaveCount(3)
+  await expect(art.locator('.night-meteor')).toHaveCount(0)
+  await expect(home).not.toHaveAttribute('data-sky-theme', /.+/)
+})

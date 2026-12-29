@@ -1,0 +1,179 @@
+.eclipse-switch {
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-height: 44px;
+  border-radius: 22px;
+  isolation: isolate;
+}
+
+.eclipse-track {
+  position: relative;
+  pointer-events: none;
+  font-size: 34px;
+  width: 2.1em;
+  height: 1em;
+  border-radius: 1em;
+  --rim: clamp(0, calc((1 - var(--eclipse-position)) * 6), 1);
+  background:
+    linear-gradient(
+      128deg,
+      rgb(9 10 15 / var(--shade)),
+      rgb(14 16 22 / var(--shade))
+    ),
+    linear-gradient(117deg, #dadadb, #fff8e9 72%, #fff);
+  box-shadow:
+    inset 0.04em 0.05em 0.08em #29252647,
+    inset 0 -0.025em 0.06em rgb(255 255 255 / calc(1 - var(--shade))),
+    0 0.025em 0.04em rgb(255 255 255 / calc(0.52 - var(--shade) * 0.5));
+}
+
+@media (width < 48rem) {
+  .eclipse-track {
+    font-size: 28px;
+  }
+}
+
+.eclipse-track::before,
+.eclipse-track::after,
+.eclipse-sun::before,
+.eclipse-sun::after,
+.eclipse-moon::before,
+.eclipse-moon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.eclipse-track::before {
+  inset: -0.65em -0.46em;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 71% 50%, #fffbe7, transparent 51%),
+    radial-gradient(ellipse, #ece7df 39%, transparent 74%);
+  opacity: calc(0.72 - var(--shade) * 0.72);
+}
+
+.eclipse-track::after {
+  display: none;
+}
+.eclipse-switch[aria-checked='true'] .eclipse-track::before {
+  display: none;
+}
+.eclipse-switch[aria-checked='true'] .eclipse-track::after {
+  display: block;
+  inset: -0.75em -0.5em;
+  z-index: -1;
+  opacity: var(--shade);
+  background: radial-gradient(
+    ellipse,
+    #0d0e12 20%,
+    #101117c0 38%,
+    transparent 71%
+  );
+}
+.eclipse-sun,
+.eclipse-moon {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.eclipse-sun {
+  top: 0.085em;
+  width: 0.83em;
+  height: 0.83em;
+  right: 0.085em;
+  background: radial-gradient(
+    #fffef1 42%,
+    #fffedc 60%,
+    #fff49b 69%,
+    #ffe575 71%
+  );
+  box-shadow:
+    0 0 0.18em rgb(255 246 169 / calc(1 - var(--shade))),
+    0 0 0.65em 0.14em rgb(255 239 175 / calc(0.6 - var(--shade) * 0.6));
+}
+.eclipse-sun::before {
+  opacity: var(--shade);
+  background: radial-gradient(
+    circle at 24% 50%,
+    #ffd376,
+    #f6a451 56%,
+    #bd5218 98%
+  );
+  box-shadow: 0 0 0.68em 0.17em rgb(255 135 53 / calc(var(--rim) * 0.54));
+}
+.eclipse-sun::after {
+  z-index: -1;
+  inset: -1.82em;
+  opacity: var(--shade);
+  background:
+    radial-gradient(circle at 19% 33%, #a6bfedac, transparent 0.014em),
+    radial-gradient(circle at 9% 27%, #eee9d381, transparent 0.012em),
+    radial-gradient(circle at 27% 17%, #a6bfed5c, transparent 0.018em),
+    radial-gradient(circle at 37% 75%, #eee9d384, transparent 0.011em),
+    radial-gradient(circle at 58% 27%, #e6efff90, transparent 0.022em),
+    radial-gradient(circle at 29% 22%, #fbf0cf8c, transparent 0.02em),
+    radial-gradient(circle at 45% 18%, #e8eeffa6, transparent 0.025em),
+    radial-gradient(circle at 66% 29%, #ebefffb0, transparent 0.02em),
+    radial-gradient(circle at 83% 14%, #ebefff8a, transparent 0.026em),
+    radial-gradient(circle at 42% 77%, #e1ecff78, transparent 0.018em),
+    radial-gradient(circle at 15% 67%, #cde7ffa1, transparent 0.023em);
+}
+.eclipse-sun canvas {
+  position: absolute;
+  z-index: 2;
+  width: 4.4em;
+  height: 4.4em;
+  max-width: none;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+}
+
+.eclipse-moon {
+  z-index: 1;
+  left: 0.06em;
+  top: 0.06em;
+  width: 0.88em;
+  height: 0.88em;
+  translate: calc(1.1em * var(--eclipse-position));
+  background: #ccc url('./moon.svg') center/cover;
+  rotate: calc(var(--eclipse-position) * 112deg);
+  box-shadow: -0.02em 0.02em 0.065em #33221847;
+}
+.eclipse-moon::before {
+  rotate: calc(var(--eclipse-position) * -112deg);
+  background: linear-gradient(
+    92deg,
+    transparent 60%,
+    #fff1c681 74%,
+    #fffef4 89%
+  );
+}
+.eclipse-moon::after {
+  background: radial-gradient(circle at 30% 70%, #0a0c13ed, #010306fc 85%);
+  opacity: var(--shade);
+  box-shadow:
+    0 0 0.019em 0.006em rgb(238 222 193 / calc(0.65 - var(--rim) * 0.65)),
+    0 0 0.095em rgb(255 235 215 / calc(0.51 - var(--rim) * 0.51));
+}
+@media (forced-colors: active) {
+  .eclipse-track {
+    outline: 1px solid ButtonText;
+  }
+  .eclipse-moon {
+    background: ButtonText;
+  }
+  .eclipse-track::before,
+  .eclipse-switch[aria-checked='true'] .eclipse-track::after,
+  .eclipse-moon::before,
+  .eclipse-moon::after,
+  .eclipse-sun {
+    display: none;
+  }
+}
