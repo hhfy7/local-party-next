@@ -16,6 +16,10 @@ const colors = [
 const jets = [0.19, 0.87, 0.87, 2.35, 3.68, 4.9]
 const groups = 16
 
+export function eclipseFlash(spread: number, position: number) {
+  return Math.max(0, 1 - Math.abs(spread - 0.129) * 13) * position
+}
+
 export function createSunburst(canvas: HTMLCanvasElement, pixels: number) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
@@ -114,7 +118,7 @@ export function createSunburst(canvas: HTMLCanvasElement, pixels: number) {
           Math.min(1, Math.max(0, (position - 0.92) * 14), t * 8) * (1 - t)
         ctx.fillStyle = corona
         ctx.fillRect(-2, -2, 4, 4)
-        ctx.globalAlpha = Math.max(0, 1 - Math.abs(t - 0.129) * 13) * position
+        ctx.globalAlpha = eclipseFlash(t, position)
         ctx.fillStyle = bead
         ctx.fillRect(-2, -3, 6, 6)
       }

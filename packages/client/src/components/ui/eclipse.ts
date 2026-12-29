@@ -1,6 +1,16 @@
-import { createSunburst } from './sunburst'
+import { createSunburst, eclipseFlash } from './sunburst'
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
+
+// 场景只在挂载并跟随主题期间订阅，避免用 React 状态逐帧更新整间放映室。
+type SkyListener = (position: number, flash: number, blending: boolean) => void
+const skies = new Set<SkyListener>()
+export function observeEclipse(listener: SkyListener) {
+  skies.add(listener)
+  return () => {
+    skies.delete(listener)
+  }
+}
 
 // 月球和星轨共用一个时钟。按住时只预览遮挡，松手后从当前位置继续。
 export function createEclipse(
@@ -12,6 +22,7 @@ export function createEclipse(
     '(prefers-reduced-motion: reduce), (forced-colors: active)',
   )
   let position = Number(dark)
+  let committed = position
   let fromNight = dark
   let spread = position
   let target = spread
@@ -25,6 +36,12 @@ export function createEclipse(
   let burst: ReturnType<typeof createSunburst> | undefined
   let last = 0
   let frame = 0
+  let dragging = false
+
+  function syncSky() {
+    const flash = target ? eclipseFlash(spread, position) : 0
+    for (const update of skies) update(position, flash, dragging || !!slide)
+  }
 
   function move(value: number) {
     if (position === 0 || position === 1) fromNight = position === 1
@@ -63,6 +80,7 @@ export function createEclipse(
       if (spread === target) burst?.clear()
       else burst?.paint(spread, target === 1, position)
     }
+    syncSky()
     frame = slide || spread !== target ? requestAnimationFrame(tick) : 0
   }
 
@@ -85,12 +103,16 @@ export function createEclipse(
       return position
     },
     drag(value: number) {
+      dragging = true
       slide = null
       move(value)
       start()
+      syncSky()
     },
     settle(night: boolean) {
+      dragging = false
       const to = Number(night)
+      committed = to
       const distance = Math.abs(to - position)
       if (distance) {
         slide = {
@@ -106,7 +128,14 @@ export function createEclipse(
         move(to)
       }
       start()
+      syncSky()
     },
-    stop,
+    stop() {
+      // 候场的外观面板可能先于天空卸载，撤掉仍在播放的预览和余光。
+      if (dragging || frame) {
+        for (const update of skies) update(committed, 0, false)
+      }
+      stop()
+    },
   }
 }

@@ -64,7 +64,8 @@
 
 /* Semantic palette shared by every surface. The film itself never changes color scheme. */
 :root,
-:root[data-theme='light'] {
+:root[data-theme='light'],
+.cinema-home[data-sky-theme='light'] {
   --page: #f5f9ff;
   --panel: #fff;
   --raised: #eaf1fa;
@@ -85,7 +86,8 @@
   --film-spectrum: linear-gradient(90deg, #d67b50, #e7c077 42%, #73ac99 86%);
   --shadow: 0 18px 60px #1937651c;
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+.cinema-home[data-sky-theme='dark'] {
   --page: #101929;
   --panel: #19253b;
   --raised: #24344f;

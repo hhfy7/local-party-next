@@ -441,3 +441,123 @@
     display: none;
   }
 }
+
+.screening-art[data-blending] .scene-previous {
+  will-change: opacity;
+}
+.screening-art[data-blending] .eclipse-edge {
+  will-change: transform, opacity;
+}
+/* 与星蚀原图采用同一裁切。日心在 (632,314)，发光边缘半径为 242。 */
+.sky-alignment {
+  position: absolute;
+  width: max(100cqw, 150cqh);
+  aspect-ratio: 3/2;
+  left: 42.4%;
+  top: 38%;
+  translate: -42.4% -38%;
+  --strength: 0;
+}
+.eclipse-edge {
+  opacity: var(--strength);
+  position: absolute;
+  left: 52.67%;
+  top: 39.25%;
+  width: 20.17%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  transform: rotate(var(--arc)) translateX(100%) rotate(calc(-1 * var(--arc)));
+}
+.eclipse-edge::before,
+.eclipse-edge::after,
+.eclipse-glimmer {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+  translate: -50% -50%;
+}
+.eclipse-edge::before {
+  left: 50%;
+  top: 50%;
+  width: 115%;
+  aspect-ratio: 1;
+  background: radial-gradient(
+    closest-side,
+    #ffffe2 1%,
+    #ffdfa0ad 7%,
+    #ff99443d 39%,
+    transparent
+  );
+}
+.eclipse-edge::after {
+  left: 50%;
+  top: 50%;
+  width: 112%;
+  height: 3.14%;
+  background: radial-gradient(
+    closest-side,
+    #fffce3 23%,
+    #ffcb7d66 50%,
+    transparent
+  );
+}
+.eclipse-glimmer {
+  left: 71.7%;
+  top: 49.1%;
+  width: 43%;
+  aspect-ratio: 1;
+  opacity: calc(var(--flash, 0) * var(--strength));
+  background: radial-gradient(
+    closest-side,
+    #fffdeb 1%,
+    #ffe09eaa 6%,
+    #ffaf684d 23%,
+    transparent 75%
+  );
+}
+.screening-art[data-blending] .sky-meteor span,
+.screening-art[data-blending] .sky-meteor span::before {
+  animation-play-state: paused;
+}
+.night-meteor {
+  position: absolute;
+  left: 31%;
+  top: 20%;
+  width: 2.5%;
+  aspect-ratio: 1;
+  opacity: 0;
+  background: radial-gradient(
+    closest-side,
+    #fff 3%,
+    #d5ecff 8%,
+    #8fb9ff77 21%,
+    transparent
+  );
+  animation: night-pass 19s 3.35s linear infinite;
+}
+.night-meteor::before {
+  content: '';
+  position: absolute;
+  width: 520%;
+  height: max(1px, 3%);
+  top: 50%;
+  right: 50%;
+  background: linear-gradient(to right, transparent, #98ceff66 65%, #eaf7ff);
+}
+@keyframes night-pass {
+  0% {
+    transform: rotate(25deg) translateX(-460%);
+    opacity: 0;
+  }
+  3% {
+    opacity: 0.94;
+  }
+  6% {
+    opacity: 0.85;
+  }
+  9%,
+  100% {
+    transform: rotate(25deg) translateX(200%);
+    opacity: 0;
+  }
+}

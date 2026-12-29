@@ -75,6 +75,29 @@ test('晴海主流星单独划过，静候后两颗小流星错开，循环时�
   }
 })
 
+test('星蚀待开关余光散去后才掠过一颗流星，减少动效时撤下', async ({ page }) => {
+  await page.emulateMedia({
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  })
+  await page.goto('/')
+  const star = page.locator('.night-meteor')
+  await expect(star).toHaveCount(1)
+  const passes = await star.evaluate(el => {
+    const animation = el.getAnimations()[0]!
+    animation.pause()
+    return [0, 19000].map(start =>
+      [3000, 4100, 5200, 15000].map(time => {
+        animation.currentTime = start + time
+        return Number(getComputedStyle(el).opacity) > 0
+      }),
+    )
+  })
+  for (const pass of passes) expect(pass).toEqual([false, true, false, false])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(star).toHaveCount(0)
+})
+
 test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭动效保留全部入口', async ({
   page,
 }) => {
@@ -227,6 +250,8 @@ test('星蚀静置后由朋友进出唤醒，同一画布接着绘制，只有�
   await expect(heading).toHaveText('今晚看什么？')
   await page.clock.fastForward(17000)
   await expect(art).toHaveAttribute('data-resting', '')
+  const meteor = art.locator('.night-meteor')
+  await expect(meteor).toHaveCSS('animation-play-state', 'paused')
   const snapshot = () =>
     weather.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
   const pick = button(page, '粘贴选片')
@@ -247,6 +272,7 @@ test('星蚀静置后由朋友进出唤醒，同一画布接着绘制，只有�
     await expect(heading).toHaveAttribute('data-shifted', 'yes')
     expect(await pick.boundingBox()).toEqual(controls)
     await expect(art).not.toHaveAttribute('data-resting', '')
+    await expect(meteor).toHaveCSS('animation-play-state', 'running')
     await expect.poll(async () => (await snapshot()) !== before).toBe(true)
     expect(await original!.evaluate(node => node.isConnected)).toBe(true)
     await expect(art).toHaveAttribute('data-viewers', '2')

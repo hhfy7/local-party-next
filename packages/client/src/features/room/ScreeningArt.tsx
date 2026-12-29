@@ -8,7 +8,8 @@ import {
   type Ref,
 } from 'react'
 import { landscapeMotion } from './landscapeMotion'
-import { useScreeningScene } from './screeningScenes'
+import { useSkyTransition } from './useSkyTransition'
+import { scenes, useScene, useScreeningScene } from './screeningScenes'
 import { ArrivalContext, useSceneHandoff, useSceneMotion } from './sceneMotion'
 import { Gull, GullSeat } from './GullSeat'
 import { burst } from './skyFeedback'
@@ -96,7 +97,17 @@ export function ScreeningArt({
     moving,
   )
   const [shown, setShown] = useState(scene)
-  const previous = useRef<HTMLImageElement>(null)
+  const automatic = useScene(s => s.scene === null)
+  const { previous, glow, blending } = useSkyTransition(
+    moving && automatic,
+    scene,
+    shown,
+  )
+  const overlay = blending
+    ? scenes[scene.id === 'night' ? 0 : 1]
+    : shown !== scene
+      ? shown
+      : null
   const pulses = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const steer = useRef<
@@ -125,7 +136,7 @@ export function ScreeningArt({
   if (!moving && shown !== scene) setShown(scene)
   function reveal() {
     const old = previous.current
-    if (!old?.animate) return setShown(scene)
+    if (blending || !old?.animate) return setShown(scene)
     const fade = old.animate(
       { opacity: [1, 0] },
       {
@@ -348,6 +359,7 @@ export function ScreeningArt({
       className="screening-art"
       data-scene={scene.id}
       data-motion={moving}
+      data-blending={blending || undefined}
       data-viewers={count + 1}
       aria-hidden="true"
     >
@@ -363,6 +375,7 @@ export function ScreeningArt({
           draggable={false}
         />
         {seaside && <Seascape />}
+        {night && moving && <span className="night-meteor" />}
         {!seaside && (moving || !entry) && (
           <canvas
             key={'weather-' + scene.id}
@@ -391,16 +404,22 @@ export function ScreeningArt({
           <div ref={pulses} />
         </>
       )}
-      {shown !== scene && (
+      {overlay && (
         <img
           key={scene.id}
           ref={previous}
           className="scene-previous"
-          data-scene={shown.id}
-          src={shown.image}
+          data-scene={overlay.id}
+          src={overlay.image}
           alt=""
           draggable={false}
         />
+      )}
+      {moving && automatic && (
+        <div className="sky-alignment" ref={glow}>
+          <span className="eclipse-edge" />
+          <span className="eclipse-glimmer" />
+        </div>
       )}
     </div>
   )

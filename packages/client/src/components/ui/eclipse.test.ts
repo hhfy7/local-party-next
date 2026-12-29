@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createEclipse } from './eclipse'
+import { createEclipse, observeEclipse } from './eclipse'
 
 const paint = vi.fn()
 const clear = vi.fn()
-vi.mock('./sunburst', () => ({ createSunburst: () => ({ paint, clear }) }))
+vi.mock(import('./sunburst'), async importOriginal => ({
+  ...(await importOriginal()),
+  createSunburst: () => ({ paint, clear }),
+}))
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -68,4 +71,42 @@ it('减少动效时不启动动画帧', () => {
   expect(motion.position).toBe(1)
   expect(paint).not.toHaveBeenCalled()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('日轮合拢时通知天空，余光未散就离场也能停止订阅', () => {
+  const { motion } = mount()
+  const sky = vi.fn()
+  const detach = observeEclipse(sky)
+  try {
+    motion.settle(true)
+    expect(sky).toHaveBeenLastCalledWith(0, 0, true)
+    vi.advanceTimersByTime(800)
+    expect(
+      sky.mock.calls.some(
+        ([position, flash]) => position > 0.95 && flash > 0.85,
+      ),
+    ).toBe(true)
+    expect(sky.mock.lastCall![2]).toBe(false)
+    detach()
+    sky.mockClear()
+    vi.advanceTimersByTime(3000)
+    expect(sky).not.toHaveBeenCalled()
+  } finally {
+    detach()
+  }
+})
+
+it('开关滑动到一半卸载时，清除天空预览和边缘光', () => {
+  const { motion } = mount()
+  const sky = vi.fn()
+  const detach = observeEclipse(sky)
+  try {
+    motion.settle(true)
+    vi.advanceTimersByTime(400)
+    motion.stop()
+    expect(sky).toHaveBeenLastCalledWith(1, 0, false)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    detach()
+  }
 })
