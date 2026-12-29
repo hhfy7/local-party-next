@@ -6,16 +6,18 @@
 
 [首页建房](../../e2e/specs/online-video.home.spec.ts) · [选片和待播](../../e2e/specs/online-video.picker.spec.ts) · [聊天推荐](../../e2e/specs/online-video.chat.spec.ts) · [原生播放和换址](../../e2e/specs/online-video.bilibili.spec.ts) · [选集和连播](../../e2e/specs/online-video.series.spec.ts) · [嵌入播放和全屏](../../e2e/specs/online-video.embed.spec.ts) · [管理诊断](../../e2e/specs/online-video.admin.spec.ts)
 
-文件名也参与标题筛选。移动用例时，分别用 `pnpm test online-video --list`、`pnpm test online-video --grep-invert YouTube --list` 和 `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败' --list` 核对改动前后的完整标题和重复次数。
+文件名也参与标题筛选。移动用例时，分别用 `pnpm test online-video --list`、`pnpm test online-video --grep-invert YouTube --list` 和 `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --list` 核对改动前后的完整标题和重复次数。
 
 ## 哔哩哔哩点播
 
 ### 离线网络专项
 
 - `pnpm verify bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，`pnpm verify` 和 CI 已经分别通过单测和非 P2P 浏览器测试执行，无需重复调用专项命令。
-- `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败' --repeat-each=3` 在独立房间重复三轮首个请求挂起、单端手动重试、双端 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
+- `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
 - [片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)对识别、取址和换址注入 429、503、无效 JSON 和超时，核对失败保留原片、允许重试，七人同时换址只产生一次模拟上游调用。[控制器测试](../../packages/client/src/features/player/playback/PlaybackController.test.ts)以可控时钟验证跳转后停滞、慢速下载、离线恢复、重复错误、暂停和片尾。重复 100 次相同错误不会重复上报本次故障。
 - [浏览器回归](../../e2e/specs/online-video.bilibili.spec.ts)挂起房主首个 CDN 请求，检查换址一次、健康成员保留原地址、两端真实解码且进度差小于 0.5 秒。管理页验证自动与手动恢复分类、平均用时及历史不含媒体标识或播放位置。
+
+单片首帧专项给桌面房主和触屏成员连续返回两次 `403 text/html`，第 3 个地址提供正常视频。检查两端使用同一组三个地址、都能解码、未自动开播，房主播放后成员跟随。故障仅发生在成员端且第 3 条也失败时，检查手动重试可以跟上新进度，房主保留原地址。真实平台的响应类型、剩余有效期和浏览器报错要用[独立实验](../research/multi-video-sources/bilibili/2026-12-29-orb.md)观察，页面拿不到跨域媒体的具体 HTTP 状态。
 
 ### 覆盖范围
 

@@ -863,6 +863,112 @@ describe('在线影片换址', () => {
       }
     },
   )
+  function renewals(socket: ReturnType<typeof setup>['socket']) {
+    return socket.emitWithAck.mock.calls
+      .filter(([event]) => event === 'refresh_stream')
+      .map(([, request]) => request)
+  }
+
+  it.each([
+    { host: true, code: 4 },
+    { host: false, code: 2 },
+  ])(
+    '单片首帧前连续两次来源失败，延迟换址并恢复最新暂停位置 (host=$host, code=$code)',
+    async ({ host, code }) => {
+      const { socket, video, controller, streamStatus, update } = setup(
+        host,
+        online,
+      )
+      const error = { code }
+      Object.defineProperty(video, 'error', {
+        configurable: true,
+        value: error,
+      })
+      const fail = () => video.dispatchEvent(new Event('error'))
+      const last = { version: 3, url: 'https://test.bilivideo.com/c.mp4' }
+      socket.emitWithAck
+        .mockResolvedValueOnce(replacement)
+        .mockResolvedValueOnce({ success: true, stream: last })
+      fail()
+      await Promise.resolve()
+      expect(video.src).toBe(replacement.stream.url)
+      fail()
+      fail()
+      await controller.retryStream()
+      await vi.advanceTimersByTimeAsync(1499)
+      expect(renewals(socket)).toEqual([{ revision: 1, version: 1 }])
+      expect(streamStatus.mock.calls).toEqual([['refreshing']])
+      if (!host) update(snapshot(2, 'seek', 16, true))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(renewals(socket)).toEqual([
+        { revision: 1, version: 1 },
+        { revision: 1, version: 2 },
+      ])
+      expect(video.src).toBe(last.url)
+      Object.defineProperty(video, 'error', { value: null })
+      video.dispatchEvent(new Event('loadedmetadata'))
+      expect(streamStatus.mock.calls).toEqual([['refreshing']])
+      video.readyState = 2
+      video.dispatchEvent(new Event('loadeddata'))
+      expect(streamStatus.mock.calls).toEqual([['refreshing'], [null]])
+      expect(video.currentTime).toBe(host ? 0 : 16)
+      expect(video.paused).toBe(true)
+      expect(video.play).not.toHaveBeenCalled()
+      expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+        revision: 1,
+        duration: 100,
+      })
+      await vi.advanceTimersByTimeAsync(16000)
+      expect(renewals(socket)).toHaveLength(2)
+    },
+  )
+
+  it.each(['换片', '离线', '连续失败', '手动重试'] as const)(
+    '单片首帧恢复遇到%s时，取消失效请求且不重复自动换址',
+    async reason => {
+      const { video, socket, streamStatus, controller } = setup(false, online)
+      const network = vi.spyOn(navigator, 'onLine', 'get')
+      Object.defineProperty(video, 'error', { value: { code: 4 } })
+      const fail = () => video.dispatchEvent(new Event('error'))
+      socket.emitWithAck.mockImplementation(async (event, request) => {
+        if (event !== 'refresh_stream') return
+        const { version } = request
+        return {
+          success: true,
+          stream: {
+            version: version + 1,
+            url: 'https://test.bilivideo.com/' + version + '.mp4',
+          },
+        }
+      })
+      fail()
+      await Promise.resolve()
+      fail()
+      if (reason === '换片') controller.dispose()
+      if (reason === '离线') network.mockReturnValue(false)
+      await vi.advanceTimersByTimeAsync(1600)
+      if (reason === '换片' || reason === '离线') {
+        expect(renewals(socket)).toHaveLength(1)
+        if (reason === '换片') return
+        expect(streamStatus).toHaveBeenLastCalledWith('offline')
+        network.mockReturnValue(true)
+        await vi.advanceTimersByTimeAsync(2100)
+      }
+      expect(video.src).toBe('https://test.bilivideo.com/2.mp4')
+      expect(renewals(socket)).toHaveLength(2)
+      fail()
+      expect(streamStatus).toHaveBeenLastCalledWith('failed')
+      if (reason === '手动重试') {
+        await controller.retryStream()
+        expect(video.src).toBe('https://test.bilivideo.com/3.mp4')
+        fail()
+      }
+      await vi.advanceTimersByTimeAsync(30000)
+      expect(streamStatus).toHaveBeenLastCalledWith('failed')
+      expect(renewals(socket)).toHaveLength(reason === '手动重试' ? 3 : 2)
+    },
+  )
+
   it('连播首帧网络错误只追加一次延迟换址，第三次失败保留手动重试', async () => {
     const { video, socket, streamStatus } = setup(true, {
       ...online,
@@ -1602,13 +1708,22 @@ it('P1-10 开播仅落后一个心跳内可追回的距离，暂时调速并避�
   expect(video.currentTime).toBe(7)
 })
 
-it.each(['换片', '解码失败', '已出帧'])(
-  '连播首帧恢复在%s后不再追加自动换址',
-  async reason => {
-    const { video, socket, controller, streamStatus } = setup(true, {
-      ...online,
-      series: { index: 1, total: 3, startRevision: 1, nextTitle: '下集' },
-    })
+it.each(
+  [true, false].flatMap(series =>
+    ['换片', '解码失败', '已出帧'].map(reason => ({ series, reason })),
+  ),
+)(
+  '首帧恢复在$reason后不再追加自动换址 (series=$series)',
+  async ({ reason, series }) => {
+    const { video, socket, controller, streamStatus } = setup(
+      true,
+      series
+        ? {
+            ...online,
+            series: { index: 1, total: 3, startRevision: 1, nextTitle: '下集' },
+          }
+        : online,
+    )
     if (reason === '已出帧') {
       video.readyState = 2
       video.dispatchEvent(new Event('loadeddata'))

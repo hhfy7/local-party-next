@@ -24,6 +24,7 @@
 | 横片全屏后为什么上下仍有大片留黑？ | [全屏与屏幕方向](playback/2026-12-29-fullscreen.md) | [两版对照和真机验收](../testing/online.md#横片全屏与屏幕方向) |
 | 为什么打开本地视频还能搜到 PNG？ | [文件管家筛选与浏览器对照](playback/2026-12-19-video-picker.md) | [选片时初筛，播放时检查解码](../decisions/README.md#本地选片)。原生窗口待真机验证。 |
 | 一个入口怎样选片、换片？ | [初稿](multi-video-sources/source-picker-v1.md) · [第一版原型](multi-video-sources/source-picker-v1.html) · [第二版选片稿](multi-video-sources/source-picker-v2.md) · [第二版原型](multi-video-sources/source-picker-v2.html) | 已采用统一入口。裸 BV 号和手动识别属于早期方案。现行操作是粘贴完整链接、自动识别、房主确认。[交互规则](../DESIGN.md) |
+| 为什么新地址也会被浏览器拦截？ | [两版实测、403 与 ORB、开源播放器的恢复策略](multi-video-sources/bilibili/2026-12-29-orb.md) | [单片与连播回归](../testing/online.md#离线网络专项) |
 | 哔哩哔哩能否直接播放，遇到 403 怎么办？ | [星靛同屏对照、音视频与跳转复测](multi-video-sources/bilibili/README.md) · [双端原始记录](multi-video-sources/bilibili/logs/) | 已接入符合条件的单段 MP4。健康端保留当前地址，故障端尝试换址。[真实房间验收](../testing/online.md#哔哩哔哩点播) |
 | B 站单片、分 P 和合集如何连播？ | [交互取舍、双端实验与设备验收步骤](multi-video-sources/bilibili/2026-12-13-bilibili-autoplay.md) | [连播操作](../USAGE.md#哔哩哔哩) · [回归与实测](../testing/online.md#哔哩哔哩点播) |
 | YouTube 能否跟随房主前后跳转？ | [官方能力与 GitHub 实现对照](multi-video-sources/youtube-douyin/README.md) · [复测脚本](multi-video-sources/youtube-douyin/probe.mjs) | [提案 0003](../proposals/0003-youtube-sync.md)已合并。密钥可选，真实平台双端验收待完成。 |

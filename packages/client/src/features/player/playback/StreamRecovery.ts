@@ -9,15 +9,16 @@ import { report } from '@/features/room/diagnostics'
 import { useAppStore } from '@/stores/useAppStore'
 
 const NO_PROGRESS_MS = 15000
+const STARTUP_RETRY_MS = 1500
 
 export type StreamStatus = 'offline' | 'refreshing' | 'failed' | null
 
-// One automatic replacement per failure. At an episode boundary two
-// consecutive CDN addresses can both fail before the very first frame.
+// A fresh address can point to the same unavailable CDN. Allow one delayed
+// renewal before first playback, for single videos and series alike.
 export class StreamRecovery {
   private version: number
   private automatic = true
-  private episodeStartup: boolean
+  private startupRetryAvailable = true
   private startupTimer?: ReturnType<typeof setTimeout>
   private stableTimer?: ReturnType<typeof setTimeout>
   private status: StreamStatus = null
@@ -34,7 +35,6 @@ export class StreamRecovery {
     private notify: (value: StreamStatus) => void,
   ) {
     this.version = session.initialStreamVersion
-    this.episodeStartup = session.seriesStart !== undefined
   }
 
   get suspended() {
@@ -129,7 +129,7 @@ export class StreamRecovery {
 
   private setStatus(status: StreamStatus) {
     if (this.status === status) return
-    if (status === 'failed') this.episodeStartup = false
+    if (status === 'failed') this.startupRetryAvailable = false
     if (status === 'refreshing' || status === 'failed')
       this.reportRecovery(status === 'failed' ? 'retry' : 'refreshing')
     this.status = status
@@ -164,7 +164,7 @@ export class StreamRecovery {
       !this.needsFrame
     )
       return
-    this.episodeStartup = false
+    this.startupRetryAvailable = false
     this.readySocket = this.socket.id
     this.socket.emit('online_ready', {
       revision: useAppStore.getState().media.revision,
@@ -206,9 +206,12 @@ export class StreamRecovery {
     if (!replacing && this.current()) this.revokeReady()
     // A cross-origin 403 surfaces as NETWORK or SRC_NOT_SUPPORTED. Keep
     // waiting through one delayed renewal, never retry a decoder error.
-    if (replacing && this.episodeStartup && (code === 2 || code === 4)) {
-      this.episodeStartup = false
-      this.startupTimer = setTimeout(() => void this.replace(), 1500)
+    if (replacing && this.startupRetryAvailable && (code === 2 || code === 4)) {
+      this.startupRetryAvailable = false
+      this.startupTimer = setTimeout(
+        () => void this.replace(),
+        STARTUP_RETRY_MS,
+      )
       return
     }
     if (!this.automatic || code === 3) this.setStatus('failed')

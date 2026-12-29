@@ -397,7 +397,58 @@ test('哔哩哔哩网络：房主首个 CDN 请求一直无响应时只换址一
   }
 })
 
-test('只有出错端刷新一次，失败可手动重试并恢复最新房间进度', async ({
+test('@release 单片首帧连续两次 403 HTML 后双端自动恢复，只使用三个地址', async ({
+  page,
+  browser,
+}) => {
+  const { url } = await new RoomHelper(page).createRoom('房主用户')
+  const guest = await peerPage(browser, {
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  })
+  const seen = [new Set<string>(), new Set<string>()] as const
+  try {
+    for (const [peer, requests] of [
+      [page, seen[0]],
+      [guest, seen[1]],
+    ] as const) {
+      await peer.route(cdn, route => {
+        requests.add(route.request().url())
+        if (requests.size <= 2)
+          return route.fulfill({
+            status: 403,
+            contentType: 'text/html',
+            body: '<!doctype html><html><body>Forbidden</body></html>',
+          })
+        return serveRange(route)
+      })
+    }
+    await new RoomHelper(guest).joinRoom(url, '成员乙')
+    await identify(page)
+    await page.getByRole('button', { name: '放入房间' }).click()
+    await expect(page.getByText('2/2 可播放')).toBeVisible({ timeout: 10000 })
+    expect(seen[0].size).toBe(3)
+    expect([...seen[1]]).toEqual([...seen[0]])
+    for (const client of [page, guest]) {
+      const video = client.locator('video')
+      await expect(video).toHaveJSProperty('paused', true)
+      await expect(video).toHaveJSProperty('currentTime', 0)
+      await expect(
+        client.getByRole('button', { name: '重试', exact: true }),
+      ).toHaveCount(0)
+      expect(
+        await video.evaluate((v: HTMLVideoElement) => v.videoWidth),
+      ).toBeGreaterThan(0)
+    }
+    await page.getByRole('button', { name: '播放', exact: true }).click()
+    await expect(guest.locator('video')).toHaveJSProperty('paused', false)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('只有出错端刷新，两次换址仍失败时手动重试并恢复最新房间进度', async ({
   page,
   browser,
 }) => {
@@ -414,14 +465,14 @@ test('只有出错端刷新一次，失败可手动重试并恢复最新房间�
     const addresses = new Set<string>()
     await guest.route(cdn, route => {
       addresses.add(route.request().url())
-      return addresses.size <= 2
+      return addresses.size <= 3
         ? route.fulfill({ status: 403 })
         : serveRange(route)
     })
     await new RoomHelper(guest).joinRoom(url, '成员乙')
     const retry = guest.getByRole('button', { name: '重试', exact: true })
     await expect(retry).toBeVisible()
-    expect(addresses.size).toBe(2)
+    expect(addresses.size).toBe(3)
     await expect(page.getByText('1/2 可播放')).toBeVisible()
     await expect(page.getByRole('article', { name: '成员乙' })).toContainText(
       '加载异常',
@@ -438,7 +489,7 @@ test('只有出错端刷新一次，失败可手动重试并恢复最新房间�
     await expect(guest.locator('video')).toHaveJSProperty('currentTime', 6)
     await expect(main).toHaveAttribute('src', src!)
     await expect(main).toHaveJSProperty('currentTime', 6)
-    expect(addresses.size).toBe(3)
+    expect(addresses.size).toBe(4)
   } finally {
     await guest.close()
   }

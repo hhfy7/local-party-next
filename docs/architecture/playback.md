@@ -20,7 +20,7 @@
 - [YouTubePlayback](../../packages/client/src/features/player/youtube/YouTubePlayback.ts) 使用 [IFrame API](https://developers.google.com/youtube/iframe_api_reference) 的状态与倍速事件，配合每 250 毫秒一次的本地时钟采样识别跳转。房主播放中约每两秒发一次心跳。缓冲满两秒后只发一次 `waiting`。若进入缓冲时已观察到超出正常进度的跳变，且恢复时仍在该目标附近，房主发 `seek`，更新成员的临时暂停画面。普通长缓冲和返回前台时的进度差按 `restore` 处理。重连时丢弃旧样本，按房间冻结位置预载。[控制器回归](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)使用模拟时钟，真实平台能否在缓冲开始时读到目标仍需[双端验证](../testing/online.md#youtube-点播)。
 - 成员通过共用的 [targetTime](../../packages/client/src/features/player/playback/syncPolicy.ts) 估算进度，显式跳转直接跟随，心跳偏差超过 1.5 秒才尝试定位，两次纠偏至少间隔四秒。受限于官方可用倍速，无法做细粒度调速。暂停且尚未启动时用 `cueVideoById` 预载，避免 `seekTo` 隐式播放。成员临时暂停时保留暂停画面，点击播放恢复跟随。成员通过官方控件跳转或调速时按跟随状态纠正。设备不支持房主倍速时暂停并提示。
 
-[换址](../../packages/client/src/features/player/playback/StreamRecovery.ts)请求未返回，或新地址等待首帧时报网络错误、超时，浏览器已确认离线时进入等待。恢复联网并确认仍在同一房间会话后，由已有心跳发起一次新请求。忽略离线期间的旧回包。解码错误仍要求用户处理，在线时原有重试次数不变。
+[换址](../../packages/client/src/features/player/playback/StreamRecovery.ts)请求未返回，或新地址等待首帧时报网络错误、超时，浏览器已确认离线时进入等待。恢复联网并确认仍在同一房间会话后，由已有心跳发起一次新请求。忽略离线期间的旧回包。解码错误由用户处理。单片与连播在首帧前共用[有次数上限的换址策略](sources.md#首帧与地址恢复)。
 
 ## 画面反馈
 
