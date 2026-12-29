@@ -21,10 +21,12 @@ test.describe('Video Playback Controls', () => {
     await expect(video).toHaveJSProperty('paused', false)
   })
 
-  test('房主拖动只在松手跳转一次，两端保持原有的播放态', async ({
+  test('@release 房主拖动只在松手跳转一次，两端保持原有的播放态', async ({
     page,
     browser,
   }) => {
+    // Both decoders run at 4× CPU slowdown, including guest startup.
+    test.setTimeout(60000)
     const guest = await browser.newPage()
     try {
       for (const client of [page, guest]) {
@@ -111,6 +113,23 @@ test.describe('Video Playback Controls', () => {
     }
   })
 
+  test('@release 桌面播放键悬停和按下时保留浅色底，松手继续播放', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: '暂停', exact: true }).click()
+    const play = page.getByRole('button', { name: '播放', exact: true })
+    await play.hover()
+    await expect(play).toHaveCSS('background-image', /radial-gradient/)
+    await page.mouse.down()
+    try {
+      await expect(play).toHaveCSS('background-image', /radial-gradient/)
+      await expect(page.locator('video')).toHaveJSProperty('paused', true)
+    } finally {
+      await page.mouse.up()
+    }
+    await expect(page.locator('video')).toHaveJSProperty('paused', false)
+  })
+
   test('单击播放，双击中央和右下角共用全屏，两侧和按钮跳过十秒', async ({
     page,
   }) => {
@@ -172,6 +191,24 @@ test.describe('Video Playback Controls', () => {
       const player = page.getByRole('region', { name: '视频播放器' })
       const messages = page.getByText(/^跳转到了 /)
       const peerMessages = guest.getByText(/^跳转到了 /)
+      await player.focus()
+      await page.keyboard.press('Tab')
+      await expect(slider).toBeFocused()
+      await page.keyboard.press('Tab')
+      const play = page.getByRole('button', { name: '播放', exact: true })
+      await expect(play).toBeFocused()
+      await expect(play).toHaveCSS('outline-style', 'solid')
+      await expect(
+        guest.getByRole('progressbar', { name: '播放进度' }),
+      ).toBeVisible()
+      await expect(guest.getByRole('slider', { name: '播放进度' })).toHaveCount(
+        0,
+      )
+      await guest
+        .getByRole('region', { name: '视频播放器' })
+        .press('ArrowRight')
+      await expect(guestVideo).toHaveJSProperty('paused', true)
+      await expect(peerMessages).toHaveCount(0)
       const initial = await hostVideo.evaluate(
         (v: HTMLVideoElement) => v.currentTime,
       )

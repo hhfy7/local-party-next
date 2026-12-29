@@ -20,7 +20,7 @@ test.describe('横片全屏', () => {
     viewport: { width: 390, height: 844 },
   })
 
-  test('手机播放哔哩哔哩横片，全屏才锁方向，旋转和系统返回都不中断播放', async ({
+  test('@release 手机播放哔哩哔哩横片，全屏才锁方向，旋转和系统返回都不中断播放', async ({
     page,
   }) => {
     await new RoomHelper(page).createRoom('房主用户')
@@ -444,7 +444,7 @@ test('只有出错端刷新一次，失败可手动重试并恢复最新房间�
   }
 })
 
-test('双端首播失败只换一次地址，确认换分 P 后清除临时暂停', async ({
+test('@release 双端首播失败只换一次地址，确认换分 P 后清除临时暂停', async ({
   page,
   browser,
 }) => {

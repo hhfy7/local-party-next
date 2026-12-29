@@ -21,6 +21,7 @@ function run() {
     console.log(
       [
         'pnpm verify                  静态检查、单测、全部浏览器测试、构建与生产冒烟',
+        'pnpm verify release          发布前检查、播放单测、@release 双端和触屏回归、构建与冒烟',
         'pnpm verify quick            静态检查、单测和 @quick 核心流程',
         'pnpm verify edge [分组]       边界单测和短流程，可选 ' +
           Object.keys(edges).join(' / '),

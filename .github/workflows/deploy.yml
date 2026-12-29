@@ -17,8 +17,38 @@ concurrency:
   group: local-party-deploy
   queue: max
 
+permissions:
+  contents: read
+
 jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:install --no-shell
+      - run: pnpm verify release
+        env:
+          SMOKE_COMMIT: ${{ github.sha }}
+      - run: test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results-release
+          path: test-results/
+          if-no-files-found: ignore
+
   deploy:
+    needs: release
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:

@@ -173,6 +173,8 @@ export const VideoPlayer = memo(function VideoPlayer({
       : null,
   )
   const waitingForHost = !isHost && !roomPlaying && followState !== 'paused'
+  const betweenEpisodes = frame.reveal === 'episode' && !frameReady
+  const suspended = !!streamStatus
   const [feedback, setFeedback] = useState<{
     label: string
     key: number
@@ -212,7 +214,7 @@ export const VideoPlayer = memo(function VideoPlayer({
       pendingPlay.current++
       wakeOnly.current = false
     },
-    [src, sessionKey, isHost, cancelTap],
+    [src, sessionKey, isHost, suspended, waitingForHost, cancelTap],
   )
 
   const captureRef = useCallback(
@@ -231,6 +233,9 @@ export const VideoPlayer = memo(function VideoPlayer({
     let timer: ReturnType<typeof setTimeout>
     const wake = (event: Event) => {
       if (
+        event.type === 'play' ||
+        event.type === 'pause' ||
+        event.type === 'emptied' ||
         event.type === 'keydown' ||
         ((event.type === 'pointerdown' || event.type === 'click') &&
           event.target instanceof Element &&
@@ -270,6 +275,10 @@ export const VideoPlayer = memo(function VideoPlayer({
       'keydown',
     ]
     for (const event of interactions) panel.addEventListener(event, wake)
+    // A delayed single tap must never toggle a new frame or play in the background.
+    window.addEventListener('blur', cancelTap)
+    document.addEventListener('visibilitychange', cancelTap)
+    video.addEventListener('emptied', wake)
     video.addEventListener('play', wake)
     video.addEventListener('pause', wake)
     return () => {
@@ -277,6 +286,9 @@ export const VideoPlayer = memo(function VideoPlayer({
       clearTimeout(feedbackTimer.current)
       video.removeEventListener('ratechange', rateChanged)
       for (const event of interactions) panel.removeEventListener(event, wake)
+      window.removeEventListener('blur', cancelTap)
+      document.removeEventListener('visibilitychange', cancelTap)
+      video.removeEventListener('emptied', wake)
       video.removeEventListener('play', wake)
       video.removeEventListener('pause', wake)
     }
@@ -289,7 +301,9 @@ export const VideoPlayer = memo(function VideoPlayer({
   }
   const togglePlay = async () => {
     const video = mediaRef.current
-    if (!video) return
+    if (!video || suspended) return
+    clearTimeout(feedbackTimer.current)
+    setFeedback(null)
     const request = ++pendingPlay.current
     if (video.paused) {
       if (!isHost) {
@@ -298,7 +312,6 @@ export const VideoPlayer = memo(function VideoPlayer({
       }
       try {
         await video.play()
-        if (pendingPlay.current === request && !video.paused) flash('▶')
       } catch (error) {
         if (
           pendingPlay.current === request &&
@@ -308,12 +321,17 @@ export const VideoPlayer = memo(function VideoPlayer({
       }
     } else {
       video.pause()
-      flash('Ⅱ')
     }
   }
   const skip = (seconds: number) => {
     const video = mediaRef.current
-    if (!video || !Number.isFinite(video.duration)) return
+    if (
+      !video ||
+      suspended ||
+      betweenEpisodes ||
+      !Number.isFinite(video.duration)
+    )
+      return
     video.currentTime = Math.max(
       0,
       Math.min(video.duration, video.currentTime + seconds),
@@ -552,7 +570,8 @@ export const VideoPlayer = memo(function VideoPlayer({
           ))}
       </div>
       <PlayerControls
-        betweenEpisodes={frame.reveal === 'episode' && !frameReady}
+        suspended={suspended}
+        betweenEpisodes={betweenEpisodes}
         playerRef={container}
         mediaRef={mediaRef}
         rate={isHost ? localRate : roomRate}

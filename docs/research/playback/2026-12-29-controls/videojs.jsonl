@@ -1,0 +1,6 @@
+{"browser":"156.0.8078.79"}
+{"kind":"vjs","phone":false,"portrait":false,"drag":{"during":10,"total":10,"toggles":0,"end":20.9},"escape":{"during":9,"total":9,"toggles":0,"end":21.1}}
+{"kind":"vjs","phone":true,"portrait":false,"drag":{"during":7,"total":7,"toggles":0,"end":20.9},"fullscreen":true,"pageFullscreen":false,"locks":[]}
+{"kind":"vjs","phone":true,"portrait":true,"fullscreen":true,"pageFullscreen":false,"locks":[]}
+{"kind":"auto","phone":true,"portrait":false,"fullscreen":true,"pageFullscreen":false,"locks":["landscape"]}
+{"kind":"auto","phone":true,"portrait":true,"fullscreen":true,"pageFullscreen":false,"locks":["portrait"]}

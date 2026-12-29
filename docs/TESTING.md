@@ -22,6 +22,7 @@
 | 常用入口 | 实际执行 |
 | --- | --- |
 | `pnpm verify` | 本地全量。静态检查、全部单测、全部默认浏览器用例（含长耗时边界和真实传输）、生产构建和生产冒烟。 |
+| `pnpm verify release` | 发布前检查。静态检查、播放和字幕及服务端同步单测、`@release` 浏览器回归、构建与生产冒烟。 |
 | `pnpm verify quick` | 静态检查、全部单测、四条 `@quick`，覆盖[断线恢复](../e2e/specs/room-session.spec.ts)、[双端跟播](../e2e/specs/lifecycle.spec.ts)、[真实直传](../e2e/specs/p2p.spec.ts)和[管理关房](../e2e/specs/admin.spec.ts)。 |
 | `pnpm verify edge` | 一次执行下列五组边界单测和短流程。按包合并单测文件，浏览器取所选场景并集。 |
 | `pnpm verify edge resume` | 只看[续传、过期和清理](testing/transfer.md#断点续传)。也可将 `resume` 换成 `storage`（存储与分片）、`network`（UDP 与候选）、`room`（入房回执）或 `bilibili`（失败重试）。 |
@@ -39,11 +40,15 @@
 
 | 触发方式 | 完整验证 | 部署 |
 | --- | --- | --- |
-| 推送 `master` | 每三次或带 `[full ci]`，其余只计数 | 每次触发，独立排队 |
+| 推送 `master` | 每三次或带 `[full ci]`，其余只计数 | 每次排队，先过发布检查 |
 | 推送 `work`，或创建、更新面向 `master` / `work` 的 PR | 执行 | 不触发 |
 | 手动运行 Verify | 执行 | 不触发 |
-| 在 `master` 手动运行 Deploy | 不触发 | 执行 |
+| 在 `master` 手动运行 Deploy | 不触发 | 先过发布检查 |
 | 仅推送标签、其他分支且未触发 PR 事件，或本地运行测试 | 不触发 | 不触发 |
+
+[Deploy](../.github/workflows/deploy.yml) 调用 `pnpm verify release`，校验生产构建中的提交号及干净工作区。失败、超时或取消都会阻止该次 SSH；浏览器失败时在运行记录里查找 playwright-results-release。用 `pnpm verify release --list` 核对覆盖。触屏双端拖动同时核对媒体事件、房主指令、成员暂停画面与聊天。桌面双端拖动模拟四倍 CPU 降速，单独允许 60 秒完成建房和断言。
+
+[控件视觉回归](../e2e/specs/screening-controls.spec.ts)将视频背景隔离，仅对照触屏播放和暂停按钮的[播放](../e2e/visual/screening-controls.spec.ts/play.png)及[暂停](../e2e/visual/screening-controls.spec.ts/pause.png)基准。还检查短暂插入的中心图标、原生事件、双语字幕与控件位置。刻意改动图标时，用 `pnpm test screening-controls.spec.ts --update-snapshots` 生成候选并人工看差异。Android Chrome、反馈问题的浏览器和 iOS Safari 需分机型确认横竖片全屏、系统返回、前后台切换、断网恢复和系统视频层是否拦截操作。
 
 部署不会等待完整验证。要先验证再发布，可先开 PR 验证，确认后再合入 `master`。默认 CI 不运行性能压测、GiB 级用例或真实在线平台测试。
 

@@ -1,0 +1,10 @@
+{"browser":"156.0.8078.79"}
+{"kind":"room","phone":false,"portrait":false,"drag":{"during":0,"total":1,"toggles":0,"end":20.8},"escape":{"during":0,"total":0,"toggles":0,"end":3.7}}
+{"kind":"room","phone":true,"portrait":false,"drag":{"during":0,"total":1,"toggles":0,"end":20.8},"fullscreen":true,"pageFullscreen":false,"locks":["landscape"]}
+{"kind":"room","phone":true,"portrait":true,"fullscreen":false,"pageFullscreen":true,"locks":[]}
+{"kind":"vid","phone":false,"portrait":false,"drag":{"during":0,"total":1,"toggles":0,"end":20.7},"escape":{"during":0,"total":1,"toggles":0,"end":20.7}}
+{"kind":"vid","phone":true,"portrait":false,"drag":{"during":0,"total":1,"toggles":0,"end":20.7},"fullscreen":true,"pageFullscreen":false,"locks":["landscape"]}
+{"kind":"vid","phone":true,"portrait":true,"fullscreen":true,"pageFullscreen":false,"locks":["landscape"]}
+{"kind":"art","phone":false,"portrait":false,"drag":{"during":12,"total":13,"toggles":0,"end":20.7},"escape":{"during":12,"total":13,"toggles":0,"end":20.7}}
+{"kind":"art","phone":true,"portrait":false,"drag":{"during":11,"total":11,"toggles":0,"end":19.3},"fullscreen":true,"pageFullscreen":false,"locks":["landscape"]}
+{"kind":"art","phone":true,"portrait":true,"fullscreen":true,"pageFullscreen":false,"locks":[]}

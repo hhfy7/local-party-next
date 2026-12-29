@@ -188,3 +188,36 @@ it('按键与拖动交替时取消旧预览，Escape 和带修饰键的快捷键
   fireEvent.keyUp(slider, { key: 'ArrowDown' })
   expect(writes).toHaveBeenCalledExactlyOnceWith(7)
 })
+
+it('拖动中 Esc、其他指针和原生触摸不抢进度，取消后重新拖动可定位', () => {
+  const { slider, writes, pointer } = touchTimeline()
+  const native = new Event('touchstart', { cancelable: true })
+  slider.dispatchEvent(native)
+  expect(native.defaultPrevented).toBe(true)
+  fireEvent.pointerDown(slider, pointer)
+  fireEvent.pointerMove(slider, { ...pointer, pointerId: 9, clientX: 80 })
+  expect(slider).toHaveValue('15')
+  fireEvent.keyDown(slider, { key: 'Escape' })
+  fireEvent.pointerUp(slider, pointer)
+  fireEvent.keyDown(slider, { key: 'Tab' })
+  expect(slider).toHaveValue('12')
+  expect(writes).not.toHaveBeenCalled()
+  fireEvent.pointerDown(slider, pointer)
+  fireEvent.pointerUp(slider, pointer)
+  expect(writes).toHaveBeenCalledExactlyOnceWith(15)
+})
+
+it('没有可用时长时忽略键盘和读屏输入', () => {
+  const { slider, writes } = start(Number.NaN)
+  expect(slider).toBeDisabled()
+  fireEvent.keyDown(slider, { key: 'ArrowRight' })
+  fireEvent.keyUp(slider, { key: 'ArrowRight' })
+  fireEvent.input(slider, { target: { value: '4' } })
+  expect(writes).not.toHaveBeenCalled()
+})
+
+it('定位到原时刻不二次写入', () => {
+  const { slider: other, writes: commits } = touchTimeline()
+  fireEvent.input(other, { target: { value: '12' } })
+  expect(commits).not.toHaveBeenCalled()
+})

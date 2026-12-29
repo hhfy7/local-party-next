@@ -4,6 +4,9 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e/specs',
+  expect: {
+    toHaveScreenshot: { pathTemplate: 'e2e/visual/{testFileName}/{arg}{ext}' },
+  },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // Isolate timed playback samples from other browser decode workloads.

@@ -120,6 +120,7 @@ function setup(
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
+  vi.restoreAllMocks()
   controller?.dispose()
   controller = undefined
   useAppStore.setState(useAppStore.getInitialState(), true)
@@ -782,6 +783,139 @@ describe('房主已暂停时加载在线画面', () => {
 })
 
 describe('在线影片换址', () => {
+  it.each(['ok', 'timeout', 'refused'])(
+    '换址在途掉线时保留重试机会，忽略离线结果 %s',
+    async outcome => {
+      const { video, socket, streamStatus } = setup(false, online)
+      const network = vi.spyOn(navigator, 'onLine', 'get')
+      if (outcome === 'timeout')
+        socket.emitWithAck.mockRejectedValueOnce(new Error('network'))
+      else
+        socket.emitWithAck.mockResolvedValueOnce(
+          outcome === 'ok' ? replacement : { success: false },
+        )
+      video.dispatchEvent(new Event('error'))
+      network.mockReturnValue(false)
+      await Promise.resolve()
+      expect(video.src).toBe('')
+      expect(streamStatus).toHaveBeenLastCalledWith('offline')
+      socket.emitWithAck.mockImplementation(async event =>
+        event === 'refresh_stream' ? replacement : undefined,
+      )
+      await vi.advanceTimersByTimeAsync(6000)
+      network.mockReturnValue(true)
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(video.src).toBe(replacement.stream.url)
+      expect(
+        socket.emitWithAck.mock.calls.filter(([e]) => e === 'refresh_stream'),
+      ).toHaveLength(2)
+      video.readyState = 2
+      video.dispatchEvent(new Event('loadeddata'))
+      expect(streamStatus).toHaveBeenLastCalledWith(null)
+      network.mockRestore()
+    },
+  )
+  it.each(['network', 'timeout', 'decode'] as const)(
+    '换址后首帧前断网，%s 按错误类型决定自动恢复还是手动重试',
+    async reason => {
+      const { video, socket, streamStatus, controller } = setup(true, online)
+      const network = vi.spyOn(navigator, 'onLine', 'get')
+      const next = {
+        success: true,
+        stream: { version: 3, url: 'https://test.bilivideo.com/c.mp4' },
+      }
+      socket.emitWithAck.mockResolvedValueOnce(replacement)
+      video.dispatchEvent(new Event('error'))
+      await Promise.resolve()
+      expect(video.src).toBe(replacement.stream.url)
+      socket.emitWithAck.mockImplementation(async event =>
+        event === 'refresh_stream' ? next : undefined,
+      )
+      network.mockReturnValue(false)
+      if (reason !== 'timeout') {
+        Object.defineProperty(video, 'error', {
+          value: { code: reason === 'network' ? 2 : 3 },
+        })
+        video.dispatchEvent(new Event('error'))
+      }
+      await vi.advanceTimersByTimeAsync(16000)
+      expect(streamStatus).toHaveBeenLastCalledWith(
+        reason === 'decode' ? 'failed' : 'offline',
+      )
+      const requests = () =>
+        socket.emitWithAck.mock.calls.filter(
+          ([event]) => event === 'refresh_stream',
+        )
+      expect(requests()).toHaveLength(1)
+      if (reason !== 'decode') {
+        await controller.retryStream()
+        expect(streamStatus).toHaveBeenCalledTimes(2)
+      }
+      network.mockReturnValue(true)
+      await vi.advanceTimersByTimeAsync(4000)
+      if (reason === 'decode') {
+        expect(requests()).toHaveLength(1)
+        expect(video.src).toBe(replacement.stream.url)
+      } else {
+        expect(requests()).toHaveLength(2)
+        expect(requests()[1]?.[1]).toEqual({ revision: 1, version: 2 })
+        expect(video.src).toBe(next.stream.url)
+      }
+    },
+  )
+  it('连播首帧网络错误只追加一次延迟换址，第三次失败保留手动重试', async () => {
+    const { video, socket, streamStatus } = setup(true, {
+      ...online,
+      series: { index: 1, total: 3, startRevision: 1, nextTitle: '下一集' },
+    })
+    const fail = () => video.dispatchEvent(new Event('error'))
+    Object.defineProperty(video, 'error', { value: { code: 2 } })
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    fail()
+    await Promise.resolve()
+    socket.emitWithAck.mockClear().mockResolvedValueOnce({
+      success: true,
+      stream: { version: 3, url: 'https://test.bilivideo.com/c.mp4' },
+    })
+    fail()
+    fail()
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(socket.emitWithAck).not.toHaveBeenCalledWith(
+      'refresh_stream',
+      expect.anything(),
+    )
+    await vi.advanceTimersByTimeAsync(1)
+    expect(socket.emitWithAck).toHaveBeenCalledWith('refresh_stream', {
+      revision: 1,
+      version: 2,
+    })
+    fail()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(
+      socket.emitWithAck.mock.calls.filter(
+        ([name]) => name === 'refresh_stream',
+      ),
+    ).toHaveLength(1)
+    expect(streamStatus).toHaveBeenLastCalledWith('failed')
+  })
+  it('新地址持续出帧且在播放时也要等时钟实际前进才重置自动重试', async () => {
+    const { video, socket, streamStatus } = setup(true, online)
+    await video.play()
+    socket.emitWithAck.mockResolvedValueOnce(replacement)
+    video.dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    video.readyState = 3
+    video.dispatchEvent(new Event('loadeddata'))
+    expect(video.paused).toBe(false)
+    await vi.advanceTimersByTimeAsync(5100)
+    video.dispatchEvent(new Event('error'))
+    expect(streamStatus).toHaveBeenLastCalledWith('failed')
+    expect(
+      socket.emitWithAck.mock.calls.filter(
+        ([event]) => event === 'refresh_stream',
+      ),
+    ).toHaveLength(1)
+  })
   it('重启后没有旧播放地址时请求新地址，保留暂停状态', () => {
     const { socket, video } = setup(
       true,

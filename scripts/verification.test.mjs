@@ -42,7 +42,11 @@ test('edge merges unit files and runs overlapping selections in one browser suit
 
 test('room edges include transfer cases in mobile and recovery suites only with --slow', () => {
   const room = (...flags) =>
-    new RegExp(plan(['edge', 'room', ...flags]).commands.at(-1).at(-1))
+    new RegExp(
+      plan(['edge', 'room', ...flags])
+        .commands.at(-1)
+        .at(-1),
+    )
   for (const file of ['mobile-safe-area', 'room-recovery']) {
     const title = `chromium ${file}.spec.ts P2P 分享`
     assert.match(title, room('--slow'))
@@ -93,4 +97,26 @@ test('perf and smoke list their own tasks and reject unknown names', () => {
     assert.equal(unknown.status, 1)
     assert.match(unknown.stderr, /未知任务/)
   }
+})
+
+test('发布仅在同一版的静态检查、播放单测、核心浏览器测试和生产冒烟后执行', () => {
+  const { commands } = plan(['release'])
+  assert.deepEqual(commands[0], ['lint'])
+  assert.ok(commands[1].includes('src/features/player/'))
+  assert.ok(commands[2].includes('syncHandler.test.ts'))
+  assert.deepEqual(commands.slice(3), [
+    ['exec', 'playwright', 'test', '--workers=1', '--grep', '@release'],
+    ['build'],
+    ['smoke', 'production'],
+  ])
+  const workflow = readFileSync(
+    new URL('../.github/workflows/deploy.yml', import.meta.url),
+    'utf8',
+  )
+  const [checks, deploy] = workflow.split('\n  deploy:\n')
+  assert.match(checks, /\n {2}release:\n[\s\S]*run: pnpm verify release\n/)
+  assert.match(checks, /SMOKE_COMMIT: \$\{\{ github.sha \}\}/)
+  assert.match(deploy, /^ {4}needs: release$/m)
+  assert.doesNotMatch(workflow, /continue-on-error|always\(\)/)
+  assert.match(deploy, /DEPLOY_COMMIT='\$\{\{ github.sha \}\}'/)
 })

@@ -198,7 +198,10 @@ export class StreamRecovery {
           : code === 4
             ? 'format'
             : undefined
-    if (this.automatic && code !== 3 && (!navigator.onLine || !this.current()))
+    if (
+      code !== 3 &&
+      (!navigator.onLine || (this.automatic && !this.current()))
+    )
       return this.setStatus('offline')
     if (!replacing && this.current()) this.revokeReady()
     // A cross-origin 403 surfaces as NETWORK or SRC_NOT_SUPPORTED. Keep
@@ -235,6 +238,9 @@ export class StreamRecovery {
         .timeout(12000)
         .emitWithAck('refresh_stream', { revision, version: this.version })
       if (this.disposed) return
+      // Connectivity can change while waiting for the refresh acknowledgement.
+      // Resume on the existing heartbeat instead of spending a manual retry.
+      if (!navigator.onLine) return this.setStatus('offline')
       if (
         !this.current() ||
         connection !== this.socket.id ||
@@ -247,12 +253,13 @@ export class StreamRecovery {
       this.loading = setTimeout(() => {
         this.loading = undefined
         this.cause = 'frameTimeout'
-        this.setStatus('failed')
+        this.setStatus(navigator.onLine ? 'failed' : 'offline')
       }, 15000)
       this.reportRecovery('decoding')
       this.video.src = result.stream.url
     } catch {
-      if (!this.disposed) this.setStatus('failed')
+      if (!this.disposed)
+        this.setStatus(navigator.onLine ? 'failed' : 'offline')
     }
   }
 }

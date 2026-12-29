@@ -150,35 +150,6 @@
     opacity: 0;
   }
 }
-.player-play-mark {
-  position: absolute;
-  top: 46%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: clamp(46px, 9cqw, 70px);
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
-  background: #071629a6;
-  color: white;
-  border: 1px solid #fff9;
-  border-radius: 50%;
-  pointer-events: none;
-}
-.player-play-mark svg {
-  width: 44%;
-  height: 44%;
-  fill: currentColor;
-}
-.cinema-player:has(
-    .player-feedback,
-    .playback-notice:not(.series-banner),
-    .series-banner:not([data-ordinary='true'])
-  )
-  .player-play-mark {
-  visibility: hidden;
-}
-
 /* One ordered row, also inside native and page fullscreen. */
 .player-notices {
   grid-area: 1 / 1;
@@ -390,11 +361,11 @@
 @media (hover: hover) {
   .player-tools > button:enabled:hover,
   .playback-notice:not(.paused-frame-prompt) button:enabled:hover {
-    background: #ffffff26;
+    background-color: #ffffff26;
   }
 }
 .player-tools > button:enabled:active {
-  background: #ffffff30;
+  background-color: #ffffff30;
   transform: scale(0.94);
 }
 .player-tools button[aria-pressed='true'],
@@ -413,6 +384,19 @@
 .player-tools svg {
   height: 20px;
   width: 20px;
+}
+/* One stable touch target. Keep the picture clear even while paused. */
+.player-tools .player-start:enabled {
+  color: #09172a;
+  background: radial-gradient(circle, var(--player-ink) 49%, transparent 52%);
+}
+.player-tools .player-start svg {
+  fill: currentColor;
+  width: 18px;
+  height: 18px;
+}
+.player-tools .player-pause svg {
+  stroke-width: 3.5;
 }
 .player-tools .player-rate {
   display: flex;
@@ -640,7 +624,6 @@
   .cinema-player > * {
     --control-space: calc(var(--player-target) + var(--marker-row));
   }
-  .player-play-mark,
   .player-clock,
   .player-volume,
   .player-tools .player-skip {
@@ -704,8 +687,11 @@
     pointer-events: none;
   }
 }
+/* In a single-row layout two 44px rows can consume the whole picture.
+   Share invitations are still available in chat. */
 @container player (max-height: 132px) {
-  .cinema-player:has(.playback-notice) {
+  .cinema-player:has(.playback-notice, .player-captions[aria-pressed='true']),
+  .cinema-player[data-controls-below='true'] {
     > * {
       --marker-row: 0px;
     }

@@ -20,6 +20,7 @@
 
 | 研究问题 | 原始材料 | 后续决定与状态 |
 | --- | --- | --- |
+| 为减少手机控件问题，值得换 Vidstack、ArtPlayer 或 Video.js 吗？ | [播放器对照实测、暂停截图和验收建议](playback/2026-12-29-controls/README.md) | 沿用现有播放器，见[交互规则](../DESIGN.md)和[发布检查](../TESTING.md#github-actions)。 |
 | 横片全屏后为什么上下仍有大片留黑？ | [全屏与屏幕方向](playback/2026-12-29-fullscreen.md) | [两版对照和真机验收](../testing/online.md#横片全屏与屏幕方向) |
 | 为什么打开本地视频还能搜到 PNG？ | [文件管家筛选与浏览器对照](playback/2026-12-19-video-picker.md) | [选片时初筛，播放时检查解码](../decisions/README.md#本地选片)。原生窗口待真机验证。 |
 | 一个入口怎样选片、换片？ | [初稿](multi-video-sources/source-picker-v1.md) · [第一版原型](multi-video-sources/source-picker-v1.html) · [第二版选片稿](multi-video-sources/source-picker-v2.md) · [第二版原型](multi-video-sources/source-picker-v2.html) | 已采用统一入口。裸 BV 号和手动识别属于早期方案。现行操作是粘贴完整链接、自动识别、房主确认。[交互规则](../DESIGN.md) |

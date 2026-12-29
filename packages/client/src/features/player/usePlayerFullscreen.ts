@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import toast from 'react-hot-toast'
 
 type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
@@ -52,11 +52,14 @@ export function usePlayerFullscreen(
   keepControls = false,
 ) {
   const [mode, setMode] = useState<'inline' | 'system' | 'page'>('inline')
+  const request = useRef(0)
   const portrait = aspectRatio !== undefined && aspectRatio < 1
   const landscape = aspectRatio !== undefined && aspectRatio > 1
 
   useEffect(() => {
     const changed = () => {
+      // A browser transition supersedes pending requests, including a system exit.
+      request.current++
       setMode(
         document.fullscreenElement === container.current ? 'system' : 'inline',
       )
@@ -105,6 +108,7 @@ export function usePlayerFullscreen(
   const toggleFullscreen = async () => {
     const panel = container.current
     if (!panel) return
+    const id = ++request.current
     if (mode === 'page') return setMode('inline')
     const exiting = document.fullscreenElement === panel
     // Some mobile browsers successfully fullscreen a container but rotate it
@@ -116,6 +120,7 @@ export function usePlayerFullscreen(
       hasTouchInput()
     )
       return setMode('page')
+    const pageFallback = portrait || keepControls || (media && hasTouchInput())
     try {
       if (exiting) await document.exitFullscreen()
       else if (panel.requestFullscreen && document.fullscreenEnabled)
@@ -124,9 +129,11 @@ export function usePlayerFullscreen(
       else if (portrait || keepControls) setMode('page')
       else if (media?.current?.webkitEnterFullscreen)
         media.current.webkitEnterFullscreen()
+      else if (pageFallback) setMode('page')
       else toast.error('当前浏览器无法进入全屏')
     } catch {
-      if (!exiting && (portrait || keepControls)) setMode('page')
+      if (container.current !== panel || id !== request.current) return
+      if (!exiting && pageFallback) setMode('page')
       else toast.error('当前无法切换全屏')
     }
   }

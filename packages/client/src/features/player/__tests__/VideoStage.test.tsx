@@ -8,7 +8,9 @@ import {
 } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
-import { exitPageFullscreen } from '../usePlayerFullscreen'
+import { exitPageFullscreen, usePlayerFullscreen } from '../usePlayerFullscreen'
+import { VideoPlayer } from '../VideoPlayer'
+import { PlayerControls } from '../PlayerControls'
 import { VideoStage } from '../VideoStage'
 import { RoomAppearance } from '@/features/room/RoomAppearance'
 
@@ -361,22 +363,52 @@ it('移交和归还保留同一集已解码的画面，房主重连后主动重�
   )
 })
 
+function episode(url: string): NonNullable<RoomMedia['source']> {
+  return {
+    kind: 'online',
+    player: 'native',
+    provider: { id: 'bilibili', name: '哔哩哔哩' },
+    videoId: 'BV1WJyFzvEzD',
+    title: '影片',
+    part: { id: 'p1', label: 'P1', durationSeconds: 720 },
+    stream: { url, version: 1 },
+    series: { index: 0, total: 3, nextTitle: '下集', startRevision: 1 },
+  }
+}
+
+it('连播提示隐去后，点标题区域只唤醒，边界外单击暂停', async () => {
+  const url = 'https://test.bilivideo.com/1.mp4'
+  useAppStore.setState({ media: { ...emptyMedia(1), source: episode(url) } })
+  const { play, pause, video } = mount({
+    videoUrl: url,
+    onlineKey: '1',
+    seriesStart: 1,
+  })
+  fireEvent.loadedData(video)
+  const picture = screen.getByTitle(/中央双击/)
+  browserFeature(picture, 'setPointerCapture', vi.fn())
+  await act(play)
+  for (const clientY of [51, 52]) {
+    act(() => {
+      vi.advanceTimersByTime(3100)
+    })
+    const point = { clientX: 100, clientY, pointerType: 'touch' }
+    fireEvent.pointerDown(picture, point)
+    fireEvent.click(picture, point)
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
+    expect(pause).toHaveBeenCalledTimes(clientY === 51 ? 0 : 1)
+  }
+})
+
 it('连播等房主、自己缓冲、断线只提示一次，字幕重试独立可用', () => {
   const url = 'https://test.bilivideo.com/1.mp4'
   useAppStore.setState({
     hostId: 'other',
     media: {
       ...emptyMedia(1),
-      source: {
-        kind: 'online',
-        player: 'native',
-        provider: { id: 'bilibili', name: '哔哩哔哩' },
-        videoId: 'BV1WJyFzvEzD',
-        title: '影片',
-        part: { id: 'p1', label: 'P1', durationSeconds: 720 },
-        stream: { url, version: 1 },
-        series: { index: 0, total: 3, nextTitle: '下集', startRevision: 1 },
-      },
+      source: episode(url),
       playback: {
         revision: 1,
         sequence: 1,
@@ -432,64 +464,74 @@ it('本地解码失败可重新选片，旧错误不带入新片，在线故障�
   expect(screen.queryByRole('button', { name: '重新选择' })).toBeNull()
 })
 
-it('暂停进房遇到慢网络时延后提示，点击只加载本机，换片不保留旧提示', () => {
-  const url = 'https://test.bilivideo.com/movie.mp4'
-  useAppStore.setState({
-    connected: true,
-    hostId: 'other',
-    media: {
-      ...emptyMedia(1),
-      source: {
-        kind: 'online',
-        player: 'native',
-        provider: { id: 'bilibili', name: '哔哩哔哩' },
-        videoId: 'BV1WJyFzvEzD',
-        title: '影片',
-        part: { id: 'p1', label: 'P1', durationSeconds: 720 },
-        stream: { url, version: 1 },
+it.each([
+  { state: HTMLMediaElement.NETWORK_LOADING, delay: 15000 },
+  { state: HTMLMediaElement.NETWORK_IDLE, delay: 3000 },
+])(
+  '暂停进房等待 $delay 毫秒再提示，点击只加载本机，换片不保留旧提示',
+  ({ state, delay }) => {
+    const url = 'https://test.bilivideo.com/movie.mp4'
+    useAppStore.setState({
+      connected: true,
+      hostId: 'other',
+      media: {
+        ...emptyMedia(1),
+        source: {
+          kind: 'online',
+          player: 'native',
+          provider: { id: 'bilibili', name: '哔哩哔哩' },
+          videoId: 'BV1WJyFzvEzD',
+          title: '影片',
+          part: { id: 'p1', label: 'P1', durationSeconds: 720 },
+          stream: { url, version: 1 },
+        },
+        playback: {
+          revision: 1,
+          sequence: 1,
+          lastSeek: null,
+          state: 'paused',
+          kind: 'pause',
+          timestamp: 306,
+          rate: 1,
+          sampledAt: Date.now(),
+        },
       },
-      playback: {
-        revision: 1,
-        sequence: 1,
-        lastSeek: null,
-        state: 'paused',
-        kind: 'pause',
-        timestamp: 306,
-        rate: 1,
-        sampledAt: Date.now(),
-      },
-    },
-  })
-  const { video, play, props, renderState } = mount({
-    videoUrl: url,
-    onlineKey: 'first',
-  })
-  const load = vi.spyOn(video, 'load').mockImplementation(() => {})
-  Object.defineProperty(video, 'networkState', {
-    value: HTMLMediaElement.NETWORK_LOADING,
-  })
-  act(() => {
-    vi.advanceTimersByTime(14999)
-  })
-  expect(screen.queryByText('点击加载画面')).toBeNull()
-  act(() => {
-    vi.advanceTimersByTime(1)
-  })
-  expect(screen.getByText('房主已暂停 · 05:06')).toBeVisible()
-  expect(load).not.toHaveBeenCalled()
-  fireEvent.click(button('点击加载画面'))
-  expect(button('正在加载画面…')).toBeDisabled()
-  expect(load).toHaveBeenCalledOnce()
-  expect(play).not.toHaveBeenCalled()
-  expect(props.triggerResync).not.toHaveBeenCalled()
-  renderState({ onlineKey: 'second' })
-  expect(screen.queryByText('房主已暂停 · 05:06')).toBeNull()
-  fireEvent.loadedData(props.ref.current!)
-  act(() => {
-    vi.advanceTimersByTime(16000)
-  })
-  expect(screen.queryByText('点击加载画面')).toBeNull()
-})
+    })
+    const { video, play, props, renderState } = mount({
+      videoUrl: url,
+      onlineKey: 'first',
+    })
+    const load = vi.spyOn(video, 'load').mockImplementation(() => {})
+    Object.defineProperty(video, 'networkState', {
+      value: state,
+    })
+    act(() => {
+      vi.advanceTimersByTime(delay - 1)
+    })
+    expect(screen.queryByText('点击加载画面')).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.getByText('房主已暂停 · 05:06')).toBeVisible()
+    // The browser can finish decoding between render and click.
+    browserFeature(video, 'readyState', 2)
+    fireEvent.click(button('点击加载画面'))
+    expect(load).not.toHaveBeenCalled()
+    browserFeature(video, 'readyState', 0)
+    fireEvent.click(button('点击加载画面'))
+    expect(button('正在加载画面…')).toBeDisabled()
+    expect(load).toHaveBeenCalledOnce()
+    expect(play).not.toHaveBeenCalled()
+    expect(props.triggerResync).not.toHaveBeenCalled()
+    renderState({ onlineKey: 'second' })
+    expect(screen.queryByText('房主已暂停 · 05:06')).toBeNull()
+    fireEvent.loadedData(props.ref.current!)
+    act(() => {
+      vi.advanceTimersByTime(16000)
+    })
+    expect(screen.queryByText('点击加载画面')).toBeNull()
+  },
+)
 
 it('空格只切换当前画面，按键修饰及控件上的按键不会误触播放，暂停后控制栏恢复', async () => {
   const { play, pause } = mount()
@@ -1174,4 +1216,467 @@ it('空场跨午夜和早午分界，后台恢复时直接校准时间和当前�
   hidden = false
   fireEvent(document, new Event('visibilitychange'))
   expect(title()).toBe('今晚一起看什么？')
+})
+it('暂停和继续只有底栏一个播放入口，跳过秒数保留到下一次播放操作', async () => {
+  const { video, play, pause } = mount()
+  const picture = screen.getByTitle(/中央双击/)
+  const panel = screen.getByRole('region', { name: '视频播放器' })
+  const check = (action: string) => {
+    expect(button(action)).toBeEnabled()
+    expect(panel.querySelector('.player-play-mark')).toBeNull()
+    expect(picture).toBeEmptyDOMElement()
+  }
+  check('播放')
+  await act(async () => fireEvent.click(button('播放')))
+  check('暂停')
+  fireEvent.click(picture)
+  await act(() => vi.advanceTimersByTime(300))
+  check('播放')
+  await act(() => vi.advanceTimersByTime(500))
+  check('播放')
+  fireEvent.click(button('前进 10 秒'))
+  expect(screen.getByText('+10 s')).toBeVisible()
+  expect(video.currentTime).toBe(10)
+  await act(async () => fireEvent.keyDown(panel, { key: ' ' }))
+  check('暂停')
+  fireEvent.click(button('后退 10 秒'))
+  expect(screen.getByText('−10 s')).toBeVisible()
+  await act(() => vi.advanceTimersByTime(440))
+  check('暂停')
+  expect(play).toHaveBeenCalledTimes(2)
+  expect(pause).toHaveBeenCalledOnce()
+})
+
+it.each(['后台', '失焦', '清空', '外部开播', '外部暂停'])(
+  '%s撤销待判定的单击，回到画面可再次操作',
+  async reason => {
+    const { play, pause, video } = mount()
+    const picture = screen.getByTitle(/中央双击/)
+    if (reason === '外部暂停') await act(play)
+    fireEvent.click(picture)
+    if (reason === '后台') {
+      browserFeature(document, 'hidden', true)
+      fireEvent(document, new Event('visibilitychange'))
+      browserFeature(document, 'hidden', false)
+      fireEvent(document, new Event('visibilitychange'))
+    } else if (reason === '失焦') fireEvent(window, new Event('blur'))
+    else if (reason === '清空') fireEvent.emptied(video)
+    else if (reason === '外部开播') await act(play)
+    else
+      act(() => {
+        pause()
+      })
+    play.mockClear()
+    pause.mockClear()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    expect(play).not.toHaveBeenCalled()
+    expect(pause).not.toHaveBeenCalled()
+    fireEvent.click(picture)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    expect(video.paused ? pause : play).toHaveBeenCalledOnce()
+  },
+)
+
+it.each(['offline', 'refreshing', 'failed'] as const)(
+  '片源处于 %s 时取消旧手势，阻止误播放和跳转，出帧后恢复操作',
+  async streamStatus => {
+    const { video, play, renderState } = mount()
+    const picture = screen.getByTitle(/中央双击/)
+    const panel = screen.getByRole('region', { name: '视频播放器' })
+    fireEvent.durationChange(video)
+    const timeline = screen.getByRole('slider', { name: '播放进度' })
+    fireEvent.keyDown(timeline, { key: 'ArrowRight' })
+    fireEvent.click(picture)
+    renderState({ streamStatus })
+    expect(button('播放')).toBeDisabled()
+    expect(button('前进 10 秒')).toBeDisabled()
+    expect(button('后退 10 秒')).toBeDisabled()
+    expect(button('播放速度 1×')).toBeDisabled()
+    expect(button('静音')).toBeEnabled()
+    expect(button('全屏')).toBeEnabled()
+    expect(timeline).toBeDisabled()
+    fireEvent.keyUp(timeline, { key: 'ArrowRight' })
+    fireEvent.keyDown(panel, { key: ' ' })
+    fireEvent.click(picture, { clientX: 90 })
+    fireEvent.click(picture, { clientX: 90 })
+    expect(video.currentTime).toBe(0)
+    fireEvent.click(picture)
+    renderState({ streamStatus: null })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    expect(play).not.toHaveBeenCalled()
+    expect(timeline).toBeEnabled()
+    await act(async () => fireEvent.click(button('播放')))
+    expect(play).toHaveBeenCalledOnce()
+  },
+)
+
+it.each(['暂停', '换址', '换集', '身份变化', '断流'] as const)(
+  '未决播放请求在%s后失败不误报或覆盖当前控件',
+  async reason => {
+    const { play, video, renderState } = mount({
+      onlineKey: 'episode',
+      seriesStart: 1,
+    })
+    let fail!: (error: Error) => void
+    play.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject
+        }),
+    )
+    fireEvent.click(button('播放'))
+    if (reason === '暂停') {
+      browserFeature(video, 'paused', false)
+      fireEvent.play(video)
+      fireEvent.click(button('暂停'))
+    } else if (reason === '身份变化')
+      act(() => useAppStore.setState({ hostId: 'other' }))
+    else if (reason === '断流') renderState({ streamStatus: 'refreshing' })
+    else
+      renderState({
+        videoUrl: 'blob:next',
+        onlineKey: reason === '换集' ? 'episode-2' : 'episode',
+      })
+    await act(async () => fail(new Error('stale')))
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(play).toHaveBeenCalledOnce()
+    expect(screen.getByTitle(/中央双击/)).toBeEmptyDOMElement()
+  },
+)
+
+it.each(['拒绝', '不支持'] as const)(
+  '触屏横片系统全屏%s时可网页放大和返回，不申请方向锁',
+  async reason => {
+    const { panel, video, lock } = fullscreenPlayer()
+    fireEvent.loadedMetadata(video)
+    if (reason === '拒绝')
+      browserFeature(
+        panel,
+        'requestFullscreen',
+        vi.fn().mockRejectedValue(new Error('blocked')),
+      )
+    else browserFeature(document, 'fullscreenEnabled', false)
+    await act(async () => fireEvent.click(button('全屏')))
+    expect(panel).toHaveAttribute('data-page-fullscreen', 'true')
+    expect(lock).not.toHaveBeenCalled()
+    fireEvent.click(button('退出全屏'))
+    expect(panel).toHaveAttribute('data-page-fullscreen', 'false')
+    expect(toast.error).not.toHaveBeenCalled()
+  },
+)
+
+it.each([true, false])('播放授权被拦时全屏内可主动恢复，房主 %s', host => {
+  const { change, panel, props, play, renderState } = fullscreenPlayer()
+  if (!host) act(() => useAppStore.setState({ hostId: 'other' }))
+  renderState({ followState: 'blocked' })
+  change(panel)
+  expect(
+    screen.getByText(host ? '等待你继续播放' : '等待播放授权'),
+  ).toBeVisible()
+  fireEvent.click(button(host ? '点一下继续播放' : '点击播放并追赶'))
+  expect(props.triggerResync).toHaveBeenCalledOnce()
+  expect(play).not.toHaveBeenCalled()
+  change(null)
+  expect(screen.queryByRole('button', { name: /继续播放|追赶/ })).toBeNull()
+})
+
+it('网页全屏时弹窗优先接收 Esc，弹窗关闭后 Esc 返回房间', () => {
+  const { video, panel } = fullscreenPlayer()
+  browserFeature(document, 'fullscreenEnabled', false)
+  fireEvent.loadedMetadata(video)
+  fireEvent.click(button('全屏'))
+  const dialog = document.createElement('dialog')
+  document.body.append(dialog)
+  dialog.open = true
+  fireEvent.keyDown(document, { key: 'Escape' })
+  dialog.remove()
+  fireEvent.keyDown(document, { key: 'Tab' })
+  expect(panel).toHaveAttribute('data-page-fullscreen', 'true')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(panel).toHaveAttribute('data-page-fullscreen', 'false')
+})
+
+it('设备音量为零时点取消静音恢复声音，房主原生倍速变化回显到菜单', () => {
+  const { video } = mount()
+  video.volume = 0
+  fireEvent.volumeChange(video)
+  fireEvent.click(button('取消静音'))
+  expect(video.volume).toBe(1)
+  expect(video.muted).toBe(false)
+  video.playbackRate = 1.75
+  fireEvent.rateChange(video)
+  expect(button('播放速度 1.75×')).toBeVisible()
+})
+
+it('字幕轨移除前的最后一次点击无副作用，重新加入的轨可以再次开启', () => {
+  const { video } = mount()
+  const track = { mode: 'hidden' }
+  browserFeature(video.textTracks, '0', track)
+  act(() => {
+    video.textTracks.dispatchEvent(new Event('addtrack'))
+  })
+  const toggle = button('显示字幕')
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(toggle)
+  expect(track.mode).toBe('showing')
+  browserFeature(video.textTracks, '0', undefined)
+  fireEvent.click(toggle)
+  act(() => {
+    video.textTracks.dispatchEvent(new Event('removetrack'))
+  })
+  expect(screen.queryByRole('button', { name: '显示字幕' })).toBeNull()
+  const replacement = { mode: 'hidden' }
+  browserFeature(video.textTracks, '0', replacement)
+  act(() => {
+    video.textTracks.dispatchEvent(new Event('addtrack'))
+  })
+  fireEvent.click(button('显示字幕'))
+  expect(replacement.mode).toBe('showing')
+  expect(track.mode).toBe('showing')
+})
+
+it('投屏权限被拒后保留本机播放能力，清理已结束的投屏监听不影响下一片', async () => {
+  const remote = {
+    watchAvailability: vi
+      .fn()
+      .mockRejectedValueOnce(new Error('permission'))
+      .mockImplementation(async (notify: (ok: boolean) => void) => {
+        notify(true)
+        return 7
+      }),
+    prompt: vi.fn().mockRejectedValue(new Error('dismissed')),
+    cancelWatchAvailability: vi.fn().mockRejectedValue(new Error('closed')),
+  }
+  browserFeature(HTMLVideoElement.prototype, 'remote', remote)
+  const { renderState, unmount } = mount()
+  expect(screen.queryByRole('button', { name: '投屏' })).toBeNull()
+  await act(async () => renderState({ videoUrl: 'blob:next' }))
+  await act(async () => {
+    fireEvent.click(button('投屏'))
+  })
+  expect(button('播放')).toBeEnabled()
+  unmount()
+  expect(remote.cancelWatchAvailability).toHaveBeenCalledWith(7)
+})
+
+it('触屏点隐藏的分享标记只唤醒，边界外的影片区域可操作', async () => {
+  const { play, pause } = mount()
+  const picture = screen.getByTitle(/中央双击/)
+  browserFeature(picture, 'setPointerCapture', vi.fn())
+  const markers = document.createElement('div')
+  markers.className = 'share-markers'
+  const marker = document.createElement('button')
+  markers.append(marker)
+  screen.getByRole('group', { name: '播放控制' }).append(markers)
+  vi.spyOn(marker, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(50, 40, 44, 44),
+  )
+  await act(play)
+  for (const x of [50, 94]) {
+    act(() => {
+      vi.advanceTimersByTime(3100)
+    })
+    const point = {
+      clientX: x,
+      clientY: 44,
+      pointerType: 'touch',
+      isPrimary: true,
+      button: 0,
+    }
+    fireEvent.pointerDown(picture, point)
+    fireEvent.click(picture, point)
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
+    expect(pause).toHaveBeenCalledTimes(x === 50 ? 0 : 1)
+  }
+})
+
+it('第二次按下后没有收到点击，下一次触屏重新判定单击', async () => {
+  const { play, video } = mount()
+  const picture = screen.getByTitle(/中央双击/)
+  const point = {
+    pointerType: 'touch',
+    isPrimary: true,
+    button: 0,
+    clientX: 10,
+  }
+  fireEvent.click(picture, point)
+  fireEvent.pointerDown(picture, point)
+  fireEvent.pointerDown(picture, point)
+  fireEvent.click(picture, point)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350)
+  })
+  expect(play).toHaveBeenCalledOnce()
+  expect(video.currentTime).toBe(0)
+})
+
+it('换集尚未解码时仍可手动授权开播，不接受旧片的跳转和倍速', async () => {
+  const { video, renderState, play } = mount({ onlineKey: '1', seriesStart: 1 })
+  fireEvent.loadedData(video)
+  renderState({ onlineKey: '2', videoUrl: 'blob:next', followState: 'blocked' })
+  expect(button('前进 10 秒')).toBeDisabled()
+  expect(button('播放速度 1×')).toBeDisabled()
+  await act(async () => fireEvent.click(button('播放')))
+  expect(play).toHaveBeenCalledOnce()
+  fireEvent.loadedData(video)
+  expect(button('前进 10 秒')).toBeEnabled()
+  expect(button('播放速度 1×')).toBeEnabled()
+})
+
+it('退出房间后忽略系统迟到的全屏拒绝', async () => {
+  const { panel, unmount } = fullscreenPlayer()
+  let reject!: (reason: Error) => void
+  browserFeature(
+    panel,
+    'requestFullscreen',
+    () =>
+      new Promise((_, fail) => {
+        reject = fail
+      }),
+  )
+  fireEvent.click(button('全屏'))
+  unmount()
+  await act(async () => reject(new Error('gone')))
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('鼠标留在控制栏时保持可见，离开三秒后收起，暂停时一直可见', async () => {
+  const { play, pause } = mount()
+  const panel = screen.getByRole('region', { name: '视频播放器' })
+  const controls = screen.getByRole('group', { name: '播放控制' })
+  browserFeature(window, 'matchMedia', (query: string) => ({
+    matches: query === '(hover: hover)',
+  }))
+  await act(play)
+  vi.spyOn(panel, 'querySelector').mockReturnValueOnce(controls)
+  act(() => {
+    vi.advanceTimersByTime(3000)
+  })
+  expect(panel).toHaveAttribute('data-idle', 'false')
+  fireEvent.pointerLeave(panel, { pointerType: 'mouse' })
+  act(() => {
+    vi.advanceTimersByTime(3000)
+  })
+  expect(panel).toHaveAttribute('data-idle', 'true')
+  act(() => {
+    pause()
+    vi.advanceTimersByTime(6000)
+  })
+  expect(panel).toHaveAttribute('data-idle', 'false')
+})
+
+it('连续全屏时，第一次请求迟到的拒绝不能撤下新会话的方向锁', async () => {
+  const { video, panel, change, lock, unlock } = fullscreenPlayer()
+  fireEvent.loadedMetadata(video)
+  let reject!: (reason: Error) => void
+  browserFeature(
+    panel,
+    'requestFullscreen',
+    vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail
+          }),
+      )
+      .mockResolvedValue(undefined),
+  )
+  fireEvent.click(button('全屏'))
+  fireEvent.click(button('全屏'))
+  change(panel)
+  expect(lock).toHaveBeenCalledOnce()
+  await act(async () => reject(new Error('superseded')))
+  expect(panel).toHaveAttribute('data-page-fullscreen', 'false')
+  expect(button('退出全屏')).toBeEnabled()
+  expect(unlock).not.toHaveBeenCalled()
+  expect(toast.error).not.toHaveBeenCalled()
+  change(null)
+  expect(unlock).toHaveBeenCalledOnce()
+})
+
+it('未设置片源时视频不请求页面自身，替换外部引用保留同一媒体节点', () => {
+  const capture = vi.fn()
+  const props = {
+    sessionKey: 'first',
+    notice: null,
+    subtitle: null,
+    streamStatus: null,
+    retryStream: vi.fn(),
+    followState: 'following' as const,
+    triggerResync: vi.fn(),
+  }
+  const { rerender } = render(<VideoPlayer {...props} ref={capture} src="" />)
+  const video = document.querySelector('video')!
+  expect(video).not.toHaveAttribute('src')
+  expect(capture).toHaveBeenCalledWith(video)
+  rerender(<VideoPlayer {...props} ref={null} src="blob:next" />)
+  expect(capture).toHaveBeenLastCalledWith(null)
+  expect(document.querySelector('video')).toBe(video)
+  expect(video).toHaveAttribute('src', 'blob:next')
+})
+
+it('媒体节点尚未挂载时，音量、倍速和画中画操作不改变页面或触发播放', () => {
+  browserFeature(document, 'pictureInPictureEnabled', true)
+  const play = vi.fn()
+  const exit = vi.fn()
+  browserFeature(
+    document,
+    'pictureInPictureElement',
+    document.createElement('video'),
+  )
+  browserFeature(document, 'exitPictureInPicture', exit)
+  render(
+    <PlayerControls
+      suspended={false}
+      betweenEpisodes={false}
+      playerRef={{ current: null }}
+      mediaRef={{ current: null }}
+      rate={1}
+      isHost
+      waitingForHost={false}
+      fullscreen={false}
+      onTogglePlay={play}
+      status=""
+      onSkip={vi.fn()}
+      onFullscreen={vi.fn()}
+    />,
+  )
+  expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()
+  fireEvent.click(button('静音'))
+  fireEvent.change(screen.getByRole('slider', { name: '音量' }), {
+    target: { value: '0.3' },
+  })
+  fireEvent.click(button('播放速度 1×'))
+  fireEvent.click(screen.getByRole('option', { name: '1.5×' }))
+  fireEvent.click(button('画中画'))
+  expect(exit).not.toHaveBeenCalled()
+  expect(play).not.toHaveBeenCalled()
+  expect(button('播放速度 1×')).toBeEnabled()
+  expect(button('静音')).toBeEnabled()
+})
+
+it('全屏快捷键的旧回调不能在播放器卸载后退出其他元素的全屏', async () => {
+  const panel = createRef<HTMLDivElement>()
+  let toggle!: () => Promise<void>
+  function Surface() {
+    toggle = usePlayerFullscreen(panel, 16 / 9).toggleFullscreen
+    return <div ref={panel} />
+  }
+  const exit = vi.fn()
+  browserFeature(document, 'exitFullscreen', exit)
+  const view = render(<Surface />)
+  view.unmount()
+  browserFeature(document, 'fullscreenElement', document.body)
+  await toggle()
+  expect(exit).not.toHaveBeenCalled()
+  expect(toast.error).not.toHaveBeenCalled()
 })

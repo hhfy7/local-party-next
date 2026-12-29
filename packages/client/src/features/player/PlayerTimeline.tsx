@@ -13,12 +13,12 @@ import { formatDuration } from '@local-party/shared'
 import { ShareMarkers } from './ShareMarkers'
 
 export function PlayerTimeline({
-  betweenEpisodes = false,
+  suspended = false,
   playerRef,
   mediaRef,
   canSeek,
 }: {
-  betweenEpisodes?: boolean
+  suspended?: boolean
   canSeek: boolean
   playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
@@ -30,7 +30,7 @@ export function PlayerTimeline({
   // Keep the old frame and its clock together. Never seek the new file
   // using the previous duration while waiting for the decoder.
   useLayoutEffect(() => {
-    if (betweenEpisodes) return
+    if (suspended) return
     const video = mediaRef.current
     if (!video) return
     const update = () =>
@@ -44,7 +44,7 @@ export function PlayerTimeline({
     return () => {
       for (const name of events) video.removeEventListener(name, update)
     }
-  }, [mediaRef, betweenEpisodes])
+  }, [mediaRef, suspended])
 
   const position = (event: PointerEvent<HTMLInputElement>) => {
     const { left, width } = event.currentTarget.getBoundingClientRect()
@@ -71,7 +71,7 @@ export function PlayerTimeline({
   )
 
   useEffect(() => {
-    if (!canSeek || betweenEpisodes) return
+    if (!canSeek || suspended) return
     const player = playerRef.current
     const slider = sliderRef.current
     const video = mediaRef.current
@@ -160,7 +160,7 @@ export function PlayerTimeline({
       listeners.abort()
       reset()
     }
-  }, [playerRef, mediaRef, seek, cancel, canSeek, betweenEpisodes])
+  }, [playerRef, mediaRef, seek, cancel, canSeek, suspended])
 
   const time = preview ?? clock.time
   return (
@@ -186,10 +186,10 @@ export function PlayerTimeline({
             min={0}
             max={clock.duration}
             step="any"
-            disabled={betweenEpisodes || !clock.duration}
+            disabled={suspended || !clock.duration}
             value={time}
             onPointerDown={event => {
-              if (!event.isPrimary || event.button !== 0) return
+              if (suspended || !event.isPrimary || event.button !== 0) return
               event.preventDefault()
               // Mouse, touch and pen can each have a primary pointer.
               if (pointer.current !== null) return
@@ -212,7 +212,7 @@ export function PlayerTimeline({
             // Touch drags already commit on pointerup. Listen for native
             // input only, since a trailing change would seek a second time.
             onInput={event => {
-              if (pointer.current === null)
+              if (!suspended && pointer.current === null)
                 seek(event.currentTarget.valueAsNumber)
             }}
           />

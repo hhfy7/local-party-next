@@ -110,6 +110,17 @@ export function plan(argv) {
     }
   }
   switch (mode) {
+    case 'release':
+      commands.push(['lint'])
+      units([
+        {
+          client: ['src/features/player/', 'src/features/subtitle/'],
+          server: ['syncHandler.test.ts', 'media.test.ts'],
+        },
+      ])
+      browser('--grep', '@release')
+      commands.push(['build'], ['smoke', 'production'])
+      break
     case 'quick':
     case 'full':
       commands.push(['lint'], ['test:unit'])

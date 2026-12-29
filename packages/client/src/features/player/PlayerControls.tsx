@@ -5,6 +5,7 @@ import { PlayerTimeline } from './PlayerTimeline'
 import toast from 'react-hot-toast'
 
 type Props = {
+  suspended: boolean
   betweenEpisodes: boolean
   playerRef: RefObject<HTMLDivElement | null>
   mediaRef: RefObject<HTMLVideoElement | null>
@@ -55,6 +56,7 @@ function toggleCaptions(track?: TextTrack) {
 }
 
 export function PlayerControls({
+  suspended,
   betweenEpisodes,
   playerRef,
   mediaRef,
@@ -113,136 +115,137 @@ export function PlayerControls({
     }
   }, [mediaRef])
 
+  const timelineUnavailable = suspended || betweenEpisodes
   const rates = [...new Set([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, rate])].sort(
     (a, b) => a - b,
   )
   return (
-    <>
-      {paused && !waitingForHost && (
-        <span className="player-play-mark" aria-hidden="true">
-          <ControlIcon name="play" />
-        </span>
-      )}
-      <div className="player-controls" role="group" aria-label="播放控制">
-        <PlayerTimeline
-          betweenEpisodes={betweenEpisodes}
-          playerRef={playerRef}
-          mediaRef={mediaRef}
-          canSeek={isHost}
+    <div className="player-controls" role="group" aria-label="播放控制">
+      <PlayerTimeline
+        suspended={timelineUnavailable}
+        playerRef={playerRef}
+        mediaRef={mediaRef}
+        canSeek={isHost}
+      />
+      <div className="player-tools">
+        <Tool
+          className={
+            paused
+              ? 'player-primary player-start'
+              : 'player-primary player-pause'
+          }
+          icon={paused ? 'play' : 'pause'}
+          label={paused ? (waitingForHost ? '等待房主播放' : '播放') : '暂停'}
+          disabled={suspended || (paused && waitingForHost)}
+          onClick={onTogglePlay}
         />
-        <div className="player-tools">
-          <Tool
-            className="player-primary"
-            icon={paused ? 'play' : 'pause'}
-            label={paused ? (waitingForHost ? '等待房主播放' : '播放') : '暂停'}
-            disabled={paused && waitingForHost}
-            onClick={onTogglePlay}
+        {isHost && (
+          <>
+            <Tool
+              className="player-skip"
+              disabled={timelineUnavailable}
+              icon="back"
+              label="后退 10 秒"
+              onClick={() => onSkip(-10)}
+            />
+            <Tool
+              className="player-skip"
+              disabled={timelineUnavailable}
+              icon="forward"
+              label="前进 10 秒"
+              onClick={() => onSkip(10)}
+            />
+          </>
+        )}
+        <Tool
+          className="player-primary"
+          icon={volume ? 'volume' : 'muted'}
+          label={volume ? '静音' : '取消静音'}
+          onClick={() => {
+            const video = mediaRef.current
+            if (!video) return
+            if (!video.volume && !volume) video.volume = 1
+            video.muted = !!volume
+          }}
+        />
+        <input
+          className="player-volume"
+          type="range"
+          aria-label="音量"
+          min="0"
+          max="1"
+          step="0.05"
+          value={volume}
+          onChange={event => {
+            const video = mediaRef.current
+            if (!video) return
+            video.volume = event.currentTarget.valueAsNumber
+            video.muted = false
+          }}
+        />
+        <span className="player-spacer" />
+        <span className="player-status">{status}</span>
+        {isHost ? (
+          <ChoiceMenu
+            label="播放速度"
+            disabled={timelineUnavailable}
+            speed
+            value={String(rate)}
+            options={rates.map(speed => ({
+              value: String(speed),
+              label: Number(speed.toFixed(2)) + '×',
+            }))}
+            onChange={value => {
+              const video = mediaRef.current
+              if (video) video.playbackRate = Number(value)
+            }}
           />
-          {isHost && (
-            <>
-              <Tool
-                className="player-skip"
-                icon="back"
-                label="后退 10 秒"
-                onClick={() => onSkip(-10)}
-              />
-              <Tool
-                className="player-skip"
-                icon="forward"
-                label="前进 10 秒"
-                onClick={() => onSkip(10)}
-              />
-            </>
-          )}
+        ) : (
+          rate !== 1 && (
+            <span className="player-rate-label px-1 text-xs">{rate}×</span>
+          )
+        )}
+        {captions !== null && (
           <Tool
-            className="player-primary"
-            icon={volume ? 'volume' : 'muted'}
-            label={volume ? '静音' : '取消静音'}
+            className="player-captions"
+            icon="captions"
+            label="显示字幕"
+            pressed={captions}
+            onClick={() => toggleCaptions(mediaRef.current?.textTracks[0])}
+          />
+        )}
+        {document.pictureInPictureEnabled && (
+          <Tool
+            className="player-output"
+            icon="pip"
+            label="画中画"
             onClick={() => {
               const video = mediaRef.current
               if (!video) return
-              if (!video.volume && !volume) video.volume = 1
-              video.muted = !!volume
+              const action = document.pictureInPictureElement
+                ? document.exitPictureInPicture()
+                : video.requestPictureInPicture()
+              void action.catch(() => toast.error('当前无法切换画中画'))
             }}
           />
-          <input
-            className="player-volume"
-            type="range"
-            aria-label="音量"
-            min="0"
-            max="1"
-            step="0.05"
-            value={volume}
-            onChange={event => {
-              const video = mediaRef.current
-              if (!video) return
-              video.volume = event.currentTarget.valueAsNumber
-              video.muted = false
-            }}
-          />
-          <span className="player-spacer" />
-          <span className="player-status">{status}</span>
-          {isHost ? (
-            <ChoiceMenu
-              label="播放速度"
-              speed
-              value={String(rate)}
-              options={rates.map(speed => ({
-                value: String(speed),
-                label: Number(speed.toFixed(2)) + '×',
-              }))}
-              onChange={value => {
-                const video = mediaRef.current
-                if (video) video.playbackRate = Number(value)
-              }}
-            />
-          ) : (
-            rate !== 1 && (
-              <span className="player-rate-label px-1 text-xs">{rate}×</span>
-            )
-          )}
-          {captions !== null && (
-            <Tool
-              className="player-captions"
-              icon="captions"
-              label="显示字幕"
-              pressed={captions}
-              onClick={() => toggleCaptions(mediaRef.current?.textTracks[0])}
-            />
-          )}
-          {document.pictureInPictureEnabled && (
-            <Tool
-              className="player-output"
-              icon="pip"
-              label="画中画"
-              onClick={() => {
-                const video = mediaRef.current
-                if (!video) return
-                const action = document.pictureInPictureElement
-                  ? document.exitPictureInPicture()
-                  : video.requestPictureInPicture()
-                void action.catch(() => toast.error('当前无法切换画中画'))
-              }}
-            />
-          )}
-          {canCast && (
-            <Tool
-              className="player-output"
-              icon="cast"
-              label="投屏"
-              onClick={() => {
-                void mediaRef.current?.remote.prompt().catch(() => {})
-              }}
-            />
-          )}
+        )}
+        {canCast && (
           <Tool
-            className="player-primary"
-            icon={fullscreen ? 'collapse' : 'fullscreen'}
-            label={fullscreen ? '退出全屏' : '全屏'}
-            onClick={onFullscreen}
+            className="player-output"
+            icon="cast"
+            label="投屏"
+            onClick={() => {
+              void mediaRef.current?.remote.prompt().catch(() => {})
+            }}
           />
-        </div>
+        )}
+        <Tool
+          className="player-primary"
+          icon={fullscreen ? 'collapse' : 'fullscreen'}
+          label={fullscreen ? '退出全屏' : '全屏'}
+          onClick={onFullscreen}
+        />
       </div>
-    </>
+    </div>
   )
 }

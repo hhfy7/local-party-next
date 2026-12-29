@@ -1,9 +1,6 @@
 /* Keep a separate hit area even if the browser owns every pixel of <video>.
    Below 88px the regular player already places controls beside the picture. */
 .cinema-player[data-controls-below='true'] {
-  .player-play-mark {
-    display: none;
-  }
   .player-controls {
     background: #060e1a;
     padding-top: var(--marker-row);

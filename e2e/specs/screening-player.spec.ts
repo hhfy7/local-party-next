@@ -89,12 +89,25 @@ test.describe('手机房主拖动进度条', () => {
     }
   }
 
-  test('哔哩哔哩连续前后拖动，松手才更新成员暂停画面，两端每次只记一条', async ({
+  test('@release 哔哩哔哩连续前后拖动，松手才更新成员暂停画面，两端每次只记一条', async ({
     page,
     browser,
   }) => {
     const guest = await peerPage(browser)
     try {
+      let commands = 0
+      const record = (payload: string | Buffer | null) => {
+        if (typeof payload === 'string')
+          commands +=
+            payload.match(/"playback_command",\{[^}]*"kind":"seek"/g)?.length ??
+            0
+      }
+      page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => record(payload)),
+      )
+      page.on('request', req => {
+        if (req.url().includes('/socket.io/')) record(req.postData())
+      })
       await offline(page)
       await Promise.all([serveVideo(page), serveVideo(guest)])
       const { url } = await new RoomHelper(page).createRoom('房主')
@@ -110,6 +123,12 @@ test.describe('手机房主拖动进度条', () => {
       const time = () => other.evaluate((v: HTMLVideoElement) => v.currentTime)
       const duration = await video.evaluate((v: HTMLVideoElement) => v.duration)
       const messages = page.getByText(/^跳转到了 /)
+      await video.evaluate(v => {
+        v.dataset.seeks = '0'
+        v.addEventListener('seeking', () => {
+          v.dataset.seeks = String(Number(v.dataset.seeks) + 1)
+        })
+      })
       let from = 0.05
       const targets = [0.31, 0.78, 0.35, 0.68, 0.41]
       for (const [index, to] of targets.entries()) {
@@ -117,11 +136,15 @@ test.describe('手机房主拖动进度条', () => {
         await drag(page, from, to, async () => {
           expect(await time()).toBe(held)
           await expect(messages).toHaveCount(index)
+          expect(commands).toBe(index)
+          await expect(video).toHaveAttribute('data-seeks', String(index))
         })
         await expect.poll(time).toBeCloseTo(to * duration, 1)
         await expect(other).toHaveJSProperty('paused', true)
         await expect(video).toHaveJSProperty('paused', false)
         await expect(messages).toHaveCount(index + 1)
+        expect(commands).toBe(index + 1)
+        await expect(video).toHaveAttribute('data-seeks', String(index + 1))
         from = to
       }
       await page.getByRole('button', { name: '暂停', exact: true }).tap()
@@ -137,7 +160,7 @@ test.describe('手机房主拖动进度条', () => {
     }
   })
 
-  test('本地暂停时取消拖动后不误跳，重新拖动和点按同一秒各记一次', async ({
+  test('@release 本地暂停时取消拖动后不误跳，重新拖动和点按同一秒各记一次', async ({
     page,
   }) => {
     const host = new RoomHelper(page)
@@ -209,6 +232,22 @@ test('手机轻触隐藏的进度条和分享标记只唤醒，点同排的画�
     await expect(host.page.getByText(/^跳转到了 /)).toHaveCount(0)
     await player.locator('.player-picture').tap()
     await expect(video).toHaveJSProperty('paused', true)
+
+    // A second 44px row must not squeeze out the captioned picture.
+    await host.page
+      .getByLabel('选择字幕文件')
+      .setInputFiles('e2e/test-assets/test.srt')
+    const cc = player.getByRole('button', { name: '显示字幕' })
+    await expect(cc).toHaveAttribute('aria-pressed', 'true')
+    await expect(marker).toBeVisible()
+    await player.evaluate(el => {
+      el.style.height = '96px'
+    })
+    await expect(marker).toBeHidden()
+    await expect(video).toBeVisible()
+    await expect(progress).toBeVisible()
+    await cc.tap()
+    await expect(marker).toBeVisible()
   } finally {
     await host.page.close()
   }
