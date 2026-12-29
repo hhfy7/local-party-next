@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSHA256, sha256 } from 'hash-wasm'
 import * as store from '../resumeStore'
 import * as disk from '../resumeDisk'
-import { resumeSink } from '../resumeSink'
+import { resumeSink, ResumeUnavailable } from '../resumeSink'
 import {
   canResume,
   matchesResume,
@@ -182,6 +182,70 @@ describe('接收端重读已提交的分段', () => {
     const erase = vi.spyOn(store, 'eraseResume').mockResolvedValue(undefined)
     return { bytes, file, request, unlock, erase }
   }
+
+  it.each([{ transferId: 'another' }, { bytes: 3072 }])(
+    '确认从头接收前暂存版本变化 %j，旧确认不得删除其他页面的进度',
+    async change => {
+      const { file, request, unlock, erase } = await fixture()
+      vi.mocked(store.findResume).mockResolvedValue({
+        ...request.scope,
+        ...change,
+      })
+      const revoke = vi
+        .spyOn(store, 'revokeResume')
+        .mockRejectedValue(new Error('旧确认试图删除其他页面的进度'))
+      const restart = {
+        ...request,
+        decision: { ...request.decision, action: 'restart' as const },
+      }
+      await expect(
+        resumeSink(restart, file, 'new-file', await createSHA256()),
+      ).rejects.toThrow(ResumeUnavailable)
+      expect(revoke).not.toHaveBeenCalled()
+      expect(erase).not.toHaveBeenCalled()
+      expect(unlock).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('确认继续后暂存文件被浏览器回收，清掉失效记录，明确要求从头接收', async () => {
+    const { file, request, unlock, erase } = await fixture(true)
+    vi.mocked(store.diskFile).mockRejectedValue(
+      new DOMException('已回收', 'NotFoundError'),
+    )
+    await expect(
+      resumeSink(request, file, 'new-file', await createSHA256()),
+    ).rejects.toThrow('没有可复用的暂存')
+    expect(request.onVerified).not.toHaveBeenCalled()
+    expect(erase).toHaveBeenCalledExactlyOnceWith(request.scope)
+    expect(erase).toHaveBeenCalledBefore(unlock)
+    expect(unlock).toHaveBeenCalledOnce()
+  })
+
+  it('浏览器临时拒绝读取暂存，保留断点并释放写入锁供重试', async () => {
+    const { file, request, unlock, erase } = await fixture(true)
+    const denied = new DOMException('暂时不可用', 'SecurityError')
+    vi.mocked(store.diskFile).mockRejectedValue(denied)
+    const revoke = vi.spyOn(store, 'revokeResume').mockResolvedValue()
+    await expect(
+      resumeSink(request, file, 'new-file', await createSHA256()),
+    ).rejects.toBe(denied)
+    expect(erase).not.toHaveBeenCalled()
+    expect(revoke).not.toHaveBeenCalled()
+    expect(unlock).toHaveBeenCalledOnce()
+  })
+
+  it('获取锁后发现此前未展示的可用暂存，保留原进度并请接收者选择', async () => {
+    const { request, file, unlock, erase } = await fixture()
+    vi.spyOn(store, 'hasResumeData').mockResolvedValue(true)
+    const revoke = vi.spyOn(store, 'revokeResume').mockResolvedValue()
+    const { scope, transferId } = request
+    await expect(
+      resumeSink({ scope, transferId }, file, 'new-file', await createSHA256()),
+    ).rejects.toThrow('请确认是否继续')
+    expect(erase).not.toHaveBeenCalled()
+    expect(revoke).not.toHaveBeenCalled()
+    expect(unlock).toHaveBeenCalledOnce()
+  })
 
   it('首段核验后到期，不读取下一段或推进校验进度', async () => {
     const { bytes, file, request, unlock } = await fixture()

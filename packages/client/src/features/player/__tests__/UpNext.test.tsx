@@ -6,10 +6,11 @@ import {
   renderHook,
   screen,
 } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyMedia, type RoomMedia } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { UpNext } from '../UpNext'
+import { queuedStart } from '../episodeSelection'
 import { type QueuedMovie, useUpNext } from '../useUpNext'
 
 const part = { id: 'p1', label: 'P1 · 序章', durationSeconds: 12 }
@@ -74,6 +75,54 @@ afterEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
   vi.restoreAllMocks()
   openFile.mockReset()
+})
+
+describe('待播确认时复核连播范围', () => {
+  const episodes = [1, 2, 3].map(cid => ({
+    videoId: 'BV1PnnK61E6' + cid,
+    cid,
+    title: '第' + cid + '集',
+    part,
+  }))
+  const series = (items = episodes, index = 0) => ({
+    ...preview,
+    videoId: items[index]!.videoId,
+    collection: { title: '合集', index, episodes: items },
+  })
+  const changed = (index: number) =>
+    episodes.map((e, i) => (i === index ? { ...e, cid: 4 } : e))
+
+  it('房主预览后作者追加或删除了分 P，不能按旧的范围直接连播', () => {
+    const multi = (count: number) => ({
+      ...preview,
+      parts: Array.from({ length: count }, (_, i) => ({
+        ...part,
+        id: 'p' + (i + 1),
+      })),
+    })
+    const queued = multi(3)
+    expect(queuedStart(queued, multi(3), 1, true)).toBe(1)
+    expect(queuedStart(queued, multi(4), 1, true)).toBe(-1)
+    expect(queuedStart(queued, multi(2), 1, true)).toBe(-1)
+  })
+
+  it('原视频仍可用但合集目录已下架，不得退回单视频的分 P 连播', () => {
+    const queued = series()
+    const latest = { ...preview, videoId: queued.videoId }
+    expect(queuedStart(queued, latest, 0, true)).toBe(-1)
+  })
+
+  it('合集连播允许起点前的集数更新，起点或后续集更换 CID 必须重新确认', () => {
+    expect(queuedStart(series(), series(changed(0)), 1, true)).toBe(1)
+    expect(queuedStart(series(), series(changed(1)), 1, true)).toBe(-1)
+    expect(queuedStart(series(), series(changed(2)), 1, true)).toBe(-1)
+  })
+
+  it('单播链接指向的原集时允许目录调序，不能改用另一集的同名分 P', () => {
+    const reversed = [...episodes].reverse()
+    expect(queuedStart(series(), series(reversed, 2), 0, false)).toBe(2)
+    expect(queuedStart(series(), series(changed(0)), 0, false)).toBe(-1)
+  })
 })
 
 it('同一批加入相同视频和分 P 只记一次，移除后迟到的置顶不会把旧目标放回', () => {

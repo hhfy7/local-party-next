@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createStore } from 'zustand'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { emptyMedia } from '@local-party/shared'
 import { SharePicker } from '../SharePicker'
 import type { ShareMessage } from '@local-party/shared'
 import { ShareCard } from '../ShareCard'
 import { ShareContext } from '../shareContext'
+import * as storage from '../resumeStore'
 import type { TransferView } from '../TransferSession'
 
 vi.mock('@/components/ui/Dialog', () => ({
@@ -44,6 +45,7 @@ function setup(
   views: TransferView[],
   size = message.size,
   matchesVideo = true,
+  initialState = message.state,
 ) {
   const actions = {
     shareFile: vi.fn(),
@@ -65,7 +67,7 @@ function setup(
       <ShareCard message={{ ...message, state, size }} time="12:00:00" />
     </ShareContext.Provider>
   )
-  const { rerender } = render(card(message.state))
+  const { rerender } = render(card(initialState))
   return {
     actions,
     retry: context.retry,
@@ -276,6 +278,93 @@ const hostRoom = {
   users: [host, guest],
   media,
 }
+
+describe('分享卡核对本机暂存', () => {
+  const size = 256 * 1024 ** 2
+  const record: storage.ResumeRecord = {
+    id: 'a'.repeat(32),
+    transferId: 'previous',
+    sender: host.clientId,
+    receiver: guest.clientId,
+    instanceId: hostRoom.instanceId,
+    revision: media.revision,
+    disk: false,
+    sha256: identity.fileHash,
+    size,
+    bytes: size / 2,
+    expiresAt: storage.RESUME_TTL,
+  }
+  const invite = () =>
+    setup(
+      [{ ...view, phase: 'invited', bytes: 0, file: { ...view.file, size } }],
+      size,
+      false,
+      { status: 'offered' },
+    )
+  const resume = () => screen.queryByRole('button', { name: '继续接收' })
+
+  beforeEach(() => {
+    // 新邀请的有效期只有两分钟，此时旧暂存还剩十秒。
+    vi.useFakeTimers({ now: record.expiresAt - 10_000 })
+    vi.spyOn(storage, 'supportsResume').mockReturnValue(true)
+    vi.spyOn(storage, 'findResume').mockResolvedValue(record)
+    vi.spyOn(storage, 'hasResumeData').mockResolvedValue(true)
+    useAppStore.setState({
+      ...hostRoom,
+      currentUser: guest,
+      socket: { id: guest.id, connected: true } as AppState['socket'],
+      media: {
+        ...media,
+        source: { kind: 'file', file: { ...identity, fileSize: size } },
+      },
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('新邀请可以接续旧任务，到期自动撤回继续入口，仍能接受原邀请', async () => {
+    const { actions } = invite()
+    await act(() => vi.advanceTimersByTimeAsync(9_999))
+    expect(resume()).toBeVisible()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(resume()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '接受' }))
+    expect(actions.acceptTransfer).toHaveBeenCalledExactlyOnceWith(
+      message.transferId,
+    )
+  })
+
+  it('暂存读取临时出错仍允许核验，确认缺失后才提示从头接收', async () => {
+    vi.mocked(storage.hasResumeData)
+      .mockRejectedValueOnce(new Error('busy'))
+      .mockResolvedValue(false)
+    invite()
+    await act(async () => {})
+    expect(resume()).toBeVisible()
+    await act(async () => storage.notifyResume())
+    expect(resume()).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('本机暂存已丢失')
+  })
+
+  it('另一标签页已清理暂存，迟到的首段检查不能恢复继续入口', async () => {
+    let finish!: (present: boolean) => void
+    vi.mocked(storage.hasResumeData).mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve
+      }),
+    )
+    invite()
+    await act(async () => {})
+    expect(storage.hasResumeData).toHaveBeenCalledOnce()
+    vi.mocked(storage.findResume).mockResolvedValue(undefined)
+    await act(async () => storage.notifyResume())
+    await act(async () => finish(true))
+    expect(resume()).toBeNull()
+    expect(screen.getByRole('button', { name: '接受' })).toBeVisible()
+  })
+})
 
 it.each(['failed', 'saved'] as const)(
   '仅当前片未匹配的接收者可从 %s 卡打开同片',

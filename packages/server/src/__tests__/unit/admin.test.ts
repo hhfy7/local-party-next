@@ -386,6 +386,54 @@ it('续传总进度含复用部分，首次写入和速度只统计新数据', (
   })
 })
 
+it('收齐字节后仍在等本机保存，提交和房间确认分开记，迟到的写入进度不能回退状态', () => {
+  const {
+    session,
+    room,
+    users: [host, guest],
+  } = setup()
+  const report = {
+    seq: 2,
+    kind: 'receive' as const,
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId: 'save',
+    step: 'confirming' as const,
+    bytes: 4096,
+    stalled: false,
+  }
+  const { transfers } = session
+  transfers.invite(
+    { taskId: generateRecordId(), id: report.transferId },
+    host,
+    guest,
+    report.bytes,
+  )
+  transfers.step(report.transferId, 'connecting')
+  session.report(guest, report)
+  expect(transfers.live()[0]).toMatchObject({ percent: 99, step: 'confirming' })
+  expect(transfers.live()[0]?.diagnosis?.committedAt).toBeUndefined()
+
+  vi.advanceTimersByTime(1000)
+  session.report(guest, { ...report, seq: 3, committed: true })
+  const committedAt = Date.now()
+  vi.advanceTimersByTime(1000)
+  session.report(guest, {
+    ...report,
+    seq: 1,
+    step: 'transferring',
+    stalled: true,
+  })
+  expect(transfers.live()[0]).toMatchObject({
+    step: 'confirming',
+    stalled: false,
+    percent: 99,
+    diagnosis: { committedAt },
+  })
+  const saved = transfers.finish(report.transferId, { status: 'completed' })
+  expect(saved?.diagnosis).toMatchObject({ percent: 100, committedAt })
+})
+
 it('接收反馈满 30 秒过期，不能把停滞记成恢复，收到新进度才清除缺报', () => {
   const {
     session,

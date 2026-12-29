@@ -1487,6 +1487,46 @@ describe('B 站合集与分 P 连播', () => {
     sequence: 1,
     action: 'advance',
   })
+  it('合集其他集只有 P1，不能沿用原视频的 P2，重选后仍可从原集连播', async () => {
+    const { owner, fetch, room } = setup()
+    fetch.mockResolvedValueOnce(json({ ...view, ugc_season: season }))
+    const result = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      link,
+    )
+    if (!result.success) throw Error(result.error)
+    const request = {
+      candidateId: result.candidate.candidateId,
+      revision: room.media.revision,
+    }
+    expect(
+      await owner.request('select_video', {
+        ...request,
+        episodeIndex: 0,
+        partId: 'p2',
+      }),
+    ).toMatchObject({
+      success: false,
+      code: 'part_missing',
+    })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(room.media).toMatchObject({
+      revision: request.revision,
+      source: { kind: 'file', file: film },
+    })
+    expect(
+      await owner.request('select_video', {
+        ...request,
+        partId: 'p1',
+        continuous: true,
+      }),
+    ).toEqual({ success: true })
+    expect(room.media.source).toMatchObject({
+      videoId: id,
+      series: { index: 1, nextTitle: '第三集' },
+    })
+  })
+
   it('只对房主返回完整有序目录；其他集仍复核详情和付费限制', async () => {
     const { owner, fetch, room } = setup()
     fetch.mockResolvedValueOnce(json({ ...view, ugc_season: season }))

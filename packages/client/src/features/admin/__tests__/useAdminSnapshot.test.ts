@@ -107,6 +107,52 @@ it('待确认关房继续取详情，登录过期立即清除并停止轮询', a
   expect(load).toHaveBeenCalledTimes(3)
 })
 
+it('管理页断网时不误报退出成功，重试时会话已过期就清除记录并停止轮询', async () => {
+  load
+    .mockResolvedValueOnce(Response.json(detail))
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+  const { result } = renderHook(() => useAdminSnapshot(path))
+  await tick()
+  await act(() => result.current.logout())
+  expect(result.current.error).toContain('退出失败')
+  expect(result.current.login).toBe(false)
+  expect(result.current.snapshot?.data).toEqual(detail)
+
+  await act(() => result.current.logout())
+  expect(result.current.login).toBe(true)
+  expect(result.current.snapshot).toBeUndefined()
+  expect(result.current.error).toBe('')
+  await tick(10_000)
+  expect(load.mock.calls.map(([url]) => url)).toEqual([
+    url,
+    '/api/admin/logout',
+    '/api/admin/logout',
+  ])
+})
+
+it('退出时有自动刷新在途，迟到的明细不能重新显示或恢复轮询', async () => {
+  let release!: (response: Response) => void
+  load
+    .mockResolvedValueOnce(Response.json(detail))
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        release = resolve
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  const { result } = renderHook(() => useAdminSnapshot(path))
+  await tick(5000)
+  expect(result.current.snapshot?.data).toEqual(detail)
+  expect(load).toHaveBeenCalledTimes(2)
+  await act(() => result.current.logout())
+  release(Response.json(summary))
+  await tick(10_000)
+  expect(result.current.login).toBe(true)
+  expect(result.current.snapshot).toBeUndefined()
+  expect(load).toHaveBeenCalledTimes(3)
+})
+
 it('标签隐藏时取消旧请求，恢复后获取新场次，迟到的旧详情不能覆盖', async () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   let release!: (response: Response) => void

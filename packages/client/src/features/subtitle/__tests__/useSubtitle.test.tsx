@@ -9,9 +9,14 @@ import {
 import { assert, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import { useAppStore } from '@/stores/useAppStore'
-import { emptyMedia, SUBTITLE_CHUNK_BYTES } from '@local-party/shared'
+import {
+  emptyMedia,
+  SUBTITLE_CHUNK_BYTES,
+  type SubtitleUpload,
+} from '@local-party/shared'
 import { SubtitlePicker } from '../SubtitlePicker'
 import { useSubtitle } from '../useSubtitle'
+import { downloadSubtitle, uploadSubtitle } from '../subtitleTransfer'
 
 const identity = {
   kind: 'file' as const,
@@ -238,6 +243,121 @@ it('房主先收到新字幕快照时等待上传确认，复用本地原文，�
   })
   expect(result.current.subtitle?.content).toContain('第二句')
   expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('未压缩时按字节切分，跨块汉字无损还原，后续块使用首块回执版本', async () => {
+  vi.stubGlobal('CompressionStream', undefined)
+  const socket = useAppStore.getState().socket!
+  const content =
+    'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n'.padEnd(
+      SUBTITLE_CHUNK_BYTES - 1,
+      'a',
+    ) + '字'
+  const track = { name: '跨块.vtt', content }
+  const size = SUBTITLE_CHUNK_BYTES + 2
+  const version = await uploadSubtitle(socket, 7, track, () => true)
+  expect(version).toBe('next')
+  const chunks: SubtitleUpload[] = emitWithAck.mock.calls.map(
+    ([, data]) => data.subtitle,
+  )
+  expect(chunks.map(c => [c.offset, c.version, c.chunk.byteLength])).toEqual([
+    [0, null, SUBTITLE_CHUNK_BYTES],
+    [SUBTITLE_CHUNK_BYTES, 'next', 2],
+  ])
+  const info = { name: track.name, size, gzip: false, version: 'next' }
+  for (const chunk of chunks) {
+    expect(chunk).toMatchObject({ size, gzip: false })
+    read.mockResolvedValueOnce({ success: true, chunk: chunk.chunk })
+  }
+  await expect(
+    downloadSubtitle(socket, 7, info, new AbortController().signal),
+  ).resolves.toEqual(track)
+  expect(read.mock.calls).toEqual([
+    [{ revision: 7, version: 'next', offset: 0 }],
+    [{ revision: 7, version: 'next', offset: SUBTITLE_CHUNK_BYTES }],
+  ])
+})
+
+it('字幕恰好一块时保留原文，超过一块且压缩有效时按压缩长度读取并解压', async () => {
+  const socket = useAppStore.getState().socket!
+  const track = {
+    name: '压缩.vtt',
+    content: 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n'.padEnd(
+      SUBTITLE_CHUNK_BYTES,
+      'a',
+    ),
+  }
+  await uploadSubtitle(socket, 7, track, () => true)
+  expect(emitWithAck.mock.calls[0]?.[1].subtitle).toMatchObject({
+    gzip: false,
+    size: SUBTITLE_CHUNK_BYTES,
+  })
+  const large = { ...track, content: track.content + '字' }
+  await uploadSubtitle(socket, 7, large, () => true)
+  expect(emitWithAck).toHaveBeenCalledTimes(2)
+  const packet: SubtitleUpload = emitWithAck.mock.calls[1]?.[1].subtitle
+  expect(packet.gzip).toBe(true)
+  expect(packet.size).toBe(packet.chunk.byteLength)
+  expect(packet.size).toBeLessThan(SUBTITLE_CHUNK_BYTES)
+  read.mockResolvedValueOnce({ success: true, chunk: packet.chunk })
+  const info = {
+    name: track.name,
+    size: packet.size,
+    gzip: true,
+    version: 'next',
+  }
+  await expect(
+    downloadSubtitle(socket, 7, info, new AbortController().signal),
+  ).resolves.toEqual(large)
+})
+
+it('换片时旧字幕首块仍在途，迟到的首块不能触发下一次下载或显示重试', async () => {
+  const { media } = useAppStore.getState()
+  useAppStore.setState({
+    media: {
+      ...media,
+      subtitle: { ...media.subtitle!, size: SUBTITLE_CHUNK_BYTES + 10 },
+    },
+  })
+  let finish!: () => void
+  read.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () =>
+          resolve({
+            success: true,
+            chunk: new Uint8Array(SUBTITLE_CHUNK_BYTES),
+          })
+      }),
+  )
+  const { result } = await mountSubtitle()
+  expect(result.current.downloading).toBe(true)
+  act(() => useAppStore.setState({ media: emptyMedia(8) }))
+  await act(async () => finish())
+  expect(read).toHaveBeenCalledOnce()
+  expect(result.current.subtitle).toBeNull()
+  expect(result.current.retrySubtitle).toBeNull()
+})
+
+it('上传中途被拒后停止发送，保留原字幕并显示原因', async () => {
+  vi.stubGlobal('CompressionStream', undefined)
+  const { result } = await mountSubtitle()
+  emitWithAck
+    .mockResolvedValueOnce({ success: true, version: 'new' })
+    .mockResolvedValueOnce({
+      success: false,
+      code: 'invalid_media',
+      error: '当前影片或字幕无效',
+    })
+  const upload = result.current.handleUploadSubtitle(
+    new File([source + '字'.repeat(SUBTITLE_CHUNK_BYTES)], '长字幕.srt'),
+  )
+  await finishTrack()
+  await upload
+  expect(emitWithAck).toHaveBeenCalledTimes(2)
+  expect(result.current.subtitle).toEqual(old)
+  expect(toast.error).toHaveBeenCalledWith('当前影片或字幕无效')
+  expect(toast.success).not.toHaveBeenCalled()
 })
 
 it('字幕分块缺失时允许原地重试，保留当前播放器', async () => {

@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RoomReply } from '@local-party/shared'
 import { emptyMedia } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
+import * as cleanup from '../../transfer/resumeCleanup'
 import {
+  getClientId,
   getRoomSession,
   saveRoomSession,
   getLastRoom,
@@ -87,6 +89,55 @@ function connect(store = useAppStore) {
 }
 
 describe('P1-04 房间请求生命周期', () => {
+  it('邀请对应的放映结束，清掉回房入口并只清理本人在旧场的断点', async () => {
+    const { pending } = connect()
+    const forget = vi.spyOn(cleanup, 'forgetResumes')
+    const session = { instanceId: 'previous', resumeToken: 'old' }
+    saveRoomSession('ROOM1', session)
+    saveLastRoom('ROOM1')
+    const clientId = getClientId()
+    const request = useAppStore.getState().requestRoom({
+      kind: 'join',
+      input: {
+        roomId: 'ROOM1',
+        username: '用户',
+        instanceId: session.instanceId,
+      },
+    })
+    pending(0).reply(null, {
+      success: false,
+      code: 'session_ended',
+      error: '本场放映已结束',
+    })
+    expect(await request).toMatchObject({ code: 'session_ended' })
+    expect(getRoomSession('ROOM1')).toBeUndefined()
+    expect(getLastRoom()).toBeNull()
+    expect(forget).toHaveBeenCalledExactlyOnceWith(session.instanceId, clientId)
+  })
+
+  it.each([true, false])(
+    '另一标签接管后回房被拒，不清理暂存，只删旧凭据（已写入新凭据 %s）',
+    async rotated => {
+      const { join, pending } = connect()
+      const forget = vi.spyOn(cleanup, 'forgetResumes')
+      const session = { instanceId: 'same', resumeToken: 'old' }
+      const newer = { ...session, resumeToken: 'new' }
+      saveRoomSession('ROOM1', session)
+      saveLastRoom('ROOM1')
+      const request = join()
+      if (rotated) saveRoomSession('ROOM1', newer)
+      pending(0).reply(null, {
+        success: false,
+        code: 'identity_conflict',
+        error: '已在其他标签页登录',
+      })
+      expect(await request).toMatchObject({ code: 'identity_conflict' })
+      expect(getRoomSession('ROOM1')).toEqual(rotated ? newer : undefined)
+      expect(getLastRoom()).toBe(rotated ? 'ROOM1' : null)
+      expect(forget).not.toHaveBeenCalled()
+    },
+  )
+
   it('旧邀请不携带或清除同一房号的新场凭据', async () => {
     const { socket, pending } = connect()
     const session = { instanceId: 'current', resumeToken: 'secret' }

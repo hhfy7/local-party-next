@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   activeShareFor,
   canPlay,
+  canTransferHostTo,
   emptyMedia,
   formatDuration,
   isMatched,
@@ -121,6 +122,15 @@ describe('聊天中的分享卡', () => {
 })
 
 describe('影片身份与播放资格', () => {
+  const member: User = {
+    id: 'socket',
+    clientId: 'member',
+    roomId: 'ABCDE',
+    username: '甲',
+    followState: 'paused',
+    matchedRevision: 2,
+    playbackStatus: 'ready',
+  }
   const file = {
     fileName: 'movie.mp4',
     fileSize: 123,
@@ -137,15 +147,6 @@ describe('影片身份与播放资格', () => {
 
   it('同片加载和失败仍算匹配，计入可播放要求当前版本已就绪，与临时暂停无关', () => {
     const media = { ...emptyMedia(2), source: { kind: 'file' as const, file } }
-    const member: User = {
-      id: 'socket',
-      clientId: 'member',
-      roomId: 'ABCDE',
-      username: '甲',
-      followState: 'paused',
-      matchedRevision: 2,
-      playbackStatus: 'ready',
-    }
     expect(canPlay(member, media)).toBe(true)
     for (const playbackStatus of ['loading', 'failed'] as const) {
       const device = { ...member, playbackStatus }
@@ -155,6 +156,45 @@ describe('影片身份与播放资格', () => {
     expect(canPlay({ ...member, matchedRevision: 1 }, media)).toBe(false)
     expect(isMatched(member, emptyMedia(2))).toBe(false)
   })
+
+  it('未确认入房不能接任房主，候场时也不例外', () => {
+    expect(canTransferHostTo(member, emptyMedia())).toBe(true)
+    expect(
+      canTransferHostTo({ ...member, awaitingReceipt: true }, emptyMedia()),
+    ).toBe(false)
+  })
+
+  it.each([
+    ['playing', false],
+    ['paused', true],
+    ['waiting', true],
+  ] as const)(
+    '成员正在等待房主，房间 %s 时按当前影片就绪状态判断移交',
+    (state, eligible) => {
+      const media = {
+        ...emptyMedia(2),
+        source: { kind: 'file', file },
+        playback: {
+          revision: 2,
+          kind: 'restore',
+          state,
+          rate: 1,
+          timestamp: 12,
+          sequence: 1,
+          lastSeek: null,
+          sampledAt: 100,
+        },
+      } as const
+      const waiting = { ...member, followState: 'waiting' as const }
+      expect(canTransferHostTo(waiting, media)).toBe(eligible)
+      expect(canTransferHostTo({ ...waiting, matchedRevision: 1 }, media)).toBe(
+        false,
+      )
+      expect(
+        canTransferHostTo({ ...waiting, playbackStatus: 'loading' }, media),
+      ).toBe(false)
+    },
+  )
 
   it('在线会话区分媒体版本、平台、视频和分集，保留标题更新和换址前的身份', () => {
     const source = {
