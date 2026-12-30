@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { landscapeInput } from '../landscapeInput'
 
-it('星蚀按下即响应，按住不衰减，松开后停稳', () => {
+it('晴海入夜按下即响应，按住不衰减，松开后停稳', () => {
   const input = landscapeInput()
   input.steer(640, 320, 1)
   input.advance(1 / 60, true)
@@ -13,7 +13,7 @@ it('星蚀按下即响应，按住不衰减，松开后停稳', () => {
   expect(input.state.power).toBeLessThan(0.001)
 })
 
-it('进房接续星蚀触点的位置和强度，松手后继续衰减', () => {
+it('进房接续晴海入夜触点的位置和强度，松手后继续衰减', () => {
   const input = landscapeInput()
   input.steer(612, 320, 1)
   input.advance(0.15, true)

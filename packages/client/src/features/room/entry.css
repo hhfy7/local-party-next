@@ -131,6 +131,9 @@
 .entry-art {
   min-height: 0;
 }
+.cinema-home[data-sky-theme] {
+  transition: none;
+}
 /* A swipe on the open sky belongs to the painting. The home page,
    scrollable selection area and the file picker keep native scrolling. */
 .empty-cinema:has(> .screening-art[data-motion='true'][data-scene='night']) {
@@ -161,7 +164,7 @@
     )
     0 fill / 0 / var(--fade) 0 0;
 }
-/* Keep the lit rim visible above the buttons and recovery text. */
+/* Keep the tower clear of the text fade on short stages. */
 @container landscape (max-width: 570px) {
   .screening-art[data-scene='night'] ~ .lobby-content[data-file='false'] {
     border-image-source: radial-gradient(

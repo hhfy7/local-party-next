@@ -1,74 +1,54 @@
-import { createLandscape, type Weather } from './landscape'
+import { seascape } from './landscape'
 import { landscapeInput, type Contact, limit } from './landscapeInput'
-import { brushes, seed } from './company/brushes'
 
-const { sin, cos, exp, hypot } = Math
 export interface LandscapeState {
-  sky: Weather
+  time: number
   contact: Contact
+  bearing: number
 }
 
-// The atmosphere, gesture and occupants paint in order on one transparent
-// canvas. Only the bare numeric state follows the picture across the route.
+// Only numeric state follows the route. Keep the lamp anchored to the
+// tower and steer its beam over the open sea, in the still's coordinates.
 export function interactiveLandscape(
   canvas: HTMLCanvasElement,
   previous: LandscapeState | null,
 ) {
-  const sky = createLandscape(canvas, previous?.sky ?? null)
-  if (!sky) return null
-  const air = sky.weather
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const draw = seascape(ctx)
+  const beam = canvas.parentElement?.querySelector<HTMLElement>('.beacon span')
   const input = landscapeInput(previous?.contact)
-  const contact = input.state
-  const { ctx, glow, dot } = brushes(canvas.getContext('2d')!)
-  function eclipse(a: Contact, t: number) {
-    const dx = (a.x - 632) * 0.033 * a.power,
-      dy = (a.y - 314) * 0.022 * a.power
-    ctx.save()
-    for (let i = 0; i < 56; i++) {
-      const z = 0.25 + 0.75 * seed(i + 66)
-      const x = seed(i + 220) * 1200 - dx * z,
-        y = seed(i + 94) * 373 - dy * z
-      if (hypot(x - 632, y - 314) < 253) continue
-      ctx.globalAlpha = (0.27 + 0.24 * cos(i + t)) * (0.42 + a.power * z)
-      dot(x, y, z + 0.38, z + 0.38, '#c7e0ff')
-    }
-    ctx.globalAlpha = 1
-    ctx.globalCompositeOperation = 'lighter'
-    const x = 632 + 242 * cos(air.edgeAngle),
-      y = 314 + 242 * sin(air.edgeAngle)
-    glow(x, y, 154, 4, '#fcc080', 0.65 * a.power)
-    glow(x, y, 72, 65, '#ffa753', 0.52 * a.power)
-    glow(
-      835 + dx,
-      472 + dy,
-      187,
-      46,
-      '#ff9853',
-      0.35 * a.power * (0.68 + air.angle),
-    )
-    ctx.restore()
+  const state = {
+    time: previous?.time ?? 0,
+    contact: input.state,
+    bearing: previous?.bearing ?? 0,
   }
-
   return {
-    state: { sky: air, contact },
-    steer(x: number, y: number, amount: number) {
-      input.steer(x, y, amount)
-      sky.steer(amount * 0.92)
-    },
+    state,
+    steer: input.steer,
     paint(dt: number, held: boolean) {
+      state.time += dt
       input.advance(dt, held)
-      // The contact already eases toward the finger. A second target
-      // would pull the highlight toward a stale bearing on the first tap.
-      air.angle = limit(
-        (contact.y - 234) / 315 + (contact.x - 780) / 1520,
-        -0.62,
-        0.42,
-      )
-      air.edgeAngle +=
-        (air.angle - air.edgeAngle) * contact.power * (1 - exp(-dt * 20))
-      if (held) air.age = 0
-      sky.paint(dt)
-      eclipse(contact, air.time)
+      const { x, y, power } = input.state
+      if (beam) {
+        const angle = limit(
+          Math.atan2(312 - y, Math.max(260, 818 - x)),
+          -0.46,
+          0.48,
+        )
+        // Follow the finger directly. After release, let the beam settle
+        // more slowly than the glow, even across the route change.
+        const follow = input.state.age <= 0.15 ? 1 : 1 - Math.exp(-1.1 * dt)
+        state.bearing += (angle * power - state.bearing) * follow
+        if (Math.abs(state.bearing) > 0.001)
+          beam.style.rotate = state.bearing + 'rad'
+        else if (beam.style.rotate) beam.style.removeProperty('rotate')
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      draw(state.time, power)
+    },
+    stop() {
+      beam?.style.removeProperty('rotate')
     },
   }
 }

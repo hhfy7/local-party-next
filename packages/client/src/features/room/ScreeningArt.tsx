@@ -9,7 +9,13 @@ import {
 } from 'react'
 import { landscapeMotion } from './landscapeMotion'
 import { useSkyTransition } from './useSkyTransition'
-import { dayScene, nightScene, useScreeningScene } from './screeningScenes'
+import {
+  dayScene,
+  nightScene,
+  twilight,
+  useScreeningScene,
+  type Scene,
+} from './screeningScenes'
 import { ArrivalContext, useSceneHandoff, useSceneMotion } from './sceneMotion'
 import { Gull, GullSeat } from './GullSeat'
 import { burst } from './skyFeedback'
@@ -69,10 +75,7 @@ function Seascape() {
   })
   return (
     <>
-      <div className="beacon">
-        <span />
-      </div>
-      {glints}
+      <div className="wave-light">{glints}</div>
       <div className="sky-meteor">
         {delays.map((delay, index) => (
           <span key={index} style={{ animationDelay: delay + 's' }} />
@@ -96,15 +99,23 @@ export function ScreeningArt({
     scene.id,
     moving,
   )
-  const [shown, setShown] = useState(scene)
-  const { previous, glow, blending } = useSkyTransition(moving, scene, shown)
-  const overlay = blending
-    ? scene === nightScene
-      ? dayScene
-      : nightScene
-    : shown !== scene
-      ? shown
-      : null
+  const sky = useSkyTransition(moving, scene, frame)
+  function exposure(layer: Scene) {
+    const selected = scene === layer
+    if (!selected && !sky.showBoth) return null
+    return (
+      <img
+        ref={layer === dayScene ? sky.day : sky.night}
+        src={layer.image}
+        data-scene={layer.id}
+        className={selected ? 'lobby-still' : 'scene-previous'}
+        onLoad={() => sky.loaded(layer)}
+        fetchPriority="high"
+        alt=""
+        draggable={false}
+      />
+    )
+  }
   const pulses = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const steer = useRef<
@@ -127,25 +138,6 @@ export function ScreeningArt({
     }, 16_000)
   }, [frame])
 
-  // Keep the old crop while the other image loads. No animation (or second
-  // request) on first paint or on the handoff between the two routes.
-  if (!moving && shown !== scene) setShown(scene)
-  function reveal() {
-    const old = previous.current
-    if (blending || !old?.animate) return setShown(scene)
-    const fade = old.animate(
-      { opacity: [1, 0] },
-      {
-        duration: seaside ? 220 : 460,
-        easing: seaside ? 'ease-out' : 'ease-in-out',
-        fill: 'forwards',
-      },
-    )
-    fade.onfinish = () => {
-      if (old === previous.current) setShown(scene)
-    }
-  }
-
   useImperativeHandle(
     ref,
     () => ({
@@ -165,7 +157,7 @@ export function ScreeningArt({
     const screen = frame.current?.parentElement
     const sprite = lead.current
     const light = pulses.current
-    if (!moving || !screen || !sprite || !light) return
+    if (!seaside || !moving || !screen || !sprite || !light) return
     wake()
     let rest: number | undefined
 
@@ -235,7 +227,7 @@ export function ScreeningArt({
       returnHome()
       steer.current = null
     }
-  }, [moving, frame, lead, scene, wake])
+  }, [moving, frame, lead, seaside, wake])
   useLayoutEffect(() => {
     const art = frame.current
     const screen = art?.parentElement
@@ -251,11 +243,11 @@ export function ScreeningArt({
         landscapeRef.current = null
       }
     if (landscape) {
-      // Nickname feedback is limited to the already-lit part of the scene.
+      // Nickname length nudges the light without moving its source.
       steer.current = (x, _y, cue) =>
         landscape.move(
           x,
-          0.19 + (x - 0.68) * 1.6,
+          0.24 + (x - 0.68) * 0.5,
           cue === 'focus' ? 0.58 : 0.38,
         )
     }
@@ -347,23 +339,34 @@ export function ScreeningArt({
       ref={frame}
       className="screening-art"
       data-scene={scene.id}
+      data-exposure={sky.shown.id}
       data-motion={moving}
-      data-blending={blending || undefined}
+      data-blending={sky.blending || undefined}
       data-viewers={count + 1}
       aria-hidden="true"
     >
       <div ref={image} className="scene-plane">
-        <img
-          key={scene.id}
-          src={scene.image}
-          onLoad={reveal}
-          onError={() => setShown(scene)}
-          alt=""
-          fetchPriority="high"
-          className="lobby-still"
-          draggable={false}
-        />
-        {seaside && <Seascape />}
+        {exposure(dayScene)}
+        {moving && (seaside || sky.showBoth) && (
+          <div className="day-trail-cover" />
+        )}
+        {sky.blending && (
+          <img
+            className="scene-dusk"
+            ref={sky.dusk}
+            src={twilight}
+            onLoad={sky.paint}
+            alt=""
+            draggable={false}
+          />
+        )}
+        {exposure(nightScene)}
+        <div className="beacon">
+          <span />
+        </div>
+        <div className="tower-lamp" />
+        <div className="tower-flare" />
+        {(seaside || sky.blending) && <Seascape />}
         {!seaside && moving && <span className="night-meteor" />}
         {!seaside && (moving || !entry) && (
           <canvas
@@ -374,7 +377,7 @@ export function ScreeningArt({
           />
         )}
       </div>
-      {seaside && (
+      {(seaside || sky.blending) && (
         <>
           <div className="distant-gulls">
             {[2, 3, 4, 5, 6].map(seat => (
@@ -391,23 +394,6 @@ export function ScreeningArt({
           </div>
           <div ref={pulses} />
         </>
-      )}
-      {overlay && (
-        <img
-          key={scene.id}
-          ref={previous}
-          className="scene-previous"
-          data-scene={overlay.id}
-          src={overlay.image}
-          alt=""
-          draggable={false}
-        />
-      )}
-      {moving && (
-        <div className="sky-alignment" ref={glow}>
-          <span className="eclipse-edge" />
-          <span className="eclipse-glimmer" />
-        </div>
       )}
     </div>
   )

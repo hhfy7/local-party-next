@@ -5,10 +5,16 @@ const clamp = (x: number) => Math.max(0, Math.min(1, x))
 // 场景只在挂载并跟随主题期间订阅，避免用 React 状态逐帧更新整间放映室。
 type SkyListener = (position: number, flash: number, blending: boolean) => void
 const skies = new Set<SkyListener>()
-export function observeEclipse(listener: SkyListener) {
+const intents = new Set<() => void>()
+export function prepareEclipse() {
+  for (const prepare of intents) prepare()
+}
+export function observeEclipse(listener: SkyListener, prepare?: () => void) {
+  if (prepare) intents.add(prepare)
   skies.add(listener)
   return () => {
     skies.delete(listener)
+    if (prepare) intents.delete(prepare)
   }
 }
 

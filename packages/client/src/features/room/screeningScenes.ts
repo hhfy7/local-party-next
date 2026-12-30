@@ -1,5 +1,6 @@
 import { useDarkTheme } from '@/components/ui/theme'
 import day from '@/assets/stills/day.webp'
+export { default as twilight } from '@/assets/stills/dusk.webp'
 import night from '@/assets/stills/night.webp'
 
 export const dayScene = { id: 'day', image: day } as const

@@ -335,8 +335,7 @@
       border-radius: 20px;
       box-shadow: 0 4px 16px #09295312;
     }
-    /* The companion star travels from the upper left. Leave its
-       flight clear even with the longest permitted nickname. */
+    /* Keep long names away from the moon in the left half of the sky. */
     &:has(.screening-art[data-scene='night']) .panel-arrival {
       left: auto;
       right: 14px;

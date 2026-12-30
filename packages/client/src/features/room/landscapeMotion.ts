@@ -34,7 +34,7 @@ export function landscapeMotion(
     else ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (people) {
       ctx.save()
-      people(painter?.state.sky.time ?? 0, company.seats)
+      people(painter?.state.time ?? 0, company.seats)
       ctx.restore()
     }
   }
@@ -75,10 +75,10 @@ export function landscapeMotion(
   // composition on a change. The home page never requests the room artwork.
   if (ctx) {
     if (!entry)
-      void import('./company/stars')
-        .then(({ stars }) => {
+      void import('./company/boats')
+        .then(({ boats }) => {
           if (stopped) return
-          people = stars(ctx)
+          people = boats(ctx)
           wake()
         })
         .catch(() => {
@@ -130,6 +130,7 @@ export function landscapeMotion(
     },
     stop() {
       stopped = true
+      painter?.stop()
       window.clearTimeout(idle)
       cancelAnimationFrame(raf)
     },

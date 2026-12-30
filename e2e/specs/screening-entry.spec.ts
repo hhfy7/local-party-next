@@ -75,7 +75,9 @@ test('晴海主流星单独划过，静候后两颗小流星错开，循环时�
   }
 })
 
-test('星蚀待开关余光散去后才掠过一颗流星，减少动效时撤下', async ({ page }) => {
+test('晴海入夜待开关余光散去后才掠过一颗流星，减少动效时撤下', async ({
+  page,
+}) => {
   await page.emulateMedia({
     colorScheme: 'dark',
     reducedMotion: 'no-preference',
@@ -205,7 +207,7 @@ test('日夜两景单人、结伴和离场，只有晴海的近景海鸥随问�
   }
 })
 
-test('星蚀静置后由朋友进出唤醒，同一画布接着绘制，只有房主问句变化', async ({
+test('晴海入夜静置后由朋友进出唤醒，同一画布接着绘制，只有房主问句变化', async ({
   page,
   browser,
 }) => {
@@ -437,7 +439,7 @@ test('晴海保留最近四次落点，昵称响应跟随长度，光点自行�
   await expect(lead).not.toHaveAttribute('style', /translate/)
 })
 
-test('星蚀绘制在原图上，静置后停帧，昵称、悬停和点按可唤醒，密码不唤醒', async ({
+test('晴海入夜绘制在原图上，静置后停帧，昵称、悬停和点按可唤醒，密码不唤醒', async ({
   page,
 }) => {
   await page.clock.install()
@@ -481,7 +483,7 @@ test('星蚀绘制在原图上，静置后停帧，昵称、悬停和点按可�
   await page.getByLabel('房间密码', { exact: true }).fill('0123')
   await page.clock.fastForward(1000)
   expect(await sample()).toBe(fixed)
-  await page.getByLabel('你的昵称').fill('星蚀')
+  await page.getByLabel('你的昵称').fill('晴海入夜')
   await expect(art).not.toHaveAttribute('data-resting', '')
   await expect.poll(sample).not.toBe(fixed)
   await page.clock.fastForward(17000)
@@ -500,22 +502,16 @@ test('星蚀绘制在原图上，静置后停帧，昵称、悬停和点按可�
   await expect(layer).toHaveCount(1)
 })
 
-// On the original night still the bright point starts below the
-// equator. A touch above it should move it along the upper right arc.
-function upperRim(page: Page) {
+// The tower stays put. A higher contact steers its westward beam upwards.
+function beamPointsUp(page: Page) {
   return page
-    .locator('.scene-weather')
-    .evaluate((canvas: HTMLCanvasElement) => {
-      const pixels = canvas
-        .getContext('2d')!
-        .getImageData(817, 176, 61, 105).data
-      for (let i = 3; i < pixels.length; i += 4)
-        if (pixels[i]! > 240) return true
-      return false
-    })
+    .locator('.beacon span')
+    .evaluate((beam: HTMLElement) => parseFloat(beam.style.rotate) > 0.04)
 }
 
-test('星蚀亮点沿上弧进入房间，影片接管即释放画布', async ({ page }) => {
+test('晴海入夜灯塔光束接续入房前的方向，影片接管即释放画布', async ({
+  page,
+}) => {
   await page.emulateMedia({
     colorScheme: 'dark',
     reducedMotion: 'no-preference',
@@ -523,10 +519,10 @@ test('星蚀亮点沿上弧进入房间，影片接管即释放画布', async ({
   await page.goto('/')
   await page.getByLabel('你的昵称').fill('小林')
   await page.locator('.entry-art').click({ position: { x: 110, y: 60 } })
-  await expect.poll(() => upperRim(page)).toBe(true)
+  await expect.poll(() => beamPointsUp(page)).toBe(true)
   await button(page, '创建并进入').click()
   await expect(page.locator('.empty-cinema canvas')).toBeVisible()
-  await expect.poll(() => upperRim(page), { timeout: 1500 }).toBe(true)
+  await expect.poll(() => beamPointsUp(page), { timeout: 1500 }).toBe(true)
   await new RoomHelper(page).injectVideoFile('e2e/test-assets/small-video.mp4')
   await expect(page.locator('.scene-weather')).toHaveCount(0)
 })
@@ -545,9 +541,9 @@ test('夜场轻点一次只在本机回应，减少动效和强制颜色保留�
     await picture.waitFor()
     const layer = picture.locator('canvas')
     await expect(layer).toBeVisible()
-    expect(await upperRim(page)).toBe(false)
+    expect(await beamPointsUp(page)).toBe(false)
     await picture.tap({ position: { x: 60, y: 60 } })
-    await expect.poll(() => upperRim(page)).toBe(true)
+    await expect.poll(() => beamPointsUp(page)).toBe(true)
     await expect(
       picture.locator('.sky-pulse,.sky-trail,.sky-lead'),
     ).toHaveCount(0)
@@ -837,9 +833,8 @@ test('一到七人候场，切换日夜保留满员构图，非末位先离开�
   }
 })
 
-// A native vertical drag used to turn into a browser pan, and the arrival
-// covered the cold star while it was still crossing the left edge.
-test('手机拖动星蚀时朋友到场，提示避开冷星、手指还能反向引导光点', async ({
+// Keep the moon clear of the arrival and keep the drag in the painting.
+test('手机拖动晴海入夜时朋友到场，提示避开月亮、手指还能反向引导灯光', async ({
   browser,
 }) => {
   const page = await browser.newPage({
@@ -870,10 +865,10 @@ test('手机拖动星蚀时朋友到场，提示避开冷星、手指还能反�
       )
     })
     await drag('touchStart', 0.16)
-    await expect.poll(() => upperRim(page)).toBe(true)
+    await expect.poll(() => beamPointsUp(page)).toBe(true)
     await drag('touchMove', 0.35)
     await drag('touchMove', 0.55)
-    await expect.poll(() => upperRim(page)).toBe(false)
+    await expect.poll(() => beamPointsUp(page)).toBe(false)
     const greeting = page.locator('.panel-arrival')
     const [position] = await Promise.all([
       greeting.evaluate(el => el.getBoundingClientRect().left),
@@ -881,9 +876,15 @@ test('手机拖动星蚀时朋友到场，提示避开冷星、手指还能反�
     ])
     expect(position).toBeGreaterThan(box.x + box.width * 0.45)
     await expect(art).toHaveAttribute('data-viewers', '2')
+    // In the 1200 × 800 painting the moon starts at y=129 and the last
+    // row of boat lights is at y=538. Both must fit above the host's text.
+    const plane = (await art.locator('.scene-plane').boundingBox())!
+    const heading = (await page.locator('.empty-cinema h2').boundingBox())!
+    expect(plane.y + plane.height * (129 / 800)).toBeGreaterThan(box.y)
+    expect(plane.y + plane.height * (538 / 800)).toBeLessThan(heading.y)
     await drag('touchMove', 0.32)
     await drag('touchMove', 0.14)
-    await expect.poll(() => upperRim(page)).toBe(true)
+    await expect.poll(() => beamPointsUp(page)).toBe(true)
     await touch.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',
       touchPoints: [],

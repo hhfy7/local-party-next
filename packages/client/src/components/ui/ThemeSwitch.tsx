@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
-import { createEclipse } from './eclipse'
+import { createEclipse, prepareEclipse } from './eclipse'
 import { setTheme, useDarkTheme, useTheme } from './theme'
 import './ThemeSwitch.css'
 
@@ -51,7 +51,10 @@ export function ThemeSwitch() {
       aria-label="夜场模式"
       aria-checked={dark}
       title={dark ? '切换到日场' : '切换到夜场'}
+      onFocus={prepareEclipse}
+      onPointerEnter={prepareEclipse}
       onPointerDown={event => {
+        prepareEclipse()
         if (!event.isPrimary || event.button !== 0 || !track.current) return
         const button = event.currentTarget
         button.setPointerCapture(event.pointerId)

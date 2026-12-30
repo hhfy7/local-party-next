@@ -4,7 +4,7 @@ import { companyMotion } from '../companyMotion'
 
 const full = ROOM_CAPACITY - 1
 
-it('星蚀初始满员直接呈现，在同一帧收到的新朋友依次入场', () => {
+it('晴海入夜初始满员直接呈现，在同一帧收到的新朋友依次入场', () => {
   const group = companyMotion(full)
   expect(group.seats).toHaveLength(ROOM_CAPACITY)
   expect(group.seats.every(s => s.progress === 1)).toBe(true)
@@ -25,7 +25,7 @@ it('星蚀初始满员直接呈现，在同一帧收到的新朋友依次入场'
   ).toBe(true)
 })
 
-it('星蚀增减其他同伴不中断已有进度，退场中途折返时位置连续', () => {
+it('晴海入夜增减其他同伴不中断已有进度，退场中途折返时位置连续', () => {
   const group = companyMotion(0)
   group.change(1, true)
   group.advance(1)
@@ -45,7 +45,7 @@ it('星蚀增减其他同伴不中断已有进度，退场中途折返时位置�
   expect(group.seats[1]).toMatchObject({ progress: 1, retreat: 0 })
 })
 
-it('最后一人离开后星光原地熄灭，不倒放入场', () => {
+it('最后一人离开后船灯原地熄灭，不倒放入场', () => {
   const group = companyMotion(0)
   group.change(1, true)
   group.advance(2)

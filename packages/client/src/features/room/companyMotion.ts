@@ -1,6 +1,6 @@
 // Seconds to reach the resting composition, in order of arrival. Slot zero
 // belongs to the viewer. The others describe depth, never a person's identity.
-const times = [4.25, 2.7, 2.96, 2.53, 2.43, 2.94]
+const times = [1.5, 2.7, 2.96, 2.53, 2.43, 2.94]
 export interface Seat {
   progress: number
   retreat: number

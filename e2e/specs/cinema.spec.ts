@@ -159,7 +159,7 @@ test('中文输入法组合时 Enter 不提交，完成输入后只发送一次'
   await expect(page.locator('[data-message-id]')).toHaveCount(1)
 })
 
-test('首页切到夜场后携星蚀进入放映室，选片后交还舞台', async ({ page }) => {
+test('首页切到夜场后携晴海夜景进入放映室，选片后交还舞台', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
   await page.getByRole('switch', { name: '夜场模式' }).press('Enter')
@@ -332,6 +332,38 @@ test.describe('触屏日月开关', () => {
     viewport: { width: 375, height: 730 },
     colorScheme: 'light',
   })
+  test('夜景延迟时保留晴海，图片到达后只留下夜景', async ({ page }) => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    await page.route(/\/night(?:-[^/]+)?\.webp$/, async route => {
+      await gate
+      await route.continue()
+    })
+    await page.goto('/')
+    const art = page.locator('.screening-art')
+    const toggle = page.getByRole('switch', { name: '夜场模式' })
+    await art
+      .locator('.lobby-still')
+      .evaluate((img: HTMLImageElement) => img.decode())
+    try {
+      await toggle.tap()
+      await expect(toggle).toBeChecked()
+      await expect(art).not.toHaveAttribute('data-blending', 'true')
+      await expect(art).toHaveAttribute('data-exposure', 'day')
+      await expect(art.locator('.scene-previous')).toHaveAttribute(
+        'data-scene',
+        'day',
+      )
+      await expect(art.locator('.lobby-still')).toHaveCSS('opacity', '0')
+    } finally {
+      release()
+    }
+    await expect(art).toHaveAttribute('data-exposure', 'night')
+    await expect(art.locator('.lobby-still')).toHaveCSS('opacity', '1')
+    await expect(art.locator('.scene-previous, .scene-dusk')).toHaveCount(0)
+  })
   test('手势取消后立即从左端短拖，不沿用上一次的偏移', async ({ page }) => {
     await page.goto('/')
     const toggle = page.getByRole('switch', { name: '夜场模式' })
@@ -357,6 +389,7 @@ test.describe('触屏日月开关', () => {
       })
     await touch('touchStart', 0)
     await touch('touchMove', 0.8)
+    await expect(page.locator('.scene-dusk')).toHaveCSS('opacity', '1')
     await touch('touchCancel')
     await touch('touchStart', 0)
     await touch('touchMove', 0.25)
@@ -393,11 +426,22 @@ test('拖动日月开关时天空同步预览，拖回还原，夜场只留一�
   const home = page.locator('.cinema-home')
   await expect(home).toHaveAttribute('data-sky-theme', 'dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  const dusk = art.locator('.scene-dusk')
+  await dusk.evaluate((img: HTMLImageElement) => img.decode())
+  await expect(dusk).toHaveCSS('opacity', '1')
+  expect(await dusk.boundingBox()).toEqual(await sky.boundingBox())
+  expect(await sky.boundingBox()).toEqual(
+    await art.locator('.lobby-still').boundingBox(),
+  )
+  const lamp = await art.locator('.beacon').boundingBox()
   const half = await opacity()
-  expect(half).toBeGreaterThan(0.2)
-  expect(half).toBeLessThan(0.8)
+  expect(half).toBeGreaterThan(0)
+  expect(half).toBeLessThan(0.2)
   await move(0.8)
   await expect.poll(opacity).toBeGreaterThan(half)
+  await move(0.52)
+  expect(await opacity()).toBeCloseTo(half)
+  expect(await art.locator('.beacon').boundingBox()).toEqual(lamp)
   await expect(toggle).not.toBeChecked()
   await move(0)
   await page.mouse.up()
@@ -412,7 +456,10 @@ test('拖动日月开关时天空同步预览，拖回还原，夜场只留一�
   await page.mouse.down()
   await move(0.44)
   await expect(sky).toHaveAttribute('data-scene', 'day')
-  await expect.poll(opacity).toBeGreaterThan(0.2)
+  await expect
+    .poll(() => dusk.evaluate(el => Number(getComputedStyle(el).opacity)))
+    .toBeGreaterThan(0.9)
+  expect(await art.locator('.beacon').boundingBox()).toEqual(lamp)
   await expect(home).toHaveAttribute('data-sky-theme', 'light')
   await page.mouse.up()
   await expect(toggle).not.toBeChecked()

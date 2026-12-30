@@ -35,7 +35,7 @@ try {
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height })
-    for (const scene of ['星蚀', '晴海']) {
+    for (const scene of ['晴海入夜', '晴海']) {
       await button('外观').click()
       await page.getByRole('switch', { name: '夜场模式' }).click()
       await page.keyboard.press('Escape')
