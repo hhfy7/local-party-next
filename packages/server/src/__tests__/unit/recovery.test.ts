@@ -100,6 +100,43 @@ it('恢复后首个事件保留快照之后已提交的场次统计', async () =
   }
 })
 
+it.each(['立即重启', '保存新快照后重启'])(
+  '数据库暂停时跳过旧快照，恢复后%s只读取最后成功保存的状态',
+  async mode => {
+    const { file, run, saved, summary } = fixture()
+    run({ kind: 'stop' })
+    const journal = await openJournal(file)
+    try {
+      // 同场重复创建触发真实的 SQLite 约束错误。
+      await expect(journal.create({ session: summary })).rejects.toThrow()
+      expect(journal.writable).toBe(false)
+      await expect(
+        journal.checkpoint([{ ...saved, name: '暂停期间' }]),
+      ).resolves.toBe(false)
+      await journal.retry()
+      if (mode === '保存新快照后重启')
+        await expect(
+          journal.checkpoint([{ ...saved, name: '恢复之后' }]),
+        ).resolves.toBe(true)
+    } finally {
+      await journal.close()
+    }
+    const next = database(file)
+    try {
+      expect(next({ kind: 'start' })).toMatchObject([
+        {
+          snapshot: {
+            instanceId: saved.instanceId,
+            name: mode === '立即重启' ? saved.name : '恢复之后',
+          },
+        },
+      ])
+    } finally {
+      next({ kind: 'stop' })
+    }
+  },
+)
+
 it('空房保存失败会重试，成功后定时检查不重复写入', async () => {
   const journal = await openJournal(':memory:')
   const room = roomStore.createRoom(buildMockRoom({ writer: journal }))

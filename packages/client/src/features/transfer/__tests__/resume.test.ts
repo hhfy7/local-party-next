@@ -60,6 +60,35 @@ describe('取消时断点索引与内容都不可写', () => {
     localStorage.clear()
   })
 
+  it('丢弃断点时索引突然不可读，失败后释放断点锁和共享锁，允许再次接收', async () => {
+    const held = new Set<string>()
+    const request = async (
+      name: string,
+      _options: unknown,
+      callback: (lock: object | null) => Promise<void>,
+    ) => {
+      if (held.has(name)) return callback(null)
+      held.add(name)
+      try {
+        await callback({})
+      } finally {
+        held.delete(name)
+      }
+    }
+    vi.stubGlobal('navigator', { locks: { request } })
+    const denied = new DOMException('无法读取', 'SecurityError')
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        throw denied
+      },
+    })
+    await expect(store.discardResume(record)).rejects.toBe(denied)
+    expect(held.size).toBe(0)
+    const release = await store.lockResume(record)
+    expect(release).toBeTypeOf('function')
+    release?.()
+  })
+
   async function cancel() {
     const denied = new DOMException('访问被拒绝', 'SecurityError')
     vi.stubGlobal('indexedDB', {

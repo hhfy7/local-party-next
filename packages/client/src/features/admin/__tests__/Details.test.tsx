@@ -158,6 +158,47 @@ it('同房号的新场次不能替换已选旧场，按场次进入历史记录�
   expect(screen.getByText(room.sessionId)).toBeVisible()
 })
 
+it('从匹配任务返回全部分享时保留场次和事件页，从最新分享重新读取', async () => {
+  const id = 'b'.repeat(20)
+  const page = {
+    rows: [],
+    selected: { ...room, ended: 2000, reason: 'empty' },
+    tasks: [
+      {
+        taskId: id,
+        started: 1000,
+        updated: 2000,
+        sender: 'A',
+        receiver: 'B',
+        status: 'completed',
+        transferLogRef: null,
+      },
+    ],
+    events: [],
+    more: false,
+    moreTasks: false,
+    moreEvents: false,
+    operations: [],
+  }
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ ...page, taskMatch: true }))
+    .mockResolvedValueOnce(Response.json(page))
+  openAdmin(
+    fetch,
+    'view=history&query=' +
+      id +
+      '&selected=' +
+      room.sessionId +
+      '&taskOffset=50&eventOffset=200',
+  )
+  fireEvent.click(await screen.findByRole('button', { name: '查看全部分享' }))
+  expect(await screen.findByRole('heading', { name: '影片分享' })).toBeVisible()
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    '/api/admin/history?selected=' + room.sessionId + '&eventOffset=200',
+  )
+})
+
 it('粘贴同时含场次和任务的诊断时按任务查历史，清掉上次的详情和分页', async () => {
   const page = {
     rows: [],
