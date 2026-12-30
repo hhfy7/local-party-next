@@ -17,7 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
-| 0016 | [夜景视觉优化](0016-night-scene.md) | 待研究，保留星蚀 | [设计原则](0016-night-scene.md#设计原则) · [候选比较](0016-night-scene.md#如何比较) |
+| 0016 | [夜景视觉优化](0016-night-scene.md) | 晴海入夜试映待评审，线上保留星蚀 | [设计原则](0016-night-scene.md#设计原则) · [候选比较](0016-night-scene.md#如何比较) |
 | 0015 | [限时等待与更新提醒](0015-scheduled-deploy.md) | 已上线，房间回归通过 | [计划发布与真机待验](0015-scheduled-deploy.md#进度) · [验收场景](0015-scheduled-deploy.md#验收场景) |
 | 0014 | [扩展可同步播放的视频链接](0014-video-sources.md) | 需求已确认，未实施 | [提示语](0014-video-sources.md#提示语) · [支持边界](0014-video-sources.md#支持边界) · [测试链接](0014-video-sources.md#测试链接) · [验收场景](0014-video-sources.md#验收场景) |
 | 0013 | [单机发布与回房续看](0013-deploy-recovery.md) | 已合入，双端重启复测通过，生产强制更新待验 | [双端重启实验](../research/reviews/2026-12-20-deploy/README.md) · [实施与待验](0013-deploy-recovery.md#实施与待验) · [验收场景](0013-deploy-recovery.md#验收场景) |
