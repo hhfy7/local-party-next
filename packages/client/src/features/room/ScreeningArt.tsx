@@ -75,7 +75,7 @@ function Seascape() {
   })
   return (
     <>
-      <div className="wave-light">{glints}</div>
+      {glints}
       <div className="sky-meteor">
         {delays.map((delay, index) => (
           <span key={index} style={{ animationDelay: delay + 's' }} />
@@ -347,9 +347,7 @@ export function ScreeningArt({
     >
       <div ref={image} className="scene-plane">
         {exposure(dayScene)}
-        {moving && (seaside || sky.showBoth) && (
-          <div className="day-trail-cover" />
-        )}
+        {(seaside || sky.showBoth) && <Seascape />}
         {sky.blending && (
           <img
             className="scene-dusk"
@@ -366,7 +364,6 @@ export function ScreeningArt({
         </div>
         <div className="tower-lamp" />
         <div className="tower-flare" />
-        {(seaside || sky.blending) && <Seascape />}
         {!seaside && moving && <span className="night-meteor" />}
         {!seaside && (moving || !entry) && (
           <canvas

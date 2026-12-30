@@ -39,7 +39,6 @@
 }
 .scene-dusk,
 .scene-previous,
-.wave-light,
 .scene-company,
 .scene-weather,
 .lobby-still,
@@ -59,9 +58,7 @@
   opacity: var(--dusk, 0);
 }
 .sky-lead,
-.distant-gulls,
-.wave-light,
-.sky-meteor {
+.distant-gulls {
   opacity: var(--daylight, 1);
 }
 .tower-lamp,
@@ -257,7 +254,8 @@
     position: absolute;
     inset: 0;
   }
-  .day-trail-cover {
+  .sky-meteor::before {
+    content: '';
     position: absolute;
     inset: 0;
     translate: 5% 0;
@@ -482,7 +480,7 @@
 .screening-art[data-scene='night'] .beacon span {
   transition: none;
 }
-.screening-art[data-blending] .scene-plane img {
+.screening-art[data-blending] :is(.scene-dusk, img[data-scene='night']) {
   will-change: opacity;
 }
 .night-meteor {
