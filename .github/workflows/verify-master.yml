@@ -1,9 +1,12 @@
-name: Verify every third master push
+name: Verify and deploy master
 
 # Keep this workflow push-only so PRs and manual runs never advance the count.
 on:
   push:
     branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
   cadence:
@@ -21,7 +24,12 @@ jobs:
             echo "verify=false" >> "$GITHUB_OUTPUT"
           fi
 
-  tests:
+  publish:
     needs: cadence
-    if: needs.cadence.outputs.verify == 'true'
-    uses: ./.github/workflows/verify.yml
+    uses: ./.github/workflows/deploy.yml
+    with:
+      full_ci: ${{ fromJSON(needs.cadence.outputs.verify) }}
+    secrets:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}

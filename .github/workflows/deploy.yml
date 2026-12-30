@@ -1,8 +1,18 @@
 name: Deploy
 
 on:
-  push:
-    branches: [master]
+  workflow_call:
+    inputs:
+      full_ci:
+        type: boolean
+        required: true
+    secrets:
+      SERVER_HOST:
+        required: true
+      SERVER_USER:
+        required: true
+      SSH_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       mode:
@@ -21,6 +31,10 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    if: inputs.full_ci
+    uses: ./.github/workflows/verify.yml
+
   release:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -48,8 +62,13 @@ jobs:
           if-no-files-found: ignore
 
   deploy:
-    needs: release
-    if: github.ref == 'refs/heads/master'
+    needs: [release, tests]
+    # Only an intentionally omitted full suite may be skipped.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/master' &&
+          needs.release.result == 'success' &&
+          ((inputs.full_ci && needs.tests.result == 'success') ||
+           (!inputs.full_ci && needs.tests.result == 'skipped')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Deploy via SSH

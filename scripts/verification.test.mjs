@@ -116,7 +116,57 @@ test('发布仅在同一版的静态检查、播放单测、核心浏览器测�
   const [checks, deploy] = workflow.split('\n  deploy:\n')
   assert.match(checks, /\n {2}release:\n[\s\S]*run: pnpm verify release\n/)
   assert.match(checks, /SMOKE_COMMIT: \$\{\{ github.sha \}\}/)
-  assert.match(deploy, /^ {4}needs: release$/m)
+  assert.doesNotMatch(workflow, /^ {2}push:/m)
+  assert.match(
+    checks,
+    /tests:\n {4}if: inputs\.full_ci\n {4}uses: .*\/verify\.yml/,
+  )
+  assert.match(deploy, /^ {4}needs: \[release, tests\]$/m)
+  const condition = deploy.split('runs-on:')[0].split('if: >-')[1]
+  assert.equal(
+    condition.trim().replace(/\s+/g, ' '),
+    "${{ !cancelled() && github.ref == 'refs/heads/master' && " +
+      "needs.release.result == 'success' && " +
+      "((inputs.full_ci && needs.tests.result == 'success') || " +
+      "(!inputs.full_ci && needs.tests.result == 'skipped')) }}",
+  )
   assert.doesNotMatch(workflow, /continue-on-error|always\(\)/)
   assert.match(deploy, /DEPLOY_COMMIT='\$\{\{ github.sha \}\}'/)
+})
+
+test('只有主分支推送计数，每三次或显式要求全量时传给同一次部署', () => {
+  const master = readFileSync(
+    new URL('../.github/workflows/verify-master.yml', import.meta.url),
+    'utf8',
+  )
+  assert.match(master, /on:\n {2}push:\n {4}branches: \[master\]\n\n/)
+  assert.match(
+    master,
+    /contains\(github.event.head_commit.message, '\[full ci\]'\)/,
+  )
+  assert.match(master, /needs: cadence\n {4}uses: .*\/deploy\.yml/)
+  assert.match(
+    master,
+    /full_ci: \$\{\{ fromJSON\(needs.cadence.outputs.verify\) \}\}/,
+  )
+  const decide = master
+    .split('run: |\n')[1]
+    .split('\n\n')[0]
+    .replaceAll(' >> "$GITHUB_OUTPUT"', '')
+  for (const [number, full, expected] of [
+    [67, false, false],
+    [68, true, true],
+    [69, false, true],
+    [70, false, false],
+  ]) {
+    const result = spawnSync('bash', ['-ec', decide], {
+      encoding: 'utf8',
+      env: {
+        GITHUB_RUN_NUMBER: String(number),
+        FULL_CI: String(full),
+      },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), 'verify=' + expected)
+  }
 })

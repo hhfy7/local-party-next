@@ -24,12 +24,28 @@ test('百条聊天记录下输入不重新计算历史消息，移动桌面共�
   })
   await new RoomHelper(page).createRoom('性能测试')
   const chat = page.getByRole('textbox', { name: '聊天消息' })
-  for (let i = 0; i < 100; i++) {
-    await chat.fill(`消息 ${i}`)
-    await chat.press('Enter')
-    // The composer only accepts a new submission after the previous acknowledgement.
-    await expect(chat).toHaveValue('')
-  }
+  await expect(chat).toBeVisible()
+  // Seed history without consuming the member's send budget. The final
+  // message still goes through the server and must be acknowledged.
+  await page.evaluate(async () => {
+    const path = '/src/stores/useAppStore.ts'
+    const { useAppStore } = await import(path)
+    const now = Date.now()
+    useAppStore.setState({
+      messages: Array.from({ length: 99 }, (_, i) => ({
+        type: 'text',
+        id: `history-${i}`,
+        memberId: 'other',
+        username: '伙伴',
+        alias: 'B',
+        content: `消息 ${i + 1}`,
+        timestamp: now - (99 - i) * 1000,
+      })),
+    })
+  })
+  await chat.fill('消息 100')
+  await chat.press('Enter')
+  await expect(chat).toHaveValue('')
   await expect(page.locator('[data-message-id]')).toHaveCount(100)
   await expect(chat).toHaveCount(1)
   const count = () =>

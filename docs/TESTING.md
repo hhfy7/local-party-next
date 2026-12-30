@@ -42,7 +42,7 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 
 | 触发方式 | 完整验证 | 部署 |
 | --- | --- | --- |
-| 推送 `master` | 每三次或带 `[full ci]`，其余只计数 | 每次排队，先过发布检查 |
+| 推送 `master` | 每三次或带 `[full ci]`，其余只计数 | 发布检查和当次要求的完整验证均通过后部署 |
 | 推送 `work`，或创建、更新面向 `master` / `work` 的 PR | 执行 | 不触发 |
 | 手动运行 Verify | 执行 | 不触发 |
 | 在 `master` 手动运行 Deploy | 不触发 | 先过发布检查 |
@@ -52,7 +52,7 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 
 [控件视觉回归](../e2e/specs/screening-controls.spec.ts)将视频背景隔离，仅对照触屏播放和暂停按钮的[播放](../e2e/visual/screening-controls.spec.ts/play.png)及[暂停](../e2e/visual/screening-controls.spec.ts/pause.png)基准。还检查短暂插入的中心图标、原生事件、双语字幕与控件位置。刻意改动图标时，用 `pnpm test screening-controls.spec.ts --update-snapshots` 生成候选并人工看差异。Android Chrome、反馈问题的浏览器和 iOS Safari 需分机型确认横竖片全屏、系统返回、前后台切换、断网恢复和系统视频层是否拦截操作。
 
-部署不会等待完整验证。要先验证再发布，可先开 PR 验证，确认后再合入 `master`。默认 CI 不运行性能压测、GiB 级用例或真实在线平台测试。
+在 Actions 的 Verify and deploy master 运行记录中查看自动发布。发布检查和当次触发的完整验证并行执行。任一必跑任务未通过，该次部署就不会执行。后续推送按各自序号判断。默认 CI 不运行性能压测、GiB 级用例或真实在线平台测试。
 
 完整测试最多使用八台运行机。`verify` 执行 lint、[分组核对](../scripts/check-test-groups.mjs)、[部署保护检查](../e2e/smoke/deploy-guards.sh)、带覆盖率的单测、生产和容器两种构建与冒烟。浏览器任务按[耗时](PERFORMANCE.md#流水线分组与耗时)分配，每台只开一个 worker。可用 `pnpm verify ci resume` 复跑单台完整分组，其他任务替换末尾的名称。
 
@@ -225,7 +225,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 运行 `pnpm test --grep '首片发布晚到|待播|P1-07 目标文件' --workers=1` 可集中复测选片和恢复入口。[手机回归](../e2e/specs/mobile-layout.spec.ts)先拦住首片发布，打开换片面板并输入后再放行，核对输入和焦点。[待播回归](../e2e/specs/online-video.picker.spec.ts)覆盖推荐和加入待播不申请房主候选、双端分享与字幕保留、置顶和分集重识别、片尾稍后再说、本地换片及在线失败保留列表。[直传回归](../e2e/specs/p2p.spec.ts)在指定文件写入后切断完成确认，重连后从卡片打开已校验的文件，检查双方恢复可播放。
 
 - 房间：总数含房主，第七人可加入，第八人被拒，空位可重入。建房、邀请失效后改密、从首页/链接加入、修改昵称、手动离开、短断后恢复、60 秒到期移交和手动移交归还。刷新后已有聊天仍显示正确归属。[邀请与回房](../e2e/specs/auth-security.spec.ts)从首页粘贴同号旧场链接，核对普通与免密邀请均被拒，手机按新邀请入房再回房仍显示同一场次编号与昵称。[迟到的确认](../packages/client/src/features/room/__tests__/roomRequests.test.ts)不得影响同号新场。
-- [聊天确认与去重](../packages/server/src/__tests__/unit/syncHandler.test.ts)覆盖消息滚出可见历史后重试。浏览器[百条聊天回归](../e2e/specs/performance.spec.ts)逐条等待服务端确认、输入框清空，再提交下一条，最后核对消息总数和输入时的渲染开销。
+- [聊天确认与去重](../packages/server/src/__tests__/unit/syncHandler.test.ts)覆盖消息滚出可见历史后重试。浏览器[百条聊天回归](../e2e/specs/performance.spec.ts)在浏览器预置 99 条历史消息，真实发送第 100 条并等待输入框清空，核对消息总数、输入时的渲染开销和切换布局后的滚动位置。这样准备历史记录不会触发成员限频。
 - 选片见 [链接与换片](../e2e/specs/online-video.picker.spec.ts)、[过时回复](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx) 和 [本地拖放](../e2e/specs/room-interaction.spec.ts)。验证粘贴到房间会识别，粘贴到聊天只保留草稿，取消预览或拒绝替换不会中断原片。常规回归使用受控的平台响应、封面和 MP4。
 - 用 `pnpm test --grep '长分 P|合集连播从|管理页窄屏筛选|管理员确认关房' --workers=1` 复测选择控件。[选集与倍速](../e2e/specs/online-video.series.spec.ts)覆盖 164 个分 P 的当前项定位、键盘选择、筛选后切换屏幕尺寸、清空与取消、从指定 P 连播、平板全屏以及片尾打开倍速菜单时继续切集。[管理页](../e2e/specs/admin.spec.ts)覆盖即时筛选、提交和重置查询、关房前必选原因与 Esc 只收起当前菜单。
 - 播放：相同文件的 play/pause/seek、按住并拖动时两端均保持播放、松手单次跳转、暂停时点选、取消拖动、画面与时间轴上长按方向键只在抬键时同步一次、反向微调和失焦取消、触屏单点收放控件且不触发播放事件、触屏中央双击切换播放、鼠标中央双击全屏、两侧跳过、成员临时暂停及点播放恢复；快速连续播放/暂停的延迟原生事件及被中止的播放 Promise 不应导致误判为临时暂停或播放受限。同名同大小的不同影片不能跟随旧命令；换片/取消/恢复时旧 Worker 不回写。已有字幕的晚加入和重连应取得字幕，换片清除旧字幕。ASS 导入验证晚加入成员的实际活动字幕、时间、换行及对齐，个人字幕开关互相独立。
