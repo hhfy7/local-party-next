@@ -45,6 +45,8 @@ function share(recipient: string, state: ShareMessage['state']): ShareMessage {
   return {
     id: 'card-' + recipient,
     type: 'share',
+    senderAlias: 'A',
+    recipientAlias: recipient === '甲' ? 'B' : 'C',
     timestamp: 1,
     content: 'movie.mp4',
     transferId: 'transfer-' + recipient,
@@ -106,6 +108,7 @@ describe('聊天中的分享卡', () => {
       history = mergeChatMessage(history, {
         id: String(i),
         type: 'text',
+        alias: 'A',
         content: '消息' + i,
         memberId: 'host',
         username: '房主',
@@ -123,6 +126,7 @@ describe('聊天中的分享卡', () => {
 
 describe('影片身份与播放资格', () => {
   const member: User = {
+    alias: 'A',
     id: 'socket',
     clientId: 'member',
     roomId: 'ABCDE',

@@ -30,7 +30,13 @@ const local = (file: File): QueuedMovie => ({
   file,
   handle: undefined,
 })
-const host = { id: 'host', clientId: '1', username: '房主', roomId: 'ABCDE' }
+const host = {
+  id: 'host',
+  alias: 'A',
+  clientId: '1',
+  username: '房主',
+  roomId: 'ABCDE',
+}
 const openFile = vi.fn()
 
 function HostQueue({ file }: { file: File }) {

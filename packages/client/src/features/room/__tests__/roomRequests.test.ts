@@ -76,6 +76,7 @@ function connect(store = useAppStore) {
         {
           id: socket.id,
           username: '房主',
+          alias: 'A',
           clientId: 'client',
           roomId: 'ROOM1',
         },
@@ -225,7 +226,13 @@ describe('P1-04 房间请求生命周期', () => {
     success(1, {
       roomId: 'ROOM2',
       users: [
-        { id: 'first', username: '观众', roomId: 'ROOM2', clientId: 'client' },
+        {
+          id: 'first',
+          username: '观众',
+          roomId: 'ROOM2',
+          alias: 'A',
+          clientId: 'client',
+        },
       ],
     })
     await Promise.resolve()

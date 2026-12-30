@@ -34,6 +34,7 @@ it('连接变更时使用房间恢复凭据重入，每个新连接尝试一次'
     username: '房主',
     roomId,
     id: 'old',
+    alias: 'A',
     clientId: 'saved-client-id',
   }
   const session = {
@@ -120,7 +121,13 @@ it('P1-05 主动离开后路由仍挂载一轮不应自动重入', async () => {
       ReturnType<typeof useAppStore.getState>['socket']
     >,
     roomId,
-    currentUser: { id: socket.id, roomId, username: '房主', clientId: 'host' },
+    currentUser: {
+      id: socket.id,
+      roomId,
+      username: '房主',
+      alias: 'A',
+      clientId: 'host',
+    },
     requestId: 'entry',
   })
   const { unmount } = renderHook(() => useRoomLogic(roomId), {

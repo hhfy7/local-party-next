@@ -108,6 +108,7 @@ describe('选片与恢复上次视频', () => {
         id: 'me',
         roomId: 'ROOM1',
         username: '房主',
+        alias: 'A',
         clientId: 'stable',
       },
       hostId: 'me',

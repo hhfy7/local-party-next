@@ -132,6 +132,7 @@ function fixture(password?: string) {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const transfer of activeTransfers.values())
     clearTimeout(transfer.invitationTimer)
   activeTransfers.clear()
@@ -351,6 +352,109 @@ describe('认证和席位规则', () => {
   })
 })
 
+describe('建房、首次加入与改名限频', () => {
+  it('同一地址跨连接共享每分钟五次建房，其他地址独立，到期释放', () => {
+    const io = createMockServer()
+    for (let i = 0; i < 5; i++) success(browser(io, 'host' + i).create())
+    const next = browser(io, 'next')
+    expect(next.create()).toMatchObject({
+      code: 'rate_limited',
+      error: expect.stringContaining('60 秒'),
+    })
+    expect(next.socket.join).not.toHaveBeenCalled()
+    const other = browser(io, 'other')
+    other.socket.handshake.address = '192.0.2.1'
+    success(other.create())
+    vi.advanceTimersByTime(60_000)
+    success(next.create())
+  })
+
+  it('留空时按连接对端限频，信任网桥后按转发链末尾的访客分别计算建房额度', () => {
+    const io = createMockServer()
+    vi.stubEnv('LP_TRUSTED_PROXY', '')
+    let attempt = 0
+    function create(forwarded: string) {
+      const visitor = browser(io, 'visitor-' + ++attempt)
+      visitor.socket.handshake.address = '::ffff:172.18.0.1'
+      visitor.socket.handshake.headers['x-forwarded-for'] = forwarded
+      return visitor.create()
+    }
+    for (let i = 1; i <= 5; i++) success(create('192.0.2.' + i))
+    expect(create('192.0.2.6')).toMatchObject({ code: 'rate_limited' })
+    vi.stubEnv('LP_TRUSTED_PROXY', '172.18.0.1')
+    for (let i = 0; i < 5; i++) success(create('192.0.2.6'))
+    expect(create('192.0.2.7, 192.0.2.6')).toMatchObject({
+      code: 'rate_limited',
+    })
+    success(create('192.0.2.7'))
+  })
+
+  it('每地址每分钟三十次首次入房，只有有效的恢复身份免计，额度耗尽不影响原座位', () => {
+    const { host, guest, io, room, created } = fixture()
+    for (let i = 0; i < 29; i++)
+      expect(
+        guest.join('miss', {
+          session: { instanceId: 'old', resumeToken: 'invalid' },
+        }),
+      ).toMatchObject({ code: 'room_missing' })
+    const joined = success(guest.join(room.id))
+    const visitor = browser(io, 'visitor')
+    expect(visitor.join(room.id)).toMatchObject({ code: 'rate_limited' })
+    expect(guest.join('miss')).toMatchObject({ code: 'rate_limited' })
+    expect(room.users).toHaveLength(2)
+    success(
+      browser(io, 'return').join(room.id, { ...host.user, session: created }),
+    )
+    success(
+      browser(io, 'back').join(room.id, { ...guest.user, session: joined }),
+    )
+    vi.advanceTimersByTime(60_000)
+    success(visitor.join(room.id))
+  })
+
+  it('同名成员可用代号区分，改名不改历史，确认回房沿用原编号和改名额度', () => {
+    const { io, guest, room, host } = fixture()
+    const joined = success(
+      guest.join(room.id, { username: host.user.username }),
+    )
+    expect(joined.users.map(u => u.alias)).toEqual(['A', 'B'])
+    guest.handler('send_message')({ id: 'hi', content: '你好' }, vi.fn())
+    const ack = vi.fn()
+    const rename = guest.handler('update_nickname')
+    for (let i = 0; i < 5; i++) {
+      rename('名字' + i, ack)
+      rename('名字' + i, ack)
+      expect(ack).toHaveBeenLastCalledWith({ success: true })
+    }
+    const back = browser(io, 'back')
+    const restored = success(
+      back.join(room.id, {
+        ...guest.user,
+        session: joined,
+        username: '超出额度',
+      }),
+    )
+    expect(restored.users.find(u => u.id === 'back')).toMatchObject({
+      alias: 'B',
+      username: '名字4',
+    })
+    expect(restored.history[0]).toMatchObject({
+      alias: 'B',
+      username: host.user.username,
+    })
+    back.handler('update_nickname')('又改名', ack)
+    expect(ack).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: 'rate_limited' }),
+    )
+    expect(room.users[1]?.username).toBe('名字4')
+    host.handler('update_nickname')('同场其他人', ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    vi.advanceTimersByTime(60_000)
+    back.handler('update_nickname')('又改名', ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+  })
+})
+
 describe('创建与进入', () => {
   it('创建公开房间并在同一回执中返回快照', () => {
     const { room, created, host } = fixture()
@@ -454,6 +558,74 @@ describe('创建与进入', () => {
       code: 'wrong_password',
     })
     expect(guest.join(room.id, { password: '1234' }).success).toBe(true)
+  })
+  it('同场同地址一分钟内五次失败冷却一分钟，换连接不重置，重试不续期', () => {
+    const { room, io, guest } = fixture('1234')
+    const fail = () => guest.join(room.id, { password: '5678' })
+    fail()
+    vi.advanceTimersByTime(60_000)
+    for (let i = 0; i < 6; i++)
+      expect(guest.join(room.id)).toMatchObject({ code: 'password_required' })
+    for (let i = 0; i < 4; i++)
+      expect(fail()).toMatchObject({ code: 'wrong_password' })
+    vi.advanceTimersByTime(59_000)
+    expect(guest.join(room.id, { token: 'expired' })).toMatchObject({
+      code: 'password_cooldown',
+      error: expect.stringContaining('60 秒'),
+    })
+    const next = browser(io, 'next')
+    next.socket.handshake.headers['x-forwarded-for'] = '192.0.2.8'
+    vi.advanceTimersByTime(59_999)
+    expect(next.join(room.id, { password: '1234' })).toMatchObject({
+      code: 'password_cooldown',
+      error: expect.stringContaining('1 秒'),
+    })
+    expect(room.users).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    success(next.join(room.id, { password: '1234' }))
+  })
+  it('冷却不影响有效邀请、本人恢复、其他来源或其他场次', () => {
+    const { room, io, guest, host, created } = fixture('1234')
+    const invite = success(host.invite(room.id))
+    for (let i = 0; i < 5; i++) guest.join(room.id, { password: '5678' })
+    expect(
+      guest.join(room.id, { password: '1234', token: 'bad' }),
+    ).toMatchObject({
+      code: 'password_cooldown',
+    })
+    success(browser(io, 'invited').join(room.id, invite))
+    const resumed = browser(io, 'resumed')
+    success(resumed.join(room.id, { ...host.user, session: created }))
+    expect(room.hostId).toBe(resumed.socket.id)
+    const other = browser(io, 'other')
+    other.socket.handshake.address = '192.0.2.7'
+    success(other.join(room.id, { password: '1234' }))
+    const second = success(browser(io, 'second').create({ password: '1234' }))
+    success(guest.join(second.roomId, { password: '1234' }))
+  })
+  it('密码通过后清空本地址的失败次数，不会把上位访客的输错次数带给下一位', () => {
+    const { room, io, guest } = fixture('1234')
+    for (let i = 0; i < 4; i++) guest.join(room.id, { password: '5678' })
+    success(guest.join(room.id, { password: '1234' }))
+    const next = browser(io, 'next')
+    expect(next.join(room.id, { password: '5678' })).toMatchObject({
+      code: 'wrong_password',
+    })
+    success(next.join(room.id, { password: '1234' }))
+  })
+  it('同一可信代理下分别计算每位访客的入房失败次数', () => {
+    vi.stubEnv('LP_TRUSTED_PROXY', '127.0.0.1')
+    const { room, io, guest } = fixture('1234')
+    guest.socket.handshake.headers['x-forwarded-for'] = '192.0.2.7'
+    for (let i = 0; i < 5; i++) guest.join(room.id, { password: '5678' })
+    const same = browser(io, 'same')
+    same.socket.handshake.headers['x-forwarded-for'] = '192.0.2.8, 192.0.2.7'
+    expect(same.join(room.id, { password: '1234' })).toMatchObject({
+      code: 'password_cooldown',
+    })
+    const other = browser(io, 'other')
+    other.socket.handshake.headers['x-forwarded-for'] = '192.0.2.8'
+    success(other.join(room.id, { password: '1234' }))
   })
   it('同一连接另行创建时退出旧房间', () => {
     const { room, host } = fixture()
@@ -1360,7 +1532,10 @@ describe('回房保护和手动移交', () => {
     expect((await host.handover('guest', request)).success).toBe(false)
     expect(room.hostId).toBe('host')
     expect(room.media.revision).toBe(2)
-    expect(room.messages).toHaveLength(2)
+    expect(room.messages).toMatchObject([
+      { kind: 'host', username: guest.user.username, alias: 'B' },
+      { kind: 'host', username: host.user.username, alias: 'A' },
+    ])
   })
   it('核对可播和连接，移交按共同进度暂停，保留字幕与倍速，仅结束旧分享', async () => {
     const { room, host, guest, created, io } = fixture()
@@ -1477,6 +1652,7 @@ describe('昵称、邀请与移除', () => {
     expect(room.users.map(user => user.username)).toEqual(['host', '新昵称'])
     expect(io.to(room.id).emit).toHaveBeenLastCalledWith('user_updated', {
       ...guest.user,
+      alias: 'B',
       id: 'guest',
       username: '新昵称',
       roomId: room.id,
@@ -1545,6 +1721,63 @@ describe('昵称、邀请与移除', () => {
     })
     expect(await host.kick('unknown')).toMatchObject({ code: 'member_missing' })
     expect(await host.kick(host.socket.id)).toMatchObject({ code: 'forbidden' })
+  })
+  it('房主权限只在当前场次有效，换房后仍按新座位判断角色', async () => {
+    const { io, host, guest, room } = fixture()
+    success(guest.join(room.id))
+    const second = browser(io, 'second')
+    const other = success(second.create({ password: '1234' }))
+    const target = {
+      instanceId: other.instanceId,
+      revision: other.media.revision,
+    }
+    expect(host.invite(other.roomId)).toMatchObject({ code: 'forbidden' })
+    expect(await host.kick(second.socket.id)).toMatchObject({
+      code: 'member_missing',
+    })
+    expect(await host.handover(second.socket.id, target)).toMatchObject({
+      code: 'invalid_media',
+    })
+    const published = vi.fn()
+    second.handler('publish_file')(
+      { requestId: other.requestId, revision: 0, file: film },
+      published,
+    )
+    expect(published).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true }),
+    )
+    const secondRoom = roomStore.getRoom(other.roomId)!
+    const play = {
+      revision: secondRoom.media.revision,
+      timestamp: 1,
+      rate: 1,
+      kind: 'play',
+      state: 'playing',
+    } as const
+    const playback = secondRoom.media.playback
+    host.handler('playback_command')(play)
+    expect(secondRoom.media.playback).toBe(playback)
+    second.handler('send_message')({ id: 'one', content: '本场' }, vi.fn())
+    host.handler('clear_chat_history')()
+    expect(secondRoom.messages).toHaveLength(1)
+    success(host.join(other.roomId, { password: '1234' }))
+    expect(await host.kick(second.socket.id)).toMatchObject({
+      code: 'forbidden',
+    })
+    expect(await host.handover(second.socket.id, target)).toMatchObject({
+      code: 'forbidden',
+    })
+    host.handler('clear_chat_history')()
+    host.handler('playback_command')(play)
+    expect(secondRoom.media.playback).toBe(playback)
+    expect(secondRoom.messages).toHaveLength(1)
+    expect(secondRoom.hostId).toBe(second.socket.id)
+    expect(second.socket.disconnect).not.toHaveBeenCalled()
+    host.handler('send_message')({ id: 'two', content: '换房后' }, vi.fn())
+    expect(secondRoom.messages.at(-1)).toMatchObject({ content: '换房后' })
+    expect(room.messages.some(m => m.content === '换房后')).toBe(false)
+    second.handler('playback_command')(play)
+    expect(secondRoom.media.playback?.state).toBe('playing')
   })
   it('移除断开连接、撤销恢复资格且同网新人受限，持凭据者可正常恢复', async () => {
     const { room, guest, host, io } = fixture()

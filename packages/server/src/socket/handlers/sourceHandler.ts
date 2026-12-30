@@ -1,4 +1,5 @@
 import { saveRoom } from '../../state/recovery'
+import { publishMemberStatus } from '../memberStatus'
 import { publicUser } from '../../state/publicUser'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
@@ -389,7 +390,7 @@ export function registerSourceHandlers(
     if (previous !== user.playbackStatus)
       screening(room).playback.onlineReady(user)
     if (frozen) io.to(room.id).emit('playback_updated', frozen)
-    io.to(room.id).emit('user_updated', publicUser(user))
+    publishMemberStatus(io, room, user)
   })
 
   socket.on('refresh_stream', async (data, reply) => {

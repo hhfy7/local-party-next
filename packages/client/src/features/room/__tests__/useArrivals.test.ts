@@ -8,10 +8,17 @@ const me: User = {
   id: 'self',
   roomId: 'room',
   username: '放映员',
+  alias: 'A',
   clientId: 'stable',
 }
-const guest: User = { ...me, id: 'guest', clientId: 'new', username: '来宾' }
-const third: User = { ...guest, id: 'third', clientId: 'third' }
+const guest: User = {
+  ...me,
+  id: 'guest',
+  alias: 'B',
+  clientId: 'new',
+  username: '来宾',
+}
+const third: User = { ...guest, id: 'third', alias: 'C', clientId: 'third' }
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -88,8 +95,8 @@ it('反馈期间播放变化保留同一提示，更名和离开撤下旧称呼'
 
 it('短时连续确认合为一组，更晚的朋友单独提示，离开的席位不计入新一组', () => {
   const { result } = renderHook(useArrivals)
-  const fourth = { ...guest, id: 'fourth', clientId: 'fourth' }
-  const fifth = { ...guest, id: 'fifth', clientId: 'fifth' }
+  const fourth = { ...guest, id: 'fourth', alias: 'C', clientId: 'fourth' }
+  const fifth = { ...guest, id: 'fifth', alias: 'C', clientId: 'fifth' }
   update({ users: [me, guest] })
   act(() => {
     vi.advanceTimersByTime(300)

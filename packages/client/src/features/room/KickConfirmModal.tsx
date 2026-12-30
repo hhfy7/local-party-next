@@ -1,3 +1,4 @@
+import { MemberName } from '@/components/ui/MemberName'
 import type { User } from '@local-party/shared'
 import { Button } from '@/components/ui/CinemaUI'
 import { Dialog } from '@/components/ui/Dialog'
@@ -24,7 +25,11 @@ export function KickConfirmModal({
       }}
     >
       <p className="text-body text-sm wrap-anywhere">
-        确定要将 <strong>{user.username}</strong> 移出房间吗？
+        确定要将{' '}
+        <strong>
+          <MemberName name={user.username} alias={user.alias} />
+        </strong>{' '}
+        移出房间吗？
       </p>
       <p className="text-muted mt-2 text-sm">
         对方将立即离开，当前浏览器在本房间关闭前不能重新加入。相同昵称或 IP

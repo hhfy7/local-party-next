@@ -18,6 +18,8 @@ const message: ShareMessage = {
   id: 'card',
   transferId: 'session',
   type: 'share',
+  senderAlias: 'A',
+  recipientAlias: 'B',
   timestamp: 0,
   sender: '林',
   recipient: '苏',
@@ -260,10 +262,17 @@ const identity = {
 const host = {
   roomId: 'room',
   username: '房主',
+  alias: 'A',
   clientId: 'owner',
   id: 'socket',
 }
-const guest = { ...host, id: 'guest-socket', clientId: 'guest', username: '苏' }
+const guest = {
+  ...host,
+  id: 'guest-socket',
+  alias: 'B',
+  clientId: 'guest',
+  username: '苏',
+}
 const media = {
   ...emptyMedia(1),
   source: { kind: 'file' as const, file: identity },
@@ -503,7 +512,13 @@ it('待签收时隐藏接收者，签收后优先显示已有邀请，结束后�
 })
 
 it('成员身份或邀请资格短暂变化后须重新勾选且不影响另一人', () => {
-  const other = { ...guest, id: 'other', clientId: 'other', username: '白' }
+  const other = {
+    ...guest,
+    id: 'other',
+    clientId: 'other',
+    username: '白',
+    alias: 'C',
+  }
   const users = [host, guest, other]
   useAppStore.setState({ ...hostRoom, users })
   const onShare = vi.fn()
@@ -513,7 +528,7 @@ it('成员身份或邀请资格短暂变化后须重新勾选且不影响另一�
     { users: [host, { ...guest, matchedRevision: media.revision }, other] },
     { users: [host, { ...guest, awaitingReceipt: true as const }, other] },
     { users: [host, { ...guest, username: '已改名' }, other] },
-    { users: [host, { ...guest, clientId: 'new-member' }, other] },
+    { users: [host, { ...guest, clientId: 'new-member', alias: 'D' }, other] },
     { messages: [message] },
     { users: [host, other] },
   ]) {

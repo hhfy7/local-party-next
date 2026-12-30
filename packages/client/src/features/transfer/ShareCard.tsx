@@ -1,3 +1,4 @@
+import { MemberName } from '@/components/ui/MemberName'
 import './share-card.css'
 import {
   memo,
@@ -252,11 +253,14 @@ export const ShareCard = memo(function ShareCard({
       }
       tabIndex={-1}
       aria-label={`文件传输，分享给 ${message.recipient}，${time}${order > 1 ? '，第 ' + order + ' 笔' : ''}`}
+      aria-description={'接收方本场编号 ' + message.recipientAlias}
       className="share-card"
     >
       <div className="share-byline">
         <span>
-          <bdi>{message.sender}</bdi> 分享给 <bdi>{message.recipient}</bdi>
+          <MemberName name={message.sender} alias={message.senderAlias} />{' '}
+          分享给{' '}
+          <MemberName name={message.recipient} alias={message.recipientAlias} />
         </span>
         <time dateTime={new Date(message.timestamp).toISOString()}>{time}</time>
       </div>

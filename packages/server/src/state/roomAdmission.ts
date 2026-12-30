@@ -18,6 +18,18 @@ import { roomStore, hostTransferTimers } from './roomStore'
 type Join = Parameters<ClientToServerEvents['join_room']>[0]
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
 export const BAN_MS = 5 * 60_000
+const failureWindow = 60_000
+const failureLimit = 5
+const maxFailureAddresses = 1024
+
+function cooldown(remaining: number): Failure {
+  return {
+    success: false,
+    code: 'password_cooldown',
+    error:
+      '入房尝试过多，请在 ' + Math.ceil(remaining / 1000) + ' 秒后再输入密码',
+  }
+}
 
 // Reserve a number only while its durable creation is in flight. During
 // shutdown, the admission handler must get to close a cancelled creation.
@@ -34,6 +46,7 @@ export function prepareRoom(
   let id = generateRoomId()
   while (roomStore.getRoom(id) || creating.has(id)) id = generateRoomId()
   const host: RoomMember = {
+    alias: 'A',
     awaitingReceipt: true,
     id: socketId,
     roomId: id,
@@ -131,20 +144,39 @@ export function authorizeJoin(
       code: 'identity_conflict',
       error: '无法恢复原成员身份，请确认房间后重新加入',
     }
-  if (!room.password || password === room.password) return
-  if (!token)
+  if (!room.password || (token && verifyToken(token, room.instanceId))) return
+  if (!password && !token)
     return {
       success: false,
-      code: password ? 'wrong_password' : 'password_required',
-      error: password ? '密码错误' : '请输入房间密码',
+      code: 'password_required',
+      error: '请输入房间密码',
     }
-  if (!verifyToken(token, room.instanceId))
-    return {
-      success: false,
-      code: 'invalid_invite',
-      error: '免密邀请已失效，请输入房间密码',
-    }
-  return undefined
+
+  // The fifth failure starts a full minute even if earlier attempts age out.
+  // Rejected retries never move the deadline. Keep the map in last-failure order.
+  const attempts = (room.joinFailures ??= new Map<string, number[]>())
+  for (const [key, times] of attempts) {
+    if (times.at(-1)! > now - failureWindow) break
+    attempts.delete(key)
+  }
+  const previous = attempts.get(ip) ?? []
+  if (previous.length >= failureLimit)
+    return cooldown(previous.at(-1)! + failureWindow - now)
+  attempts.delete(ip)
+  if (password === room.password) return
+  const recent = previous.filter(time => time > now - failureWindow)
+  recent.push(now)
+  if (attempts.size >= maxFailureAddresses)
+    attempts.delete(attempts.keys().next().value!)
+  attempts.set(ip, recent)
+  if (recent.length >= failureLimit) return cooldown(failureWindow)
+  return token
+    ? {
+        success: false,
+        code: 'invalid_invite',
+        error: '免密邀请已失效，请输入房间密码',
+      }
+    : { success: false, code: 'wrong_password', error: '密码错误' }
 }
 
 export function allocateSeat(

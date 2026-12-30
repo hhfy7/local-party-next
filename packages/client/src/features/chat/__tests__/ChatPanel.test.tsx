@@ -28,6 +28,7 @@ beforeEach(() => {
     socket: socket as unknown as AppState['socket'],
     currentUser: {
       id: socket.id,
+      alias: 'B',
       clientId: 'guest',
       roomId: 'room',
       username: '小林',
@@ -61,6 +62,31 @@ it('开始向上读历史后，先到达的内容尺寸回调不抢回滚动位�
   resize.get(content)!()
   fireEvent.scroll(log)
   expect(log.scrollTop).toBe(0)
+})
+
+it('发送过快时显示等待秒数，保留草稿，手动重试沿用原请求', async () => {
+  socket.emitWithAck.mockResolvedValueOnce({
+    success: false,
+    retryAfterSeconds: 3,
+  })
+  render(<ChatPanel />)
+  const field = screen.getByLabelText('聊天消息')
+  fireEvent.change(field, { target: { value: '等我一下' } })
+  const button = screen.getByRole('button', { name: '发送消息' })
+  await act(async () => {
+    fireEvent.click(button)
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent('3 秒')
+  expect(field).toHaveValue('等我一下')
+  socket.emitWithAck.mockResolvedValueOnce({ success: true })
+  await act(async () => {
+    fireEvent.click(button)
+  })
+  expect(socket.emitWithAck.mock.calls[1]).toEqual(
+    socket.emitWithAck.mock.calls[0],
+  )
+  expect(field).toHaveValue('')
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('上一条发送未确认时不把新草稿标记为可重试', async () => {
@@ -133,6 +159,7 @@ function receive(...messages: string[]) {
     instanceId: 'session-1',
     messages: messages.map((content, i) => ({
       type: 'text',
+      alias: 'B',
       id: String(i),
       memberId: 'other',
       username: '伙伴',
@@ -195,6 +222,7 @@ it('推荐只在当场识别成功和唯一匹配被采纳时回应，重复推�
     id: 'film',
     timestamp: 1,
     type: 'recommendation',
+    alias: 'B',
     content: '',
     username: '来客',
     memberId: 'guest',

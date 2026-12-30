@@ -21,7 +21,7 @@ export default defineConfig({
       env: {
         PORT: '4310',
         LP_DATABASE: ':memory:',
-        LP_ADMIN_TRUSTED_PROXY: '',
+        LP_TRUSTED_PROXY: '127.0.0.1',
         LP_TEST_LOOPBACK: '1',
         LP_ADMIN_HASH:
           '0123456789abcdef0123456789abcdef:' +
@@ -35,7 +35,7 @@ export default defineConfig({
     },
     {
       command:
-        'pnpm --filter @local-party/client exec vite --host 127.0.0.1 --port 4311 --strictPort --bypass-lock',
+        'pnpm --filter @local-party/client exec vite --mode e2e --host 127.0.0.1 --port 4311 --strictPort --bypass-lock',
       url: 'http://127.0.0.1:4311/socket.io/?EIO=4&transport=polling',
       reuseExistingServer: false,
       env: { PORT: '4310' },

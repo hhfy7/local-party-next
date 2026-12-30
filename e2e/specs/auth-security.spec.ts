@@ -5,6 +5,46 @@ import { RoomHelper } from '../fixtures/room-helper'
 test.describe('Authentication & Security', () => {
   // 每个测试都使用全新的 Context，确保 Session 隔离
 
+  test('同名成员改名并重连后保留编号，历史消息保留当时的昵称', async ({
+    page,
+    browser,
+  }) => {
+    const { url } = await new RoomHelper(page).createRoom('小明')
+    const guest = await RoomHelper.open(browser)
+    try {
+      await guest.joinRoom(url, '小明', true)
+      const members = page.getByRole('article', { name: '小明' })
+      await expect(members).toHaveCount(2)
+      await expect(members.first()).toContainText('小明 · A')
+      await expect(members.last()).toContainText('小明 · B')
+
+      const draft = guest.page.getByRole('textbox', { name: '聊天消息' })
+      await draft.fill('这里是第二位小明')
+      await draft.press('Enter')
+      const history = page.getByRole('log')
+      await expect(history).toContainText('小明 · B')
+      await guest.page.getByRole('button', { name: '修改昵称' }).click()
+      const field = guest.page.getByRole('textbox', {
+        name: '昵称',
+        exact: true,
+      })
+      await field.fill('小林')
+      await field.press('Enter')
+      await expect(page.getByRole('article', { name: '小林' })).toContainText(
+        '小林 · B',
+      )
+      await guest.page.reload()
+      await expect(
+        guest.page.getByRole('article', { name: '小林' }),
+      ).toContainText('小林 · B')
+      await expect(guest.page.getByRole('log')).toContainText('我 · B')
+      await page.reload()
+      await expect(history).toContainText('小明 · B')
+    } finally {
+      await guest.page.close()
+    }
+  })
+
   test('入房说明关闭后，键盘焦点用下划线提示，鼠标操作不残留焦点框', async ({
     page,
   }) => {

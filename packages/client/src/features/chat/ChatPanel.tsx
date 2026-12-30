@@ -1,3 +1,4 @@
+import { MemberName } from '@/components/ui/MemberName'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { motionAllowed, playFeedback } from '@/components/ui/motion'
 import { Recommendation } from './Recommendation'
@@ -37,7 +38,9 @@ const Message = memo(function Message({
     return (
       <div className="chat-system">
         {stamp}
-        {message.username && <b>{message.username}</b>}
+        <b>
+          <MemberName name={message.username} alias={message.alias} />
+        </b>
         <span>{message.content}</span>
       </div>
     )
@@ -45,7 +48,12 @@ const Message = memo(function Message({
   return (
     <div className="chat-message" data-message-id={message.id} data-own={own}>
       <div className="chat-byline">
-        <b>{own ? '我' : message.username}</b>
+        <b>
+          <MemberName
+            name={own ? '我' : message.username}
+            alias={message.alias}
+          />
+        </b>
         {stamp}
       </div>
       {message.type === 'recommendation' ? (
@@ -280,6 +288,16 @@ function ChatComposer({ followRef }: ComposerProps) {
     setError('')
     try {
       const reply = await socket.timeout(5000).emitWithAck('send_message', data)
+      if (!reply.success && reply.retryAfterSeconds) {
+        setError(
+          field.current?.value === draft
+            ? '发送过快，草稿已保留，请在 ' +
+                reply.retryAfterSeconds +
+                ' 秒后重试'
+            : '上一条因发送过快未发出',
+        )
+        return
+      }
       if (!reply.success) throw new Error('Message not confirmed')
       retry.current = null
       setUsed(true)

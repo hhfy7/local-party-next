@@ -32,20 +32,28 @@ import {
   type LeaveReason,
 } from '../../state/roomMembership'
 import { generateToken } from '../../utils/token'
+import { rateLimit } from '../rateLimit'
+import { clientAddress } from '../../utils/clientAddress'
 
 import { screening } from '../../sessions/screening'
 
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
+const createWait = rateLimit<RoomServer>(5)
+const joinWait = rateLimit<RoomServer>(30)
+const renameWait = rateLimit<RoomState>(5)
+
+function limited(action: string, wait: number) {
+  return {
+    success: false,
+    code: 'rate_limited',
+    error: action + '过于频繁，请在 ' + Math.ceil(wait / 1000) + ' 秒后重试',
+  } as const
+}
+
 type Acknowledge = (reply: RoomReply) => void
 const findRoomByCode = (code: string) =>
   typeof code === 'string' ? roomStore.getRoom(code.toUpperCase()) : undefined
-
-function address(socket: RoomSocket) {
-  const ip =
-    socket.handshake.address || socket.handshake.headers['x-forwarded-for']
-  return (Array.isArray(ip) ? ip[0] : ip) ?? ''
-}
 
 function validEntry(data: {
   clientId: string
@@ -66,6 +74,20 @@ export const registerAuthHandlers = (
   socket: RoomSocket,
   writer: RoomState['writer'],
 ) => {
+  const resolveAddress = clientAddress()
+  function address(peer: RoomSocket) {
+    const { address: direct, headers } = peer.handshake
+    const forwarded = headers['x-forwarded-for']
+    return (
+      resolveAddress?.(
+        direct,
+        Array.isArray(forwarded) ? forwarded.at(-1) : forwarded,
+      ) ??
+      direct ??
+      ''
+    )
+  }
+
   // A queued browser request cannot take an existing member's place. Confirm
   // intent on the original connection before checking the current room state.
   let challenge: { requestId: string } | undefined
@@ -250,6 +272,8 @@ export const registerAuthHandlers = (
           code: 'maintenance',
           error: '放映室正在维护，请稍后创建',
         })
+      const wait = createWait(io, address(socket))
+      if (wait) return reply(limited('建房', wait))
       let prepared: ReturnType<typeof prepareRoom>
       try {
         prepared = prepareRoom({ ...data, username }, socket.id, writer)
@@ -326,6 +350,17 @@ export const registerAuthHandlers = (
         code: 'invalid_input',
         error: '加入信息无效',
       })
+    const ip = address(socket)
+    // Do not let a full network quota interrupt confirmed sessions. The
+    // admission check runs again after confirm_room, when the seat may differ.
+    if (
+      !room ||
+      !data.session ||
+      !canResume(room, data.clientId, data.session, data.previousRequestId)
+    ) {
+      const wait = joinWait(io, ip)
+      if (wait) return reply(limited('入房', wait))
+    }
     if (data.instanceId !== undefined && room?.instanceId !== data.instanceId)
       return reply({
         success: false,
@@ -345,14 +380,10 @@ export const registerAuthHandlers = (
           code: 'room_missing',
           error: '房间不存在',
         })
-      const denied = authorizeJoin(
-        room,
-        { ...data, username },
-        address(socket),
-        Date.now(),
-      )
+      const denied = authorizeJoin(room, { ...data, username }, ip, Date.now())
       if (denied) return reply(denied)
       const member: RoomMember = {
+        alias: screening(room).alias(data.clientId),
         awaitingReceipt: true,
         id: socket.id,
         roomId: room.id,
@@ -371,6 +402,16 @@ export const registerAuthHandlers = (
           error: '正在确认入房，请稍后重试',
         })
       const { duplicate } = seat
+      if (data.session) {
+        // A reconnect must still work if the saved name is stale.
+        const previous = screening(room).lastNickname(member.clientId)
+        if (
+          previous &&
+          previous !== username &&
+          renameWait(room, member.clientId)
+        )
+          member.username = previous
+      }
       const replacingHost = duplicate?.id === room.hostId
       if (duplicate) {
         if (duplicate.id !== socket.id)
@@ -438,8 +479,11 @@ export const registerAuthHandlers = (
       return
     }
     const previous = user.username
+    if (name === previous) return callback({ success: true })
+    const wait = renameWait(room, user.clientId)
+    if (wait) return callback(limited('改名', wait))
     user.username = name
-    if (name !== previous) screening(room).renamed(user, previous)
+    screening(room).renamed(user, previous)
     io.to(room.id).emit('user_updated', publicUser(user))
     callback({ success: true })
   })

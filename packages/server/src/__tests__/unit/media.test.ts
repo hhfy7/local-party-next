@@ -185,6 +185,8 @@ describe('房间领域状态', () => {
       appendMessage(io, room, {
         type: 'system',
         kind: 'host',
+        username: '房主',
+        alias: 'A',
         content: String(i),
       })
     expect(room.messages).toHaveLength(100)

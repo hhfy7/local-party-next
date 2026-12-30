@@ -34,6 +34,7 @@ export interface RoomState {
   instanceId: string
   name: string
   password?: string
+  joinFailures?: Map<string, number[]>
   hostId: string
   hostMemberId: string
   users: RoomMember[]

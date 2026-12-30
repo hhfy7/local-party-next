@@ -10,6 +10,8 @@ import type { TransferView } from '../TransferSession'
 
 const base: ShareMessage = {
   type: 'share',
+  senderAlias: 'A',
+  recipientAlias: 'B',
   id: '1',
   transferId: 't1',
   timestamp: 1000,
@@ -89,6 +91,7 @@ function setup(actionable: boolean, messages: ShareMessage[], target = 24) {
     currentUser: {
       id: 'socket',
       username: '苏',
+      alias: 'B',
       clientId: 'guest',
       roomId: 'AAAAA',
     },

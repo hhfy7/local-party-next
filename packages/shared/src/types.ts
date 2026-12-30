@@ -11,6 +11,7 @@ export type FollowState =
 export interface User {
   id: string
   username: string
+  alias: string
   clientId: string // 浏览器唯一ID
   roomId: string
   awaitingReceipt?: true
@@ -46,7 +47,9 @@ export interface ShareMessage extends MessageBase {
   type: 'share'
   transferId: string
   sender: string
+  senderAlias: string
   recipient: string
+  recipientAlias: string
   recipientClientId: string
   size: number
   revision: number
@@ -58,6 +61,7 @@ export interface RecommendationMessage extends MessageBase {
   type: 'recommendation'
   memberId: string
   username: string
+  alias: string
   provider: VideoCandidate['provider']
   videoId?: string
   partId?: string
@@ -80,11 +84,17 @@ export interface VideoSummary {
 export type ChatMessage =
   | RecommendationMessage
   | ShareMessage
-  | (MessageBase & { type: 'text'; memberId: string; username: string })
+  | (MessageBase & {
+      type: 'text'
+      memberId: string
+      username: string
+      alias: string
+    })
   | (MessageBase & {
       type: 'system'
       kind: 'playback' | 'subtitle' | 'host'
-      username?: string
+      username: string
+      alias: string
     })
 
 export function isActiveShare(message: ChatMessage) {
@@ -350,6 +360,8 @@ export type ErrorCode =
   | 'password_required'
   | 'wrong_password'
   | 'invalid_invite'
+  | 'password_cooldown'
+  | 'rate_limited'
   | 'room_missing'
   | 'session_ended'
   | 'storage_unavailable'
@@ -448,7 +460,10 @@ export interface ClientToServerEvents {
       recommendation?: string
       appTitle?: boolean
     },
-    reply: (result: { success: boolean }) => void,
+    reply: (
+      result:
+        { success: true } | { success: false; retryAfterSeconds?: number },
+    ) => void,
   ) => void
   retry_recommendation: (id: string) => void
   publish_file: (

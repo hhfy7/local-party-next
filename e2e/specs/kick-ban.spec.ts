@@ -5,9 +5,10 @@ test('移除后同一网络的新成员暂时受限，其他已有成员仍可�
   browser,
   page,
 }) => {
-  const removed = await browser.newPage()
-  const returning = await browser.newPage()
-  const newcomer = await browser.newPage()
+  const network = { extraHTTPHeaders: { 'x-e2e-network': 'shared' } }
+  const removed = await browser.newPage(network)
+  const returning = await browser.newPage(network)
+  const newcomer = await browser.newPage(network)
   try {
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(returning).joinRoom(url, '保留成员')

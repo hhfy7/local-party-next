@@ -1,6 +1,7 @@
 import { saveRoom } from '../../state/recovery'
 import { screening } from '../../sessions/screening'
 import { appendSubtitle } from '../../state/subtitle'
+import { publishMemberStatus } from '../memberStatus'
 import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -155,7 +156,7 @@ export function registerSyncHandlers(
     const frozen = updateDevice(room, user, data)
     if (before !== user.playbackStatus) screening(room).media(user, false)
     if (frozen) io.to(room.id).emit('playback_updated', frozen)
-    io.to(room.id).emit('user_updated', publicUser(user))
+    publishMemberStatus(io, room, user)
   })
 
   socket.on('update_follow_state', data => {
@@ -185,7 +186,7 @@ export function registerSyncHandlers(
       revision: room.media.revision,
       state: status,
     })
-    io.to(room.id).emit('user_updated', publicUser(user))
+    publishMemberStatus(io, room, user)
   })
 
   socket.on('playback_command', command => {
@@ -216,6 +217,7 @@ export function registerSyncHandlers(
       type: 'system',
       kind: 'playback',
       username: user.username,
+      alias: user.alias,
       content,
     })
   })
@@ -254,6 +256,7 @@ export function registerSyncHandlers(
       type: 'system',
       kind: 'subtitle',
       username: owner.username,
+      alias: owner.alias,
       content: subtitle ? `房主上传了字幕: ${subtitle.name}` : '房主已移除字幕',
     })
   })

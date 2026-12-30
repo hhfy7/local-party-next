@@ -76,6 +76,7 @@ beforeEach(() => {
     currentUser: {
       id: 'host',
       username: '房主',
+      alias: 'A',
       clientId: 'member',
       roomId: 'room',
     },
@@ -314,7 +315,13 @@ it('解码后首次揭幕，同片换址不重复，连播只淡入并取消旧�
 
 it('移交和归还保留同一集已解码的画面，房主重连后主动重选仍重新加载', () => {
   const host = useAppStore.getState().currentUser!
-  const guest = { ...host, id: 'other', clientId: 'friend', username: '小林' }
+  const guest = {
+    ...host,
+    id: 'other',
+    alias: 'B',
+    clientId: 'friend',
+    username: '小林',
+  }
   const url = 'https://test.bilivideo.com/1.mp4'
   const media: RoomMedia = {
     ...emptyMedia(1),
@@ -1216,8 +1223,8 @@ it('投屏入口跟随设备可用性，换片时连迟到的旧订阅也会释�
 
 it('空场房主问句随本机时段与确认在场的其他人更新，移交后显示成员提示', () => {
   const me = useAppStore.getState().currentUser!
-  const guest = { ...me, id: 'other', clientId: 'guest' }
-  const third = { ...me, id: 'third', clientId: 'third' }
+  const guest = { ...me, id: 'other', alias: 'B', clientId: 'guest' }
+  const third = { ...me, id: 'third', alias: 'C', clientId: 'third' }
   const afternoon = new Date()
   afternoon.setDate(afternoon.getDate() + 1)
   afternoon.setHours(15, 0, 0, 0)
@@ -1282,7 +1289,7 @@ it('空场跨午夜和早午分界，后台恢复时直接校准时间和当前�
   const me = useAppStore.getState().currentUser!
   act(() =>
     useAppStore.setState({
-      users: [me, { ...me, id: 'friend', clientId: 'another' }],
+      users: [me, { ...me, id: 'friend', alias: 'A', clientId: 'another' }],
     }),
   )
   until(20)

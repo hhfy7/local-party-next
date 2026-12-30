@@ -24,7 +24,9 @@ export function useRoomLogic(roomId: string) {
   const error = failure ?? autoError
   const inviteStatus: 'none' | 'pending' | 'invalid' = !inviteToken
     ? 'none'
-    : inviteToken === rejectedInvite || autoError?.code === 'invalid_invite'
+    : inviteToken === rejectedInvite ||
+        autoError?.code === 'invalid_invite' ||
+        autoError?.code === 'password_cooldown'
       ? 'invalid'
       : 'pending'
 
@@ -60,7 +62,8 @@ export function useRoomLogic(roomId: string) {
     setJoining(false)
     if (!reply.success && reply.code !== 'cancelled') {
       setFailure(reply)
-      if (reply.code === 'invalid_invite') setRejectedInvite(inviteToken)
+      if (reply.code === 'invalid_invite' || reply.code === 'password_cooldown')
+        setRejectedInvite(inviteToken)
     }
   }
   const handleCreate = async () => {

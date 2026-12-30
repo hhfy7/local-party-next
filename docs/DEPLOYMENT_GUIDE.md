@@ -10,7 +10,7 @@
 | --- | --- |
 | 临时调试后台 | 无。运行 [`pnpm dev:admin`](TESTING.md#本地后台调试)，自动登录，退出后清空数据 |
 | 本机用 `pnpm dev` 登录后台 | 只填 [`LP_ADMIN_HASH`](#本地开发登录)，可信代理留空 |
-| 网站通过同机 Nginx 登录后台 | 填 `LP_ADMIN_HASH`。为防止绕过代理并按访客 IP 限制登录，再配 [`LP_BIND_ADDRESS` 和 `LP_ADMIN_TRUSTED_PROXY`](#通过-nginx-访问管理后台) |
+| 同机 Nginx 转发网站 | 配置 [`LP_BIND_ADDRESS` 和 `LP_TRUSTED_PROXY`](#房间连接的访客地址)。如需[管理后台](#通过-nginx-访问管理后台)，再填 `LP_ADMIN_HASH` |
 | 播放 YouTube | [`YOUTUBE_API_KEY`](#youtube-点播)，已通过部署用户环境提供时无需重复填写 |
 
 首次按需从[模板](../.env.example)创建，已有文件直接编辑。终端同名变量优先。`.env` 由 Git 和镜像构建忽略。
@@ -48,7 +48,7 @@ chmod 600 .env
 在仓库根目录准备好 [`.env`](#宿主机配置)，用 Node.js 24 在私密终端运行 `node scripts/admin-key.mjs generate`。无需自拟密码。
 
 - `lp_` 开头的口令只显示一次，存入浏览器密码管理器，登录时使用。
-- 将 `LP_ADMIN_HASH=...` 整行替换到 `.env`，不要写入明文。开发时保留 `LP_ADMIN_TRUSTED_PROXY=`。
+- 将 `LP_ADMIN_HASH=...` 整行替换到 `.env`，不要写入明文。开发时保留 `LP_TRUSTED_PROXY=`。
 
 运行 `node --env-file=.env scripts/admin-key.mjs verify`，按提示粘贴口令，输入不回显。验证通过后重启 `pnpm dev`，打开 [本地管理页](http://localhost:5173/admin)。端口以终端显示的 Local 地址为准。
 
@@ -63,16 +63,23 @@ chmod 600 .env
 
 以下适用于 Nginx 在 Docker 宿主机上直接接收访客 HTTPS 请求。前面还有 CDN 或其他代理时，先在受信入口核实访客 IP。
 
-1. **配置 Nginx。** 保留 `/local-party/` 和 `/socket.io/`，把[管理接口规则](../deploy/nginx/local-party-admin.conf)放进同一个 HTTPS `server`。执行 `sudo nginx -t && sudo systemctl reload nginx`。不要记录请求体或 Cookie。
-2. **编辑服务器配置。** 在仓库根目录的 `.env` 写入以下三行。用[生成器](#本地开发登录)单独生成生产口令，替换第一行。第三行填后端实际看到的直接代理 IP。
+1. **配置 Nginx。** 保留 `/local-party/` 和 `/socket.io/`，把[管理接口规则](../deploy/nginx/local-party-admin.conf)放进同一个 HTTPS `server`。确认 `/api/admin/` 和 `/socket.io/` 两处都覆盖访客提交的来源头，后者须同时覆盖轮询和 WebSocket，并保留升级配置。
 
-   ```dotenv
-   LP_ADMIN_HASH=<生成的哈希>
-   LP_BIND_ADDRESS=127.0.0.1
-   LP_ADMIN_TRUSTED_PROXY=<直接代理 IP>
+   ```nginx
+   proxy_set_header X-Forwarded-For $remote_addr;
    ```
 
-   `127.0.0.1` 限制整个站点只能从宿主机连接 3000，观众改用 HTTPS 网站。访客可以自填 `X-Forwarded-For`，所以 Nginx 必须覆盖该请求头，后端也只采信指定代理发来的地址。留空或地址不匹配时，多个访客可能共用登录限制。
+   执行 `sudo nginx -t && sudo systemctl reload nginx`。不要记录请求体或 Cookie。
+2. **编辑服务器配置。** 在仓库根目录的 `.env` 保留原有 `LP_ADMIN_HASH` 和其他配置。首次启用管理后台时用[生成器](#本地开发登录)生成口令和哈希。后台和房间共用一个 `LP_TRUSTED_PROXY`。升级时删掉原先分别给后台、Socket 配置的代理变量，新版本只读取统一变量。
+
+   例如，应用收到两条路径的连接时，直接对端都是 `172.18.0.1`，则填入以下两行。
+
+   ```dotenv
+   LP_BIND_ADDRESS=127.0.0.1
+   LP_TRUSTED_PROXY=172.18.0.1
+   ```
+
+   `127.0.0.1` 限制整个站点只能从宿主机连接 3000，观众改用 HTTPS 网站。只有来自指定代理的连接才会使用转发地址。
 
    直接代理地址可能是 Docker 网桥网关。用下方命令查看候选值，核对容器收到的连接来源后再填。重建网络后重新核对，个人换网无需修改。
 
@@ -80,7 +87,7 @@ chmod 600 .env
    docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' local-party
    ```
 
-3. **检查并应用。** 运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`。首次上线走[部署流程](#从推送到上线)。仅改配置时，确认房间空闲后用当前镜像重建。重建会断开连接并注销管理会话，单独执行 `docker compose restart` 不会读取新配置。
+3. **检查并应用。** 运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`。首次上线或升级到统一变量的版本时，按[部署流程](#从推送到上线)发布新镜像。已运行新版、仅改配置时，确认房间空闲后用当前镜像重建。重建会断开连接并注销管理会话，单独执行 `docker compose restart` 不会读取新配置。
 
    ```bash
    image=$(docker inspect --format '{{.Config.Image}}' local-party)
@@ -89,6 +96,14 @@ chmod 600 .env
    ```
 
 4. **验证。** 打开网站的 `/local-party/admin`，用生产口令登录。未登录访问 `/api/admin/live` 应返回 401。404 时检查转发路径和应用版本，503 时检查口令哈希及代理地址格式。
+
+### 房间连接的访客地址
+
+后台登录和[建房、入房、密码冷却及移除限制](COMMUNICATION_PROTOCOL.md#房间会话)共用 `LP_TRUSTED_PROXY`，各自独立计数。聊天按成员和房间计数。即使后台未启用，房间连接也会使用这个设置。
+
+- 直连时留空，忽略转发头。经代理时按照[同机 Nginx 配置](#通过-nginx-访问管理后台)核对两个入口。留空或代理地址不匹配时按直接对端计数，可能导致整站共用每分钟 5 次建房和 30 次入房的额度。
+- 直接对端匹配时，只取 `X-Forwarded-For` 最右侧的 IP。若缺失或格式无效，后台登录返回 403，房间连接按直接对端计算。共用公网 IP 的设备仍共享对应的 IP 额度。
+- 若 `LP_TRUSTED_PROXY` 本身填了无效地址，管理接口返回 503，房间连接按直接对端计算。
 
 ## SQLite 数据、备份与恢复
 

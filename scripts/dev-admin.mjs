@@ -10,7 +10,7 @@ import { hash } from './admin-key.mjs'
 // Start the application directly so no developer .env or disk database is loaded.
 const host = '127.0.0.1'
 const password = randomBytes(32).toString('base64url')
-process.env.LP_ADMIN_TRUSTED_PROXY = ''
+process.env.LP_TRUSTED_PROXY = ''
 const party = await createPartyServer(undefined, ':memory:', hash(password))
 let vite
 let browser

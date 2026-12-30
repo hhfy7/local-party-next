@@ -33,6 +33,7 @@ vi.mock('idb-keyval', () => ({ del: vi.fn().mockResolvedValue(undefined) }))
 const user = {
   id: socket.id,
   username: '房主',
+  alias: 'A',
   clientId: 'client',
   roomId: 'room',
 }
@@ -54,6 +55,7 @@ function joinRoom(media: RoomMedia = emptyMedia()) {
     roomId: 'room',
     roomName: '夜场放映',
     hostId: user.id,
+    alias: user.alias,
     users: [user],
     history: [],
     resumeToken: 'private-token',
@@ -117,7 +119,7 @@ describe('房间 Socket 状态', () => {
       resumeToken: 'private-token',
     })
     expect(getRoomSession('another-room')).toBeUndefined()
-    const peer = { ...user, id: 'peer' }
+    const peer = { ...user, id: 'peer', clientId: 'second', alias: 'B' }
     listeners.get('user_joined')?.(peer)
     listeners.get('user_updated')?.({ ...peer, matchedRevision: 5 })
     expect(useAppStore.getState().users[1]?.matchedRevision).toBe(5)
@@ -328,6 +330,7 @@ describe('房间 Socket 状态', () => {
       listeners.get('receive_message')?.({
         id: String(i),
         type: 'text',
+        alias: user.alias,
         memberId: 'client',
         username: '房主',
         content: String(i),
@@ -341,6 +344,8 @@ describe('房间 Socket 状态', () => {
     const share = {
       id: 'card',
       type: 'share',
+      senderAlias: 'A',
+      recipientAlias: 'B',
       transferId: 'invite',
       content: 'film.mp4',
       state: { status: 'offered' },
@@ -348,7 +353,12 @@ describe('房间 Socket 状态', () => {
     const receive = listeners.get('receive_message')!
     receive(share)
     for (let i = 0; i < MAX_MESSAGES; i++)
-      receive({ id: String(i), type: 'text', content: 'hello' })
+      receive({
+        id: String(i),
+        type: 'text',
+        alias: user.alias,
+        content: 'hello',
+      })
     expect(useAppStore.getState().messages).toHaveLength(MAX_MESSAGES)
     expect(useAppStore.getState().messages[0]).toEqual(share)
     listeners.get('chat_cleared')?.()

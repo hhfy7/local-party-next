@@ -1,3 +1,4 @@
+import { MemberName } from '@/components/ui/MemberName'
 import './share-card.css'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -95,13 +96,14 @@ export function SharePicker({
                   <span className="member-avatar" aria-hidden="true">
                     {[...user.username][0]}
                   </span>
-                  <bdi className="min-w-0 flex-1 text-sm font-semibold">
-                    {user.username}
-                  </bdi>
+                  <span className="min-w-0 flex-1 text-sm font-semibold">
+                    <MemberName name={user.username} alias={user.alias} />
+                  </span>
                   {control === 'checkbox' ? (
                     <input
                       type="checkbox"
                       aria-label={`邀请 ${user.username}`}
+                      aria-description={'本场编号 ' + user.alias}
                       checked={checked}
                       disabled={
                         !checked && targets.length >= MAX_SHARE_RECIPIENTS

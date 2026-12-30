@@ -14,7 +14,13 @@ const file: FileIdentity = {
   fileHash: 'a'.repeat(64),
 }
 const other = { ...file, fileHash: 'b'.repeat(64) }
-const self = { id: 'self', username: '我', clientId: 'member', roomId: 'room' }
+const self = {
+  id: 'self',
+  username: '我',
+  alias: 'A',
+  clientId: 'member',
+  roomId: 'room',
+}
 
 const online: OnlineVideo = {
   kind: 'online',

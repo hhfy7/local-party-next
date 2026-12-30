@@ -221,7 +221,9 @@ export function promoteHost(
   appendMessage(io, current, {
     type: 'system',
     kind: 'host',
-    content: `房主已移交给 ${host.username}${needsSource ? '，请新房主重新选片' : ''}`,
+    username: host.username,
+    alias: host.alias,
+    content: needsSource ? '已成为房主，请重新选片' : '已成为房主',
   })
   return saveRoom(current)
 }

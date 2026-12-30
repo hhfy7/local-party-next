@@ -1,3 +1,4 @@
+import { MemberName } from '@/components/ui/MemberName'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import type { User } from '@local-party/shared'
@@ -123,6 +124,7 @@ export function UserItem({
       data-me={isMe}
       tabIndex={-1}
       aria-label={user.username}
+      aria-description={'本场编号 ' + user.alias}
       className="member-card"
       title={info}
     >
@@ -152,11 +154,13 @@ export function UserItem({
                   setEditing(true)
                 }}
               >
-                <span>{user.username}</span>
+                <MemberName name={user.username} alias={user.alias} />
                 <ControlIcon name="pencil" />
               </button>
             ) : (
-              <span className="member-name">{user.username}</span>
+              <span className="member-name">
+                <MemberName name={user.username} alias={user.alias} />
+              </span>
             )}
             {isHost && <span className="member-host">房主</span>}
             {isMe && <span className="member-self">我</span>}

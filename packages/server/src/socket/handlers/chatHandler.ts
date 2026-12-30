@@ -15,25 +15,13 @@ import {
 } from '@local-party/shared'
 import { roomStore } from '../../state/roomStore'
 import type { RoomState } from '../../state/RoomState'
-import { appendMessage, claimMessage } from '../../state/chat'
+import { appendMessage, chatLimit, claimMessage } from '../../state/chat'
 import { expandShortLink, recommendationSummary } from '../../sources/sharing'
 import { SourceError } from '../../sources/types'
 
 // The opaque short code is never included in a room snapshot or broadcast.
 const retries = new WeakMap<RecommendationMessage, VideoInput>()
-const requests = new WeakMap<RoomState, { sender: string; at: number }[]>()
-function allow(room: RoomState, sender: string) {
-  const now = Date.now()
-  const recent = (requests.get(room) ?? []).filter(a => a.at > now - 60_000)
-  if (
-    recent.length >= 36 ||
-    recent.filter(a => a.sender === sender).length >= 8
-  )
-    return false
-  recent.push({ sender, at: now })
-  requests.set(room, recent)
-  return true
-}
+const recommendationWait = chatLimit(60_000, 8, 36)
 
 export function registerChatHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
@@ -55,8 +43,15 @@ export function registerChatHandlers(
       roomStore.getRoom(room.id) === room && room.messages.includes(message)
     let link = input
     try {
-      if (!allow(room, sender))
+      if (recommendationWait(room, sender)) {
+        // Do not rebroadcast loading/failed pairs for throttled retries.
+        if (message.state.status === 'failed') return
         throw new SourceError('busy', '推荐过于频繁，请稍后重试')
+      }
+      if (message.state.status === 'failed') {
+        message = { ...message, state: { status: 'loading' } }
+        update(room, message)
+      }
       if ('code' in link) link = await expandShortLink(room, link)
       if (!current()) return
       const video = await recommendationSummary(room, link)
@@ -120,9 +115,16 @@ export function registerChatHandlers(
         : !content)
     )
       return reply({ success: false })
-    const id = claimMessage(room, user, data.id)
+    const claim = claimMessage(room, user, data.id)
+    if (!claim.success) return reply(claim)
+    const { id } = claim
     if (!id) return reply({ success: true })
-    const author = { memberId: user.clientId, username: user.username, content }
+    const author = {
+      memberId: user.clientId,
+      username: user.username,
+      alias: user.alias,
+      content,
+    }
     if (!link?.success) {
       appendMessage(io, room, { ...author, type: 'text' }, id)
       return reply({ success: true })
@@ -157,12 +159,7 @@ export function registerChatHandlers(
       return
     const link = retries.get(message)
     if (!link) return
-    const pending: RecommendationMessage = {
-      ...message,
-      state: { status: 'loading' },
-    }
-    update(room, pending)
-    void load(room, pending, link, user.clientId)
+    void load(room, message, link, user.clientId)
   })
 
   socket.on('clear_chat_history', () => {

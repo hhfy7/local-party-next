@@ -1,3 +1,4 @@
+import { MemberName } from '@/components/ui/MemberName'
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
 import { useOverlayExit } from '@/components/ui/overlayMotion'
 import {
@@ -67,6 +68,7 @@ export function MemberActions({
           type="button"
           ref={trigger}
           aria-label={'移交房主给' + user.username}
+          aria-description={'本场编号 ' + user.alias}
           title={
             user.awaitingReceipt
               ? '等待对方进入房间'
@@ -83,6 +85,7 @@ export function MemberActions({
         <button
           type="button"
           aria-label={'移除成员 ' + user.username}
+          aria-description={'本场编号 ' + user.alias}
           title="移除成员"
           aria-haspopup="dialog"
           disabled={controls.pending || !connected}
@@ -220,7 +223,9 @@ function Confirmation({
     >
       <div className="text-muted">
         <p>
-          <strong className="text-body">{target.name}</strong>{' '}
+          <strong className="text-body">
+            <MemberName name={target.name} alias={user.alias} />
+          </strong>{' '}
           将成为房主，你将成为成员。
         </p>
         {media.source && (

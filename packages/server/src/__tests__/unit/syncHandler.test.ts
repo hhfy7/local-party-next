@@ -10,6 +10,7 @@ import { registerChatHandlers } from '../../socket/handlers/chatHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { roomStore } from '../../state/roomStore'
+import { roomSnapshot } from '../../state/roomAdmission'
 import { activeTransfers } from '../../state/transferState'
 import {
   itemAt,
@@ -31,7 +32,11 @@ afterEach(() => {
 
 function setupRoom() {
   const host = buildMockUser({ id: 'host', clientId: 'host-client' })
-  const guest = buildMockUser({ id: 'guest', clientId: 'guest-client' })
+  const guest = buildMockUser({
+    id: 'guest',
+    clientId: 'guest-client',
+    alias: 'B',
+  })
   const room = buildMockRoom({
     users: [host, guest],
     hostId: host.id,
@@ -90,6 +95,85 @@ function setupRoom() {
 }
 
 describe('媒体协议服务端权限', () => {
+  it('设备与跟随状态合计每秒最多广播五次，合并重复并在额度释放时发出最新状态', () => {
+    const { room, owner, member, notify, guest } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    notify.mockClear()
+    const revision = room.media.revision
+    const ready = {
+      revision,
+      matched: true,
+      status: 'ready',
+      duration: 30,
+    } as const
+    member.report_file_match(ready)
+    member.report_file_match(ready)
+    expect(notify).toHaveBeenCalledOnce()
+    for (const status of [
+      'following',
+      'paused',
+      'following',
+      'paused',
+    ] as const)
+      member.update_follow_state({ revision, status })
+    vi.advanceTimersByTime(900)
+    member.report_file_match({ revision, matched: false })
+    member.update_follow_state({ revision, status: 'unmatched' })
+    expect(guest.followState).toBe('unmatched')
+    expect(notify).toHaveBeenCalledTimes(5)
+    vi.advanceTimersByTime(100)
+    expect(notify).toHaveBeenCalledTimes(6)
+    expect(notify).toHaveBeenLastCalledWith(
+      'user_updated',
+      expect.objectContaining({ followState: 'unmatched', alias: 'B' }),
+    )
+    expect(notify.mock.calls.at(-1)?.[1]).not.toHaveProperty('matchedRevision')
+  })
+  it('合并期入房的人看到中间状态，结束时也要收到恢复原值的通知', () => {
+    const { room, owner, member, notify, guest } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    const revision = room.media.revision
+    for (const status of [
+      'following',
+      'paused',
+      'following',
+      'paused',
+      'following',
+      'paused',
+    ] as const)
+      member.update_follow_state({ revision, status })
+    const snapshot = roomSnapshot(room, 'new', 'token', room.hostMemberId)
+    expect(
+      snapshot.success &&
+        snapshot.users.find(u => u.id === guest.id)?.followState,
+    ).toBe('paused')
+    notify.mockClear()
+    member.update_follow_state({ revision, status: 'following' })
+    vi.advanceTimersByTime(1000)
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      'user_updated',
+      expect.objectContaining({ id: guest.id, followState: 'following' }),
+    )
+  })
+  it.each(['离房', '换片'])('成员状态延迟广播在%s后作废', change => {
+    const { room, owner, member, notify, guest } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    const revision = room.media.revision
+    for (const status of [
+      'following',
+      'paused',
+      'following',
+      'paused',
+      'following',
+      'paused',
+    ] as const)
+      member.update_follow_state({ revision, status })
+    if (change === '离房') roomStore.removeMember(room, guest.id)
+    else owner.publish_file({ ...initial, revision, file: nextFilm }, vi.fn())
+    notify.mockClear()
+    vi.advanceTimersByTime(1000)
+    expect(notify).not.toHaveBeenCalled()
+  })
   it('核对影片只向请求者发送实时快照再回执，不改变进度、消息或分享', () => {
     const { owner, member, guest, room, notify, offer } = setupRoom()
     room.resumeTokens.set(guest.clientId, {
@@ -563,6 +647,7 @@ describe('媒体协议服务端权限', () => {
     member.report_file_match(mismatch)
     expect(notify).toHaveBeenLastCalledWith('user_updated', {
       id: guest.id,
+      alias: 'B',
       clientId: guest.clientId,
       roomId: guest.roomId,
       username: guest.username,
@@ -590,6 +675,76 @@ describe('媒体协议服务端权限', () => {
 })
 
 describe('聊天确认和历史', () => {
+  it('成员十秒十五条，重连和清聊不重置，重发只确认，受限草稿可用原 ID 再发', () => {
+    const { room, member, owner, guest, connection, notify } = setupRoom()
+    const ack = vi.fn()
+    for (let i = 0; i < 15; i++)
+      member.send_message({ id: String(i), content: '你好' }, ack)
+    expect(room.messages).toHaveLength(15)
+    owner.clear_chat_history()
+    roomStore.removeMember(room, guest.id)
+    roomStore.addMember(room, { ...guest, id: 'new' })
+    const again = connection('new')
+    notify.mockClear()
+    again.send_message({ id: '0', content: '你好' }, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    const draft = { id: 'draft', content: '再发' }
+    again.send_message(
+      { ...draft, recommendation: 'https://b23.tv/sample' },
+      ack,
+    )
+    expect(ack).toHaveBeenLastCalledWith({
+      success: false,
+      retryAfterSeconds: 10,
+    })
+    vi.advanceTimersByTime(9999)
+    again.send_message(draft, ack)
+    expect(ack).toHaveBeenLastCalledWith({
+      success: false,
+      retryAfterSeconds: 1,
+    })
+    expect(notify).not.toHaveBeenCalled()
+    owner.send_message(draft, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    vi.advanceTimersByTime(1)
+    again.send_message(draft, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(room.messages).toHaveLength(2)
+  })
+
+  it('全房十秒四十五条，重复确认不占额度，成员和房间都要有空额才可发', () => {
+    const { room, member, owner, connection, notify } = setupRoom()
+    for (const id of ['three', 'four'])
+      roomStore.addMember(room, buildMockUser({ id }))
+    const ack = vi.fn()
+    for (const sender of [owner, member, connection('three')]) {
+      for (let i = 0; i < 15; i++) {
+        const data = { id: String(i), content: '一起看' }
+        sender.send_message(data, ack)
+        sender.send_message(data, ack)
+      }
+      vi.advanceTimersByTime(1000)
+    }
+    expect(notify).toHaveBeenCalledTimes(45)
+    const fourth = connection('four')
+    const data = { id: '1', content: '在吗' }
+    fourth.send_message(data, ack)
+    expect(ack).toHaveBeenLastCalledWith({
+      success: false,
+      retryAfterSeconds: 7,
+    })
+    member.send_message({ ...data, id: 'next' }, ack)
+    expect(ack).toHaveBeenLastCalledWith({
+      success: false,
+      retryAfterSeconds: 8,
+    })
+    expect(room.messages).toHaveLength(45)
+    vi.advanceTimersByTime(7000)
+    fourth.send_message(data, ack)
+    expect(ack).toHaveBeenLastCalledWith({ success: true })
+    expect(room.messages).toHaveLength(46)
+  })
+
   it('不接受带免密令牌的房间邀请，同一请求改发普通网址按文字处理', () => {
     const { member, room, notify } = setupRoom()
     const ack = vi.fn()
@@ -702,11 +857,18 @@ describe('聊天确认和历史', () => {
   })
 
   it('消息滚出百条历史仍去重，第 2049 个确认只淘汰最早的 ID', () => {
-    const { room, owner, notify } = setupRoom()
+    const { room, owner, member, notify } = setupRoom()
     const ack = vi.fn()
     const send = (id: number) =>
-      owner.send_message({ id: 'msg-' + id, content: String(id) }, ack)
-    for (let i = 0; i < 2048; i++) send(i)
+      (id % 2 ? member : owner).send_message(
+        { id: 'msg-' + id, content: String(id) },
+        ack,
+      )
+    // Two senders fill the receipt cache before expiry without hitting the rate limit.
+    for (let i = 0; i < 2048; i++) {
+      if (i && i % 30 === 0) vi.advanceTimersByTime(10_000)
+      send(i)
+    }
     expect(room.messages).toHaveLength(100)
     expect(itemAt(room.messages, 0).content).toBe('1948')
     notify.mockClear()
@@ -896,10 +1058,12 @@ describe('聊天推荐', () => {
         vi.fn(),
       )
       if (reason === '清聊') owner.clear_chat_history()
-      else if (reason === '淘汰')
-        for (let i = 0; i < 100; i++)
+      else if (reason === '淘汰') {
+        for (let i = 0; i < 100; i++) {
+          if (i && i % 15 === 0) vi.setSystemTime(Date.now() + 10_000)
           owner.send_message({ id: String(i), content: '普通聊天' }, vi.fn())
-      else {
+        }
+      } else {
         roomStore.deleteRoom(room.id)
         roomStore.createRoom(buildMockRoom({ id: room.id }))
       }
@@ -912,7 +1076,7 @@ describe('聊天推荐', () => {
   )
 
   it('伪造来源和房外重试无效，纯文本不查询，推荐限频不影响正常聊天', async () => {
-    const { member, room, connection } = setupRoom()
+    const { member, room, connection, notify } = setupRoom()
     const fetch = vi.fn().mockImplementation(async () => view())
     vi.stubGlobal('fetch', fetch)
     const ack = vi.fn()
@@ -940,6 +1104,9 @@ describe('聊天推荐', () => {
       state: { status: 'failed', error: expect.stringContaining('频繁') },
     })
     connection('outsider').retry_recommendation(last.id)
+    notify.mockClear()
+    member.retry_recommendation(last.id)
+    expect(notify).not.toHaveBeenCalled()
     member.send_message({ id: 'hello', content: '你好' }, ack)
     expect(room.messages.at(-1)).toMatchObject({
       type: 'text',

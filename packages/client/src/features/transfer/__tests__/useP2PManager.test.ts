@@ -42,12 +42,15 @@ const file = {
 const user = {
   id: socket.id,
   username: '成员',
+  alias: 'B',
   clientId: 'guest',
   roomId: 'AAAAA',
 }
 const message: ShareMessage = {
   id: 'card1',
   type: 'share',
+  senderAlias: 'A',
+  recipientAlias: 'B',
   transferId: 't1',
   revision: 3,
   content: file.name,
@@ -451,7 +454,13 @@ const hostRoom = {
 it.each([{ requestId: 'next' }, { instanceId: 'next' }])(
   '同一连接重新入房 %j 后不能使用旧的邀请提交操作',
   change => {
-    const guest = { ...user, id: 'peer', clientId: 'other', username: '小林' }
+    const guest = {
+      ...user,
+      id: 'peer',
+      alias: 'B',
+      clientId: 'other',
+      username: '小林',
+    }
     useAppStore.setState({ ...hostRoom, users: [user, guest] })
     const source = new File(['12345'], 'movie.mp4')
     const hook = mount()
@@ -466,8 +475,14 @@ it.each([{ requestId: 'next' }, { instanceId: 'next' }])(
 )
 
 it('快捷操作在提交时复核目标、人数、邀请、版本与权限，连点只发一个邀请', () => {
-  const guest = { ...user, id: 'peer', clientId: 'other', username: '小林' }
-  const extra = { ...guest, id: 'third', clientId: '3' }
+  const guest = {
+    ...user,
+    id: 'peer',
+    alias: 'B',
+    clientId: 'other',
+    username: '小林',
+  }
+  const extra = { ...guest, id: 'third', alias: 'C', clientId: '3' }
   const members = [user, guest]
   useAppStore.setState({ ...hostRoom, users: members })
   const source = new File(['12345'], 'movie.mp4')

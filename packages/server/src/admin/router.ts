@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import { clientAddress, createLogin } from './login'
+import { createLogin } from './login'
+import { log } from '../logger'
+import { clientAddress } from '../utils/clientAddress'
 import express from 'express'
 import { closeReasons, problems, type Problem } from '@local-party/shared/admin'
 import { closeRoom, dashboard } from './rooms'
@@ -19,7 +21,8 @@ export function adminRouter(
   const router = express.Router()
   const sessions = new Map<string, number>()
   const login = createLogin(hash)
-  const address = clientAddress(process.env.LP_ADMIN_TRUSTED_PROXY)
+  const address = clientAddress()
+  if (!address) log('admin.disabled', { code: 'invalid_trusted_proxy' })
   const cookie = 'lp_admin'
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')

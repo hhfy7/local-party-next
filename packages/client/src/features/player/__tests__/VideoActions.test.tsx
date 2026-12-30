@@ -9,8 +9,20 @@ afterEach(() => {
   cleanup()
   useAppStore.setState(useAppStore.getInitialState(), true)
 })
-const host = { id: 'host', username: '房主', roomId: 'ABCDE', clientId: '1' }
-const guest = { id: 'member', username: '成员', roomId: 'ABCDE', clientId: '2' }
+const host = {
+  id: 'host',
+  username: '房主',
+  roomId: 'ABCDE',
+  alias: 'A',
+  clientId: '1',
+}
+const guest = {
+  id: 'member',
+  username: '成员',
+  roomId: 'ABCDE',
+  alias: 'B',
+  clientId: '2',
+}
 const file = new File(['video'], '影片.mp4')
 function setup() {
   useAppStore.setState({
@@ -190,7 +202,13 @@ it('新入房请求使旧快捷分享失效，连接与成员身份不一致时�
 it('双人快捷分享绑定单一成员，第三人即使已匹配也要恢复选人确认', () => {
   const { props, rerender } = setup()
   const direct = screen.getByRole('button', { name: '分享给成员 · 5 B' })
-  const peer = { ...guest, id: 'another', clientId: '3', username: '小林' }
+  const peer = {
+    ...guest,
+    id: 'another',
+    alias: 'C',
+    clientId: '3',
+    username: '小林',
+  }
   act(() => useAppStore.setState({ users: [host, peer] }))
   expect(direct).not.toBeInTheDocument()
   fireEvent.click(direct)

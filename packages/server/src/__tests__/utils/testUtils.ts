@@ -151,6 +151,7 @@ export function buildMockRoom(overrides?: Partial<RoomState>): RoomState {
 
 export function buildMockUser(overrides?: Partial<User>): User {
   return {
+    alias: 'A',
     id: 'user-' + Math.random().toString(36).substring(7),
     username: 'Test User',
     clientId: 'client-' + Math.random().toString(36).substring(7),

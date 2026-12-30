@@ -20,7 +20,7 @@ services:
         compress: 'true'
     environment:
       LP_ADMIN_HASH: ${LP_ADMIN_HASH:-}
-      LP_ADMIN_TRUSTED_PROXY: ${LP_ADMIN_TRUSTED_PROXY:-}
+      LP_TRUSTED_PROXY: ${LP_TRUSTED_PROXY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     volumes:

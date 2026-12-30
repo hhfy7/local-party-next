@@ -23,16 +23,19 @@ const me: User = {
   id: 'self',
   roomId: 'room',
   username: '放映员',
+  alias: 'A',
   clientId: 'stable',
 }
 const guest: User = {
   id: 'guest',
   roomId: 'room',
   username: '来宾',
+  alias: 'B',
   clientId: 'other',
 }
 const message: ChatMessage = {
   type: 'text',
+  alias: 'A',
   id: 'one',
   username: '旧昵称',
   memberId: 'stable',
@@ -89,6 +92,23 @@ function panel() {
   return { draft, send, write, onTabChange, rerender: view.rerender }
 }
 
+it('同名时按本场编号辨认成员、移除对象和改名前的消息', () => {
+  useAppStore.setState({
+    users: [me, { ...guest, username: me.username }],
+    messages: [{ ...message, alias: guest.alias, memberId: guest.clientId }],
+  })
+  const { rerender, onTabChange } = panel()
+  expect(screen.getByText('旧昵称').parentElement).toHaveTextContent(
+    '旧昵称 · B',
+  )
+  rerender(<RoomPanel tab="users" open onTabChange={onTabChange} />)
+  const members = screen.getAllByRole('article', { name: me.username })
+  expect(members[0]).toHaveTextContent('放映员 · A')
+  expect(members[1]).toHaveTextContent('放映员 · B')
+  fireEvent.click(screen.getByRole('button', { name: '移除成员 放映员' }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('放映员 · B')
+})
+
 it('重连和切换面板后保留草稿和已有消息，按稳定身份辨认自己的旧昵称', () => {
   const { draft, send, write, onTabChange, rerender } = panel()
   const old = screen.getByText('上一条')
@@ -115,6 +135,7 @@ it('重连和切换面板后保留草稿和已有消息，按稳定身份辨认�
           ...message,
           id: 'other',
           memberId: guest.clientId,
+          alias: guest.alias,
           username: '来宾曾用名',
           content: '下一条',
         },
@@ -264,6 +285,8 @@ it('向上翻阅时新消息不强制滚到底部，重新接近底部后继续�
         {
           type: 'system',
           kind: 'host',
+          username: guest.username,
+          alias: guest.alias,
           id: 'sys',
           timestamp: 2000,
           content: '房主变更',
@@ -734,7 +757,9 @@ it('到场时没有看聊天，或中途切走，切回不会补上上一轮迎�
   rerender(view('users', guests))
   rerender(view('chat', guests))
   expect(banner()).toBeNull()
-  const fresh = [{ ...guest, id: 'third', clientId: 'third', username: '小星' }]
+  const fresh = [
+    { ...guest, id: 'third', alias: 'C', clientId: 'third', username: '小星' },
+  ]
   rerender(view('chat', fresh))
   expect(banner()).toHaveTextContent('小星来了')
   rerender(view('users', fresh))

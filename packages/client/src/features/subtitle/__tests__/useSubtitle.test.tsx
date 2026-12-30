@@ -54,6 +54,7 @@ beforeEach(() => {
     currentUser: {
       id: 'host',
       username: '房主',
+      alias: 'A',
       clientId: 'member',
       roomId: 'ABCDE',
     },

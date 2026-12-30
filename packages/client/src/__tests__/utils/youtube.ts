@@ -82,6 +82,7 @@ export function youtubeRoom(
       id: socket.id,
       username: '我',
       roomId: 'room',
+      alias: 'A',
       clientId: 'user',
     },
     connected: true,

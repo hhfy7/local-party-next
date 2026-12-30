@@ -1,5 +1,4 @@
 import { scrypt, timingSafeEqual } from 'node:crypto'
-import { isIP, SocketAddress } from 'node:net'
 import { promisify } from 'node:util'
 import { log } from '../logger'
 
@@ -8,28 +7,6 @@ const windowMs = 5 * 60_000
 const banMs = 15 * 60_000
 const failureLimit = 5
 const maxAddresses = 4096
-
-function normalize(ip?: string) {
-  if (!ip || !isIP(ip) || ip.includes('%')) return
-  if (isIP(ip) === 4) return ip
-  const address = new SocketAddress({ address: ip, family: 'ipv6' }).address
-  return address.replace(/^::ffff:(?=\d+\.)/, '')
-}
-
-// Trust only the immediate peer. The edge must overwrite or append the client
-// address. Never use the leftmost entry supplied by an untrusted client.
-export function clientAddress(proxy?: string) {
-  const trusted = normalize(proxy)
-  if (proxy && !trusted) {
-    log('admin.disabled', { code: 'invalid_trusted_proxy' })
-    return
-  }
-  return (peer?: string, forwarded?: string) => {
-    const address = normalize(peer)
-    if (!trusted || address !== trusted) return address
-    return normalize(forwarded?.split(',').at(-1)?.trim())
-  }
-}
 
 type Attempts = { failures: number[]; until: number }
 type Result = 'ok' | 'invalid' | { retryAfter: number }

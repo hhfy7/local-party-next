@@ -4,7 +4,8 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import { afterEach, expect, it, vi } from 'vitest'
-import { clientAddress, createLogin } from '../../admin/login'
+import { createLogin } from '../../admin/login'
+import { clientAddress } from '../../utils/clientAddress'
 import { adminRouter } from '../../admin/router'
 import { roomStore } from '../../state/roomStore'
 import { buildMockRoom, buildMockUser } from '../utils/testUtils'
@@ -19,18 +20,23 @@ afterEach(() => vi.unstubAllEnvs())
 
 it('直连忽略转发头，只允许指定的单跳代理，折叠 IPv4 映射和 IPv6 的不同写法', () => {
   const peer = '::ffff:127.0.0.1'
+  vi.stubEnv('LP_TRUSTED_PROXY', '')
   expect(clientAddress()!(peer, '192.0.2.1')).toBe('127.0.0.1')
-  const address = clientAddress('127.0.0.1')!
+  vi.stubEnv('LP_TRUSTED_PROXY', '127.0.0.1')
+  const address = clientAddress()!
   expect(address(peer, '192.0.2.1, 2001:DB8::01')).toBe('2001:db8::1')
   expect(address('192.0.2.2', '192.0.2.3')).toBe('192.0.2.2')
   expect(address(peer)).toBeUndefined()
   expect(address(peer, 'invalid')).toBeUndefined()
-  expect(clientAddress('true')).toBeUndefined()
+  vi.stubEnv('LP_TRUSTED_PROXY', 'true')
+  expect(clientAddress()).toBeUndefined()
 })
 
-it('管理配置错误日志只记录分类，不包含哈希或代理输入', () => {
-  createLogin('private-hash')
-  clientAddress('private-proxy')
+it('管理配置错误日志只记录分类，不包含哈希或代理输入', async () => {
+  vi.stubEnv('LP_TRUSTED_PROXY', 'private-proxy')
+  await withServer('private-hash', async base => {
+    expect((await fetch(base + '/api/admin/live')).status).toBe(503)
+  })
   const entries = vi
     .mocked(console.error)
     .mock.calls.map(([line]) => JSON.parse(line))
@@ -82,11 +88,11 @@ async function withServer(
 }
 
 it('未配置、无效哈希或代理配置有误均禁用管理接口', async () => {
-  vi.stubEnv('LP_ADMIN_TRUSTED_PROXY', 'true')
+  vi.stubEnv('LP_TRUSTED_PROXY', 'true')
   await withServer(hash, async base => {
     expect((await fetch(base + '/api/admin/live')).status).toBe(503)
   })
-  vi.stubEnv('LP_ADMIN_TRUSTED_PROXY', '')
+  vi.stubEnv('LP_TRUSTED_PROXY', '')
   for (const config of ['', 'invalid']) {
     await withServer(config, async base => {
       expect((await fetch(base + '/api/admin/live')).status).toBe(503)
@@ -97,7 +103,7 @@ it('未配置、无效哈希或代理配置有误均禁用管理接口', async (
 it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地址及原有会话不受影响', async () => {
   vi.useRealTimers()
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.stubEnv('LP_ADMIN_TRUSTED_PROXY', '127.0.0.1')
+  vi.stubEnv('LP_TRUSTED_PROXY', '127.0.0.1')
   await withServer(hash, async base => {
     const login = (
       key: string,

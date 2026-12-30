@@ -20,7 +20,7 @@ const hash =
   salt.toString('hex') + ':' + scryptSync(password, salt, 64).toString('hex')
 const logs = []
 const original = process.env
-process.env = { ...original, LOG_LEVEL: 'debug', LP_ADMIN_TRUSTED_PROXY: '' }
+process.env = { ...original, LOG_LEVEL: 'debug', LP_TRUSTED_PROXY: '' }
 const peers = []
 let server
 try {

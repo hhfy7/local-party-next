@@ -14,8 +14,20 @@ import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { verifyVideoFrame } from '@/features/player/verifyVideoFrame'
 import { RoomPage } from './RoomPage'
 
-const host = { id: 'host', clientId: 'a', roomId: 'ABCDE', username: '甲' }
-const member = { id: 'guest', clientId: 'b', roomId: 'ABCDE', username: '乙' }
+const host = {
+  id: 'host',
+  alias: 'A',
+  clientId: 'a',
+  roomId: 'ABCDE',
+  username: '甲',
+}
+const member = {
+  id: 'guest',
+  alias: 'B',
+  clientId: 'b',
+  roomId: 'ABCDE',
+  username: '乙',
+}
 const film = { fileHash: 'a'.repeat(64), fileName: 'movie.mp4', fileSize: 1 }
 const media = {
   ...emptyMedia(2),
@@ -23,6 +35,8 @@ const media = {
 }
 const invitation: ShareMessage = {
   type: 'share',
+  senderAlias: 'A',
+  recipientAlias: 'B',
   id: 'message',
   transferId: 'direct',
   timestamp: 1,
@@ -659,6 +673,7 @@ it('待播不打开或公开本地文件，交出房主权限后清空列表', a
 const videoId = 'BV1PnnK61E6r'
 const recommendation = {
   type: 'recommendation',
+  alias: 'B',
   id: 'link',
   content: '',
   timestamp: 1,
@@ -1072,7 +1087,13 @@ it.each([
   '分享面板在%s后不会沿用旧确认，重新打开可发起新邀请',
   async (_, change, recover) => {
     await openFilm()
-    const third = { ...member, id: 'third', clientId: 'c', username: '丙' }
+    const third = {
+      ...member,
+      id: 'third',
+      alias: 'C',
+      clientId: 'c',
+      username: '丙',
+    }
     act(() => useAppStore.setState({ users: [host, member, third] }))
     fireEvent.click(button('分享影片给成员'))
     fireEvent.click(screen.getByLabelText('邀请 丙'))
@@ -1094,7 +1115,13 @@ it.each([
 
 it('连续收到移交和归还也必须关闭之前的分享面板', async () => {
   await openFilm()
-  const third = { ...member, id: 'third', clientId: 'c', username: '丙' }
+  const third = {
+    ...member,
+    id: 'third',
+    alias: 'C',
+    clientId: 'c',
+    username: '丙',
+  }
   act(() => useAppStore.setState({ users: [host, member, third] }))
   fireEvent.click(button('分享影片给成员'))
   fireEvent.click(screen.getByLabelText('邀请 丙'))
@@ -1111,6 +1138,7 @@ it('房主已勾选的成员在确认前匹配成功，邀请名单立即剔除�
   const third = {
     ...member,
     id: 'third',
+    alias: 'C',
     clientId: 'c',
     username: '丙',
     matchedRevision: 2,

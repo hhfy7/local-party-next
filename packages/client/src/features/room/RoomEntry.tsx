@@ -145,11 +145,15 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
       return
     }
     setBusy(false)
-    if (reply.code === 'invalid_invite') setManual(true)
+    if (reply.code === 'invalid_invite' || reply.code === 'password_cooldown')
+      setManual(true)
     if (
-      ['invalid_invite', 'password_required', 'wrong_password'].includes(
-        reply.code,
-      )
+      [
+        'invalid_invite',
+        'password_required',
+        'wrong_password',
+        'password_cooldown',
+      ].includes(reply.code)
     )
       setExtra(true)
     setError(reply.error)

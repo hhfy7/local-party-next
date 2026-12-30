@@ -340,7 +340,33 @@ it('带场次的普通邀请在加入前给出说明，不提前请求进房', (
   expect(requestRoom).not.toHaveBeenCalled()
 })
 
-it('邀请页令牌失效后输错密码仍保持密码入口，重试不会再发旧令牌', async () => {
+it('来源额度耗尽只提示稍后加入，重试仍使用原免密邀请', async () => {
+  render(
+    <MemoryRouter initialEntries={['/room/ROOM1#token=valid']}>
+      <Invitation />
+    </MemoryRouter>,
+  )
+  change('你的昵称', '来宾')
+  const throttled = {
+    success: false,
+    code: 'rate_limited',
+    error: '入房过于频繁，请在 8 秒后重试',
+  }
+  requestRoom.mockResolvedValueOnce(throttled).mockResolvedValueOnce(throttled)
+  click('进入房间')
+  expect(await screen.findByRole('alert')).toHaveTextContent(throttled.error)
+  expect(screen.queryByLabelText('房间密码')).toBeNull()
+  await act(async () => click('进入房间'))
+  expect(requestRoom).toHaveBeenLastCalledWith({
+    kind: 'join',
+    input: expect.objectContaining({ token: 'valid' }),
+  })
+})
+
+it.each([
+  ['invalid_invite', '免密邀请已失效'],
+  ['password_cooldown', '入房尝试过多，请在 60 秒后再输入密码'],
+])('邀请页收到 %s 后改用密码，重试不会再发旧令牌', async (code, error) => {
   render(
     <MemoryRouter initialEntries={['/room/ROOM1#token=expired']}>
       <Invitation />
@@ -349,13 +375,9 @@ it('邀请页令牌失效后输错密码仍保持密码入口，重试不会再�
   expect(paste(video)).toBe(true)
   expect(screen.queryByText('粘贴视频链接')).toBeNull()
   change('你的昵称', '来宾')
-  requestRoom.mockResolvedValueOnce({
-    success: false,
-    code: 'invalid_invite',
-    error: '免密邀请已失效',
-  })
+  requestRoom.mockResolvedValueOnce({ success: false, code, error })
   click('进入房间')
-  expect(await screen.findByRole('alert')).toHaveTextContent('已失效')
+  expect(await screen.findByRole('alert')).toHaveTextContent(error)
   expect(requestRoom).toHaveBeenCalledWith({
     kind: 'join',
     input: {

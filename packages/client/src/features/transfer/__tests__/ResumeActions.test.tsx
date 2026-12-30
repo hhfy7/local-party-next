@@ -30,6 +30,8 @@ function show(invited = true) {
   const msg: ShareMessage = {
     id: 'msg',
     type: 'share',
+    senderAlias: 'A',
+    recipientAlias: 'B',
     timestamp: 0,
     sender: '林',
     recipient: '苏',

@@ -40,6 +40,7 @@ function finish(kind: 'ended' | 'heartbeat' | 'restore') {
     currentUser: {
       id: 'host',
       username: '房主',
+      alias: 'A',
       clientId: 'me',
       roomId: 'room',
     },

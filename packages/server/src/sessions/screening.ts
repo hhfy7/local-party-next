@@ -81,8 +81,13 @@ class Screening {
     return !!this.staged || !!this.summary.reason
   }
   alias(clientId: string) {
-    const index = this.room.memberOrder?.get(clientId) ?? 0
+    // A first admission gets the next position when roomStore.addMember commits it.
+    const order = this.room.memberOrder
+    const index = order?.get(clientId) ?? order?.size ?? 0
     return index < 26 ? String.fromCharCode(65 + index) : String(index + 1)
+  }
+  lastNickname(clientId: string) {
+    return this.names.get(this.alias(clientId))
   }
   create() {
     const event: RoomEvent = {

@@ -39,7 +39,7 @@ const film = { fileName: 'local.mp4', fileSize: 10, fileHash: 'a'.repeat(64) }
 
 function setup() {
   const host = buildMockUser({ id: 'host' })
-  const guest = buildMockUser({ id: 'guest' })
+  const guest = buildMockUser({ id: 'guest', alias: 'B' })
   const room = buildMockRoom({ hostId: host.id, users: [host, guest] })
   resetMedia(room, { kind: 'file', file: film })
   room.hostMemberId = host.clientId
@@ -1229,6 +1229,7 @@ it('在线首帧时长为零或无效时继续等待，收到有效时长后才�
   expect(guest.playbackStatus).toBe('ready')
   expect(emit).toHaveBeenCalledExactlyOnceWith('user_updated', {
     id: guest.id,
+    alias: 'B',
     clientId: guest.clientId,
     username: guest.username,
     roomId: room.id,

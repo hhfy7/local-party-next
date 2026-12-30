@@ -9,7 +9,13 @@ import {
 
 const file = { fileName: 'private.mp4', fileHash: 'a'.repeat(64), fileSize: 42 }
 const target = { kind: 'file' as const, file }
-const member = { id: 'b', username: '乙', clientId: 'stable', roomId: 'AAAAA' }
+const member = {
+  id: 'b',
+  username: '乙',
+  alias: 'B',
+  clientId: 'stable',
+  roomId: 'AAAAA',
+}
 const publish = vi.fn()
 let stop: (() => void) | undefined
 function setup(host = false) {
