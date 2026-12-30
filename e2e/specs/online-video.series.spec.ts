@@ -10,7 +10,7 @@ import {
   serveVideo,
   trackIdentifications,
 } from '../fixtures/online'
-import { RoomHelper } from '../fixtures/room-helper'
+import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
 
 test.beforeEach(({ page }) => offline(page))
 
@@ -181,7 +181,7 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await page.keyboard.press('Escape')
     await expect(speed).toBeFocused()
     await expect(page.getByRole('listbox')).toHaveCount(0)
-    await guest.locator('.player-picture').tap()
+    await doubleTapPicture(guest)
     await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
     await g.evaluate((v: HTMLVideoElement) => {
       v.muted = true
@@ -194,7 +194,7 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await expect(g).toHaveJSProperty('paused', true)
     await expect(g).toHaveJSProperty('muted', true)
     await expect(guest.getByText(/临时暂停 ·/)).toBeVisible()
-    await guest.locator('.player-picture').tap()
+    await doubleTapPicture(guest)
     await expect(g).toHaveJSProperty('paused', false)
     // Inspecting the current speed at the boundary must not suspend the run.
     await speed.press('ArrowDown')

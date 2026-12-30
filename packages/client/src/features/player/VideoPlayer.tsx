@@ -194,12 +194,19 @@ export const VideoPlayer = memo(function VideoPlayer({
     setMissingPicture(false)
     setFeedback(null)
   }
-  const wakeOnly = useRef(false)
+  // A click can arrive as a MouseEvent even for a finger. Capture the input
+  // and visibility before the panel wakes on click.
+  const press = useRef<{
+    touch: boolean
+    idle: boolean
+    wakeOnly: boolean
+  } | null>(null)
   const feedbackId = useRef(0)
   const pendingPlay = useRef(0)
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const tap = useRef<{
     zone: Zone
+    touch: boolean
     timer: ReturnType<typeof setTimeout> | undefined
   } | null>(null)
   const cancelTap = useCallback(() => {
@@ -212,7 +219,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     () => () => {
       cancelTap()
       pendingPlay.current++
-      wakeOnly.current = false
+      press.current = null
     },
     [src, sessionKey, isHost, suspended, waitingForHost, cancelTap],
   )
@@ -231,6 +238,7 @@ export const VideoPlayer = memo(function VideoPlayer({
     const panel = container.current
     if (!video || !panel) return
     let timer: ReturnType<typeof setTimeout>
+    let touch = window.matchMedia?.('(pointer: coarse)').matches
     const wake = (event: Event) => {
       if (
         event.type === 'play' ||
@@ -242,6 +250,8 @@ export const VideoPlayer = memo(function VideoPlayer({
           !event.target.closest('.player-picture'))
       )
         cancelTap()
+      if ('pointerType' in event && event.pointerType)
+        touch = event.pointerType === 'touch'
       // On touch screens the browser hit-tests again for the synthetic mouse
       // events after pointerup. Keep hidden controls inert until click.
       if (
@@ -253,17 +263,21 @@ export const VideoPlayer = memo(function VideoPlayer({
       clearTimeout(timer)
       setIdle(false)
       if (!video.paused)
-        timer = setTimeout(() => {
-          // Touch browsers can leave :hover stuck on a button after a tap.
-          if (
-            window.matchMedia?.('(hover: hover)').matches &&
-            panel.querySelector(
-              '.player-controls:hover, .player-notices button:hover',
+        timer = setTimeout(
+          () => {
+            // Touch browsers can leave :hover stuck on a button after a tap.
+            if (
+              !touch &&
+              window.matchMedia?.('(hover: hover)').matches &&
+              panel.querySelector(
+                '.player-controls:hover, .player-notices button:hover',
+              )
             )
-          )
-            return
-          setIdle(true)
-        }, 3000)
+              return
+            setIdle(true)
+          },
+          touch ? 2000 : 3000,
+        )
     }
     const rateChanged = () => setLocalRate(video.playbackRate)
     video.addEventListener('ratechange', rateChanged)
@@ -340,28 +354,39 @@ export const VideoPlayer = memo(function VideoPlayer({
   }
   const pictureClick = (event: React.MouseEvent<HTMLDivElement>) => {
     container.current?.focus({ preventScroll: true })
-    if (wakeOnly.current) {
-      wakeOnly.current = false
+    const down = press.current
+    press.current = null
+    if (down?.wakeOnly) {
+      cancelTap()
       return
     }
+    const touch =
+      down?.touch ??
+      ('pointerType' in event.nativeEvent &&
+        event.nativeEvent.pointerType === 'touch')
     const { left, width } = event.currentTarget.getBoundingClientRect()
     const fraction = (event.clientX - left) / width
     const zone: Zone =
       fraction < 0.3 ? 'left' : fraction > 0.7 ? 'right' : 'center'
     if (tap.current) {
       clearTimeout(tap.current.timer)
-      if (tap.current.zone === zone) {
+      if (tap.current.zone === zone && tap.current.touch === touch) {
         tap.current = null
-        if (zone === 'center') void toggleFullscreen()
-        else if (isHost) skip(zone === 'right' ? 10 : -10)
+        if (zone === 'center') {
+          if (touch) void togglePlay()
+          else void toggleFullscreen()
+        } else if (isHost) skip(zone === 'right' ? 10 : -10)
         return
       }
     }
     tap.current = {
       zone,
+      touch,
       timer: setTimeout(() => {
         tap.current = null
-        void togglePlay()
+        // The panel already revealed hidden controls on click.
+        if (!touch) void togglePlay()
+        else if (!(down?.idle ?? idle)) setIdle(true)
       }, 300),
     }
   }
@@ -472,24 +497,29 @@ export const VideoPlayer = memo(function VideoPlayer({
           const picture = event.currentTarget
           const rect = picture.getBoundingClientRect()
           const { clientX, clientY } = event
-          wakeOnly.current =
+          const wakeOnly =
             idle &&
             !!container.current &&
             (hitsControls(container.current, clientX, clientY) ||
               (!!series?.nextTitle && clientY < rect.top + 52))
+          press.current = {
+            touch: event.pointerType === 'touch',
+            idle,
+            wakeOnly,
+          }
           picture.style.setProperty('--tap-x', clientX - rect.left + 'px')
           picture.style.setProperty('--tap-y', clientY - rect.top + 'px')
-          if (wakeOnly.current) picture.setPointerCapture(event.pointerId)
+          if (wakeOnly) picture.setPointerCapture(event.pointerId)
         }}
         onPointerCancel={() => {
           cancelTap()
-          wakeOnly.current = false
+          press.current = null
         }}
         onClick={pictureClick}
         title={
           isHost
-            ? '单击播放或暂停 · 中央双击全屏 · 两侧双击跳过 10 秒'
-            : '单击暂停或恢复跟随 · 中央双击全屏'
+            ? '触屏单点收放控件，中央双击播放或暂停 · 鼠标单击播放或暂停，中央双击全屏 · 两侧双击跳过 10 秒'
+            : '触屏单点收放控件，中央双击暂停或恢复跟随 · 鼠标单击暂停或恢复跟随，中央双击全屏'
         }
       >
         {feedback && (

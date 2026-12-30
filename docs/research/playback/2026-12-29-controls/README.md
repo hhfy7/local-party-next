@@ -116,3 +116,13 @@ pnpm exec playwright test e2e/specs/{online-video.bilibili,screening-player,mult
 - 默认全屏未请求方向。加入 features.orientationLock 并设 orientationLockType 为 auto 后，竖持时横片请求 landscape，竖片请求 portrait。模拟器只确认请求，无法证明真机旋转成功。竖片仍走系统全屏，与房间竖持竖片使用网页内放大的规则不同。
 - 若未来需要替换通用控件、接入 HLS 或 DASH，可验证其组件和可选媒体适配器。当前保留时间轴、房间权限和同步规则。单为解决重复图标不建议换库。
 - 复测可在上述临时目录内安装 `npm install --ignore-scripts --save-exact @videojs/react@10.10.0`，将 videojs.jsx 复制为 main.jsx。用实验脚本测试时，把候选名改为 vjs，轨道选择器换成 `.media-time-slider`，全屏按钮用 `button[aria-label*=fullscreen i]`。再将候选名改为 auto，只测两种手机全屏，跳过拖动及其断言。默认和 auto 均使用同一套皮肤。
+
+## 补充对照 · 单点画面收起控制栏
+
+2026-12-30，项目所有者反馈在手机横屏看哔哩哔哩时，轻点画面想收起进度条，却让房间暂停。此前对照的是暂停后的图标，这次检查触发暂停的手势。
+
+在 Linux Chromium 156 上用同一段 small-video.mp4，沿用上面的 [Vidstack 和 ArtPlayer 入口](main.jsx)与 [Video.js 入口](videojs.jsx)。触屏模拟用 844 × 390，桌面用 1280 × 800。播放后在画面宽度 50%、高度 38% 处点两次，间隔约 760 毫秒，分别检查控制栏可见性、当前时间和原生媒体事件。
+
+- Vidstack 1.15.7、ArtPlayer 5.4.0、Video.js 10.10.0 在触屏上均先收起再显示控件，时间持续前进，没有触发暂停。鼠标操作依次触发暂停、播放。
+- 房间旧版 `63cba15` 在触屏上单点就会暂停，底栏随即常驻。本地视频、哔哩哔哩离线样片的普通播放和后者的横屏全屏都可复现。新规则和回归见[观影与暂停](../../../decisions/README.md#观影与暂停)。
+- 截图中带站点地址的退出全屏提示与 [Chromium 中文提示](https://github.com/chromium/chromium/blob/main/components/strings/components_strings_zh-CN.xtb#L81)一致，由浏览器管理。上述模拟未验证手机系统界面和哔哩哔哩 App 的手势。

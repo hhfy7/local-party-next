@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { RoomHelper } from '../fixtures/room-helper'
+import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
 import { testVideo } from '../fixtures/sized-video'
 
 test.describe('Video Playback Controls', () => {
@@ -285,7 +285,9 @@ test.describe('Video Playback Controls', () => {
   })
 })
 
-test('触屏中央双点切换全屏且保持暂停', async ({ browser }) => {
+test('触屏中央双击切换播放，两侧双击只跳转，全屏由按钮控制', async ({
+  browser,
+}) => {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -295,24 +297,25 @@ test('触屏中央双点切换全屏且保持暂停', async ({ browser }) => {
     const helper = new RoomHelper(page)
     await helper.createRoom('房主')
     await helper.injectVideoFile(testVideo)
-    const picture = page.locator('.player-picture')
-    const tapTwice = async () => {
-      const box = (await picture.boundingBox())!
-      for (let i = 0; i < 2; i++)
-        await page.touchscreen.tap(
-          box.x + box.width / 2,
-          box.y + box.height * 0.4,
-        )
-    }
-    await tapTwice()
-    await expect
-      .poll(() => page.evaluate(() => !!document.fullscreenElement))
-      .toBe(true)
-    await tapTwice()
-    await expect
-      .poll(() => page.evaluate(() => !!document.fullscreenElement))
-      .toBe(false)
-    await expect(page.locator('video')).toHaveJSProperty('paused', true)
+    const video = page.locator('video')
+    await expect(video).toHaveJSProperty('paused', true)
+    await doubleTapPicture(page, 0.85)
+    await expect(video).toHaveJSProperty('currentTime', 10)
+    await doubleTapPicture(page, 0.15)
+    await expect(video).toHaveJSProperty('currentTime', 0)
+    await expect(video).toHaveJSProperty('paused', true)
+    await doubleTapPicture(page)
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(page.locator('.cinema-player')).toHaveAttribute(
+      'data-idle',
+      'true',
+    )
+    await doubleTapPicture(page)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(page.locator(':fullscreen')).toHaveCount(0)
+    await page.getByRole('button', { name: '全屏', exact: true }).tap()
+    await expect(page.locator('.cinema-player:fullscreen')).toBeVisible()
+    await expect(video).toHaveJSProperty('paused', true)
   } finally {
     await page.close()
   }

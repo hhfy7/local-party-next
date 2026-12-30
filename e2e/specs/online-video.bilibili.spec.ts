@@ -9,7 +9,7 @@ import {
   serveRange,
   serveVideo,
 } from '../fixtures/online'
-import { RoomHelper } from '../fixtures/room-helper'
+import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
 
 test.beforeEach(({ page }) => offline(page))
 
@@ -68,6 +68,17 @@ test.describe('横片全屏', () => {
     )
     const rotated = await time()
     await expect.poll(time).toBeGreaterThan(rotated)
+    const panel = page.locator('.cinema-player:fullscreen')
+    const picture = panel.locator('.player-picture')
+    await picture.tap()
+    await expect(panel.locator('.player-controls')).toHaveCSS('opacity', '0')
+    await expect.poll(time).toBeGreaterThan(rotated)
+    await expect(video).toHaveJSProperty('paused', false)
+    await doubleTapPicture(page)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(panel).toBeVisible()
+    await doubleTapPicture(page)
+    await expect(video).toHaveJSProperty('paused', false)
     await page.evaluate(() => document.exitFullscreen())
     await expect.poll(() => locks).toEqual(['landscapePrimary', 'unlocked'])
     await rotate(false)

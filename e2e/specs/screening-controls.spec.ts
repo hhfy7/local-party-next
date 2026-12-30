@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { RoomHelper } from '../fixtures/room-helper'
+import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
 import { testVideo } from '../fixtures/sized-video'
 
 test.use({
@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
-test('@release 单击和按钮各只切换一次，暂停和恢复时画面始终没有叠加播放图标', async ({
+test('@release 触屏单点只收放控件，双击和按钮各只切换一次，暂停和恢复时画面始终没有叠加播放图标', async ({
   page,
 }) => {
   const panel = page.getByRole('region', { name: '视频播放器' })
@@ -60,12 +60,23 @@ test('@release 单击和按钮各只切换一次，暂停和恢复时画面始�
   await play.tap()
   await expect(pause).toBeEnabled()
   await expect(pause).toHaveScreenshot('pause.png', visual)
+  const controls = panel.locator('.player-controls')
   await picture.tap()
+  await expect(controls).toHaveCSS('opacity', '0')
+  await expect(panel).toHaveAttribute('data-events', 'play ')
+  await picture.tap()
+  await expect(controls).toHaveCSS('opacity', '1')
+  await expect(video).toHaveJSProperty('paused', false)
+  await pause.tap()
   await expect(play).toBeEnabled()
   await expect(video).toHaveJSProperty('paused', true)
   await expect(play).toHaveScreenshot('play.png', visual)
   await picture.tap()
-  await pause.tap()
+  await expect(controls).toHaveCSS('opacity', '0')
+  await expect(panel).toHaveAttribute('data-events', 'play pause ')
+  await doubleTapPicture(page)
+  await expect(video).toHaveJSProperty('paused', false)
+  await doubleTapPicture(page)
   await expect(panel).toHaveAttribute('data-events', 'play pause play pause ')
   await expect(play).toBeEnabled()
   await expect(panel).not.toHaveAttribute('data-flashed', 'true')

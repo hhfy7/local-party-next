@@ -1,5 +1,15 @@
 import { type Browser, Page, expect } from '@playwright/test'
 
+// Two real contacts in the same zone, above the controls on a short phone.
+export async function doubleTapPicture(page: Page, fraction = 0.5) {
+  const box = (await page.locator('.player-picture').boundingBox())!
+  for (let i = 0; i < 2; i++)
+    await page.touchscreen.tap(
+      box.x + box.width * fraction,
+      box.y + box.height * 0.4,
+    )
+}
+
 /**
  * 房间操作助手 (Room Helper Fixture)
  * 封装建房、加入、文件注入等通用逻辑

@@ -376,7 +376,7 @@ function episode(url: string): NonNullable<RoomMedia['source']> {
   }
 }
 
-it('连播提示隐去后，点标题区域只唤醒，边界外单击暂停', async () => {
+it('连播提示隐去后，只有标题区域捕获轻触，边界内外均不暂停', async () => {
   const url = 'https://test.bilivideo.com/1.mp4'
   useAppStore.setState({ media: { ...emptyMedia(1), source: episode(url) } })
   const { play, pause, video } = mount({
@@ -398,7 +398,8 @@ it('连播提示隐去后，点标题区域只唤醒，边界外单击暂停', a
     act(() => {
       vi.advanceTimersByTime(350)
     })
-    expect(pause).toHaveBeenCalledTimes(clientY === 51 ? 0 : 1)
+    expect(picture.setPointerCapture).toHaveBeenCalledTimes(1)
+    expect(pause).not.toHaveBeenCalled()
   }
 })
 
@@ -552,6 +553,76 @@ it('空格只切换当前画面，按键修饰及控件上的按键不会误触�
   expect(region).toHaveAttribute('data-idle', 'false')
 })
 
+function pictureTap(pointerType: 'touch' | 'mouse', clientX = 50) {
+  const picture = screen.getByTitle(/中央双击/)
+  const point = {
+    pointerType,
+    clientX,
+    clientY: 60,
+    isPrimary: true,
+    button: 0,
+  }
+  fireEvent.pointerDown(picture, point)
+  fireEvent.pointerUp(picture, point)
+  fireEvent.click(picture, point)
+}
+
+it('触屏单点只收放底栏，中央双击才暂停或播放，播放中两秒自动隐藏', async () => {
+  const { play, pause, video, props } = mount()
+  const panel = screen.getByRole('region', { name: '视频播放器' })
+  vi.spyOn(
+    screen.getByTitle(/中央双击/),
+    'getBoundingClientRect',
+  ).mockReturnValue(new DOMRect(0, 0, 100, 100))
+  await act(play)
+  const single = async () => {
+    pictureTap('touch')
+    await act(() => vi.advanceTimersByTime(300))
+  }
+  await single()
+  expect(panel).toHaveAttribute('data-idle', 'true')
+  expect(pause).not.toHaveBeenCalled()
+  await single()
+  expect(panel).toHaveAttribute('data-idle', 'false')
+  await act(() => vi.advanceTimersByTime(1699))
+  expect(panel).toHaveAttribute('data-idle', 'false')
+  await act(() => vi.advanceTimersByTime(1))
+  expect(panel).toHaveAttribute('data-idle', 'true')
+  pictureTap('touch')
+  pictureTap('touch')
+  expect(pause).toHaveBeenCalledOnce()
+  expect(panel).toHaveAttribute('data-idle', 'false')
+  await single()
+  expect(panel).toHaveAttribute('data-idle', 'true')
+  await single()
+  expect(panel).toHaveAttribute('data-idle', 'false')
+  expect(video.paused).toBe(true)
+  expect(play).toHaveBeenCalledOnce()
+  pictureTap('touch')
+  pictureTap('touch')
+  await act(() => vi.advanceTimersByTime(350))
+  expect(play).toHaveBeenCalledTimes(2)
+  expect(pause).toHaveBeenCalledOnce()
+  expect(props.triggerResync).not.toHaveBeenCalled()
+})
+
+it('混合设备按每次输入区分手指和鼠标，两者不合并成双击', async () => {
+  const { play, pause, video } = mount()
+  vi.spyOn(
+    screen.getByTitle(/中央双击/),
+    'getBoundingClientRect',
+  ).mockReturnValue(new DOMRect(0, 0, 100, 100))
+  await act(play)
+  pictureTap('mouse', 90)
+  pictureTap('touch', 90)
+  await act(() => vi.advanceTimersByTime(350))
+  expect(video.currentTime).toBe(0)
+  expect(pause).not.toHaveBeenCalled()
+  pictureTap('mouse')
+  await act(() => vi.advanceTimersByTime(300))
+  expect(pause).toHaveBeenCalledOnce()
+})
+
 it('控制栏隐去后，轨道只唤醒，轨道上方的渐变仍是可单击的画面', async () => {
   const { play, pause } = mount()
   const picture = screen.getByTitle(/中央双击/)
@@ -579,7 +650,8 @@ it('控制栏隐去后，轨道只唤醒，轨道上方的渐变仍是可单击�
   tapAfterIdle(128)
   expect(pause).not.toHaveBeenCalled()
   tapAfterIdle(100)
-  expect(pause).toHaveBeenCalledOnce()
+  expect(picture.setPointerCapture).toHaveBeenCalledTimes(1)
+  expect(pause).not.toHaveBeenCalled()
 })
 
 it('跨区点按只保留最后一次，操作控件撤下未决单击，换集清空后恢复播放键', async () => {
@@ -625,6 +697,7 @@ it('双点以第二次按下判定，抬手较晚或被滚动取消都不会误�
     button: 0,
   }
   const beginDoubleTap = () => {
+    fireEvent.pointerDown(picture, point)
     fireEvent.click(picture, point)
     act(() => {
       vi.advanceTimersByTime(200)
@@ -1494,7 +1567,8 @@ it('触屏点隐藏的分享标记只唤醒，边界外的影片区域可操作'
     act(() => {
       vi.advanceTimersByTime(350)
     })
-    expect(pause).toHaveBeenCalledTimes(x === 50 ? 0 : 1)
+    expect(picture.setPointerCapture).toHaveBeenCalledTimes(1)
+    expect(pause).not.toHaveBeenCalled()
   }
 })
 
@@ -1507,6 +1581,7 @@ it('第二次按下后没有收到点击，下一次触屏重新判定单击', a
     button: 0,
     clientX: 10,
   }
+  fireEvent.pointerDown(picture, point)
   fireEvent.click(picture, point)
   fireEvent.pointerDown(picture, point)
   fireEvent.pointerDown(picture, point)
@@ -1514,7 +1589,11 @@ it('第二次按下后没有收到点击，下一次触屏重新判定单击', a
   await act(async () => {
     await vi.advanceTimersByTimeAsync(350)
   })
-  expect(play).toHaveBeenCalledOnce()
+  expect(play).not.toHaveBeenCalled()
+  expect(screen.getByRole('region', { name: '视频播放器' })).toHaveAttribute(
+    'data-idle',
+    'true',
+  )
   expect(video.currentTime).toBe(0)
 })
 

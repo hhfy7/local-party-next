@@ -8,7 +8,7 @@ import {
   seriesLink,
   serveVideo,
 } from '../fixtures/online'
-import { RoomHelper } from '../fixtures/room-helper'
+import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
 import { testVideo } from '../fixtures/sized-video'
 
 test('触屏片名和分 P 不横滚，轻触详情、旋屏、关闭后保留原片和焦点', async ({
@@ -96,11 +96,15 @@ test.describe('手机房主拖动进度条', () => {
     const guest = await peerPage(browser)
     try {
       let commands = 0
+      let pauses = 0
       const record = (payload: string | Buffer | null) => {
-        if (typeof payload === 'string')
-          commands +=
-            payload.match(/"playback_command",\{[^}]*"kind":"seek"/g)?.length ??
-            0
+        if (typeof payload !== 'string') return
+        for (const [, kind] of payload.matchAll(
+          /"playback_command",\{[^}]*"kind":"(seek|pause)"/g,
+        )) {
+          if (kind === 'seek') commands++
+          else pauses++
+        }
       }
       page.on('websocket', socket =>
         socket.on('framesent', ({ payload }) => record(payload)),
@@ -118,6 +122,15 @@ test.describe('手机房主拖动进度条', () => {
       const other = guest.locator('video')
       await expect(page.getByRole('slider', { name: '播放进度' })).toBeEnabled()
       await page.getByRole('button', { name: '播放', exact: true }).tap()
+      const picture = page.locator('.player-picture')
+      const controls = page.locator('.player-controls')
+      await picture.tap()
+      await expect(controls).toHaveCSS('opacity', '0')
+      await expect(other).toHaveJSProperty('paused', false)
+      await picture.tap()
+      await expect(controls).toHaveCSS('opacity', '1')
+      await expect(video).toHaveJSProperty('paused', false)
+      expect(pauses).toBe(0)
       await guest.getByRole('button', { name: '暂停', exact: true }).click()
       await expect(guest.getByText(/临时暂停 · 点击播放/)).toBeVisible()
       const time = () => other.evaluate((v: HTMLVideoElement) => v.currentTime)
@@ -148,6 +161,7 @@ test.describe('手机房主拖动进度条', () => {
         from = to
       }
       await page.getByRole('button', { name: '暂停', exact: true }).tap()
+      await expect.poll(() => pauses).toBe(1)
       // The pause reaches both clients after any trailing seek from the last drag.
       for (const side of [page, guest]) {
         await expect(
@@ -194,7 +208,7 @@ test.describe('手机房主拖动进度条', () => {
   })
 })
 
-test('手机轻触隐藏的进度条和分享标记只唤醒，点同排的画面中央仍能暂停', async ({
+test('手机轻触隐藏的进度条和分享标记只唤醒，同排画面中央双击可暂停', async ({
   browser,
   page,
 }) => {
@@ -230,7 +244,7 @@ test('手机轻触隐藏的进度条和分享标记只唤醒，点同排的画�
     await expect(player).toHaveAttribute('data-idle', 'true')
     await expect(video).toHaveJSProperty('paused', false)
     await expect(host.page.getByText(/^跳转到了 /)).toHaveCount(0)
-    await player.locator('.player-picture').tap()
+    await doubleTapPicture(host.page)
     await expect(video).toHaveJSProperty('paused', true)
 
     // A second 44px row must not squeeze out the captioned picture.
