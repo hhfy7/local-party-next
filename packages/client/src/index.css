@@ -733,6 +733,13 @@ html:has(.room-layout) {
   .room-body {
     flex-direction: column;
   }
+  /* Let the audience see the sky while dragging the switch. */
+  .room-layout:has(.empty-cinema) .appearance-panel {
+    top: auto;
+    bottom: var(--inset-bottom);
+    max-height: 50cqh;
+    transform-origin: bottom right;
+  }
   .sidebar-toggle {
     display: none;
   }
@@ -819,6 +826,10 @@ html:has(.room-layout) {
   }
   .room-header button {
     min-height: 44px;
+  }
+  .room-layout:has(.empty-cinema) .appearance-panel {
+    left: var(--inset-start);
+    width: auto;
   }
   .room-body {
     margin-bottom: max(10px, env(safe-area-inset-bottom));

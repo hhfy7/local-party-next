@@ -61,6 +61,17 @@
 .distant-gulls {
   opacity: var(--daylight, 1);
 }
+/* Let the two near gulls recede together. Use the visible exposures so a
+   slow image load holds their pose and dragging back retraces the flight. */
+.screening-art[data-blending] .sky-flock {
+  --away: calc((var(--dusk, 0) + var(--lamp, 0)) / 2);
+  translate: calc(5cqw * var(--away))
+    calc(4cqh * var(--lamp, 0) - 2cqh * var(--dusk, 0));
+  scale: calc(1 - 0.68 * var(--away));
+}
+.screening-art[data-blending] .sky-sprite {
+  color: color-mix(in srgb, #fffef3, #fac491 calc(55% * var(--away)));
+}
 .tower-lamp,
 .tower-flare {
   position: absolute;

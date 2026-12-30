@@ -365,6 +365,30 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
   }
 })
 
+test('上下排布的候场打开外观，仍能看见整幅海景和选片入口', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await new RoomHelper(page).createRoom('小林')
+  const stage = page.locator('.empty-cinema')
+  const panel = page.locator('.appearance-panel')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  await button(page, '外观').click()
+  await expect(panel).toHaveCSS('transform', 'none')
+  for (const [width, height] of [
+    [390, 844],
+    [320, 568],
+    [568, 320],
+    [768, 1024],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    const scene = await stage.boundingBox()
+    const menu = await panel.boundingBox()
+    expect(menu!.y).toBeGreaterThanOrEqual(scene!.y + scene!.height)
+    await expect(toggle).toBeInViewport({ ratio: 1 })
+  }
+  await page.keyboard.press('Escape')
+  await expect(button(page, '粘贴选片')).toBeEnabled()
+})
+
 test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保持不变', async ({
   page,
 }) => {
