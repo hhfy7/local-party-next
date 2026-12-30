@@ -25,7 +25,7 @@ export class RoomHelper {
   async createRoom(username: string) {
     await this.page.goto('/')
 
-    const nameInput = this.page.getByPlaceholder('例如: Jack')
+    const nameInput = this.page.getByLabel('你的昵称')
     await expect(nameInput).toBeVisible()
     await nameInput.fill(username)
 
@@ -46,7 +46,7 @@ export class RoomHelper {
   async joinRoom(url: string, username: string, skipValidation = false) {
     await this.page.goto(url)
 
-    const nameInput = this.page.getByPlaceholder('例如: Jack')
+    const nameInput = this.page.getByLabel('你的昵称')
 
     const invite = this.page.getByRole('button', { name: '邀请朋友' })
     await expect(nameInput.or(invite)).toBeVisible()

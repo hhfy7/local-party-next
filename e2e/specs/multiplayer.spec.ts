@@ -44,7 +44,7 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     await expect(host.page.getByText('7 人在线', { exact: true })).toBeVisible()
     const extra = await newMember()
     await extra.page.goto(url)
-    await extra.page.getByPlaceholder('例如: Jack').fill('第八位')
+    await extra.page.getByLabel('你的昵称').fill('第八位')
     await extra.page.getByRole('button', { name: '进入房间' }).click()
     await expect(extra.page.getByRole('alert')).toContainText('上限7人')
     const [first, , matched] = members

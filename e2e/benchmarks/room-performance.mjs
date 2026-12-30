@@ -117,7 +117,7 @@ try {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(server.base)
-    await page.getByPlaceholder('例如: Jack').fill('性能评审')
+    await page.getByLabel('你的昵称').fill('性能评审')
     await page.getByRole('button', { name: '创建并进入' }).click()
     await page.waitForURL('**/room/*')
     const input = page.getByPlaceholder('聊天或粘贴链接')

@@ -130,7 +130,7 @@ test('旧选图不再覆盖日夜切换，自动跟随和关闭动效保留全�
   await expect(art).toHaveAttribute('data-scene', 'night')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(art).toHaveAttribute('data-scene', 'night')
-  await expect(button(page, '粘贴链接')).toHaveCount(1)
+  await expect(button(page, '粘贴视频链接')).toHaveCount(1)
   await page.getByLabel('你的昵称').fill('阿宁')
   await button(page, '创建并进入').click()
   await expect(page.locator('.empty-cinema .screening-art')).toHaveAttribute(
@@ -334,7 +334,7 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
         expect(form!.y).toBeGreaterThanOrEqual(screen!.y + screen!.height - 1)
       else expect(form!.x).toBeGreaterThanOrEqual(screen!.x + screen!.width - 1)
       await expect(button(page, '创建并进入')).toBeInViewport({ ratio: 1 })
-      await expect(button(page, '粘贴链接')).toHaveCount(1)
+      await expect(button(page, '粘贴视频链接')).toHaveCount(1)
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
@@ -593,8 +593,13 @@ test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿�
     await guest.goto(clipboard.link)
     await expect(guest).toHaveURL(url)
     await expect(guest.getByText('你已打开一条放映邀请')).toBeVisible()
-    await guest.getByLabel('你的昵称').fill('阿禾')
-    await button(guest, '进入房间').click()
+    const nickname = guest.getByLabel('你的昵称')
+    await button(guest, '进入房间').tap()
+    await expect(nickname).toBeFocused()
+    await expect(nickname).toHaveAccessibleDescription('请输入昵称')
+    await nickname.fill('阿禾')
+    await expect(guest.getByRole('alert')).toHaveCount(0)
+    await button(guest, '进入房间').tap()
     await expect(button(guest, '邀请朋友')).toBeEnabled()
     await field.fill(url + '#token=private')
     await expect(button(page, '发送消息')).toBeDisabled()

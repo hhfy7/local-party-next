@@ -29,17 +29,29 @@
 }
 .entry-tabs {
   display: flex;
-  gap: clamp(22px, 2vw, 36px);
+  gap: 16px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 8px;
 }
 .entry-tabs button {
+  flex: 1;
   font-size: clamp(18px, 1.5vw, 24px);
   color: var(--muted);
   min-height: 44px;
   padding-bottom: 12px;
   border-bottom: 3px solid transparent;
   margin-bottom: -1px;
+}
+.entry-tabs small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.home-form input[aria-invalid='true'] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
 }
 .entry-tabs button:focus-visible::after {
   inset-block: -4px 8px;
@@ -451,7 +463,10 @@
 }
 @media (max-height: 690px) {
   .home-form {
-    gap: 9px;
+    gap: 7px;
+  }
+  .entry-tabs button {
+    padding-bottom: 6px;
   }
   .entry-tabs {
     margin-bottom: 0;
@@ -470,6 +485,9 @@
   }
 }
 @media (max-height: 560px) {
+  .entry-tabs small {
+    display: none;
+  }
   .cinema-home .cinema-topbar {
     min-height: 46px;
     padding-block: 0;
@@ -556,15 +574,6 @@
   .home-form .cinema-field,
   .home-form .cinema-button {
     padding-block: 0;
-  }
-  .home-form label:has([autocomplete='nickname']) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    white-space: nowrap;
-  }
-  .home-form [autocomplete='nickname'] {
-    min-width: 0;
   }
   .entry-title h1 {
     font-size: clamp(18px, 7.7cqw, 24px);

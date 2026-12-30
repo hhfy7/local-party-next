@@ -25,7 +25,7 @@ export async function verifyDelayedOffer(browser, base) {
       }),
     )
     await host.goto(base)
-    await host.getByPlaceholder('例如: Jack').fill('慢加载房主')
+    await host.getByLabel('你的昵称').fill('慢加载房主')
     await host.getByRole('button', { name: '创建并进入' }).click()
     await host.waitForURL('**/room/*')
     await host
@@ -42,8 +42,8 @@ export async function verifyDelayedOffer(browser, base) {
     await expect(host.getByText('旧消息')).toBeVisible()
     await guest.goto(base)
     await guest.getByRole('button', { name: '加入房间' }).click()
-    await guest.getByPlaceholder('5 位房间号或邀请链接').fill(host.url())
-    await guest.getByPlaceholder('例如: Jack').fill('慢加载成员')
+    await guest.getByLabel('房间号或邀请链接').fill(host.url())
+    await guest.getByLabel('你的昵称').fill('慢加载成员')
     await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(host.getByRole('article')).toHaveCount(2)
     await expect.poll(() => events).toContain('blocked RoomPage')

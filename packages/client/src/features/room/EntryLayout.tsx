@@ -43,7 +43,9 @@ function EntryArt({ picker, sky }: ArtProps) {
             <kbd className="font-sans text-sm">⌘ / Ctrl + V</kbd>
           </div>
         )}
-        <p className="entry-description">粘贴链接或打开本地视频，同步观看。</p>
+        {picker?.creating && (
+          <p className="entry-description">可以先建房，再选片。</p>
+        )}
       </div>
       {dragging && (
         <div className="drop-location" role="status">

@@ -165,6 +165,6 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     },
     hint,
     paste: reading ? cancel : read,
-    pasteLabel: reading ? '取消粘贴' : '粘贴链接',
+    pasteLabel: reading ? '取消粘贴' : '粘贴视频链接',
   }
 }

@@ -24,7 +24,7 @@ try {
   for (let i = 1; i < 7; i++) {
     const peer = await browser.newPage({ reducedMotion: 'reduce' })
     await peer.goto(page.url())
-    await peer.getByPlaceholder('例如: Jack').fill('成员' + i)
+    await peer.getByLabel('你的昵称').fill('成员' + i)
     await peer.getByRole('button', { name: '进入房间' }).click()
     await peer.getByRole('button', { name: '邀请朋友' }).waitFor()
   }

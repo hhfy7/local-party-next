@@ -32,7 +32,7 @@ async function startFromHome(page: Page, text: string, title?: RegExp) {
   })
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/')
-  await page.getByPlaceholder('例如: Jack').fill('小林')
+  await page.getByLabel('你的昵称').fill('小林')
   await page.getByRole('heading', { name: /和朋友一起看/ }).click()
   await page.evaluate(value => navigator.clipboard.writeText(value), text)
   await page.keyboard.press('ControlOrMeta+v')
@@ -124,7 +124,7 @@ for (const valid of [true, false])
     async ({ page }) => {
       const publications = trackPublications(page)
       await page.goto('/')
-      await page.getByPlaceholder('例如: Jack').fill('小林')
+      await page.getByLabel('你的昵称').fill('小林')
       await page.getByLabel('拖入本地影片').evaluate(
         (el, data) => {
           const transfer = new DataTransfer()

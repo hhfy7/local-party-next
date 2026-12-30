@@ -67,7 +67,7 @@ try {
   await capture('mobile-home')
   await host.setViewportSize({ width: 1440, height: 900 })
   await host.getByRole('button', { name: /房间名和密码/ }).click()
-  await host.getByPlaceholder('例如: Jack').fill('林')
+  await host.getByLabel('你的昵称').fill('林')
   await host.getByLabel('房间名称').fill('周末放映室')
   await host.getByRole('button', { name: '创建并进入' }).click()
   await host.waitForURL('**/room/*')
@@ -78,10 +78,10 @@ try {
     })
     await guest.goto(host.url())
     if (!members.length) {
-      await guest.getByPlaceholder('例如: Jack').waitFor()
+      await guest.getByLabel('你的昵称').waitFor()
       await capture('light-invitation', guest)
     }
-    await guest.getByPlaceholder('例如: Jack').fill(name)
+    await guest.getByLabel('你的昵称').fill(name)
     await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(guest.getByRole('textbox', { name: '聊天消息' })).toBeVisible()
     members.push(guest)

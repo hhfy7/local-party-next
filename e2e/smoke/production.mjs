@@ -78,7 +78,7 @@ try {
     await expect(host.getByLabel('管理口令')).toBeVisible()
   }
   await host.goto(base)
-  await host.getByPlaceholder('例如: Jack').fill('容器验收')
+  await host.getByLabel('你的昵称').fill('容器验收')
   await host.getByRole('button', { name: '创建并进入' }).click()
   await host.waitForURL('**/room/*')
   const roomURL = host.url()
@@ -147,7 +147,7 @@ try {
     }, new URL(icon.src, manifestURL).href)
     assert.deepEqual(dimensions, [size, size])
   }
-  await member.getByPlaceholder('例如: Jack').fill('验收成员')
+  await member.getByLabel('你的昵称').fill('验收成员')
   await member.getByRole('button', { name: '进入房间' }).click()
   await expect(host.getByRole('article')).toHaveCount(2)
   await member

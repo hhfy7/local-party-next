@@ -26,7 +26,7 @@ test('维护计划推送到手机房间和首页，暂停建房后邀请仍能�
   const guest = await RoomHelper.open(browser)
   try {
     await guest.page.goto('/')
-    const name = guest.page.getByPlaceholder('例如: Jack')
+    const name = guest.page.getByLabel('你的昵称')
     const create = guest.page.getByRole('button', { name: '创建并进入' })
     await name.fill('测试成员')
     await schedule(20)

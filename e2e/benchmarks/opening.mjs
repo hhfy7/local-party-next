@@ -102,7 +102,7 @@ async function play(pages, route, recovery, result) {
   if (recovery) await guest.reload()
   else {
     await guest.goto(host.url())
-    await guest.getByPlaceholder('例如: Jack').fill('成员')
+    await guest.getByLabel('你的昵称').fill('成员')
     await guest.getByRole('button', { name: '进入房间' }).click()
   }
   await guest.getByRole('textbox', { name: '聊天消息' }).waitFor()
@@ -197,7 +197,7 @@ try {
       try {
         await Promise.all(pages.map(page => setup(page, errors)))
         await host.goto(server.base)
-        await host.getByPlaceholder('例如: Jack').fill('房主')
+        await host.getByLabel('你的昵称').fill('房主')
         await host.getByRole('button', { name: '创建并进入' }).click()
         await host.waitForURL('**/room/*')
         const room = host.url()

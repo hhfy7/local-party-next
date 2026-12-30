@@ -17,7 +17,7 @@ export class AuthHelper extends RoomHelper {
     await this.page.goto('/')
 
     // 2. 填写昵称
-    const nameInput = this.page.getByPlaceholder('例如: Jack')
+    const nameInput = this.page.getByLabel('你的昵称')
     await expect(nameInput).toBeVisible()
     await nameInput.fill(username)
 
@@ -60,7 +60,7 @@ export class AuthHelper extends RoomHelper {
     await this.page.goto(url)
 
     // 1. 填写昵称
-    const nameInput = this.page.getByPlaceholder('例如: Jack')
+    const nameInput = this.page.getByLabel('你的昵称')
     await nameInput.waitFor({ state: 'visible', timeout: 5000 })
     await nameInput.fill(username)
 

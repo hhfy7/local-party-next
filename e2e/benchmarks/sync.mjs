@@ -116,11 +116,11 @@ async function run(scenario, rate) {
       })
     }
     await host.goto(server.base)
-    await host.getByPlaceholder('例如: Jack').fill('同步房主')
+    await host.getByLabel('你的昵称').fill('同步房主')
     await host.getByRole('button', { name: '创建并进入' }).click()
     await host.waitForURL('**/room/*')
     await guest.goto(host.url())
-    await guest.getByPlaceholder('例如: Jack').fill('跟随成员')
+    await guest.getByLabel('你的昵称').fill('跟随成员')
     await guest.getByRole('button', { name: '进入房间' }).click()
     await guest.getByRole('textbox', { name: '聊天消息' }).waitFor()
     for (const page of pages) {

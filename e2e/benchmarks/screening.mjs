@@ -106,7 +106,7 @@ try {
           document.querySelector('.lobby-still')?.naturalWidth,
       )
       await page.waitForTimeout(300)
-      await page.getByPlaceholder('例如: Jack').fill('小林')
+      await page.getByLabel('你的昵称').fill('小林')
       await page.getByRole('button', { name: '创建并进入' }).click()
       await page.waitForFunction(() => window.marks.settled)
       await page

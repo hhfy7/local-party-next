@@ -145,11 +145,9 @@ test.describe('Authentication & Security', () => {
     const guest = await browser.newPage()
     try {
       await guest.goto('/')
-      await guest.getByText('加入房间', { exact: true }).click()
-      await guest.getByPlaceholder('例如: Jack').fill('房号访客')
-      await guest
-        .getByPlaceholder('5 位房间号或邀请链接')
-        .fill(roomId.toLowerCase())
+      await guest.getByRole('button', { name: '加入房间', exact: true }).click()
+      await guest.getByLabel('你的昵称').fill('房号访客')
+      await guest.getByLabel('房间号或邀请链接').fill(roomId.toLowerCase())
       await guest.getByRole('button', { name: '进入房间', exact: true }).click()
       await expect(guest).toHaveURL(url)
       await expect(
@@ -257,7 +255,7 @@ test.describe('Authentication & Security', () => {
     const guest = await browser.newPage()
     try {
       await guest.goto(url + '#token=invalid')
-      const name = guest.getByPlaceholder('例如: Jack')
+      const name = guest.getByLabel('你的昵称')
       await name.fill('邀请访客')
       const join = guest.getByRole('button', { name: '进入房间' })
       await join.click()
@@ -287,7 +285,7 @@ test.describe('Authentication & Security', () => {
 
     // 2. 访客加入 (密码错误)
     await guest.page.goto(url)
-    const guestInput = guest.page.getByPlaceholder('例如: Jack')
+    const guestInput = guest.page.getByLabel('你的昵称')
     await guestInput.fill('Guest')
 
     const pwdInput = guest.page.getByPlaceholder('若有密码请填写')
@@ -353,7 +351,7 @@ test.describe('Authentication & Security', () => {
     await expect(guest.page.locator('input[type="password"]')).toBeHidden()
 
     // 输入昵称直接加入
-    await guest.page.getByPlaceholder('例如: Jack').fill('GuestToken')
+    await guest.page.getByLabel('你的昵称').fill('GuestToken')
     await guest.page.getByRole('button', { name: '进入房间' }).click()
 
     // 验证成功

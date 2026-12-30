@@ -27,7 +27,7 @@ try {
         )
     })
     await page.goto(page === host ? server.base : host.url())
-    await page.getByPlaceholder('例如: Jack').fill(role)
+    await page.getByLabel('你的昵称').fill(role)
     await page
       .getByRole('button', { name: page === host ? '创建并进入' : '进入房间' })
       .click()

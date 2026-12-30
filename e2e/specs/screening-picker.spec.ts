@@ -198,7 +198,7 @@ test.describe('窄屏预选', () => {
     await page.evaluate(() =>
       navigator.clipboard.writeText('https://b23.tv/sample2'),
     )
-    const paste = page.getByRole('button', { name: '粘贴链接' })
+    const paste = page.getByRole('button', { name: '粘贴视频链接' })
     await paste.tap()
     const card = page.getByRole('group', { name: '影片预览' })
     const create = page.getByRole('button', { name: '创建并放入影片' })

@@ -136,12 +136,12 @@ try {
         })
       }
       await host.goto(server.base)
-      await host.getByPlaceholder('例如: Jack').fill('性能房主')
+      await host.getByLabel('你的昵称').fill('性能房主')
       await host.getByRole('button', { name: '创建并进入' }).click()
       await host.waitForURL('**/room/*')
       for (const [i, page] of guests.entries()) {
         await page.goto(host.url())
-        await page.getByPlaceholder('例如: Jack').fill('性能成员' + (i + 1))
+        await page.getByLabel('你的昵称').fill('性能成员' + (i + 1))
         await page.getByRole('button', { name: '进入房间' }).click()
       }
       await expect(host.getByRole('article')).toHaveCount(1 + guests.length)

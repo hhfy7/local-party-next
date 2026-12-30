@@ -104,12 +104,12 @@ async function verifyBrowser() {
       browser.newPage(),
     ])
     await host.goto('http://127.0.0.1:' + port + '/local-party/')
-    await host.getByPlaceholder('例如: Jack').fill('测试房主')
+    await host.getByLabel('你的昵称').fill('测试房主')
     await host.getByRole('button', { name: '创建并进入' }).click()
     await host.waitForURL('**/room/*')
     const url = host.url()
     await guest.goto(url)
-    await guest.getByPlaceholder('例如: Jack').fill('测试成员')
+    await guest.getByLabel('你的昵称').fill('测试成员')
     await guest.getByRole('button', { name: '进入房间' }).click()
     await expect(host.getByRole('article')).toHaveCount(2)
     for (const page of [host, guest]) {

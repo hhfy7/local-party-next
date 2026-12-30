@@ -51,6 +51,9 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
   const [password, setPassword] = useState('')
   const [extra, setExtra] = useState(false)
   const [manual, setManual] = useState(false)
+  const addressInput = useRef<HTMLInputElement>(null)
+  const nicknameInput = useRef<HTMLInputElement>(null)
+  const [invalidField, setInvalidField] = useState<'address' | 'nickname'>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const { last, dismiss } = useLastRoom(!invitation && !busy)
@@ -69,11 +72,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
   const username = normalizeNickname(name)
   const creationPaused = useCreationPaused()
   const canSubmit =
-    !(creating && creationPaused) &&
-    connected &&
-    !pending &&
-    !!username &&
-    !quick.reading
+    !(creating && creationPaused) && connected && !pending && !quick.reading
   const createLabel =
     quick.candidate?.kind === 'online'
       ? '创建并放入影片'
@@ -91,6 +90,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
     if (create === creating) return
     quick.choose()
     setCreating(create)
+    setInvalidField(undefined)
     setPassword('')
     setExtra(false)
     setManual(false)
@@ -100,6 +100,16 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit) return
+    if (!creating && !invitation && !target) {
+      setInvalidField('address')
+      addressInput.current?.focus()
+      return
+    }
+    if (!username) {
+      setInvalidField('nickname')
+      nicknameInput.current?.focus()
+      return
+    }
     if (!token && password && password.length !== 4) {
       setExtra(true)
       setError('请输入 4 位数字密码')
@@ -110,8 +120,6 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
       await invitation.onJoin(username, token ? undefined : password)
       return
     }
-    if (!creating && !target)
-      return setError('请输入 5 位房间号或本站的邀请链接')
     setError('')
     setBusy(true)
     const reply = await requestRoom(
@@ -151,6 +159,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
     <EntryLayout picker={quick} sky={sky} invitation={!!invitation}>
       <form
         className="home-form"
+        noValidate
         onSubmit={submit}
         aria-busy={pending}
         onKeyDown={e => {
@@ -212,8 +221,11 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
               disabled={pending}
               aria-pressed={creating}
               onClick={() => switchMode(true)}
+              aria-label="创建房间"
+              aria-describedby="create-hint"
             >
               创建房间
+              <small id="create-hint">邀请朋友一起看</small>
             </button>
             <button
               ref={!creating ? activeTab : null}
@@ -221,49 +233,82 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
               disabled={pending}
               aria-pressed={!creating}
               onClick={() => switchMode(false)}
+              aria-label="加入房间"
+              aria-describedby="join-hint"
             >
               加入房间
+              <small id="join-hint">用房间号或邀请链接</small>
             </button>
           </div>
         )}
         {!creating && !invitation && (
+          <div>
+            <label>
+              房间号或邀请链接
+              <input
+                ref={addressInput}
+                aria-invalid={invalidField === 'address' || undefined}
+                aria-describedby={
+                  invalidField === 'address' ? 'address-error' : undefined
+                }
+                className={fieldClass}
+                required
+                readOnly={pending}
+                autoComplete="off"
+                spellCheck={false}
+                value={address}
+                placeholder="输入 5 位房间号，或粘贴链接"
+                onChange={e => {
+                  setAddress(e.target.value)
+                  if (invalidField === 'address') setInvalidField(undefined)
+                  setManual(false)
+                  setError('')
+                }}
+              />
+            </label>
+            {invalidField === 'address' && (
+              <p id="address-error" role="alert" className="text-danger mt-1">
+                请输入 5 位房间号，或粘贴本站的邀请链接
+              </p>
+            )}
+          </div>
+        )}
+        <div>
           <label>
-            房间号或邀请链接
+            你的昵称
             <input
+              ref={nicknameInput}
+              aria-invalid={invalidField === 'nickname' || undefined}
+              aria-describedby={
+                invalidField === 'nickname' ? 'nickname-error' : undefined
+              }
               className={fieldClass}
               required
               readOnly={pending}
-              autoComplete="off"
-              spellCheck={false}
-              value={address}
-              placeholder="5 位房间号或邀请链接"
+              maxLength={MAX_USERNAME_LEN}
+              autoComplete="nickname"
+              placeholder="输入昵称，让朋友认出你"
+              value={name}
+              onFocus={e =>
+                sky.current?.respond(e.currentTarget.value.length, 'focus')
+              }
               onChange={e => {
-                setAddress(e.target.value)
-                setManual(false)
-                setError('')
+                setName(e.target.value)
+                if (
+                  invalidField === 'nickname' &&
+                  normalizeNickname(e.target.value)
+                )
+                  setInvalidField(undefined)
+                sky.current?.respond(e.currentTarget.value.length, 'input')
               }}
             />
           </label>
-        )}
-        <label>
-          你的昵称
-          <input
-            className={fieldClass}
-            required
-            readOnly={pending}
-            maxLength={MAX_USERNAME_LEN}
-            autoComplete="nickname"
-            placeholder="例如: Jack"
-            value={name}
-            onFocus={e =>
-              sky.current?.respond(e.currentTarget.value.length, 'focus')
-            }
-            onChange={e => {
-              setName(e.target.value)
-              sky.current?.respond(e.currentTarget.value.length, 'input')
-            }}
-          />
-        </label>
+          {invalidField === 'nickname' && (
+            <p id="nickname-error" role="alert" className="text-danger mt-1">
+              请输入昵称
+            </p>
+          )}
+        </div>
         {creating && <QuickStartFields picker={quick} />}
         {token ? (
           <div className="text-ready flex items-center justify-between">
@@ -277,7 +322,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
                 setExtra(true)
               }}
             >
-              手动输入
+              改用密码
             </button>
           </div>
         ) : (
@@ -328,7 +373,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
             )}
           </>
         )}
-        {feedback && (
+        {!invalidField && feedback && (
           <div role="alert" className="text-danger">
             {feedback}
           </div>

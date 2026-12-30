@@ -174,7 +174,10 @@ it('首页点击回到房间只切换路由，交给房间会话处理恢复', a
 it('创建时校验昵称、密码、中文组合输入，成功后使用服务端返回的房号', async () => {
   home()
   change('你的昵称', '   ')
-  expect(screen.getByRole('button', { name: '创建并进入' })).toBeDisabled()
+  click('创建并进入')
+  expect(screen.getByLabelText('你的昵称')).toHaveFocus()
+  expect(screen.getByRole('alert')).toHaveTextContent('请输入昵称')
+  expect(requestRoom).not.toHaveBeenCalled()
   change('你的昵称', ' 放映员 ')
   const name = screen.getByLabelText('你的昵称')
   expect(fireEvent.keyDown(name, { key: 'Enter', isComposing: true })).toBe(
@@ -196,6 +199,51 @@ it('创建时校验昵称、密码、中文组合输入，成功后使用服务�
   expect(requestRoom).toHaveBeenCalledWith({
     kind: 'create',
     input: { username: '放映员', roomName: '私人影院', password: '1234' },
+  })
+})
+
+it('手动加入先提示房间号，再提示昵称，补填时保留房间号', () => {
+  home()
+  click('加入房间')
+  click('进入房间')
+  const address = screen.getByLabelText('房间号或邀请链接')
+  expect(address).toHaveFocus()
+  expect(address).toHaveAccessibleDescription(/5 位房间号/)
+  change('房间号或邀请链接', 'AB123')
+  click('进入房间')
+  expect(screen.getByLabelText('你的昵称')).toHaveFocus()
+  expect(address).toHaveValue('AB123')
+  expect(requestRoom).not.toHaveBeenCalled()
+  click('创建房间')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('首次打开邀请只在提交后提示昵称，补填后一次进入', async () => {
+  render(
+    <MemoryRouter initialEntries={['/room/ROOM1?session=specific']}>
+      <Invitation />
+    </MemoryRouter>,
+  )
+  const name = screen.getByLabelText('你的昵称')
+  expect(screen.queryByRole('alert')).toBeNull()
+  click('进入房间')
+  expect(name).toHaveFocus()
+  expect(name).toHaveAttribute('aria-invalid', 'true')
+  expect(name).toHaveAccessibleDescription('请输入昵称')
+  expect(requestRoom).not.toHaveBeenCalled()
+  change('你的昵称', '小林')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(name).not.toHaveAttribute('aria-invalid', 'true')
+  requestRoom.mockResolvedValueOnce({ success: true, roomId: 'ROOM1' })
+  await act(async () => click('进入房间'))
+  expect(requestRoom).toHaveBeenCalledExactlyOnceWith({
+    kind: 'join',
+    input: {
+      roomId: 'ROOM1',
+      instanceId: 'specific',
+      username: '小林',
+      password: '',
+    },
   })
 })
 
@@ -299,7 +347,7 @@ it('邀请页令牌失效后输错密码仍保持密码入口，重试不会再�
     </MemoryRouter>,
   )
   expect(paste(video)).toBe(true)
-  expect(screen.queryByText('粘贴链接')).toBeNull()
+  expect(screen.queryByText('粘贴视频链接')).toBeNull()
   change('你的昵称', '来宾')
   requestRoom.mockResolvedValueOnce({
     success: false,
@@ -389,7 +437,7 @@ function quickHome() {
   return start
 }
 
-function pasteButton(label = '粘贴链接') {
+function pasteButton(label = '粘贴视频链接') {
   fireEvent.click(screen.getAllByRole('button', { name: label })[0]!)
 }
 
