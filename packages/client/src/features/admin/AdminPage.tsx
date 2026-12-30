@@ -2,6 +2,7 @@ import { ChoiceMenu } from '@/components/ui/Choices'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { LiveRoom } from '@local-party/shared'
+import { BackIcon } from '@/components/icons'
 import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { Appearance } from '@/components/ui/Appearance'
 import { useDarkTheme } from '@/components/ui/theme'
@@ -278,6 +279,13 @@ export default function AdminPage() {
       <header className="adm-between">
         <Brand />
         <div className="flex items-center gap-2">
+          <a
+            className="text-action text-muted flex min-h-11 items-center gap-1 text-sm whitespace-nowrap"
+            href={import.meta.env.BASE_URL}
+          >
+            <BackIcon className="h-4 w-4" />
+            返回首页
+          </a>
           <Appearance />
           {snapshot && (
             <Button variant="quiet" onClick={logout}>

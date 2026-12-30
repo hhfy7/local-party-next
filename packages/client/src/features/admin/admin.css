@@ -375,6 +375,11 @@
     height: 30px;
   }
 }
+@media (max-width: 380px) {
+  .adm header .brand-mark {
+    display: none;
+  }
+}
 @media (max-width: 370px) {
   .adm-nav small {
     display: none;

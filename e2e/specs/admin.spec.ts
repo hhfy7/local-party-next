@@ -4,6 +4,32 @@ import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 import { loginAdmin } from '../fixtures/auth-helper'
 
+test('从管理登录页和房间记录都能返回首页，返回不会退出管理登录', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const enter = page.getByRole('link', { name: '房间管理' })
+  const home = page.getByRole('link', { name: '返回首页' })
+  await enter.click()
+  await expect(page.getByLabel('管理口令')).toBeVisible()
+  await expect(home).toBeVisible()
+  await home.click()
+  await expect(page).toHaveURL('/')
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  await loginAdmin(page)
+  await page.getByRole('button', { name: '房间记录' }).click()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '退出' })).toBeInViewport({
+    ratio: 1,
+  })
+  await expect(home).toBeInViewport({ ratio: 1 })
+  await home.click()
+  await expect(page).toHaveURL('/')
+  await enter.click()
+  await expect(page.getByText('活跃房间')).toBeVisible()
+})
+
 test('手机管理页可复制并原样粘贴复杂口令', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
