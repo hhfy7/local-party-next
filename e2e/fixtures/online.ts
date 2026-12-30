@@ -127,3 +127,29 @@ export async function recommend(page: Page, text: string) {
   await page.getByRole('button', { name: '发送推荐' }).click()
   await expect(input).toHaveValue('')
 }
+
+export async function emulateRotation(page: Page) {
+  // Chromium reports the lock through DevTools. Only rotate the virtual
+  // device after the browser accepts it, keeping both web APIs intact.
+  const device = await page.context().newCDPSession(page)
+  const rotate = (landscape: boolean) =>
+    device.send('Emulation.setDeviceMetricsOverride', {
+      mobile: true,
+      deviceScaleFactor: 1,
+      width: landscape ? 844 : 390,
+      height: landscape ? 390 : 844,
+      screenOrientationLockEmulation: true,
+      screenOrientation: landscape
+        ? { type: 'landscapePrimary', angle: 90 }
+        : { type: 'portraitPrimary', angle: 0 },
+    })
+  await rotate(false)
+  const locks: string[] = []
+  device.on(
+    'Emulation.screenOrientationLockChanged',
+    ({ locked, orientation }) => {
+      locks.push(locked ? orientation!.type : 'unlocked')
+    },
+  )
+  return { device, rotate, locks }
+}

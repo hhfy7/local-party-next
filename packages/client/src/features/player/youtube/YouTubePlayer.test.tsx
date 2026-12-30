@@ -26,7 +26,7 @@ class Embed extends Frame {
   }
 }
 
-function mount(host = false, playing = false) {
+function mount(host = false, playing = false, aspectRatio?: number) {
   const { socket, media, update } = youtubeRoom(host, {
     state: playing ? 'playing' : 'paused',
     timestamp: 5,
@@ -40,6 +40,7 @@ function mount(host = false, playing = false) {
       key={key}
       sessionKey={key}
       videoId={id}
+      aspectRatio={aspectRatio}
       consent={consent}
       mutedSession={mutedSession}
     />
@@ -72,6 +73,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+it.each([undefined, 1])(
+  '触屏上比例为 %s 的 YouTube 影片保留官方全屏',
+  async aspectRatio => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)',
+    }))
+    mount(true, false, aspectRatio)
+    await act(async () => {})
+    act(() => frame(0).ready())
+    expect(frame(0).options.playerVars.fs).toBe(1)
+    expect(screen.queryByRole('button', { name: '全屏' })).toBeNull()
+  },
+)
+
+it('触屏上看横片时接入鼠标不重建 YouTube 播放器', async () => {
+  let pointer = 'coarse'
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: ' + pointer + ')',
+  }))
+  mount(true, false, 1.6)
+  await act(async () => {})
+  expect(frame(0).options.playerVars.fs).toBe(0)
+  pointer = 'fine'
+  await act(async () => frame(0).ready())
+  expect(screen.getByRole('button', { name: '全屏' })).toBeVisible()
+  expect(frame(0).destroy).not.toHaveBeenCalled()
+  expect(frames).toHaveLength(1)
 })
 
 it('同片移交重建 YouTube 播放器时沿用静音，主动重新选片时不沿用', async () => {

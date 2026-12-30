@@ -4,6 +4,7 @@ import {
   bytes,
   cards,
   cdn,
+  emulateRotation,
   file,
   identify,
   link,
@@ -35,6 +36,111 @@ async function selectYouTube(page: Page) {
   await page.getByRole('button', { name: '放入房间' }).click()
   await expect(page.getByText(/房主控制 ·/)).toBeVisible()
 }
+
+test.describe('YouTube 横片全屏', () => {
+  test.use({
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  })
+
+  test('手机房主点全屏才请求横屏，旋转与退出不重建播放器', async ({ page }) => {
+    await new RoomHelper(page).createRoom('房主用户')
+    const { device, rotate, locks } = await emulateRotation(page)
+    const video = await youtube(page)
+    await page.getByRole('button', { name: '粘贴选片' }).tap()
+    await page
+      .getByLabel('视频链接')
+      .fill('https://youtu.be/z9_DjCApEMQ?si=505MIfjSix5Z309M')
+    await page.getByRole('button', { name: '放入房间' }).tap()
+    const iframe = page.locator('.youtube-viewport iframe')
+    const original = await iframe.elementHandle()
+    const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await video.evaluate((v: HTMLVideoElement) => v.play())
+    await expect.poll(time).toBeGreaterThan(0)
+    expect(locks).toEqual([])
+    const enter = page.getByRole('button', { name: '全屏', exact: true })
+    await expect(enter).toBeInViewport({ ratio: 1 })
+    const box = (await iframe.boundingBox())!
+    expect((await enter.boundingBox())!.y).toBeGreaterThanOrEqual(
+      box.y + box.height,
+    )
+    await enter.tap()
+    await expect(page.locator('.youtube-stage:fullscreen')).toBeVisible()
+    await expect.poll(() => locks).toEqual(['landscapePrimary'])
+    await rotate(true)
+    const exit = page.getByRole('button', { name: '退出全屏' })
+    await expect(exit).toBeInViewport({ ratio: 1 })
+    await expect(iframe).toHaveCSS('height', '390px')
+    const full = (await iframe.boundingBox())!
+    expect((await exit.boundingBox())!.x).toBeGreaterThanOrEqual(
+      full.x + full.width,
+    )
+    const rotated = await time()
+    await expect.poll(time).toBeGreaterThan(rotated)
+    await exit.tap()
+    await expect.poll(() => locks).toEqual(['landscapePrimary', 'unlocked'])
+    await rotate(false)
+    await expect(enter).toBeInViewport()
+    expect(await original.evaluate(el => el.isConnected)).toBe(true)
+    const restored = await time()
+    expect(restored).toBeGreaterThanOrEqual(rotated)
+    await expect.poll(time).toBeGreaterThan(restored)
+    await device.detach()
+  })
+
+  test('成员的系统全屏被拒后可在网页内开启跟随，房主仍用官方全屏', async ({
+    page,
+    browser,
+  }) => {
+    const host = await peerPage(browser, {
+      isMobile: false,
+      hasTouch: false,
+      viewport: { width: 1280, height: 720 },
+    })
+    try {
+      const { url } = await new RoomHelper(host).createRoom('房主用户')
+      const main = await youtube(host)
+      const other = await youtube(page)
+      await new RoomHelper(page).joinRoom(url, '成员')
+      await selectYouTube(host)
+      await expect(host.locator('.youtube-fullscreen')).toHaveCount(0)
+      await page.evaluate(() => {
+        Element.prototype.requestFullscreen = async () => {
+          throw new Error('denied')
+        }
+      })
+      const enter = page.getByRole('button', { name: '全屏', exact: true })
+      const follow = page.getByRole('button', { name: '开启跟随' })
+      for (const [width, height] of [
+        [320, 480],
+        [568, 320],
+        [768, 1024],
+      ] as const) {
+        await page.setViewportSize({ width, height })
+        for (const target of [
+          enter,
+          follow,
+          page.locator('.youtube-viewport iframe'),
+        ])
+          await expect(target).toBeInViewport({ ratio: 1 })
+      }
+      await enter.tap()
+      await expect(
+        page.locator('.youtube-stage[data-page-fullscreen="true"]'),
+      ).toBeVisible()
+      await follow.tap()
+      await main.evaluate((v: HTMLVideoElement) => v.play())
+      await expect(other).toHaveJSProperty('paused', false)
+      await page.getByRole('button', { name: '退出全屏' }).tap()
+      await expect(enter).toBeInViewport()
+      await expect(other).toHaveJSProperty('paused', false)
+      await expect(main).toHaveJSProperty('paused', false)
+    } finally {
+      await host.close()
+    }
+  })
+})
 
 test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全屏不影响另一端跟随', async ({
   page,

@@ -32,7 +32,10 @@ globalThis.fetch = async (input, init) => {
         player:
           id === 'J0SsvMpSXv4'
             ? { embedWidth: '720', embedHeight: '1280' }
-            : { embedWidth: '1280', embedHeight: '720' },
+            : {
+                embedWidth: '1280',
+                embedHeight: id === 'z9_DjCApEMQ' ? '800' : '720',
+              },
         contentDetails: { duration: 'PT30S' },
       },
     ],

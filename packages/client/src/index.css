@@ -1111,25 +1111,48 @@ html:has(.room-layout) {
 
 /* Keep the fullscreen target outside the official iframe. On tall screens
    where the film needs the full width, use a separate bottom row. */
-.youtube-stage[data-portrait='true'] {
-  container: youtube / size;
+.youtube-stage[data-room-fullscreen='true'] {
   display: grid;
   grid-template-columns: 1fr auto;
   grid-template-rows: minmax(200px, 1fr) auto;
   .youtube-viewport {
     grid-area: 1 / 1 / 2 / -1;
-    container-type: size;
   }
   iframe {
     margin-inline: auto;
-    /* Give the timeline and caption controls room on short phones. */
-    width: min(100%, max(320px, 100cqh * var(--video-ratio)));
   }
   .youtube-actions {
     grid-row: 2;
+  }
+  &:is([data-portrait='true'], :fullscreen, [data-page-fullscreen='true']) {
+    container: youtube / size;
+    .youtube-actions {
+      background: black;
+      color: #eee;
+      padding-block: 2px;
+    }
+  }
+}
+.youtube-stage[data-portrait='true'] {
+  .youtube-viewport {
+    container-type: size;
+  }
+  iframe {
+    /* Give the timeline and caption controls room on short phones. */
+    width: min(100%, max(320px, 100cqh * var(--video-ratio)));
+  }
+}
+.youtube-stage[data-portrait='false']:not(
+    :fullscreen,
+    [data-page-fullscreen='true']
+  ):has(.youtube-fullscreen) {
+  background: var(--raised);
+  .youtube-viewport {
     background: black;
-    color: #eee;
-    padding-block: 2px;
+  }
+  .youtube-fullscreen {
+    color: var(--accent);
+    align-self: center;
   }
 }
 .youtube-fullscreen {

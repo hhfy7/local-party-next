@@ -19,9 +19,13 @@ function hasTouchInput() {
   )
 }
 
-function requestLandscape() {
+export function isPrimaryTouch() {
   // A laptop can have a touchscreen alongside a primary mouse or trackpad.
-  if (!hasTouchInput() || window.matchMedia?.('(pointer: fine)').matches) return
+  return hasTouchInput() && !window.matchMedia?.('(pointer: fine)').matches
+}
+
+function requestLandscape() {
+  if (!isPrimaryTouch()) return
   const orientation = window.screen.orientation
   if (!orientation?.lock || !orientation.unlock) return
   let rejected = false
@@ -68,18 +72,17 @@ export function usePlayerFullscreen(
     return () => document.removeEventListener('fullscreenchange', changed)
   }, [container])
 
-  // Only the native video container owns this lock. The YouTube iframe
-  // manages its own landscape fullscreen, and page fullscreen stays inline.
+  // Only a fullscreen room container owns the lock. An iframe or video
+  // entering fullscreen on its own must not change the room’s orientation.
   useEffect(() => {
     if (
       mode !== 'system' ||
-      !media ||
       !landscape ||
       document.fullscreenElement !== container.current
     )
       return
     return requestLandscape()
-  }, [mode, media, landscape, container])
+  }, [mode, landscape, container])
 
   useEffect(() => {
     if (mode !== 'page') return
@@ -120,7 +123,7 @@ export function usePlayerFullscreen(
       hasTouchInput()
     )
       return setMode('page')
-    const pageFallback = portrait || keepControls || (media && hasTouchInput())
+    const pageFallback = portrait || keepControls || hasTouchInput()
     try {
       if (exiting) await document.exitFullscreen()
       else if (panel.requestFullscreen && document.fullscreenEnabled)
@@ -140,6 +143,7 @@ export function usePlayerFullscreen(
 
   return {
     portrait,
+    landscape,
     fullscreen: mode !== 'inline',
     pageFullscreen: mode === 'page',
     toggleFullscreen,

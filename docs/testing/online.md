@@ -63,6 +63,8 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 运行 `pnpm test --grep '横片全屏|竖持平板播放本地横片'`。[B 站离线样片](../../e2e/specs/online-video.bilibili.spec.ts)保留浏览器的解码、全屏和方向接口。用 Chromium 的 `screenOrientationLockEmulation` 模拟设备，等浏览器报告接受横屏请求后再转动视口。检查播放时没有提前锁定，进入全屏只锁定一次，系统退出全屏时解锁，旋转和退出后原视频的进度各自继续前进。[本地横片](../../e2e/specs/mobile-safe-area.spec.ts)模拟拒绝锁定，检查全屏、退出按钮和暂停位置。`pnpm --filter @local-party/client exec vitest run VideoStage.test.tsx` 覆盖方向接口缺失、尺寸变化、同片换址、切集、快速退出重入及卸载。
 
+[YouTube 横片回归](../../e2e/specs/online-video.embed.spec.ts)用[反馈短链的嵌入比例](../research/playback/2026-12-29-fullscreen.md#2026-12-30-追查-youtube-横片)和测试 MP4。手机房主在 390 × 844 下点播放保持内嵌，点全屏后只请求一次横屏，转为 844 × 390 后检查退出图标在 iframe 右侧。退出时解锁，原 iframe 继续播放。另用手机成员和电脑房主验证系统拒绝全屏时的网页展开与跟随。真机用原链接重试，核对官方控件、方向、进度和系统返回。
+
 2026-12-29 用修复后的本地生产构建复测下方两条原片。Chromium 156 的触屏模拟默认返回 `NotSupportedError`，两片均保留系统全屏并可手动旋转。开启方向锁模拟后，两片均收到一次横屏确认，视口从 390 × 844 变为 844 × 390，退出时收到一次解锁，恢复 390 × 844，视频仍在播放。克洛普一片加载时曾遇到 `ERR_BLOCKED_BY_ORB`，用展开后的详情链接重试成功。
 
 真机验收时用 Android 手机、iPhone 和平板分别试两条原片和一段竖片。记录系统自动旋转设置、浏览器版本及全屏接管方式。横片用按钮和系统返回分别退出，检查旋转策略恢复。竖持看竖片应保留网页内全屏。方向锁受限时检查仍可手动横持、播放和退出。

@@ -4,7 +4,7 @@ import { onlineSessionKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { handoverSession } from '../videoIdentity'
-import { usePlayerFullscreen } from '../usePlayerFullscreen'
+import { isPrimaryTouch, usePlayerFullscreen } from '../usePlayerFullscreen'
 import { Button } from '@/components/ui/CinemaUI'
 import { loadPlayer, playerError, type Player } from './api'
 import { YouTubePlayback, type PlayerStatus } from './YouTubePlayback'
@@ -46,8 +46,11 @@ function Embed({
   retry,
 }: Props & { retry: () => void }) {
   const stage = useRef<HTMLDivElement>(null)
-  const { portrait, fullscreen, pageFullscreen, toggleFullscreen } =
+  const { portrait, landscape, fullscreen, pageFullscreen, toggleFullscreen } =
     usePlayerFullscreen(stage, aspectRatio)
+  // Switching fs would recreate the iframe if a mouse connects mid-playback.
+  const [touch] = useState(isPrimaryTouch)
+  const roomFullscreen = portrait || (landscape && touch)
   const root = useRef<HTMLDivElement>(null)
   const controller = useRef<YouTubePlayback | null>(null)
   const [status, setStatus] = useState<PlayerStatus>()
@@ -119,9 +122,7 @@ function Embed({
             playsinline: 1,
             autoplay: 0,
             controls: 1,
-            // The embedded player's fullscreen can rotate a phone to landscape.
-            // For vertical video fullscreen the containing element instead.
-            fs: portrait ? 0 : 1,
+            fs: roomFullscreen ? 0 : 1,
           },
           events: {
             onReady: ({ target }) => {
@@ -151,7 +152,7 @@ function Embed({
       })
       .catch(() => fail('无法加载 YouTube 播放器，请检查网络或浏览器设置'))
     return close
-  }, [videoId, sessionKey, consent, portrait, mutedSession])
+  }, [videoId, sessionKey, consent, roomFullscreen, mutedSession])
 
   const externalLink = (
     <a
@@ -179,15 +180,17 @@ function Embed({
       </div>
     )
   const { message, followAction } = playbackNotice(status, host, playing)
+  const hideHint =
+    (portrait || fullscreen) &&
+    (status === 'following' || status === 'unmatched')
   const showNotice =
-    delay ||
-    (!(offlineHost && status === 'waiting') &&
-      (!portrait || (status !== 'following' && status !== 'unmatched')))
+    delay || (!(offlineHost && status === 'waiting') && !hideHint)
   return (
     <div
       ref={stage}
       className="youtube-stage"
       data-portrait={portrait}
+      data-room-fullscreen={roomFullscreen}
       data-page-fullscreen={pageFullscreen}
     >
       {fullscreen && <MaintenanceNotice placement="fullscreen" />}
@@ -227,7 +230,7 @@ function Embed({
           )}
         </div>
       )}
-      {portrait && status && (
+      {roomFullscreen && status && (
         <button
           type="button"
           className="youtube-fullscreen"

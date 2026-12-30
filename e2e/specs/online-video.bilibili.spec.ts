@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
   cdn,
+  emulateRotation,
   file,
   identify,
   link,
@@ -24,28 +25,7 @@ test.describe('横片全屏', () => {
     page,
   }) => {
     await new RoomHelper(page).createRoom('房主用户')
-    // Chromium reports the lock through DevTools. Only rotate the virtual
-    // device after the browser accepts it, keeping both web APIs intact.
-    const device = await page.context().newCDPSession(page)
-    const rotate = (landscape: boolean) =>
-      device.send('Emulation.setDeviceMetricsOverride', {
-        mobile: true,
-        deviceScaleFactor: 1,
-        width: landscape ? 844 : 390,
-        height: landscape ? 390 : 844,
-        screenOrientationLockEmulation: true,
-        screenOrientation: landscape
-          ? { type: 'landscapePrimary', angle: 90 }
-          : { type: 'portraitPrimary', angle: 0 },
-      })
-    await rotate(false)
-    const locks: string[] = []
-    device.on(
-      'Emulation.screenOrientationLockChanged',
-      ({ locked, orientation }) => {
-        locks.push(locked ? orientation!.type : 'unlocked')
-      },
-    )
+    const { device, rotate, locks } = await emulateRotation(page)
     await serveVideo(page)
     await identify(page)
     await page.getByRole('button', { name: '放入房间' }).tap()
