@@ -153,35 +153,44 @@ it('退出时有自动刷新在途，迟到的明细不能重新显示或恢复�
   expect(load).toHaveBeenCalledTimes(3)
 })
 
-it('标签隐藏时取消旧请求，恢复后获取新场次，迟到的旧详情不能覆盖', async () => {
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-  let release!: (response: Response) => void
-  const delayed = new Promise<Response>(resolve => {
-    release = resolve
-  })
-  const other = {
-    ...detail,
-    selected: { sessionId: 'b'.repeat(20) },
-    events: [{ kind: 'admin' }],
-  }
-  load.mockReturnValueOnce(delayed).mockResolvedValueOnce(Response.json(other))
-  const { result, rerender } = renderHook((p: string) => useAdminSnapshot(p), {
-    initialProps: path,
-  })
-  hidden.mockReturnValue(true)
-  act(() => {
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-  expect(load.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
-  rerender('history?selected=' + other.selected.sessionId)
-  await tick(10000)
-  expect(load).toHaveBeenCalledTimes(1)
-  hidden.mockReturnValue(false)
-  act(() => {
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-  await tick()
-  release(Response.json(detail))
-  await tick()
-  expect(result.current.snapshot?.data).toEqual(other)
-})
+it.each([200, 401])(
+  '标签恢复后已切换场次，旧请求迟到的 %i 不能覆盖新详情或让管理员退出',
+  async status => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    let release!: (response: Response) => void
+    const delayed = new Promise<Response>(resolve => {
+      release = resolve
+    })
+    const other = {
+      ...detail,
+      selected: { sessionId: 'b'.repeat(20) },
+      events: [{ kind: 'admin' }],
+    }
+    load
+      .mockReturnValueOnce(delayed)
+      .mockResolvedValueOnce(Response.json(other))
+    const { result, rerender } = renderHook(
+      (p: string) => useAdminSnapshot(p),
+      {
+        initialProps: path,
+      },
+    )
+    hidden.mockReturnValue(true)
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(load.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    rerender('history?selected=' + other.selected.sessionId)
+    await tick(10000)
+    expect(load).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(false)
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await tick()
+    release(Response.json(detail, { status }))
+    await tick()
+    expect(result.current.login).toBe(false)
+    expect(result.current.snapshot?.data).toEqual(other)
+  },
+)

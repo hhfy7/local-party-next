@@ -53,6 +53,52 @@ describe('续传记录', () => {
   })
 })
 
+describe('取消时断点索引与内容都不可写', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  async function cancel() {
+    const denied = new DOMException('访问被拒绝', 'SecurityError')
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        throw denied
+      },
+    })
+    const saved = {
+      ...record,
+      id: 'c'.repeat(32),
+      disk: false,
+      expiresAt: Date.now() + RESUME_TTL,
+    }
+    vi.resetModules()
+    const page = await import('../resumeStore')
+    expect(page.canResume(saved)).toBe(true)
+    await expect(page.revokeResume(saved)).rejects.toBe(denied)
+    expect(page.canResume(saved)).toBe(false)
+    return saved
+  }
+
+  it('取消过的断点在新页面仍被拒绝，同片重新接收产生的新断点可用', async () => {
+    const saved = await cancel()
+    vi.resetModules()
+    const next = await import('../resumeStore')
+    expect(next.canResume(saved)).toBe(false)
+    expect(
+      next.canResume({ ...saved, id: 'd'.repeat(32), transferId: 'next' }),
+    ).toBe(true)
+  })
+
+  it('本地标记也无法保存时，至少本页不允许重新使用已取消的断点', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('存储已满', 'QuotaExceededError')
+    })
+    await cancel()
+  })
+})
+
 describe('直连协商与续传分片', () => {
   it('只认十进制、对齐、未越界的握手位置，支持 4 GiB 以上的偏移', () => {
     for (const n of [0, 1024, 5 * GiB])

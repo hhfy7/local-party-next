@@ -1,4 +1,4 @@
-import { openJournal } from '../../storage/journal'
+import { openJournal, type Journal } from '../../storage/journal'
 import { randomBytes, scryptSync } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
@@ -8,6 +8,7 @@ import { clientAddress, createLogin } from '../../admin/login'
 import { adminRouter } from '../../admin/router'
 import { roomStore } from '../../state/roomStore'
 import { buildMockRoom, buildMockUser } from '../utils/testUtils'
+import { screening } from '../../sessions/screening'
 import type { Dashboard } from '@local-party/shared'
 
 const password = randomBytes(32).toString('base64url')
@@ -58,7 +59,7 @@ it('成功清空失败记录，滑动窗口淘汰旧记录，并发验证不能�
 
 async function withServer(
   config: string,
-  run: (base: string) => Promise<void>,
+  run: (base: string, journal: Journal) => Promise<void>,
 ) {
   const journal = await openJournal(':memory:')
   const app = express()
@@ -69,7 +70,10 @@ async function withServer(
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   try {
-    await run('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+    await run(
+      'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+      journal,
+    )
   } finally {
     server.close()
     await once(server, 'close')
@@ -189,6 +193,73 @@ it('关房确认前成员变化返回 409，房间保留且不写入关房意图
         headers,
       })
       expect(lookup.status).toBe(404)
+    } finally {
+      roomStore.deleteRoom(room.id)
+    }
+  })
+})
+
+it('查已滚出实时列表的分享时只补入原场次，同号新房不继承任务', async () => {
+  vi.useRealTimers()
+  await withServer(hash, async (base, journal) => {
+    const headers = await loginAdmin(base)
+    const room = roomStore.createRoom(
+      buildMockRoom({
+        instanceId: 'a'.repeat(20),
+        writer: journal,
+      }),
+    )
+    try {
+      const session = screening(room)
+      await session.create()
+      const taskId = 'b'.repeat(20)
+      const diagnosis = { checkpoint: 'write' as const, arrivedAt: Date.now() }
+      await journal.save([
+        {
+          session: session.summary,
+          task: {
+            taskId,
+            sender: 'A',
+            receiver: 'B',
+            started: Date.now(),
+            updated: Date.now(),
+            step: 'transferring',
+            status: 'failed',
+            failure: 'storage',
+            side: 'receiver',
+            diagnosis,
+          },
+        },
+      ])
+      const lookup = async () => {
+        const response = await fetch(
+          base + '/api/admin/live?number=' + taskId,
+          { headers },
+        )
+        expect(response.status).toBe(200)
+        const board = (await response.json()) as Dashboard
+        return board.rooms[0]!
+      }
+      expect(await lookup()).toMatchObject({
+        sessionId: room.instanceId,
+        recentTasks: [{ taskId, diagnosis }],
+      })
+      // 补查结果只属于当前响应，不能污染后续普通轮询。
+      const live = await fetch(base + '/api/admin/live', { headers })
+      expect(
+        ((await live.json()) as Dashboard).rooms[0]?.recentTasks ?? [],
+      ).toHaveLength(0)
+      // 模拟新场已创建、原场的结场记录仍在排队。
+      session.beginClose()
+      const newer = roomStore.createRoom(
+        buildMockRoom({ id: room.id, instanceId: 'c'.repeat(20) }),
+      )
+      expect(await journal.liveTask(taskId)).toMatchObject({
+        sessionId: room.instanceId,
+      })
+      const current = await lookup()
+      expect(current.sessionId).toBe(newer.instanceId)
+      expect(current.recentTasks ?? []).toHaveLength(0)
     } finally {
       roomStore.deleteRoom(room.id)
     }

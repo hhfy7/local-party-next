@@ -96,6 +96,42 @@ describe('本机临时存储', () => {
     expect(store.eraseResume).not.toHaveBeenCalled()
   })
 
+  it('清理前逐项复核磁盘文件，只删除未变化的，跳过同名替换、改写和已被回收的文件', async () => {
+    const files = ['a', 'b', 'c', 'd', 'e'].map(key => ({
+      kind: 'file',
+      name: key.repeat(32),
+      getFile: vi.fn().mockResolvedValue({ size: 1024, lastModified: 100 }),
+      isSameEntry: vi.fn().mockResolvedValue(true),
+    }))
+    const removeEntry = vi.fn()
+    const directory = {
+      values: () => files.values(),
+      getFileHandle: async (name: string) => {
+        if (name === files[2]!.name)
+          throw new DOMException('已回收', 'NotFoundError')
+        if (name === files[3]!.name)
+          throw new DOMException('拒绝访问', 'NotAllowedError')
+        return files.find(file => file.name === name)
+      },
+      removeEntry,
+    }
+    Object.assign(navigator, { storage: { getDirectory: vi.fn() } })
+    vi.spyOn(store, 'diskDirectory').mockResolvedValue(
+      directory as unknown as FileSystemDirectoryHandle,
+    )
+    vi.mocked(store.listResumes).mockResolvedValue([])
+    const usage = await inspectTemporaryStorage()
+    expect(usage.reclaimable).toBe(5 * 1024)
+    files[0]!.isSameEntry.mockResolvedValue(false)
+    files[1]!.getFile.mockResolvedValue({ size: 1024, lastModified: 200 })
+    expect(await clearTemporaryStorage(usage)).toEqual({
+      removed: 1024,
+      skipped: 3,
+      failed: 1,
+    })
+    expect(removeEntry).toHaveBeenCalledExactlyOnceWith(files[4]!.name)
+  })
+
   it('按实际分段大小统计，确认时再次核对，无法读出的部分明确标注', async () => {
     vi.mocked(store.blocks)
       .mockResolvedValueOnce([new Blob(['123']), new Blob(['45'])])

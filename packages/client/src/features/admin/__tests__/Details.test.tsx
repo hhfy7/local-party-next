@@ -2,6 +2,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LiveMember, LiveRoom } from '@local-party/shared/admin'
+import AdminPage from '../AdminPage'
+import { PlatformSummary } from '../PlaybackQuality'
+import { TransferEvidence } from '../TransferEvidence'
 import { HistoryDetails, RoomDetails } from '../Details'
 import { attention, condition, presence, readiness, stage } from '../labels'
 
@@ -49,6 +52,183 @@ const room: LiveRoom = {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+const platform = {
+  since: 1000,
+  requests: [],
+  affectedMembers: 0,
+  recoveries: 0,
+  automaticRecoveries: 0,
+  repeatedMembers: 0,
+}
+const board = { rooms: [room], platform, writable: true, at: 1000 }
+
+it('单场反复识别失败与另两场偶发取址失败不能叠加告警，同阶段跨场失败达到阈值才提醒', () => {
+  const summary = (failed: number) => (
+    <PlatformSummary
+      rooms={[]}
+      platform={{
+        ...platform,
+        requests: [
+          { phase: 'identify', total: 6, failed: 4, affected: 1 },
+          { phase: 'resolve', total: 5, failed, affected: 2 },
+        ],
+      }}
+    />
+  )
+  const { rerender } = render(summary(2))
+  expect(screen.queryByText(/多场请求失败/)).toBeNull()
+  rerender(summary(3))
+  expect(screen.getByText(/多场请求失败/)).toBeVisible()
+})
+
+function openAdmin(fetch: typeof globalThis.fetch, search: string) {
+  vi.stubGlobal('fetch', fetch)
+  render(
+    <MemoryRouter initialEntries={['/admin?' + search]}>
+      <AdminPage />
+    </MemoryRouter>,
+  )
+}
+
+it('关房确认期间失去写入能力或刷新失败，保留房间但禁止提交，恢复后重新检查', async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json(board))
+    .mockResolvedValueOnce(Response.json({ ...board, writable: false }))
+    .mockResolvedValueOnce(Response.json(board))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json(board))
+  openAdmin(fetch, 'selected=' + room.sessionId)
+  fireEvent.click(await screen.findByRole('button', { name: '强制关房' }))
+  fireEvent.click(screen.getByRole('button', { name: '关房原因 请选择原因' }))
+  fireEvent.click(screen.getByRole('option', { name: '应成员请求' }))
+  const confirm = screen.getByRole('button', { name: '确认关闭' })
+  expect(confirm).toBeEnabled()
+  for (const disabled of [true, false, true, false]) {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    })
+    if (disabled) {
+      expect(confirm).toBeDisabled()
+      fireEvent.click(confirm)
+    } else expect(confirm).toBeEnabled()
+  }
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(
+    Array(5).fill('/api/admin/live'),
+  )
+})
+
+it('同房号的新场次不能替换已选旧场，按场次进入历史记录才展示旧场关房结果', async () => {
+  const next = { ...room, sessionId: 'b'.repeat(20) }
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ ...board, rooms: [next] }))
+    .mockResolvedValueOnce(
+      Response.json({
+        rows: [],
+        selected: null,
+        events: [],
+        tasks: [],
+        more: false,
+        moreTasks: false,
+        moreEvents: false,
+        operations: [
+          {
+            sessionId: room.sessionId,
+            operation: 'c'.repeat(32),
+            at: 1000,
+            result: 'unknown',
+            reason: 'support',
+            people: 1,
+            tasks: 0,
+          },
+        ],
+      }),
+    )
+  openAdmin(fetch, 'selected=' + room.sessionId)
+  const history = await screen.findByRole('button', { name: '查看记录' })
+  expect(screen.queryByRole('button', { name: '强制关房' })).toBeNull()
+  fireEvent.click(history)
+  expect(await screen.findByText(/结果未确认/)).toBeVisible()
+  expect(fetch.mock.calls[1]?.[0]).toBe(
+    '/api/admin/history?selected=' + room.sessionId,
+  )
+  expect(screen.getByText(room.sessionId)).toBeVisible()
+})
+
+it('粘贴同时含场次和任务的诊断时按任务查历史，清掉上次的详情和分页', async () => {
+  const page = {
+    rows: [],
+    selected: null,
+    events: [],
+    tasks: [],
+    more: false,
+    moreTasks: false,
+    moreEvents: false,
+    operations: [],
+  }
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(async () => Response.json(page))
+  openAdmin(
+    fetch,
+    'view=history&selected=' +
+      room.sessionId +
+      '&offset=50&taskOffset=50&eventOffset=200',
+  )
+  const field = await screen.findByLabelText('搜索历史房间')
+  const id = 'B'.repeat(20)
+  fireEvent.paste(field, {
+    clipboardData: {
+      getData: () =>
+        '场次编号 ' + room.sessionId + '\n任务编号 ' + id + '\n接收异常',
+    },
+  })
+  expect(field).toHaveValue(id.toLowerCase())
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '查询' }))
+  })
+  expect(fetch.mock.calls[1]?.[0]).toBe(
+    '/api/admin/history?query=' + id.toLowerCase() + '&summaryOnly=1',
+  )
+  expect(screen.queryByRole('button', { name: '上一页' })).toBeNull()
+})
+
+it('接收端写完仍需等待房间确认，中断和完成不能继续显示正在校验', () => {
+  const task = {
+    taskId: 'c'.repeat(20),
+    sender: 'A',
+    receiver: 'B',
+    started: 1,
+    updated: 2,
+    step: 'confirming',
+    status: 'confirming',
+    failure: null,
+    side: 'receiver',
+    diagnosis: { arrivedAt: 2 },
+  } as const
+  const { rerender } = render(<TransferEvidence task={task} now={3} />)
+  expect(screen.getByText(/正在校验或保存/)).toBeVisible()
+  const committed = {
+    ...task,
+    diagnosis: { ...task.diagnosis, committedAt: 4 },
+  }
+  rerender(<TransferEvidence task={committed} now={5} />)
+  expect(screen.getByText(/等待房间确认/)).toBeVisible()
+  expect(screen.queryByText(/房间已确认传输完成/)).toBeNull()
+  const interrupted = {
+    ...committed,
+    diagnosis: { ...committed.diagnosis, interrupted: true },
+  }
+  rerender(<TransferEvidence task={interrupted} now={6} />)
+  expect(screen.getByText(/等待原页面恢复/)).toBeVisible()
+  rerender(
+    <TransferEvidence task={{ ...interrupted, status: 'completed' }} now={7} />,
+  )
+  expect(screen.getByText(/房间已确认传输完成/)).toBeVisible()
+  expect(screen.queryByText(/等待原页面恢复|正在校验或保存/)).toBeNull()
 })
 
 function openConfirmation() {

@@ -112,7 +112,7 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 ## 单测与覆盖率
 
-补测前先核对失败后果。比如另一标签页已经推进断点时，旧的「从头接收」确认不得删除新进度。可在独立副本里暂时去掉版本核对，确认测试能发现误删。见[十组改错对照与复测命令](research/reviews/2026-12-29-unit-tests.md#改错对照)。
+补测前先核对失败后果。比如另一标签页已经推进断点时，旧的「从头接收」确认不得删除新进度。可在独立副本里暂时去掉版本核对，确认测试能发现误删。见[十组改错对照与复测命令](research/reviews/2026-12-29-unit-tests.md#改错对照)和[全仓分支复核](research/reviews/2026-12-29-unit-tests.md#第二轮全仓分支复核)。
 
 `pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。语句、分支、函数和行覆盖率各自至少 70%。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。
 

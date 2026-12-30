@@ -288,6 +288,22 @@ describe('分享文案和选片输入', () => {
     expect(pickerLink(input)).toEqual(share.link)
     expect(share.appTitle).toBe(url.includes('bili') || url.includes('b23'))
   })
+  it('普通文字、日志内嵌或格式损坏的链接不会触发推荐，明确分隔的有效链接才能选片', () => {
+    const url = 'https://youtu.be/m1TNr-eqEyY'
+    for (const draft of [
+      '刚才看的片名',
+      'redirect=' + url,
+      'https://youtu.be：m1TNr-eqEyY',
+    ]) {
+      expect(videoShare(draft)).toBeUndefined()
+      expect(pickerLink(draft)).toMatchObject({ success: false })
+    }
+    expect(videoShare('刚才看的片名：' + url)).toMatchObject({
+      link: { videoId: 'm1TNr-eqEyY' },
+      comment: '刚才看的片名：',
+    })
+  })
+
   it('保留评论，多个或嵌套链接不自动推荐', () => {
     const url = 'https://youtu.be/m1TNr-eqEyY'
     expect(videoShare('想看 ' + url + ' 今晚一起？')?.comment).toBe(

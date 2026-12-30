@@ -227,6 +227,66 @@ describe('房间 Socket 状态', () => {
     listeners.get('media_updated')?.(emptyMedia(3))
     expect(useAppStore.getState().media.playback).toBeNull()
   })
+  it('迟到的整片快照不能撤销换片或拖动，相同序号的字幕更新仍生效', () => {
+    const current = {
+      ...emptyMedia(3),
+      source: {
+        kind: 'file',
+        file: { fileName: '当前.mp4', fileSize: 8, fileHash: 'a'.repeat(64) },
+      },
+      playback: {
+        revision: 3,
+        sequence: 5,
+        kind: 'seek',
+        state: 'paused',
+        rate: 1,
+        timestamp: 80,
+        sampledAt: Date.now(),
+        lastSeek: { sequence: 5, timestamp: 80 },
+      },
+    } satisfies RoomMedia
+    joinRoom(current)
+    const update = listeners.get('media_updated')!
+    update({
+      ...emptyMedia(2),
+      playback: { ...current.playback, revision: 2, sequence: 50 },
+    })
+    update({
+      ...current,
+      playback: { ...current.playback, sequence: 4, timestamp: 12 },
+    })
+    expect(useAppStore.getState().media).toEqual(current)
+    const subtitle = { version: 'v2', name: '中文.vtt', size: 32, gzip: false }
+    update({ ...current, subtitle })
+    expect(useAppStore.getState().media).toEqual({ ...current, subtitle })
+  })
+
+  it('重连后入房回执尚未到达，先到的成员和播放广播不能改写上次快照', () => {
+    joinRoom(emptyMedia(3))
+    socket.id = 'reconnected'
+    listeners.get('connect')?.()
+    listeners.get('user_updated')?.({ ...user, username: '旧连接改名' })
+    listeners.get('host_updated')?.('stranger')
+    listeners.get('media_updated')?.(emptyMedia(4))
+    listeners.get('playback_updated')?.({
+      revision: 3,
+      sequence: 1,
+      timestamp: 20,
+      state: 'playing',
+      kind: 'play',
+      lastSeek: null,
+      rate: 1,
+      sampledAt: Date.now(),
+    })
+    expect(useAppStore.getState()).toMatchObject({
+      currentUser: user,
+      users: [user],
+      hostId: user.id,
+      media: emptyMedia(3),
+    })
+    expect(getNickname()).toBe(user.username)
+  })
+
   it('字幕和重连快照只保留本次播放的地址，其他元数据仍能更新', () => {
     const source: OnlineVideo = {
       kind: 'online',

@@ -8,6 +8,7 @@ import {
   getRoomSession,
   saveRoomSession,
   getLastRoom,
+  saveNickname,
   saveLastRoom,
 } from '@/utils/storage'
 
@@ -162,6 +163,80 @@ describe('P1-04 房间请求生命周期', () => {
     expect(getRoomSession('ROOM1')).toEqual(session)
     expect(getLastRoom()).toBe('ROOM1')
   })
+  it('按返回键保留本人暂存，主动退出才要求清理', async () => {
+    const { join, success, socket, pending } = connect()
+    const forget = vi.spyOn(cleanup, 'forgetResumes')
+    const first = join()
+    success(0)
+    await first
+    useAppStore.getState().leaveRoom('back')
+    expect(socket.emit).toHaveBeenCalledWith(
+      'leave_room',
+      pending(0).requestId,
+      'back',
+    )
+    expect(forget).not.toHaveBeenCalled()
+    expect(getRoomSession('ROOM1')?.resumeToken).toBe('token-0')
+    const next = join()
+    success(1, { instanceId: 'instance-0' })
+    await next
+    useAppStore.getState().leaveRoom()
+    expect(forget).toHaveBeenCalledExactlyOnceWith('instance-0', 'client')
+  })
+
+  it('同一房号的新场邀请必须退出旧场，自动加入只使用新邀请，拒绝错场成功快照', async () => {
+    const { join, success, pending, socket } = connect()
+    const first = join()
+    success(0)
+    await first
+    const stop = useAppStore.getState().visitRoom('ROOM1', 'invite', 'new-show')
+    await Promise.resolve()
+    expect(socket.emit).toHaveBeenCalledWith('leave_room', pending(0).requestId)
+    const call = socket.emit.mock.lastCall
+    expect(call?.[0]).toBe('join_room')
+    expect(call?.[1]).toMatchObject({ token: 'invite', instanceId: 'new-show' })
+    expect(call?.[1]).not.toHaveProperty('session')
+    success(1, { instanceId: 'instance-0', resumeToken: 'wrong' })
+    await Promise.resolve()
+    expect(socket.emit).toHaveBeenCalledWith('leave_room', pending(1).requestId)
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'room_received',
+      pending(1).requestId,
+      expect.anything(),
+    )
+    expect(useAppStore.getState().currentUser).toBeNull()
+    expect(getRoomSession('ROOM1')?.resumeToken).toBe('token-0')
+    stop()
+  })
+
+  it('自动进入的旧邀请刚被拒绝就切换房间，旧错误不拦截新房加入', async () => {
+    const { pending, success } = connect()
+    saveNickname('观众')
+    const previous = useAppStore.getState().visitRoom('ROOM1', 'old')
+    await Promise.resolve()
+    pending(0).reply(null, {
+      success: false,
+      code: 'invalid_invite',
+      error: '旧邀请无效',
+    })
+    const current = useAppStore.getState().visitRoom('ROOM2', 'new')
+    previous()
+    await Promise.resolve()
+    success(1, {
+      roomId: 'ROOM2',
+      users: [
+        { id: 'first', username: '观众', roomId: 'ROOM2', clientId: 'client' },
+      ],
+    })
+    await Promise.resolve()
+    expect(useAppStore.getState()).toMatchObject({
+      roomId: 'ROOM2',
+      autoError: null,
+      autoJoining: false,
+    })
+    current()
+  })
+
   it('重复提交不覆盖首笔请求，只为首笔确认入房', async () => {
     const { join, socket, pending, success } = connect()
     const first = join()

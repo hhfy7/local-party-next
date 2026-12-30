@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { Backlog, capacity } from '../../storage/backlog'
 import { Journal } from '../../storage/journal'
 import type { Change } from '../../sessions/records'
 import type { Activity, TaskRecord } from '@local-party/shared'
@@ -95,6 +96,70 @@ it.each([0, 1, 3])(
     }
   },
 )
+
+it('满队列补写中收到关房记录，首批失败后完整重试，只淘汰最早未发出的普通记录', async () => {
+  const queue = new Backlog()
+  const pending = Array.from({ length: capacity }, (_, order) => {
+    const record = change('matched')
+    record.session.lastActive += order
+    queue.append({ order, changes: [record] })
+    return record
+  })
+  const write = Promise.withResolvers<void>()
+  let sent = 0
+  const attempt = queue.commitNext(batch => {
+    sent = batch.length
+    return write.promise
+  })
+  expect(sent).toBeGreaterThan(0)
+  const end = change('empty')
+  queue.append({ order: capacity, changes: [end] })
+  write.reject(Error('写入失败'))
+  await expect(attempt).rejects.toThrow('写入失败')
+
+  const replayed: Change[] = []
+  while (queue.length) {
+    await queue.commitNext(async batch => {
+      replayed.push(...batch)
+    })
+  }
+  expect(replayed).toEqual([
+    ...pending.slice(0, sent),
+    ...pending.slice(sent + 1),
+    end,
+  ])
+})
+
+it('记录服务暂停时拒绝建房与关房，恢复后不会补执行先前拒绝的操作', async () => {
+  const j = await open()
+  try {
+    await fail(j)
+    const operation = 'f'.repeat(32)
+    const create = change('created')
+    create.session.sessionId = 'b'.repeat(20)
+    const intent = {
+      operation,
+      sessionId: filters.sessionId,
+      at: Date.now(),
+      reason: 'support',
+      result: 'pending',
+      people: 1,
+      tasks: 0,
+    } as const
+    const post = vi.spyOn(Worker.prototype, 'postMessage')
+    await expect(j.create(create)).rejects.toThrow('数据库不可写')
+    await expect(j.intent(intent)).rejects.toThrow('数据库不可写')
+    expect(post).not.toHaveBeenCalled()
+    await j.retry()
+    expect(j.writable).toBe(true)
+    expect(await j.lookup(operation)).toBeUndefined()
+    await expect(j.create(create)).resolves.toBeUndefined()
+    await expect(j.intent(intent)).resolves.toBeUndefined()
+    expect(await j.lookup(operation)).toMatchObject(intent)
+  } finally {
+    await j.close()
+  }
+})
 
 it('旧写入回执晚于结场时按提交顺序补写，重复恢复不会重复记录', async () => {
   const j = await open()

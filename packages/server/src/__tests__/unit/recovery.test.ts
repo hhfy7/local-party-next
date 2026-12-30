@@ -5,15 +5,17 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
 import { capture, checkpointRooms, restoreRoom } from '../../state/recovery'
+import { resetMedia } from '../../state/media'
 import { screening } from '../../sessions/screening'
 import { restoreRooms } from '../../state/roomLifecycle'
 import { authorizeJoin } from '../../state/roomAdmission'
-import { roomStore } from '../../state/roomStore'
+import { hostTransferTimers, roomStore } from '../../state/roomStore'
 import { database } from '../../storage/database'
 import { openJournal } from '../../storage/journal'
 import {
@@ -156,6 +158,125 @@ it('同场覆盖写入，启动清理过期场次且保留历史', () => {
   db.close()
 })
 
+it('关房结果写入中断时整批回滚，保留快照和待确认操作，原连接可继续写入', () => {
+  const { run, file, summary } = fixture()
+  run({ kind: 'stop' })
+  // 只让最后一步失败，前面已执行的结场和快照删除必须一起回滚。
+  const db = new DatabaseSync(file)
+  db.exec(`CREATE TRIGGER fail_close BEFORE UPDATE ON operations
+    WHEN NEW.result='closed' BEGIN SELECT RAISE(ABORT, 'write interrupted'); END`)
+  db.close()
+  const write = database(file)
+  write({ kind: 'start' })
+  try {
+    const operation = {
+      sessionId: summary.sessionId,
+      operation: 'f'.repeat(32),
+      reason: 'support',
+      people: 1,
+      tasks: 0,
+      at: Date.now(),
+      result: 'pending',
+    } as const
+    write({ kind: 'intent', record: operation })
+    const end = () =>
+      write({
+        kind: 'save',
+        changes: [
+          {
+            session: { ...summary, ended: Date.now(), reason: 'admin' },
+            operation: { ...operation, result: 'closed' },
+          },
+        ],
+      })
+    expect(end).toThrow('write interrupted')
+    expect(
+      write({ kind: 'lookup', operation: operation.operation }),
+    ).toMatchObject({ result: 'pending' })
+    // 同一连接可继续写入。结场若未回滚，这次保存会被当作迟到消息跳过。
+    write({ kind: 'save', changes: [{ session: { ...summary, peak: 3 } }] })
+  } finally {
+    write({ kind: 'stop' })
+  }
+  const check = new DatabaseSync(file, { readOnly: true })
+  try {
+    expect(
+      check.prepare('SELECT peak,reason FROM sessions').get(),
+    ).toMatchObject({ peak: 3, reason: null })
+    expect(
+      check.prepare('SELECT sessionId FROM room_snapshots').get(),
+    ).toMatchObject({ sessionId: summary.sessionId })
+  } finally {
+    check.close()
+  }
+})
+
+it('备份有正在放映的房间时只导出历史，原库仍能恢复房间', () => {
+  const { file, run, saved } = fixture()
+  run({ kind: 'stop' })
+  const backup = file + '.backup'
+  execFileSync(process.execPath, [
+    join(__dirname, '../../../../../scripts/backup-admin.mjs'),
+    file,
+    backup,
+  ])
+  const exported = new DatabaseSync(backup, { readOnly: true })
+  try {
+    expect(exported.prepare('SELECT sessionId FROM sessions').all()).toEqual([
+      { sessionId: saved.instanceId },
+    ])
+    expect(
+      exported
+        .prepare("SELECT name FROM sqlite_master WHERE name = 'room_snapshots'")
+        .get(),
+    ).toBeUndefined()
+  } finally {
+    exported.close()
+  }
+  const original = database(file)
+  try {
+    expect(original({ kind: 'start' })).toMatchObject([
+      { snapshot: { instanceId: saved.instanceId, password: saved.password } },
+    ])
+  } finally {
+    original({ kind: 'stop' })
+  }
+})
+
+it.each([0, 45_000])(
+  '重启时房主保护还剩 %i 毫秒，保护和空房均沿用原期限',
+  async remaining => {
+    const journal = await openJournal(':memory:')
+    const room = buildMockRoom({ hostMemberId: 'owner' })
+    const now = Date.now()
+    const snapshot = {
+      ...capture(room),
+      hostUntil: now + remaining,
+      expires: now + 90_000,
+    }
+    journal.restored.push({ snapshot, summary: screening(room).summary })
+    try {
+      restoreRooms(
+        createMockServer() as unknown as Parameters<typeof restoreRooms>[0],
+        journal,
+      )
+      if (remaining) {
+        vi.advanceTimersByTime(remaining - 1)
+        expect(hostTransferTimers.has(room.id)).toBe(true)
+        vi.advanceTimersByTime(1)
+      }
+      expect(hostTransferTimers.has(room.id)).toBe(false)
+      vi.advanceTimersByTime(90_000 - remaining - 1)
+      expect(roomStore.getRoom(room.id)).toBeDefined()
+      vi.advanceTimersByTime(1)
+      expect(roomStore.getRoom(room.id)).toBeUndefined()
+    } finally {
+      roomStore.deleteRoom(room.id)
+      await journal.close()
+    }
+  },
+)
+
 it('关房立即删除，迟到的快照不能重新创建已关闭场次', () => {
   const { file, run, saved, summary } = fixture()
   run({
@@ -187,6 +308,35 @@ it('未知的关房结果禁止重启后恢复', () => {
   const next = database(file)
   expect(next({ kind: 'start' })).toEqual([])
   next({ kind: 'stop' })
+})
+
+it('服务重启后已播完的影片保留片尾和结束状态，推进播放序号', () => {
+  const room = buildMockRoom({ hostId: 'host', hostMemberId: 'client' })
+  resetMedia(room, {
+    kind: 'file',
+    file: { fileName: 'film.mp4', fileSize: 8, fileHash: 'a'.repeat(64) },
+  })
+  const { revision } = room.media
+  room.media.playback = {
+    ...room.media.playback!,
+    sequence: 4,
+    kind: 'ended',
+    state: 'ended',
+    timestamp: 1800,
+  }
+  const snapshot = capture(room)
+  vi.advanceTimersByTime(10_000)
+  const restored = restoreRoom(
+    { snapshot, summary: screening(room).summary },
+    room.writer,
+  )
+  expect(restored.media.playback).toMatchObject({
+    revision,
+    sequence: 5,
+    kind: 'restore',
+    state: 'ended',
+    timestamp: 1800,
+  })
 })
 
 it('恢复仅重建身份与暂停位置，禁入和密码仍有效，不把离线成员标为在线', () => {

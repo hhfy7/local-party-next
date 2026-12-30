@@ -1570,13 +1570,37 @@ describe('B 站合集与分 P 连播', () => {
     })
     expect(JSON.stringify(room.media)).not.toContain('第三集')
   })
-  it('残缺目录不阻断原片；单集和末集拒绝连播', async () => {
+  it.each([
+    ['集数不足', { ...season, ep_count: 5 }],
+    [
+      '分集与分 P 的 CID 不一致',
+      {
+        ...season,
+        sections: [
+          {
+            episodes: [
+              { ...episodes[0], page: { ...episodes[0]!.page, cid: 999 } },
+              ...episodes.slice(1),
+            ],
+          },
+        ],
+      },
+    ],
+    [
+      '目录缺少当前视频',
+      {
+        ...season,
+        ep_count: 2,
+        sections: [{ episodes: [episodes[0], episodes[2]] }],
+      },
+    ],
+  ])('合集%s时只允许播放原片，不能把异常目录用于连播', async (_, catalogue) => {
     const { owner, fetch, room } = setup()
     fetch.mockResolvedValueOnce(
       json({
         ...view,
         pages: view.pages.slice(0, 1),
-        ugc_season: { ...season, ep_count: 5 },
+        ugc_season: catalogue,
       }),
     )
     const result = await owner.request<{ candidate: VideoCandidate }>(
@@ -1595,6 +1619,82 @@ describe('B 站合集与分 P 连播', () => {
     ).toMatchObject({ success: false })
     expect(await owner.request('select_video', arg)).toEqual({ success: true })
     expect(room.media.source).not.toHaveProperty('series')
+  })
+  it.each([
+    ['合集混入其他视频', { bvid: id, pages: [{ ...view.pages[0], cid: 200 }] }],
+    [
+      '同一分 P 已被替换',
+      { bvid: episodes[0]!.bvid, pages: [{ ...view.pages[0], cid: 999 }] },
+    ],
+    ['平台返回空目录', { bvid: episodes[0]!.bvid, pages: [] }],
+  ] as const)(
+    '选集复核时%s，不申请地址或中断原片，重新核对原 CID 后可播放',
+    async (_, changed) => {
+      const { owner, fetch, room } = setup()
+      fetch.mockResolvedValueOnce(json({ ...view, ugc_season: season }))
+      const result = await owner.request<{ candidate: VideoCandidate }>(
+        'identify_video',
+        link,
+      )
+      if (!result.success) throw Error(result.error)
+      const before = structuredClone(room.media)
+      const choice = {
+        candidateId: result.candidate.candidateId,
+        revision: before.revision,
+        partId: 'p1',
+        episodeIndex: 0,
+      }
+      fetch.mockClear()
+      fetch.mockResolvedValueOnce(json({ ...view, ...changed }))
+      expect(await owner.request('select_video', choice)).toMatchObject({
+        success: false,
+      })
+      expect(room.media).toEqual(before)
+      expect(fetch).toHaveBeenCalledOnce()
+      // 目录重排后原 CID 现在是 P2，不可机械地播放新的 P1。
+      fetch.mockResolvedValueOnce(
+        json({
+          ...view,
+          bvid: episodes[0]!.bvid,
+          pages: [view.pages[0], { ...view.pages[1], cid: 200 }],
+        }),
+      )
+      expect(await owner.request('select_video', choice)).toEqual({
+        success: true,
+      })
+      expect(fetch.mock.lastCall?.[0]).toContain('cid=200&')
+      expect(room.media.source).toMatchObject({
+        videoId: episodes[0]!.bvid,
+        part: { id: 'p2' },
+      })
+    },
+  )
+
+  it('房主从片尾拖回正片后，即使使用最新序号也不能提前切集', async () => {
+    const { owner, identify, room, fetch } = setup()
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    owner.send('playback_command', ended(revision))
+    owner.send('playback_command', {
+      ...ended(revision),
+      kind: 'seek',
+      state: 'paused',
+      timestamp: 12,
+    })
+    expect(room.media.playback).toMatchObject({ sequence: 2, state: 'paused' })
+    fetch.mockClear()
+    expect(
+      await owner.request('series_control', {
+        ...command(revision),
+        sequence: 2,
+      }),
+    ).toMatchObject({ success: false, code: 'invalid_media' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(room.media).toMatchObject({ revision, playback: { timestamp: 12 } })
   })
   it('停止连播校验当前播放序号，但无需等到片尾', async () => {
     const { owner, identify, room } = setup()

@@ -663,42 +663,54 @@ it('哈希未完成时立即显示预览，换片取消旧验证结果', async (
   }
 })
 
-it('更换影片不提前释放正在导出的临时文件', async () => {
-  const writing = deferred<void>()
-  const release = vi.fn(async () => {})
-  vi.stubGlobal('URL', {
-    createObjectURL: (file: File) => 'blob:' + file.name,
-    revokeObjectURL: vi.fn(),
-  })
-  vi.stubGlobal(
-    'showSaveFilePicker',
-    vi.fn(async () => ({
-      createWritable: async () => ({
-        write: () => writing.promise,
-        close: async () => {},
-      }),
-    })),
-  )
-  try {
-    const { result, unmount } = renderHook(() => useFileHandler())
-    const first = new File(['old'], 'old.mp4')
-    await act(async () => {
-      result.current.receiveFile(receivedVideo(first, release))
+it.each(['本地', '刚收到'])(
+  '导出时切换到%s的影片，旧文件保留到写完，另存状态只属于当前影片',
+  async source => {
+    const writing = deferred<void>()
+    const release = vi.fn(async () => {})
+    vi.stubGlobal('URL', {
+      createObjectURL: (file: File) => 'blob:' + file.name,
+      revokeObjectURL: vi.fn(),
     })
-    let saving!: Promise<void>
-    act(() => {
-      saving = result.current.saveFile(first)
-    })
-    await act(() => result.current.setVideoFile(new File(['new'], 'new.mp4')))
-    expect(release).not.toHaveBeenCalled()
-    writing.resolve()
-    await act(() => saving)
-    expect(release).toHaveBeenCalledOnce()
-    unmount()
-  } finally {
-    vi.unstubAllGlobals()
-  }
-})
+    vi.stubGlobal(
+      'showSaveFilePicker',
+      vi.fn(async () => ({
+        createWritable: async () => ({
+          write: () => writing.promise,
+          close: async () => {},
+        }),
+      })),
+    )
+    try {
+      const { result, unmount } = renderHook(() => useFileHandler())
+      const first = new File(['old'], 'old.mp4')
+      await act(async () => {
+        result.current.receiveFile(receivedVideo(first, release))
+      })
+      let saving!: Promise<void>
+      act(() => {
+        saving = result.current.saveFile(first)
+      })
+      const next = new File(['new'], 'new.mp4')
+      if (source === '本地') await act(() => result.current.setVideoFile(next))
+      else
+        await act(async () => result.current.receiveFile(receivedVideo(next)))
+      expect(release).not.toHaveBeenCalled()
+      writing.resolve()
+      await act(() => saving)
+      expect(release).toHaveBeenCalledOnce()
+      expect(result.current.fileObject).toBe(next)
+      expect(result.current.temporary).toBe(source === '刚收到')
+      if (source === '刚收到') {
+        await act(() => result.current.saveFile(next))
+        expect(result.current.temporary).toBe(false)
+      }
+      unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  },
+)
 
 it.each([
   { size: 128 * 1024 ** 2, retain: false },

@@ -15,6 +15,7 @@ import {
   type SubtitleUpload,
 } from '@local-party/shared'
 import { SubtitlePicker } from '../SubtitlePicker'
+import { readSubtitle } from '../subtitle'
 import { useSubtitle } from '../useSubtitle'
 import { downloadSubtitle, uploadSubtitle } from '../subtitleTransfer'
 
@@ -94,6 +95,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
+
+it.each(['UTF-16LE', 'UTF-16BE'])(
+  '读取带 %s 字节序标记的中文字幕，保留中文和代理对，转换两段时间轴',
+  async encoding => {
+    const text = '\uFEFF' + source.replace('第一句', '第一句 🎬')
+    const bytes = new DataView(new ArrayBuffer(text.length * 2))
+    for (let i = 0; i < text.length; i++)
+      bytes.setUint16(2 * i, text.charCodeAt(i), encoding === 'UTF-16LE')
+    const reading = readSubtitle(new File([bytes.buffer], '双语.srt'), 'srt')
+    await finishTrack()
+    await expect(reading).resolves.toBe(
+      'WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\n第一句 🎬\n\n2\n00:00:03.000 --> 00:00:04.000\n第二句',
+    )
+  },
+)
 
 async function finishTrack() {
   await vi.advanceTimersByTimeAsync(0)

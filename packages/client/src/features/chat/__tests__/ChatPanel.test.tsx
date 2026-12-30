@@ -81,6 +81,24 @@ it('上一条发送未确认时不把新草稿标记为可重试', async () => {
   expect(screen.getByRole('alert')).not.toHaveTextContent('重试')
 })
 
+it('下一句刚开始拼音组合，文本值还没变化时也不能被上一条回执清空', async () => {
+  let finish!: () => void
+  socket.emitWithAck.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = () => resolve({ success: true })
+    }),
+  )
+  render(<ChatPanel />)
+  const field = screen.getByLabelText('聊天消息')
+  fireEvent.change(field, { target: { value: '一起看' } })
+  fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+  expect(socket.emitWithAck).toHaveBeenCalledOnce()
+  fireEvent.compositionStart(field)
+  await act(async () => finish())
+  expect(field).toHaveValue('一起看')
+  fireEvent.compositionEnd(field)
+})
+
 it('仅发文字可以原位改回推荐，保留原文、焦点和正确的发送意图', async () => {
   const text = '看看这部 https://b23.tv/sample?share=private'
   socket.emitWithAck.mockResolvedValueOnce({ success: true })

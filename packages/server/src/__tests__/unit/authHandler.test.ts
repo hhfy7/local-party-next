@@ -1135,20 +1135,40 @@ describe('回房保护和手动移交', () => {
       expect(room.users).toHaveLength(size)
     },
   )
-  it('第 60 秒回执迟到，先前未确认的恢复不延长保护期', () => {
-    const { room, host, created, io, guest } = fixture()
-    success(guest.join(room.id))
-    host.disconnect()
-    vi.advanceTimersByTime(59_999)
-    const late = browser(io, 'late')
-    const pending = success(
-      late.join(room.id, { ...host.user, session: created }, false),
-    )
-    vi.advanceTimersByTime(1)
-    late.handler('room_received')(pending.requestId, true)
-    expect(room.hostId).toBe('guest')
-    expect(room.users).toHaveLength(2)
-  })
+  it.each(['定时器先执行', '回执先到达'])(
+    '第 60 秒回执迟到，先前未确认的恢复不延长保护期（%s）',
+    order => {
+      const { room, host, created, io, guest } = fixture()
+      success(guest.join(room.id))
+      host.disconnect()
+      vi.advanceTimersByTime(59_999)
+      const late = browser(io, 'late')
+      const pending = success(
+        late.join(room.id, { ...host.user, session: created }, false),
+      )
+      const confirm = () =>
+        late.handler('room_received')(pending.requestId, true)
+      if (order === '定时器先执行') {
+        vi.advanceTimersByTime(1)
+        confirm()
+      } else {
+        // 事件循环繁忙时，保护期已到，定时器仍在排队。
+        const deadline = performance.now() + 1
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(deadline)
+        try {
+          confirm()
+        } finally {
+          clock.mockRestore()
+        }
+        expect(room.hostId).toBe('guest')
+        const revision = room.media.revision
+        vi.advanceTimersByTime(1)
+        expect(room.media.revision).toBe(revision)
+      }
+      expect(room.hostId).toBe('guest')
+      expect(room.users).toHaveLength(2)
+    },
+  )
   it('旧连接尚未断开时刷新，凭据替换也需最终确认才能行使权限', () => {
     const { room, host, created, guest, io } = fixture()
     success(guest.join(room.id))

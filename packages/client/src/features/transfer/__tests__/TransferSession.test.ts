@@ -1,3 +1,6 @@
+import { frame } from '../resumeProtocol'
+import * as store from '../resumeStore'
+import * as sinks from '../resumeSink'
 import type { ResumeScope } from '../resumeStore'
 import { report } from '@/features/room/diagnostics'
 import { FileReceiver, MEMORY_TRANSFER_LIMIT } from '../FileReceiver'
@@ -344,6 +347,132 @@ describe('TransferSession', () => {
       expect(last.channel.send).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    ['QuotaExceededError', '暂存空间不足'],
+    ['NotReadableError', '无法读取本机暂存'],
+    ['索引不可用', '请重新选择接收方式'],
+  ])(
+    '继续接收时遇到%s，不擅自从头写入，恢复后用原邀请重试',
+    async (error, reason) => {
+      const { session, socket } = setup('receive', {
+        instanceId: 'room',
+        receiver: 'guest',
+        sender: 'host',
+        revision: 1,
+      })
+      const decision = {
+        id: 'a'.repeat(32),
+        transferId: 'old',
+        bytes: 2048,
+        action: 'continue',
+      } as const
+      const available = vi
+        .spyOn(store, 'canOpenResumeStore')
+        .mockResolvedValue(true)
+      const sink = vi.spyOn(sinks, 'resumeSink').mockResolvedValue({
+        offset: 2048,
+        append: vi.fn(),
+        finish: vi.fn(),
+        dispose: vi.fn(async () => {}),
+      })
+      if (error === '索引不可用') available.mockResolvedValueOnce(false)
+      else sink.mockRejectedValueOnce(new DOMException('busy', error))
+      try {
+        await session.accept(false, decision)
+        expect(session.view).toMatchObject({
+          phase: 'invited',
+          bytes: 0,
+          reason: expect.stringContaining(reason),
+        })
+        expect(socket.emit).not.toHaveBeenCalledWith('accept_transfer', 't1')
+        expect(socket.emit).not.toHaveBeenCalledWith(
+          'end_transfer',
+          't1',
+          expect.anything(),
+        )
+        await session.accept(false, decision)
+        session.queue()
+        expect(sink.mock.lastCall?.[0].decision).toEqual(decision)
+        expect(session.view).toMatchObject({
+          phase: 'queued',
+          staged: 2048,
+          bytes: 0,
+        })
+        expect(
+          socket.emit.mock.calls.filter(
+            ([event]) => event === 'accept_transfer',
+          ),
+        ).toEqual([['accept_transfer', 't1']])
+      } finally {
+        session.settle({ status: 'cancelled' })
+        sink.mockRestore()
+        available.mockRestore()
+      }
+    },
+  )
+
+  it('续传时前一片尚未提交，下一片按排队位置接收，重复片不得写入', async () => {
+    const { session, socket } = setup('receive', {
+      instanceId: 'room',
+      receiver: 'guest',
+      sender: 'host',
+      revision: 1,
+    })
+    // 模拟暂存层批量提交，前两片都已缓存，但还不能确认。
+    const append = vi
+      .fn<(chunk: ArrayBuffer) => Promise<number>>()
+      .mockResolvedValue(0)
+    const available = vi
+      .spyOn(store, 'canOpenResumeStore')
+      .mockResolvedValue(true)
+    const sink = vi.spyOn(sinks, 'resumeSink').mockResolvedValue({
+      offset: 1024,
+      append,
+      finish: vi.fn(),
+      dispose: vi.fn(async () => {}),
+    })
+    try {
+      await session.accept(false, {
+        id: 'a'.repeat(32),
+        transferId: 'old',
+        bytes: 1024,
+        action: 'continue',
+      })
+      vi.useFakeTimers()
+      session.queue()
+      session.startReceiving()
+      const peer = Peer.last
+      const channel = peer.channel
+      peer.ondatachannel?.({ channel })
+      channel.onmessage?.({ data: 'select' })
+      expect(channel.send).toHaveBeenCalledExactlyOnceWith('ready:1024')
+      const first = Uint8Array.of(11, 12).buffer
+      const second = Uint8Array.of(13, 14).buffer
+      channel.onmessage?.({ data: frame(1024, first) })
+      channel.onmessage?.({ data: frame(1026, second) })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(append).toHaveBeenNthCalledWith(1, first)
+      expect(append).toHaveBeenNthCalledWith(2, second)
+      expect(channel.send).toHaveBeenCalledOnce()
+      expect(session.view).toMatchObject({ phase: 'transferring', bytes: 1024 })
+      channel.onmessage?.({ data: frame(1026, second) })
+      expect(socket.emit).toHaveBeenCalledWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          failure: 'protocol',
+        }),
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      expect(append).toHaveBeenCalledTimes(2)
+    } finally {
+      session.settle({ status: 'failed', reason: '收到重复分片' })
+      sink.mockRestore()
+      available.mockRestore()
+    }
+  })
 
   it('接收端先看到备用通道，仍只向发送端选择的通道确认、写入并交付一次', async () => {
     const { session, peer: first, received, socket } = await startReceiver()

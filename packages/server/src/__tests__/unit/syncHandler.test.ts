@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { gzipSync } from 'node:zlib'
 import type { Server, Socket } from 'socket.io'
 import type {
   ClientToServerEvents,
@@ -387,6 +388,55 @@ describe('媒体协议服务端权限', () => {
     ])
     expect(
       screening(room).events.filter(event => event.kind === 'media'),
+    ).toHaveLength(1)
+  })
+
+  it.each([
+    [
+      '压缩流截断',
+      gzipSync('WEBVTT\n\n00:01.000 --> 00:03.000\n字幕').subarray(0, -4),
+    ],
+    ['误传其他格式', gzipSync('00:01.000 --> 00:03.000\n字幕')],
+    ['缺少时间轴', gzipSync('WEBVTT\n\n只有正文')],
+  ] as const)('压缩字幕%s，旧字幕仍可下载，修正后只广播一次', (_, invalid) => {
+    const { owner, member, room, notify } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    const { revision } = room.media
+    const ack = vi.fn()
+    const upload = (chunk: Buffer) =>
+      owner.sync_subtitle(
+        {
+          revision,
+          subtitle: {
+            name: '双语.vtt',
+            size: chunk.length,
+            offset: 0,
+            gzip: true,
+            version: null,
+            chunk,
+          },
+        },
+        ack,
+      )
+    const original = gzipSync('WEBVTT\n\n00:01.000 --> 00:03.000\n原字幕')
+    upload(original)
+    const previous = room.media.subtitle!
+    notify.mockClear()
+    upload(invalid)
+    expect(ack).toHaveBeenLastCalledWith(
+      expect.objectContaining({ success: false, code: 'invalid_media' }),
+    )
+    member.read_subtitle(
+      { revision, version: previous.version, offset: 0 },
+      ack,
+    )
+    expect(ack).toHaveBeenLastCalledWith({ success: true, chunk: original })
+    expect(notify).not.toHaveBeenCalled()
+    expect(room.messages).toHaveLength(1)
+    upload(gzipSync('WEBVTT\n\n00:01.000 --> 00:03.000\n修订字幕'))
+    expect(room.media.subtitle?.version).not.toBe(previous.version)
+    expect(
+      notify.mock.calls.filter(([event]) => event === 'media_updated'),
     ).toHaveLength(1)
   })
 

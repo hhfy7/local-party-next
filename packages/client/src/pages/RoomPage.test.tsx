@@ -516,6 +516,32 @@ it('超时后核对仍未送达，只有核对成功才给出重新确认', asyn
   expect(sent('publish_file')).toHaveLength(1)
 })
 
+it('换片超时后核对被拒绝，保留原片并结束本次选择，不能继续重发', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  act(() => {
+    sent('publish_file')[0]![2](new Error('timeout'))
+  })
+  fireEvent.click(button('核对房间影片'))
+  act(() => {
+    sent('request_media')[0]![2](null, {
+      success: false,
+      code: 'forbidden',
+      error: '入房凭据已变化',
+    })
+  })
+  expect(toast.error).toHaveBeenCalledWith('入房凭据已变化')
+  expect(screen.queryByText('核对房间影片')).toBeNull()
+  expect(screen.queryByText('重新确认换片')).toBeNull()
+  expect(button('换片')).toBeEnabled()
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+  expect(sent('publish_file')).toHaveLength(1)
+})
+
 it('离线返回的文件选择器与离线拖入都不能覆盖接任者手上的原片', async () => {
   await openFilm()
   const input = fileInput()

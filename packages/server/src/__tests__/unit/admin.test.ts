@@ -543,6 +543,41 @@ it('双人并发发送和第三人排队时只关房一次，无递补，旧操�
   })
 })
 
+it('同号重建后重试旧场关房，换操作号仍返回原结果，复用旧操作号不能关新场', async () => {
+  journal = await openJournal(':memory:')
+  const first = setup()
+  await first.session.create()
+  const previous = first.request()
+  const closed = await closeRoom(first.io, journal, previous)
+  expect(closed?.result).toBe('closed')
+  const next = setup()
+  await next.session.create()
+  const write = vi.spyOn(journal, 'intent')
+  expect(
+    await closeRoom(next.io, journal, {
+      ...previous,
+      operation: 'b'.repeat(32),
+    }),
+  ).toEqual(closed)
+  expect(await closeRoom(next.io, journal, next.request())).toBeNull()
+  expect(write).not.toHaveBeenCalled()
+  expect(next.socketsLeave).not.toHaveBeenCalled()
+  expect(roomStore.getRoom(next.room.id)).toBe(next.room)
+})
+
+it('停服时快照写入失败必须报告，其他存储实例的房间保持在线', async () => {
+  journal = await openJournal(':memory:')
+  const { session, room, io, socketsLeave } = setup()
+  await session.create()
+  const other = roomStore.createRoom(buildMockRoom({ id: 'OTHER' }))
+  vi.spyOn(journal, 'checkpoint').mockResolvedValueOnce(false)
+  await expect(shutdownRooms(io, journal)).rejects.toThrow('无法保存房间进度')
+  expect(socketsLeave).toHaveBeenCalledOnce()
+  expect(roomStore.getRoom(room.id)).toBeUndefined()
+  expect(roomStore.getRoom(other.id)).toBe(other)
+  expect(screening(other).closing).toBe(false)
+})
+
 it('意图落盘后即使人数未变，换人也需重新确认，同一人重新分享亦然', async () => {
   journal = await openJournal(':memory:')
   const { session, room, io, request, users } = setup()

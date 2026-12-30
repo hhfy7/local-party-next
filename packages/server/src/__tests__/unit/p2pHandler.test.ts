@@ -767,6 +767,58 @@ it('房主保护期间仍接受接收端已在途的完成结果，原通道等�
   expect(room.hostId).toBe('')
 })
 
+it.each(['host', 'guest'])(
+  '双方短断，其他成员先回来，%s 先恢复时等另一方确认才重绑直连',
+  first => {
+    vi.useFakeTimers()
+    const { room, io, leave, connect, sent, guest } = negotiated()
+    room.resumeTokens.set('client-host', {
+      requestId: 'owner',
+      token: 'token2',
+    })
+    leave('host')
+    leave('guest')
+    sent.mockClear()
+    rejoinTransfers(
+      io,
+      room,
+      room.users.find(user => user.id === 'other')!,
+      'unrelated',
+    )
+    function restore(id: string) {
+      const user = buildMockUser({
+        id: 'new-' + id,
+        clientId: 'client-' + id,
+        roomId: room.id,
+      })
+      roomStore.addMember(room, user)
+      if (id === 'host') {
+        roomStore.cancelHostProtection(room.id)
+        room.hostId = user.id
+      }
+      const send = connect(user.id)
+      rejoinTransfers(io, room, user, id === 'host' ? 'owner' : 'previous')
+      return send
+    }
+    const a = restore(first)
+    expect(sent).not.toHaveBeenCalled()
+    const b = restore(first === 'host' ? 'guest' : 'host')
+    expect(sent.mock.calls).toEqual(
+      expect.arrayContaining([
+        ['new-guest', 'transfer_rejoined', 't-guest', 'new-host'],
+        ['new-host', 'transfer_rejoined', 't-guest', 'new-guest'],
+      ]),
+    )
+    vi.advanceTimersByTime(TRANSFER_REJOIN_MS)
+    guest('end_transfer', 't-guest', { status: 'completed' })
+    expect(activeTransfers.has('t-guest')).toBe(true)
+    const receiver = first === 'guest' ? a : b
+    receiver('end_transfer', 't-guest', { status: 'completed' })
+    expect(room.messages[0]).toMatchObject({ state: { status: 'completed' } })
+    expect(activeTransfers.has('t-guest')).toBe(false)
+  },
+)
+
 it('两端先后断线共用一个期限，只有一方重入不能恢复或延长期限', () => {
   vi.useFakeTimers()
   const { room, io, leave, sent } = negotiated()

@@ -54,6 +54,26 @@ it('提前清理重试只撤销当次断点，不能抹掉同一场次的新进�
   expect(store.eraseResume).not.toHaveBeenCalled()
 })
 
+it('枚举时已过期，拿到锁时另一页已有新进度，只在新期限清理', async () => {
+  vi.advanceTimersByTime(store.RESUME_TTL)
+  const fresh = {
+    ...saved,
+    transferId: 'new',
+    bytes: 2048,
+    expiresAt: Date.now() + store.RESUME_TTL,
+  }
+  vi.mocked(store.listResumes)
+    .mockResolvedValueOnce([saved])
+    .mockResolvedValue([fresh])
+  vi.mocked(store.findResume).mockResolvedValue(fresh)
+  stop = startResumeCleanup()
+  await vi.advanceTimersByTimeAsync(store.RESUME_TTL - 1)
+  expect(store.eraseResume).not.toHaveBeenCalled()
+  expect(store.revokeResume).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(store.eraseResume).toHaveBeenCalledExactlyOnceWith(fresh)
+})
+
 it('提前清理的首次枚举失败，重试沿用原场次和换片边界', async () => {
   stop = startResumeCleanup()
   await vi.advanceTimersByTimeAsync(0)

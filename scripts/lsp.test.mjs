@@ -86,7 +86,7 @@ test('从 shared 声明和经路径别名推断的回调参数查到相同的 Ro
 test('从 shared 接口和服务端继承字段查询也覆盖客户端 store 的使用方', () => {
   const usage = fieldPosition(
     'packages/server/src/socket/handlers/authHandler.ts',
-    'host.awaitingReceipt',
+    'target.awaitingReceipt',
   )
   const refs = lsp('refs', shared, 'User.awaitingReceipt', '--limit', '100')
   assert.match(refs, /RoomHeader\.tsx:.*user\.awaitingReceipt/)
