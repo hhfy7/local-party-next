@@ -33,6 +33,10 @@ test.describe('Authentication & Security', () => {
       await expect(page.getByRole('article', { name: '小林' })).toContainText(
         '小林 · B',
       )
+      // The host can see the rename before the guest saves it and closes the editor.
+      await expect(
+        guest.page.getByRole('button', { name: '修改昵称 小林' }),
+      ).toBeVisible()
       await guest.page.reload()
       await expect(
         guest.page.getByRole('article', { name: '小林' }),
