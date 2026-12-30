@@ -66,7 +66,7 @@ test('管理接口独立鉴权，退出即失效，管理页无观影连接', as
     )
   await page.goto('/admin')
   await page.getByRole('button', { name: '外观' }).click()
-  await page.getByRole('button', { name: '夜场' }).click()
+  await page.getByRole('switch', { name: '夜场模式' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByText('候场背景')).toHaveCount(0)
   await page.keyboard.press('Escape')

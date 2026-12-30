@@ -275,7 +275,7 @@ test('候场迎客在画面留白处收尾，移交后两个席位换位，归�
   }
 })
 
-test('夜场固定晴海，第三位进房时远鸥滑入，身边的伙伴不中断，离开成员页不补欢迎', async ({
+test('夜场切回晴海，第三位进房时远鸥滑入，身边的伙伴不中断，离开成员页不补欢迎', async ({
   page,
   browser,
 }) => {
@@ -289,7 +289,7 @@ test('夜场固定晴海，第三位进房时远鸥滑入，身边的伙伴不�
   const art = page.locator('.empty-cinema .screening-art')
   await expect(art).toHaveAttribute('data-scene', 'night')
   await page.getByRole('button', { name: '外观', exact: true }).tap()
-  await page.getByRole('button', { name: '选择晴海候场画面' }).tap()
+  await page.getByRole('switch', { name: '夜场模式' }).tap()
   await page.keyboard.press('Escape')
   await expect(art).toHaveAttribute('data-scene', 'day')
   const peer = await RoomHelper.open(browser)

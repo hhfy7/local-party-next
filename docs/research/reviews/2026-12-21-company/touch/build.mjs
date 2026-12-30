@@ -1,17 +1,17 @@
 // This local study bundles the client's stills and canvas brushes without changing the app.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
+import { originalClient } from '../original-client.mjs'
 
 const file = path => readFileSync(new URL(path, import.meta.url))
-const src = '../../../../../packages/client/src/'
 const stills = ['first-light', 'afterglow', 'dune', 'night'].map(
   key =>
     'data:image/webp;base64,' +
-    file(src + 'assets/stills/' + key + '.webp').toString('base64'),
+    originalClient('assets/stills/' + key + '.webp').toString('base64'),
 )
 function embed(module, members) {
   const code = stripTypeScriptTypes(
-    file(src + 'features/room/' + module + '.ts').toString(),
+    originalClient('features/room/' + module + '.ts').toString(),
   )
     .replace(/^import [^'"]*from ['"][^'"]+['"];?/gm, '')
     .replace(/^export /gm, '')

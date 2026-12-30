@@ -9,7 +9,9 @@ import {
 } from 'react'
 import { motionAllowed, observeMotion } from '@/components/ui/motion'
 import type { LandscapeState } from './interactiveLandscape'
-import { useScene } from './screeningScenes'
+import { create } from 'zustand'
+
+export const useScenePaused = create<boolean>(() => false)
 
 const forcedColors = window.matchMedia?.('(forced-colors: active)')
 function observeColors(change: () => void) {
@@ -23,7 +25,7 @@ export function useSceneMotion() {
   )
 
   const enabled = useSyncExternalStore(observeMotion, motionAllowed)
-  const paused = useScene(state => state.paused)
+  const paused = useScenePaused()
   return enabled && !paused && !forced
 }
 

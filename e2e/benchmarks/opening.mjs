@@ -38,7 +38,7 @@ async function setup(page, errors) {
   page.setDefaultTimeout(15000)
   await page.route('https://i0.hdslb.com/**', route =>
     route.fulfill({
-      path: join(root, 'packages/client/src/assets/stills/afterglow.webp'),
+      path: join(root, 'docs/assets/stills/afterglow.webp'),
       contentType: 'image/webp',
     }),
   )

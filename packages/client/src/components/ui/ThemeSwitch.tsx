@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { createEclipse } from './eclipse'
+import { setTheme, useDarkTheme, useTheme } from './theme'
 import './ThemeSwitch.css'
 
 type Drag = {
@@ -10,13 +11,12 @@ type Drag = {
   position?: number
 }
 
-export function ThemeSwitch({
-  dark,
-  onToggle,
-}: {
-  dark: boolean
-  onToggle: () => void
-}) {
+export function ThemeSwitch() {
+  const dark = useDarkTheme()
+  function onToggle() {
+    setTheme(useTheme.getState().dark ? 'light' : 'dark')
+  }
+
   const track = useRef<HTMLSpanElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const motion = useRef<ReturnType<typeof createEclipse> | null>(null)

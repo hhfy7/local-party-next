@@ -56,9 +56,11 @@ function read(name) {
 // 只带出两个网页实际引用的同目录脚本、样式和指定图片。
 const files = new Map()
 const stills = '../../../../packages/client/src/assets/stills/'
+const archived = '../../../assets/stills/'
 const preview = read('preview.html')
   .toString()
   .replaceAll(stills, '')
+  .replaceAll(archived, '')
   .replace('<html ', '<html prefix="og: https://ogp.me/ns#" ')
 const share = read('share.html').toString()
 const title = /<title>[^<]*<\/title>/
@@ -70,14 +72,10 @@ files.set(
 )
 files.set('share.html', share)
 files.set('cover.jpg', read('cover.jpg'))
-for (const name of [
-  'day.webp',
-  'night.webp',
-  'first-light.webp',
-  'afterglow.webp',
-  'dune.webp',
-])
+for (const name of ['day.webp', 'night.webp'])
   files.set(name, read(stills + name))
+for (const name of ['first-light.webp', 'afterglow.webp', 'dune.webp'])
+  files.set(name, read(archived + name))
 for (const [, name] of (preview + share).matchAll(
   /<(?:script|link)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi,
 )) {

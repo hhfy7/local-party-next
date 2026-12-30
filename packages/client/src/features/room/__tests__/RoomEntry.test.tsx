@@ -352,15 +352,22 @@ it('只认五位房号或同源邀请，不从 URL 查询参数读取凭据', ()
   expect(parseRoomLink(code.href)).toBeNull()
 })
 
-it('外观与候场背景分别保存，切换时表单保留输入', () => {
-  home()
+it('日月开关同时切换配色与风景，保留昵称，只保存主题', () => {
+  const { container } = home()
   change('你的昵称', '本地')
-  click('外观')
-  fireEvent.click(screen.getByText('夜场'))
-  fireEvent.click(screen.getByLabelText('选择海岸候场画面'))
-  expect(document.documentElement.dataset.theme).toBe('dark')
-  expect(localStorage.getItem('lp_theme')).toBe('dark')
-  expect(sessionStorage.getItem('lp_lobby_scene')).toBe('coast')
+  const toggle = screen.getByRole('switch', { name: '夜场模式' })
+  expect(screen.queryByRole('button', { name: '外观' })).toBeNull()
+  const art = container.querySelector('.screening-art')
+  for (const [theme, scene] of [
+    ['dark', 'night'],
+    ['light', 'day'],
+  ] as const) {
+    fireEvent.click(toggle)
+    expect(document.documentElement.dataset.theme).toBe(theme)
+    expect(art).toHaveAttribute('data-scene', scene)
+    expect(localStorage.getItem('lp_theme')).toBe(theme)
+    expect(sessionStorage.getItem('lp_lobby_scene')).toBeNull()
+  }
   expect(screen.getByLabelText('你的昵称')).toHaveValue('本地')
 })
 

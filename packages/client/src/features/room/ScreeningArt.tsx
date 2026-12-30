@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { landscapeMotion } from './landscapeMotion'
 import { useSkyTransition } from './useSkyTransition'
-import { scenes, useScene, useScreeningScene } from './screeningScenes'
+import { dayScene, nightScene, useScreeningScene } from './screeningScenes'
 import { ArrivalContext, useSceneHandoff, useSceneMotion } from './sceneMotion'
 import { Gull, GullSeat } from './GullSeat'
 import { burst } from './skyFeedback'
@@ -97,14 +97,11 @@ export function ScreeningArt({
     moving,
   )
   const [shown, setShown] = useState(scene)
-  const automatic = useScene(s => s.scene === null)
-  const { previous, glow, blending } = useSkyTransition(
-    moving && automatic,
-    scene,
-    shown,
-  )
+  const { previous, glow, blending } = useSkyTransition(moving, scene, shown)
   const overlay = blending
-    ? scenes[scene.id === 'night' ? 0 : 1]
+    ? scene === nightScene
+      ? dayScene
+      : nightScene
     : shown !== scene
       ? shown
       : null
@@ -113,8 +110,7 @@ export function ScreeningArt({
   const steer = useRef<
     ((x: number, y: number, cue: Cue, bounds?: DOMRect) => void) | null
   >(null)
-  const seaside = scene.id === 'day'
-  const night = scene.id === 'night'
+  const seaside = scene === dayScene
   const { count, arrivals } = useContext(ArrivalContext)
   const landscapeRef = useRef<ReturnType<typeof landscapeMotion> | null>(null)
 
@@ -245,15 +241,8 @@ export function ScreeningArt({
     const screen = art?.parentElement
     if (!art || !screen) return
     const landscape =
-      scene.id !== 'day' && canvas.current
-        ? landscapeMotion(
-            art,
-            canvas.current,
-            scene.id,
-            progress,
-            moving,
-            entry,
-          )
+      !seaside && canvas.current
+        ? landscapeMotion(art, canvas.current, progress, moving, entry)
         : undefined
     landscapeRef.current = landscape ?? null
     if (!moving)
@@ -263,10 +252,10 @@ export function ScreeningArt({
       }
     if (landscape) {
       // Nickname feedback is limited to the already-lit part of the scene.
-      steer.current = (x, y, cue) =>
+      steer.current = (x, _y, cue) =>
         landscape.move(
           x,
-          night ? 0.19 + (x - 0.68) * 1.6 : y,
+          0.19 + (x - 0.68) * 1.6,
           cue === 'focus' ? 0.58 : 0.38,
         )
     }
@@ -348,7 +337,7 @@ export function ScreeningArt({
         steer.current = null
       }
     }
-  }, [moving, entry, frame, image, scene, seaside, night, progress])
+  }, [moving, entry, frame, image, seaside, progress])
   useLayoutEffect(() => {
     landscapeRef.current?.update(count, arrivals)
   }, [scene, moving, count, arrivals])
@@ -375,14 +364,13 @@ export function ScreeningArt({
           draggable={false}
         />
         {seaside && <Seascape />}
-        {night && moving && <span className="night-meteor" />}
+        {!seaside && moving && <span className="night-meteor" />}
         {!seaside && (moving || !entry) && (
           <canvas
-            key={'weather-' + scene.id}
             className={moving ? 'scene-weather' : 'scene-company'}
             ref={canvas}
-            width={night ? 1200 : 1024}
-            height={night ? 800 : 512}
+            width={1200}
+            height={800}
           />
         )}
       </div>
@@ -415,7 +403,7 @@ export function ScreeningArt({
           draggable={false}
         />
       )}
-      {moving && automatic && (
+      {moving && (
         <div className="sky-alignment" ref={glow}>
           <span className="eclipse-edge" />
           <span className="eclipse-glimmer" />

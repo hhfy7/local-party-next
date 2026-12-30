@@ -1,10 +1,8 @@
 import type { Seat } from '../companyMotion'
 
 export type DrawCompany = (time: number, seats: readonly Seat[]) => void
-export type Ink = ReturnType<typeof brushes>
 export const sat = (x: number) => Math.min(1, Math.max(0, x))
 export const ease = (x: number) => sat(x) ** 2 * (3 - 2 * sat(x))
-export const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 export const seed = (i: number) =>
   (((Math.sin(i * 74.31 + 231) * 829.57) % 1) + 1) % 1
 
@@ -12,42 +10,6 @@ export const seed = (i: number) =>
 // shared with the weather. Cache only the small, fixed palette of soft lights.
 const lights = new Map<string, HTMLCanvasElement>()
 export function brushes(ctx: CanvasRenderingContext2D) {
-  function path(
-    d: string,
-    fill: string | CanvasGradient,
-    stroke?: string,
-    width = 0.5,
-  ) {
-    const p = new Path2D(d)
-    if (fill) {
-      ctx.fillStyle = fill
-      ctx.fill(p)
-    }
-    if (stroke) {
-      ctx.strokeStyle = stroke
-      ctx.lineWidth = width
-      ctx.stroke(p)
-    }
-  }
-  function line(
-    x: number,
-    y: number,
-    a: number,
-    b: number,
-    color: string,
-    width: number,
-  ) {
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(a, b)
-    ctx.lineWidth = width
-    ctx.strokeStyle = color
-    ctx.stroke()
-  }
-  function fill(x: number, y: number, w: number, h: number, color: string) {
-    ctx.fillStyle = color
-    ctx.fillRect(x, y, w, h)
-  }
   function dot(x: number, y: number, w: number, h: number, color: string) {
     ctx.fillStyle = color
     ctx.beginPath()
@@ -82,5 +44,5 @@ export function brushes(ctx: CanvasRenderingContext2D) {
     ctx.drawImage(tile, x - w, y - h, w * 2, h * 2)
     ctx.globalAlpha = a
   }
-  return { ctx, path, line, dot, fill, glow }
+  return { ctx, dot, glow }
 }

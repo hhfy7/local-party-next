@@ -1,7 +1,8 @@
 import type { Seat } from '../companyMotion'
-import { type Ink, type DrawCompany, ease, sat, seed } from './brushes'
+import { brushes, type DrawCompany, ease, sat, seed } from './brushes'
 const { sin, cos, PI } = Math
-export function stars({ ctx, dot, glow }: Ink): DrawCompany {
+export function stars(ctx: CanvasRenderingContext2D): DrawCompany {
+  const { dot, glow } = brushes(ctx)
   function pin(
     x: number,
     y: number,

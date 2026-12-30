@@ -250,9 +250,7 @@ try {
           chat.push(Math.round(performance.now() - start))
           if (i === 2 || i === 6) {
             await host.getByRole('button', { name: '外观' }).click()
-            await host
-              .getByRole('button', { name: i === 2 ? '夜场' : '日场' })
-              .click()
+            await host.getByRole('switch', { name: '夜场模式' }).click()
             await host.keyboard.press('Escape')
             await host.getByRole('button', { name: '收起房间侧栏' }).click()
             await host.keyboard.press('Escape')

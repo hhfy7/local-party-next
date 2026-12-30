@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import { Brand } from '@/components/ui/CinemaUI'
-import { RoomAppearance } from './RoomAppearance'
+import { ThemeSwitch } from '@/components/ui/ThemeSwitch'
 import './entry.css'
 import { preventFileNavigation, useFileDrop } from '@/components/ui/useFileDrop'
 import { ScreeningArt, type SkyRef } from './ScreeningArt'
@@ -92,7 +92,7 @@ export function EntryLayout({
               房间管理
             </a>
           )}
-          <RoomAppearance quickSwitch />
+          <ThemeSwitch />
         </div>
       </header>
       <div className="home-split">

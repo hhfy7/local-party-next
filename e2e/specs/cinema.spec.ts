@@ -6,16 +6,20 @@ const videoPath = fileURLToPath(
   new URL('../test-assets/small-video.mp4', import.meta.url),
 )
 
-async function theme(page: import('@playwright/test').Page, mode: string) {
+async function roomTheme(
+  page: import('@playwright/test').Page,
+  mode: 'light' | 'dark' | 'system',
+) {
   await page.getByRole('button', { name: '外观' }).click()
-  await page
-    .getByRole('button', {
-      name: mode === 'dark' ? '夜场' : mode === 'light' ? '日场' : '自动',
-      exact: true,
-    })
-    .click()
+  if (mode === 'system') {
+    await page.getByRole('button', { name: '跟随系统' }).click()
+  } else {
+    await page.getByRole('switch', { name: '夜场模式' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
+  }
   await page.keyboard.press('Escape')
 }
+
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test(`主题和沉浸切换不重建视频或丢失输入（${reducedMotion}）`, async ({
     page,
@@ -40,7 +44,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     const draft = page.getByRole('textbox', { name: '聊天消息' })
     await draft.fill('不会丢失的草稿')
     for (let i = 0; i < 3; i++) {
-      await theme(page, i % 2 ? 'dark' : 'light')
+      await roomTheme(page, i % 2 ? 'dark' : 'light')
       await page.getByRole('button', { name: '收起房间侧栏' }).click()
       await expect(
         page.getByRole('button', { name: '展开房间侧栏' }),
@@ -51,7 +55,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect(video).toHaveAttribute('data-mount', 'original')
     await expect(video).toHaveJSProperty('playbackRate', 1.75)
     await expect(draft).toHaveValue('不会丢失的草稿')
-    await theme(page, 'system')
+    await roomTheme(page, 'system')
     await page.emulateMedia({ colorScheme: 'light' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await page.emulateMedia({ colorScheme: 'dark' })
@@ -77,7 +81,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 test('日场夜场文字与交互语义色通过 AA 对比度', async ({ page }) => {
   await page.goto('/')
   for (const mode of ['light', 'dark']) {
-    await theme(page, mode)
+    const toggle = page.getByRole('switch', { name: '夜场模式' })
+    if ((await toggle.isChecked()) !== (mode === 'dark')) await toggle.click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
     const scores = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement)
       const luminance = (color: string) => {
@@ -153,16 +159,15 @@ test('中文输入法组合时 Enter 不提交，完成输入后只发送一次'
   await expect(page.locator('[data-message-id]')).toHaveCount(1)
 })
 
-test('首页切换候场画面，选择随本标签进入放映室，选片后交还舞台', async ({
-  page,
-}) => {
+test('首页切到夜场后携星蚀进入放映室，选片后交还舞台', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
-  await page.getByRole('button', { name: '外观' }).click()
-  const dune = page.getByRole('button', { name: '选择沙丘候场画面' })
-  await dune.focus()
-  await dune.press('Enter')
-  await expect(dune).toHaveAttribute('aria-pressed', 'true')
-  const image = await dune.locator('img').getAttribute('src')
+  await page.getByRole('switch', { name: '夜场模式' }).press('Enter')
+  await expect(page.locator('.screening-art')).toHaveAttribute(
+    'data-scene',
+    'night',
+  )
+  const image = await page.locator('.lobby-still').getAttribute('src')
   const helper = new RoomHelper(page)
   await helper.createRoom('观众')
   await expect(page.locator('.lobby-still')).toHaveAttribute('src', image!)
@@ -231,24 +236,25 @@ test('编辑昵称时改变布局，草稿与保存操作仍可用', async ({ pa
   await expect(page.getByRole('article', { name: '新昵称' })).toBeVisible()
 })
 
-test('日月开关记住手动选择，恢复自动后继续跟随系统', async ({ page }) => {
+test('日月开关记住手动选择，双击后仍可用空格切换', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
   const toggle = page.getByRole('switch', { name: '夜场模式' })
   await expect(toggle).toBeInViewport({ ratio: 1 })
-  await expect(page.getByRole('button', { name: '外观' })).toBeInViewport({
-    ratio: 1,
-  })
+  await expect(page.getByRole('button', { name: '外观' })).toHaveCount(0)
   await toggle.click()
   await expect(toggle).toBeChecked()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBe(0)
   await page.reload()
   await expect(toggle).toBeChecked()
   await toggle.dblclick()
   await expect(toggle).toBeChecked()
-  await theme(page, 'system')
-  await expect(toggle).not.toBeChecked()
-  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await expect(toggle).toBeChecked()
   await toggle.press('Space')
   await expect(toggle).not.toBeChecked()

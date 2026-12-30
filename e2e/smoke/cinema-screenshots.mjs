@@ -20,11 +20,14 @@ try {
     colorScheme: 'dark',
   })
   const theme = async mode => {
-    await host.getByRole('button', { name: '外观' }).click()
-    await host
-      .getByRole('button', { name: mode === 'dark' ? '夜场' : '日场' })
-      .click()
-    await host.getByRole('button', { name: '外观' }).click()
+    const appearance = host.getByRole('button', { name: '外观' })
+    const inRoom = await appearance.isVisible()
+    if (inRoom) await appearance.click()
+    const toggle = host.getByRole('switch', { name: '夜场模式' })
+    if ((await toggle.isChecked()) !== (mode === 'dark')) await toggle.click()
+    if (inRoom) await host.keyboard.press('Escape')
+    await expect(host.locator('html')).toHaveAttribute('data-theme', mode)
+    await expect(host.locator('.scene-previous')).toHaveCount(0)
   }
   const audit = {}
   const capture = async (name, page = host) => {

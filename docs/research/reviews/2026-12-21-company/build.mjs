@@ -2,19 +2,19 @@
 // Only this study is written to the supplied destination.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
+import { originalClient } from './original-client.mjs'
 
 const read = file => readFileSync(new URL(file, import.meta.url))
-const client = '../../../../packages/client/src/'
 const seven = process.argv.includes('--seven')
 const files = ['first-light', 'afterglow', 'dune', 'night']
 if (seven) files.unshift('day')
 const images = files.map(
   file =>
     'data:image/webp;base64,' +
-    read(client + 'assets/stills/' + file + '.webp').toString('base64'),
+    originalClient('assets/stills/' + file + '.webp').toString('base64'),
 )
 const atmosphere = stripTypeScriptTypes(
-  read(client + 'features/room/landscape.ts').toString(),
+  originalClient('features/room/landscape.ts').toString(),
 ).replace('export function createLandscape', 'function createLandscape')
 const js = [
   'const stills = ' + JSON.stringify(images),

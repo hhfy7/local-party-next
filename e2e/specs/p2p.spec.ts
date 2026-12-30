@@ -1135,7 +1135,7 @@ test('P2P 五人分两批分享，独立拒绝、排队、聊天及主题切换 
       .fill('传输期间仍然可以聊天')
     await host.page.getByRole('button', { name: '发送消息' }).click()
     await host.page.getByRole('button', { name: '外观' }).click()
-    await host.page.getByRole('button', { name: '夜场' }).click()
+    await host.page.getByRole('switch', { name: '夜场模式' }).click()
     await host.page.keyboard.press('Escape')
     await expect(
       guests[0].page.getByText('传输期间仍然可以聊天', { exact: true }),

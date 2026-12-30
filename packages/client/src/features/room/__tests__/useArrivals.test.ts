@@ -105,7 +105,7 @@ it('短时连续确认合为一组，更晚的朋友单独提示，离开的席�
   expect(result.current.arrivals).toEqual([fifth])
 })
 
-it('五景采用同一份确认名单，重复连接、待确认和提示超时不改变同伴数', () => {
+it('日夜两景采用同一份确认名单，重复连接、待确认和提示超时不改变同伴数', () => {
   const { result } = renderHook(useArrivals)
   expect(result.current.count).toBe(0)
   update({

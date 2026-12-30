@@ -1,13 +1,19 @@
 import { create } from 'zustand'
 
-export type ThemePreference = 'system' | 'light' | 'dark'
-export const useDarkTheme = create<boolean>(() => false)
-
+type ThemePreference = 'system' | 'light' | 'dark'
 const KEY = 'lp_theme'
-let activePreference: ThemePreference | undefined
+export const useTheme = create<{ preference: ThemePreference; dark: boolean }>(
+  () => ({
+    preference: 'system',
+    dark: false,
+  }),
+)
 
-export function getTheme(): ThemePreference {
-  if (activePreference) return activePreference
+export function useDarkTheme() {
+  return useTheme(s => s.dark)
+}
+
+function savedTheme(): ThemePreference {
   try {
     const value = localStorage.getItem(KEY)
     return value === 'light' || value === 'dark' ? value : 'system'
@@ -16,18 +22,17 @@ export function getTheme(): ThemePreference {
   }
 }
 
-export function applyTheme(preference: ThemePreference) {
+function applyTheme(preference: ThemePreference) {
   const dark =
     preference === 'dark' ||
     (preference === 'system' &&
       matchMedia('(prefers-color-scheme: dark)').matches)
-  useDarkTheme.setState(dark)
+  useTheme.setState({ preference, dark })
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
 }
 
 export function setTheme(preference: ThemePreference) {
-  activePreference = preference
   try {
     localStorage.setItem(KEY, preference)
   } catch {
@@ -37,8 +42,8 @@ export function setTheme(preference: ThemePreference) {
 }
 
 export function initializeTheme() {
-  applyTheme(getTheme())
+  applyTheme(savedTheme())
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if (getTheme() === 'system') applyTheme('system')
+    if (useTheme.getState().preference === 'system') applyTheme('system')
   })
 }

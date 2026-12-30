@@ -23,7 +23,7 @@ export async function offline(page: Page) {
   )
   await page.route('https://{i0.hdslb.com,i.ytimg.com}/**', route =>
     route.fulfill({
-      path: 'packages/client/src/assets/stills/afterglow.webp',
+      path: 'docs/assets/stills/afterglow.webp',
       contentType: 'image/webp',
     }),
   )

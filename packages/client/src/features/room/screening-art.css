@@ -1,8 +1,6 @@
 .screening-art {
   --focus-x: 57%;
   --focus-y: 50%;
-  --image-width: 150cqh;
-  --image-ratio: 3 / 2;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -25,21 +23,13 @@
   --focus-x: 42.4%;
   --focus-y: 38%;
 }
-:is(.screening-art, .scene-previous):not(
-  [data-scene='day'],
-  [data-scene='night']
-) {
-  --focus-x: 64%;
-  --image-width: 200cqh;
-  --image-ratio: 2;
-}
 .scene-plane {
   position: absolute;
   left: var(--focus-x);
   top: var(--focus-y);
   translate: calc(-1 * var(--focus-x)) calc(-1 * var(--focus-y));
-  width: max(100cqw, var(--image-width));
-  aspect-ratio: var(--image-ratio);
+  width: max(100cqw, 150cqh);
+  aspect-ratio: 3 / 2;
   transform-origin: 0 0;
 }
 .scene-company,
@@ -80,20 +70,6 @@
   width: 13.333%;
   color: #ffffea;
   opacity: 0.46;
-}
-/* Frame the lit edge, the full line of sailboats and the lower trail on
-   narrower crops. The previous image uses the same focal point during fades. */
-:is(.screening-art, .scene-previous)[data-scene='mountains'] {
-  --focus-x: 60.8%;
-  --focus-y: 58%;
-}
-:is(.screening-art, .scene-previous)[data-scene='dune'] {
-  --focus-x: 60%;
-  --focus-y: 35%;
-}
-:is(.screening-art, .scene-previous)[data-scene='coast'] {
-  --focus-x: 81.2%;
-  --focus-y: 59%;
 }
 .distant-gull {
   position: absolute;

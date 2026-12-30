@@ -98,11 +98,16 @@ test('星蚀待开关余光散去后才掠过一颗流星，减少动效时撤�
   await expect(star).toHaveCount(0)
 })
 
-test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭动效保留全部入口', async ({
+test('旧选图不再覆盖日夜切换，自动跟随和关闭动效保留全部入口', async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(() =>
+    sessionStorage.setItem('lp_lobby_scene', 'mountains'),
+  )
   await page.goto('/')
+  const toggle = page.getByRole('switch', { name: '夜场模式' })
+  await expect(button(page, '外观')).toHaveCount(0)
   const art = page.locator('.screening-art')
   await expect(art).toHaveAttribute('data-scene', 'day')
   await page
@@ -117,22 +122,34 @@ test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭�
   expect(photos).toHaveLength(1)
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(art).toHaveAttribute('data-scene', 'night')
-  await button(page, '外观').click()
-  await button(page, '选择山林候场画面').click()
-  await button(page, '日场').click()
-  await expect(art).toHaveAttribute('data-scene', 'mountains')
-  await button(page, '随主题').click()
+  await toggle.click()
   await expect(art).toHaveAttribute('data-scene', 'day')
-  await button(page, '场景动效').click()
-  await page.keyboard.press('Escape')
-  await expect(art).toHaveAttribute('data-motion', 'false')
+  await toggle.click()
+  await expect(art).toHaveAttribute('data-scene', 'night')
+  await page.reload()
+  await expect(art).toHaveAttribute('data-scene', 'night')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(art).toHaveAttribute('data-scene', 'night')
   await expect(button(page, '粘贴链接')).toHaveCount(1)
   await page.getByLabel('你的昵称').fill('阿宁')
   await button(page, '创建并进入').click()
   await expect(page.locator('.empty-cinema .screening-art')).toHaveAttribute(
-    'data-motion',
+    'data-scene',
+    'night',
+  )
+  await button(page, '外观').click()
+  await expect(page.getByRole('group', { name: '选择候场画面' })).toHaveCount(0)
+  await button(page, '跟随系统').click()
+  await expect(art).toHaveAttribute('data-scene', 'day')
+  await button(page, '场景动效').click()
+  await expect(art).toHaveAttribute('data-motion', 'false')
+  await toggle.click()
+  await expect(art).toHaveAttribute('data-scene', 'night')
+  await expect(button(page, '跟随系统')).toHaveAttribute(
+    'aria-pressed',
     'false',
   )
+  await page.keyboard.press('Escape')
   await expect(button(page, '粘贴选片')).toBeEnabled()
   expect(
     await art.evaluate(el => el.getAnimations({ subtree: true }).length),
@@ -148,7 +165,7 @@ test('晴海与星蚀跟随本机主题，选定照片后独立切换，关闭�
   ).toBe(0)
 })
 
-test('五景单人、结伴和离场，只有晴海的近景海鸥随问句增减', async ({
+test('日夜两景单人、结伴和离场，只有晴海的近景海鸥随问句增减', async ({
   page,
   browser,
 }) => {
@@ -160,15 +177,9 @@ test('五景单人、结伴和离场，只有晴海的近景海鸥随问句增�
   async function checkScenes(together: boolean) {
     const question = together ? '下午一起看什么？' : '下午看什么？'
     await expect(heading).toHaveText(question)
-    for (const [name, id] of [
-      ['海岸', 'coast'],
-      ['沙丘', 'dune'],
-      ['山林', 'mountains'],
-      ['星蚀', 'night'],
-      ['晴海', 'day'],
-    ] as const) {
+    for (const id of ['night', 'day']) {
       await button(page, '外观').click()
-      await button(page, '选择' + name + '候场画面').click()
+      await page.getByRole('switch', { name: '夜场模式' }).click()
       await page.keyboard.press('Escape')
       await expect(art).toHaveAttribute('data-scene', id)
       // Count every foreground bird, including any decorative wingmate
@@ -200,9 +211,7 @@ test('星蚀静置后由朋友进出唤醒，同一画布接着绘制，只有�
 }) => {
   await page.clock.install({ time: new Date('2026-12-21T20:00:00') })
   await page.goto('/')
-  await button(page, '外观').click()
-  await button(page, '夜场').click()
-  await page.keyboard.press('Escape')
+  await page.getByRole('switch', { name: '夜场模式' }).click()
   await button(page, '房间名和密码 可选').click()
   await page.mouse.move(1, 1)
   const weather = page.locator('.scene-weather')
@@ -428,72 +437,67 @@ test('晴海保留最近四次落点，昵称响应跟随长度，光点自行�
   await expect(lead).not.toHaveAttribute('style', /translate/)
 })
 
-test('四景各自绘制在原图上，静置后停帧，昵称、悬停和点按可唤醒，密码不唤醒', async ({
+test('星蚀绘制在原图上，静置后停帧，昵称、悬停和点按可唤醒，密码不唤醒', async ({
   page,
 }) => {
   await page.clock.install()
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.emulateMedia({
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  })
   await page.goto('/')
   await button(page, '房间名和密码 可选').click()
   const art = page.locator('.screening-art')
   const layer = art.locator('canvas')
-  for (const title of ['星蚀', '海岸', '沙丘', '山林']) {
-    await button(page, '外观').click()
-    await button(page, '选择' + title + '候场画面').click()
-    await page.keyboard.press('Escape')
-    await expect(art.locator('.scene-previous')).toHaveCount(0)
-    await expect(layer).toHaveCount(1)
-    await expect(art.locator('.sky-lead,.sky-burst,.sky-dust')).toHaveCount(0)
-    const sample = () =>
-      layer.evaluate((canvas: HTMLCanvasElement) => {
-        const still = canvas.parentElement!.querySelector('img')!
-        const rect = canvas.getBoundingClientRect()
-        const image = still.getBoundingClientRect()
-        if (
-          canvas.width !== still.naturalWidth ||
-          canvas.height !== still.naturalHeight ||
-          rect.x !== image.x ||
-          rect.y !== image.y ||
-          rect.width !== image.width ||
-          rect.height !== image.height
-        )
-          return -1
-        const ctx = canvas.getContext('2d')!
-        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
-        let sum = 0
-        for (let i = 3; i < data.length; i += 68) sum += data[i]!
-        return sum
-      })
-    await expect.poll(sample).toBeGreaterThan(0)
-    const first = await sample()
-    await expect.poll(sample).not.toBe(first)
-    await page.clock.fastForward(17000)
-    await expect(art).toHaveAttribute('data-resting', '')
-    const fixed = await sample()
-    await page.getByLabel('房间密码', { exact: true }).fill('0123')
-    await page.clock.fastForward(1000)
-    expect(await sample()).toBe(fixed)
-    await page.getByLabel('你的昵称').fill(title)
-    await expect(art).not.toHaveAttribute('data-resting', '')
-    await expect.poll(sample).not.toBe(fixed)
-    await page.clock.fastForward(17000)
-    await expect(art).toHaveAttribute('data-resting', '')
-    const resting = await sample()
-    await page.locator('.entry-art').hover({ position: { x: 80, y: 60 } })
-    await expect(art).not.toHaveAttribute('data-resting', '')
-    await expect.poll(sample).not.toBe(resting)
-    await page.clock.fastForward(17000)
-    await expect(art).toHaveAttribute('data-resting', '')
-    await page.locator('.entry-art').click({ position: { x: 100, y: 80 } })
-    await expect(art).not.toHaveAttribute('data-resting', '')
-  }
+  await expect(art.locator('.scene-previous')).toHaveCount(0)
+  await expect(layer).toHaveCount(1)
+  await expect(art.locator('.sky-lead,.sky-burst,.sky-dust')).toHaveCount(0)
+  const sample = () =>
+    layer.evaluate((canvas: HTMLCanvasElement) => {
+      const still = canvas.parentElement!.querySelector('img')!
+      const rect = canvas.getBoundingClientRect()
+      const image = still.getBoundingClientRect()
+      if (
+        canvas.width !== still.naturalWidth ||
+        canvas.height !== still.naturalHeight ||
+        rect.x !== image.x ||
+        rect.y !== image.y ||
+        rect.width !== image.width ||
+        rect.height !== image.height
+      )
+        return -1
+      const ctx = canvas.getContext('2d')!
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      let sum = 0
+      for (let i = 3; i < data.length; i += 68) sum += data[i]!
+      return sum
+    })
+  await expect.poll(sample).toBeGreaterThan(0)
+  const first = await sample()
+  await expect.poll(sample).not.toBe(first)
+  await page.clock.fastForward(17000)
+  await expect(art).toHaveAttribute('data-resting', '')
+  const fixed = await sample()
+  await page.getByLabel('房间密码', { exact: true }).fill('0123')
+  await page.clock.fastForward(1000)
+  expect(await sample()).toBe(fixed)
+  await page.getByLabel('你的昵称').fill('星蚀')
+  await expect(art).not.toHaveAttribute('data-resting', '')
+  await expect.poll(sample).not.toBe(fixed)
+  await page.clock.fastForward(17000)
+  await expect(art).toHaveAttribute('data-resting', '')
+  const resting = await sample()
+  await page.locator('.entry-art').hover({ position: { x: 80, y: 60 } })
+  await expect(art).not.toHaveAttribute('data-resting', '')
+  await expect.poll(sample).not.toBe(resting)
+  await page.clock.fastForward(17000)
+  await expect(art).toHaveAttribute('data-resting', '')
+  await page.locator('.entry-art').click({ position: { x: 100, y: 80 } })
+  await expect(art).not.toHaveAttribute('data-resting', '')
   await page.emulateMedia({ forcedColors: 'active' })
   await expect(layer).toHaveCount(0)
   await page.emulateMedia({ forcedColors: 'none' })
   await expect(layer).toHaveCount(1)
-  await button(page, '外观').click()
-  await button(page, '场景动效').click()
-  await expect(layer).toHaveCount(0)
 })
 
 // On the original night still the bright point starts below the
@@ -761,7 +765,7 @@ for (const desktop of [true, false]) {
 
 // With motion disabled each canvas is deterministic. Compare its contents,
 // not just the reported seat count, so missing guests cannot hide behind the title.
-test('一到七人候场，切换五景保留满员构图，非末位先离开也能收回远景', async ({
+test('一到七人候场，切换日夜保留满员构图，非末位先离开也能收回远景', async ({
   page,
   browser,
 }) => {
@@ -777,36 +781,32 @@ test('一到七人候场，切换五景保留满员构图，非末位先离开�
       Math.max(0, n - 2),
     )
   }
-  const images = async () => {
-    const signatures = []
-    for (const name of ['山林', '海岸', '沙丘', '星蚀']) {
-      await button(page, '外观').click()
-      await button(page, '选择' + name + '候场画面').click()
-      await page.keyboard.press('Escape')
-      const layer = art.locator('canvas.scene-company')
-      const sample = () =>
-        layer.evaluate((node: HTMLCanvasElement) => {
-          const ctx = node.getContext('2d')!
-          const data = ctx.getImageData(0, 0, node.width, node.height).data
-          let sum = 0
-          for (let i = 0; i < data.length; i += 4)
-            sum += data[i]! + data[i + 3]!
-          return sum
-        })
-      await expect.poll(sample).toBeGreaterThan(0)
-      const still = await sample()
-      signatures.push(still)
-      await expect(art.locator('.scene-weather')).toHaveCount(0)
-      expect(await sample()).toBe(still)
-    }
+  const nightImage = async () => {
     await button(page, '外观').click()
-    await button(page, '选择晴海候场画面').click()
+    const toggle = page.getByRole('switch', { name: '夜场模式' })
+    await toggle.click()
     await page.keyboard.press('Escape')
-    return signatures
+    const layer = art.locator('canvas.scene-company')
+    const sample = () =>
+      layer.evaluate((node: HTMLCanvasElement) => {
+        const ctx = node.getContext('2d')!
+        const data = ctx.getImageData(0, 0, node.width, node.height).data
+        let sum = 0
+        for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 3]!
+        return sum
+      })
+    await expect.poll(sample).toBeGreaterThan(0)
+    const still = await sample()
+    await expect(art.locator('.scene-weather')).toHaveCount(0)
+    expect(await sample()).toBe(still)
+    await button(page, '外观').click()
+    await toggle.click()
+    await page.keyboard.press('Escape')
+    return still
   }
   try {
     await verifyBirds(1)
-    const solo = await images()
+    const solo = await nightImage()
     for (let i = 1; i <= 6; i++) {
       const guest = new RoomHelper(
         await browser.newPage({ reducedMotion: 'reduce' }),
@@ -815,20 +815,18 @@ test('一到七人候场，切换五景保留满员构图，非末位先离开�
       await guest.joinRoom(url, '旅人' + i, true)
       await verifyBirds(i + 1)
     }
-    const full = await images()
+    const full = await nightImage()
     await verifyBirds(7)
     await button(guests[0]!.page, '离开房间').click()
     await verifyBirds(6)
-    const six = await images()
-    for (let i = 0; i < 4; i++) {
-      expect(full[i]).not.toBe(six[i])
-      expect(six[i]).not.toBe(solo[i])
-    }
+    const six = await nightImage()
+    expect(full).not.toBe(six)
+    expect(six).not.toBe(solo)
     for (let i = 1; i < 6; i++) {
       await button(guests[i]!.page, '离开房间').click()
       await verifyBirds(6 - i)
     }
-    expect(await images()).toEqual(solo)
+    expect(await nightImage()).toEqual(solo)
   } finally {
     await Promise.all(guests.map(g => g.page.close()))
   }

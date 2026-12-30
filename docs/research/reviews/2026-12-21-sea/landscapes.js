@@ -546,8 +546,11 @@ function mountThemes() {
     const button = document.createElement('button')
     const thumb = document.createElement('img')
     thumb.alt = ''
-    thumb.src =
-      '../../../../packages/client/src/assets/stills/' + file + '.webp'
+    const base =
+      file === 'day' || file === 'night'
+        ? '../../../../packages/client/src/assets/stills/'
+        : '../../../assets/stills/'
+    thumb.src = base + file + '.webp'
     button.append(thumb, title)
     button.setAttribute('aria-pressed', String(i === scene))
     button.onclick = () => chooseScene(i)

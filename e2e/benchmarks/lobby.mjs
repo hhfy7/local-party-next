@@ -1,6 +1,6 @@
 // Compare production builds on the same machine. Keep six confirmed clients
 // still while sampling the host so their rendering doesn't dominate the probe.
-import { chromium } from '@playwright/test'
+import { chromium, expect } from '@playwright/test'
 import { resolve } from 'node:path'
 import { startProductionServer } from '../fixtures/production-server.mjs'
 
@@ -35,18 +35,17 @@ try {
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height })
-    for (const scene of ['山林', '海岸', '沙丘', '星蚀', '晴海']) {
+    for (const scene of ['星蚀', '晴海']) {
       await button('外观').click()
-      await button('选择' + scene + '候场画面').click()
+      await page.getByRole('switch', { name: '夜场模式' }).click()
       await page.keyboard.press('Escape')
       await page.mouse.move(2, 2)
+      await expect(art.locator('.scene-previous')).toHaveCount(0)
       await page.waitForTimeout(950)
       if (process.env.PERF_SHOTS)
-        await page
-          .locator('.empty-cinema')
-          .screenshot({
-            path: resolve(process.env.PERF_SHOTS, width + '-' + scene + '.png'),
-          })
+        await page.locator('.empty-cinema').screenshot({
+          path: resolve(process.env.PERF_SHOTS, width + '-' + scene + '.png'),
+        })
       const sample = await art.evaluate(
         node =>
           new Promise(done => {

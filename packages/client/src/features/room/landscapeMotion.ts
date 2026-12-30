@@ -1,5 +1,4 @@
 import type { RefObject } from 'react'
-import type { Landscape } from './landscape'
 import type {
   LandscapeState,
   interactiveLandscape,
@@ -13,7 +12,6 @@ import type { DrawCompany } from './company/brushes'
 export function landscapeMotion(
   art: HTMLElement,
   canvas: HTMLCanvasElement,
-  scene: Landscape,
   progress: RefObject<LandscapeState | null>,
   moving: boolean,
   entry: boolean,
@@ -25,14 +23,14 @@ export function landscapeMotion(
   let painter: ReturnType<typeof interactiveLandscape> | undefined
   let held = false
   let pending: [number, number, number] | undefined
-  const company = companyMotion(scene, 0)
+  const company = companyMotion(0)
   let people: DrawCompany | undefined
   let previousAudience: Audience | undefined
   const ctx = typeof Path2D === 'undefined' ? null : canvas.getContext('2d')
   function paint(dt: number) {
     if (!ctx) return
     if (people) company.advance(dt)
-    if (painter) painter.paint(dt, held, company.seats[1]!.progress)
+    if (painter) painter.paint(dt, held)
     else ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (people) {
       ctx.save()
@@ -77,13 +75,10 @@ export function landscapeMotion(
   // composition on a change. The home page never requests the room artwork.
   if (ctx) {
     if (!entry)
-      void import('./company/paint')
-        .then(({ companyPaint }) => {
+      void import('./company/stars')
+        .then(({ stars }) => {
           if (stopped) return
-          people = companyPaint(ctx, scene, {
-            tide: (x, y) => painter?.tide(x, y) ?? 0,
-            breeze: x => painter?.breeze(x) ?? 0,
-          })
+          people = stars(ctx)
           wake()
         })
         .catch(() => {
@@ -93,7 +88,7 @@ export function landscapeMotion(
       void import('./interactiveLandscape')
         .then(({ interactiveLandscape }) => {
           if (stopped) return
-          painter = interactiveLandscape(canvas, scene, progress.current)
+          painter = interactiveLandscape(canvas, progress.current)
           if (!painter) return
           progress.current = painter.state
           if (pending) painter.steer(...pending)

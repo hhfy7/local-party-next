@@ -39,7 +39,7 @@ TAG=local docker compose up -d --build --wait
 3. 空房里点「粘贴选片」或「打开本地视频」。确认在线影片后大家各自加载。打开本地文件后，朋友可以打开同一文件，也可以接受房主的分享。
 4. 看成员列表里的状态，准备好后由房主点播放。有人临时暂停时，其他人继续看。
 
-「外观」可切换日夜场、候场图和场景动效。看看[桌面入口](docs/assets/entry.png)与[手机夜场](docs/assets/room-mobile.png)。
+首页用日月开关切换晴海和星蚀。进房后可在「外观」切换日夜、跟随系统或关闭场景动效。看看[桌面入口](docs/assets/entry.png)与[手机夜场](docs/assets/room-mobile.png)。
 
 更多操作见[字幕与播放控制](docs/USAGE.md#播放与字幕)、[聊天与待播](docs/USAGE.md#聊天与待播)和[常见问题](docs/USAGE.md#常见问题)。文件分享仅支持直连，部分网络组合可能无法连接。
 
