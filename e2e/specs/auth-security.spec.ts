@@ -31,6 +31,11 @@ test.describe('Authentication & Security', () => {
     await page.keyboard.press('Escape')
     await expect(notice).toBeFocused()
     await expect(notice).toHaveCSS('text-decoration-line', 'underline')
+    // 创建按钮在昵称为空时也能使用，接在可选设置与说明之间。
+    const create = page.getByRole('button', { name: '创建并进入' })
+    await expect(create).toBeEnabled()
+    await page.keyboard.press('Shift+Tab')
+    await expect(create).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await expect(
       page.getByRole('button', { name: /房间名和密码/ }),
