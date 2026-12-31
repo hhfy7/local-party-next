@@ -184,6 +184,7 @@ export function promoteHost(
     for (const user of current.users) {
       discardCandidate(user)
       delete user.subtitleUpload
+      delete user.followDetail
       if (isMatched(user, media)) user.matchedRevision = revision
     }
     delete host.followState

@@ -386,3 +386,44 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
     vi.useRealTimers()
   }
 })
+
+it('哔哩哔哩上行迟到只拒绝普通播放心跳，后续控制和恢复信号照常生效', () => {
+  const room = buildMockRoom()
+  resetMedia(room, {
+    kind: 'online',
+    player: 'native',
+    provider: { id: 'bilibili', name: '哔哩哔哩' },
+    videoId: 'BV1B7411m7LV',
+    title: '影片',
+    part: { id: '1', label: '正片', durationSeconds: 60 },
+    stream: { url: 'video', version: 1 },
+  })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+  try {
+    const play = {
+      revision: room.media.revision,
+      kind: 'play' as const,
+      state: 'playing' as const,
+      rate: 2,
+      timestamp: 3,
+    }
+    recordPlayback(room, play)
+    const beat = { ...play, kind: 'heartbeat' as const, afterSequence: 1 }
+    for (const capturedAt of [8999, 8200, 12000])
+      expect(recordPlayback(room, { ...beat, capturedAt })).toBeNull()
+    expect(recordPlayback(room, { ...beat, capturedAt: 9000 })).toMatchObject({
+      sequence: 2,
+      timestamp: 5,
+    })
+    expect(
+      recordPlayback(room, { ...play, kind: 'seek', capturedAt: 8200 })?.kind,
+    ).toBe('seek')
+    recordPlayback(room, { ...play, kind: 'waiting', state: 'waiting' })
+    expect(
+      recordPlayback(room, { ...beat, afterSequence: 4, capturedAt: 8200 })
+        ?.state,
+    ).toBe('playing')
+  } finally {
+    now.mockRestore()
+  }
+})

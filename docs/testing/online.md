@@ -12,8 +12,11 @@
 
 ### 离线网络专项
 
+- `pnpm verify edge bilibili` 跑播放器和时钟、[连续观看策略](../../packages/client/src/features/player/playback/continuity.test.ts)、成员面板、片源、历史、同步处理和房间媒体单测，再跑较快的换址浏览器用例。用可控时钟模拟五分钟内的双向追平，覆盖 5 秒预缓冲目标、6 秒超时、短停累计领先上限、过时观测、状态清理和显式跳转。无需实际等五分钟。
+- `pnpm verify edge bilibili --slow` 追加首个请求挂起和[晚播十秒的双端浏览器回归](../../e2e/specs/online-video.continuity.spec.ts)。后者实际等待播放和提示出现，核对逐帧媒体时间、成员自动定位次数、房主提示、各自暂停的位置以及明确跳转。保留在在线分组和完整验收，不加到 `@quick` 或 `@release`。
+- [公网限速和心跳延迟复测](../research/playback/2026-12-31-bilibili/implementation.md)须单独运行。下载量、第三方地址的有效性和实际网络会影响测量，日常回归不访问 B 站。
 - `pnpm verify bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，`pnpm verify` 和 CI 已经分别通过单测和非 P2P 浏览器测试执行，无需重复调用专项命令。
-- `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
+- `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、成员晚播、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
 - [片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)对识别、取址和换址注入 429、503、无效 JSON 和超时，核对失败保留原片、允许重试，七人同时换址只产生一次模拟上游调用。[控制器测试](../../packages/client/src/features/player/playback/PlaybackController.test.ts)以可控时钟验证跳转后停滞、慢速下载、离线恢复、重复错误、暂停和片尾。重复 100 次相同错误不会重复上报本次故障。
 - [浏览器回归](../../e2e/specs/online-video.bilibili.spec.ts)挂起房主首个 CDN 请求，检查换址一次、健康成员保留原地址、两端真实解码且进度差小于 0.5 秒。管理页验证自动与手动恢复分类、平均用时及历史不含媒体标识或播放位置。
 

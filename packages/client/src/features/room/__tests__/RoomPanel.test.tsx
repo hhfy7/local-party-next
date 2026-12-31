@@ -766,3 +766,43 @@ it('到场时没有看聊天，或中途切走，切回不会补上上一轮迎�
   rerender(view('chat', fresh))
   expect(banner()).toBeNull()
 })
+
+it('持续追赶给房主和本人显示粗略差距，其他成员只见状态，等待房主与缺数据分开', () => {
+  const late: User = {
+    ...peer,
+    followState: 'following',
+    followDetail: { kind: 'behind', seconds: 10 },
+  }
+  useAppStore.setState({
+    media: { ...fileMedia, playback: { ...playback, state: 'playing' } },
+    users: [host, late],
+  })
+  panel()
+  const list = within(screen.getByRole('group', { name: '房间成员' }))
+  expect(list.getByText('约慢 10 秒 · 追赶中')).toBeVisible()
+  act(() => useAppStore.setState({ hostId: 'another' }))
+  expect(list.getByText('追赶中')).toBeVisible()
+  expect(list.queryByText(/约慢/)).toBeNull()
+  socket.id = late.id
+  act(() => useAppStore.setState({ currentUser: late, hostId: host.id }))
+  expect(list.getByText('约慢 10 秒 · 追赶中')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      media: fileMedia,
+      users: [host, { ...peer, followDetail: { kind: 'buffering' } }],
+    }),
+  )
+  expect(list.getAllByText('缓冲等待')).toHaveLength(2)
+  act(() =>
+    useAppStore.setState({
+      users: [host, { ...peer, followDetail: { kind: 'waitingForHost' } }],
+    }),
+  )
+  expect(list.getByText('等待房主')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      users: [host, { ...peer, followDetail: { kind: 'checking' } }],
+    }),
+  )
+  expect(list.getByText('状态待确认')).toBeVisible()
+})

@@ -5,6 +5,7 @@ import type {
 } from '@local-party/shared'
 import type { Socket } from 'socket.io-client'
 import { matchesRoomVideo, type OnlineSession } from '../videoIdentity'
+import { bufferedSeconds } from './continuity'
 import { report } from '@/features/room/diagnostics'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -20,6 +21,9 @@ export class StreamRecovery {
   private automatic = true
   private startupRetryAvailable = true
   private startupTimer?: ReturnType<typeof setTimeout>
+  private decoded = false
+  private preloadUntil: number | undefined
+  private preloadTimer: ReturnType<typeof setTimeout> | undefined
   private stableTimer?: ReturnType<typeof setTimeout>
   private status: StreamStatus = null
   private disposed = false
@@ -55,6 +59,7 @@ export class StreamRecovery {
 
   dispose() {
     this.disposed = true
+    this.cancelPreload()
     clearTimeout(this.startupTimer)
     clearTimeout(this.loading)
     clearTimeout(this.stableTimer)
@@ -143,7 +148,7 @@ export class StreamRecovery {
   // A decoded frame at zero can be followed by a failed seek to the resume point.
   // Do not authorize another automatic request until playback actually progresses.
   watchStability() {
-    if (this.automatic || this.suspended || this.needsFrame) return
+    if (this.automatic || this.suspended || !this.decoded) return
     clearTimeout(this.stableTimer)
     const start = this.video.currentTime
     this.stableTimer = setTimeout(() => {
@@ -156,21 +161,63 @@ export class StreamRecovery {
     }, 5000)
   }
 
-  ready() {
+  private cancelPreload() {
+    clearTimeout(this.preloadTimer)
+    this.preloadTimer = undefined
+  }
+
+  ready(immediate = false) {
     if (
       !this.current() ||
       this.suspended ||
       this.video.readyState < 2 ||
+      !Number.isFinite(this.video.duration) ||
+      this.video.duration <= 0 ||
       !this.needsFrame
     )
       return
-    this.startupRetryAvailable = false
+    if (!this.decoded) {
+      // Address stability starts with decoding, independent of public readiness.
+      this.decoded = true
+      this.startupRetryAvailable = false
+      this.watchStability()
+    }
+    // Only defer the public ready signal on initial paused preload. A click,
+    // autoplay, slow mobile metadata or a replacement must not lose play intent.
+    const { media } = useAppStore.getState()
+    const video = this.video
+    if (
+      !immediate &&
+      // The host publishes an initial restore before the slower peer's first frame.
+      media.playback?.kind === 'restore' &&
+      !media.playback.lastSeek &&
+      media.playback.timestamp === 0 &&
+      media.playback.state === 'paused' &&
+      video.paused &&
+      !video.seeking &&
+      bufferedSeconds(video) <
+        Math.min(5, (video.duration - video.currentTime) / video.playbackRate)
+    ) {
+      // A failed address or repeated progress events cannot restart this budget.
+      const now = performance.now()
+      this.preloadUntil ??= now + 6000
+      if (now < this.preloadUntil) {
+        if (!this.preloadTimer) {
+          this.preloadTimer = setTimeout(() => {
+            this.ready(true)
+            this.preloadTimer = undefined
+          }, this.preloadUntil - now)
+        }
+        return
+      }
+    }
+    this.cancelPreload()
+    this.preloadUntil = 0
     this.readySocket = this.socket.id
     this.socket.emit('online_ready', {
       revision: useAppStore.getState().media.revision,
       duration: this.video.duration,
     })
-    this.watchStability()
   }
 
   private revokeReady() {
@@ -185,6 +232,8 @@ export class StreamRecovery {
     this.resetProgress()
     clearTimeout(this.stableTimer)
     this.readySocket = undefined
+    this.decoded = false
+    this.cancelPreload()
     const replacing = !!this.loading
     clearTimeout(this.loading)
     this.loading = undefined

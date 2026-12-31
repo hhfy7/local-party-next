@@ -19,6 +19,7 @@ const display = {
   firstPlay: { tone: 'attention', text: '等待首播' },
   loading: { tone: 'neutral', text: '加载中' },
   playing: { tone: 'ready', text: '播放中' },
+  behind: { tone: 'attention', text: '追赶中' },
   buffering: { tone: 'attention', text: '缓冲等待' },
   ended: { tone: 'ready', text: '已结束' },
   selected: { tone: 'ready', text: '已选片' },
@@ -73,7 +74,14 @@ export function UserItem({
   const restoreFocus = useRef(false)
   const row = useRef<HTMLElement>(null)
   const status = useAppStore(s => memberPlayback(user, s))
-  const { text: info, tone } = display[status]
+  const hostViewer = useAppStore(s => s.hostId === s.currentUser?.id)
+  const { text, tone } = display[status]
+  const info =
+    status === 'behind' &&
+    user.followDetail?.kind === 'behind' &&
+    (isMe || hostViewer)
+      ? '约慢 ' + user.followDetail.seconds + ' 秒 · 追赶中'
+      : text
 
   // An async save can resolve just before paint, while the editor is
   // still mounted. Restore on commit unless the user has moved on.

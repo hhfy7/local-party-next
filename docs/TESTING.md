@@ -27,7 +27,7 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 | `pnpm verify release` | 发布前检查。静态检查、播放和字幕及服务端同步单测、`@release` 浏览器回归、构建与生产冒烟。 |
 | `pnpm verify quick` | 静态检查、全部单测、四条 `@quick`，覆盖[断线恢复](../e2e/specs/room-session.spec.ts)、[双端跟播](../e2e/specs/lifecycle.spec.ts)、[真实直传](../e2e/specs/p2p.spec.ts)和[管理关房](../e2e/specs/admin.spec.ts)。 |
 | `pnpm verify edge` | 一次执行下列五组边界单测和短流程。按包合并单测文件，浏览器取所选场景并集。 |
-| `pnpm verify edge resume` | 只看[续传、过期和清理](testing/transfer.md#断点续传)。也可将 `resume` 换成 `storage`（存储与分片）、`network`（UDP 与候选）、`room`（入房回执）或 `bilibili`（失败重试）。 |
+| `pnpm verify edge resume` | 只看[续传、过期和清理](testing/transfer.md#断点续传)。也可将 `resume` 换成 `storage`（存储与分片）、`network`（UDP 与候选）、`room`（入房回执）或 [`bilibili`](testing/online.md#离线网络专项)（连续观看和换址，加 `--slow` 验证真实等待）。 |
 | `pnpm verify bilibili` | [在线点播专项](testing/online.md)，含相关单测和排除 YouTube 的在线浏览器用例。 |
 
 - 在任一入口末尾加 `--list` 预览步骤、单测范围和浏览器清单，不启动服务。完整验证只启动一次测试服务，已包含 quick、edge 和离线专项的默认用例，无需再跑这些入口。

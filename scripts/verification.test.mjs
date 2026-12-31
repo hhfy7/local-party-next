@@ -170,3 +170,16 @@ test('只有主分支推送计数，每三次或显式要求全量时传给同�
     assert.equal(result.stdout.trim(), 'verify=' + expected)
   }
 })
+
+test('哔哩哔哩连续观看的假时钟进快速单测，实际晚播仅在慢速边界和完整浏览器组', () => {
+  const title =
+    'online-video.continuity.spec.ts 哔哩哔哩网络：成员晚播十秒仍连续出帧'
+  const fast = plan(['edge', 'bilibili']).commands
+  assert.ok(fast[0].includes('continuity.test.ts'))
+  assert.ok(fast[1].includes('media.test.ts'))
+  assert.doesNotMatch(title, new RegExp(fast.at(-1).at(-1)))
+  assert.match(
+    title,
+    new RegExp(plan(['edge', 'bilibili', '--slow']).commands.at(-1).at(-1)),
+  )
+})

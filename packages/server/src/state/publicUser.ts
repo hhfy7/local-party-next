@@ -14,6 +14,7 @@ export function publicUser(user: User): User {
   const result: User = { id, username, alias: user.alias, clientId, roomId }
   if (user.awaitingReceipt) result.awaitingReceipt = true
   if (followState) result.followState = followState
+  if (user.followDetail) result.followDetail = user.followDetail
   if (matchedRevision !== undefined) {
     result.matchedRevision = matchedRevision
     if (playbackStatus) result.playbackStatus = playbackStatus

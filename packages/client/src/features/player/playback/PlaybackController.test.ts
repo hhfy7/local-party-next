@@ -914,6 +914,7 @@ describe('在线影片换址', () => {
       Object.defineProperty(video, 'error', { value: null })
       video.dispatchEvent(new Event('loadedmetadata'))
       expect(streamStatus.mock.calls).toEqual([['refreshing']])
+      video.buffered = { length: 1, start: () => 0, end: () => 8 }
       video.readyState = 2
       video.dispatchEvent(new Event('loadeddata'))
       expect(streamStatus.mock.calls).toEqual([['refreshing'], [null]])
@@ -1308,6 +1309,7 @@ describe('在线影片换址', () => {
         expect.anything(),
       )
       video.duration = 275
+      video.buffered = { length: 1, start: () => 0, end: () => 8 }
       video.dispatchEvent(new Event(event))
       video.dispatchEvent(new Event('timeupdate'))
       video.dispatchEvent(new Event('canplay'))
@@ -1426,6 +1428,7 @@ describe('在线影片换址', () => {
       'online_ready',
       expect.anything(),
     )
+    video.buffered = { length: 1, start: () => 0, end: () => 8 }
     video.readyState = 2
     video.dispatchEvent(new Event('loadeddata'))
     expect(socket.emit).toHaveBeenCalledWith('online_ready', {
@@ -1854,4 +1857,303 @@ describe('标签页重建原生播放器', () => {
       vi.unstubAllGlobals()
     }
   })
+})
+
+describe('哔哩哔哩连续观看', () => {
+  function playing() {
+    const fixture = setup(false, online)
+    const { video, update } = fixture
+    video.readyState = 4
+    video.buffered = { length: 1, start: () => 0, end: () => 90 }
+    video.dispatchEvent(new Event('loadeddata'))
+    update(snapshot(1, 'play', 1, false))
+    return fixture
+  }
+
+  it.each(['离房', '加载失败'])(
+    '房主%s在等待快照后才送达，也立即停止缓冲宽限',
+    reason => {
+      const { video, update, manual } = playing()
+      const host = { ...self, id: 'host', playbackStatus: 'ready' as const }
+      useAppStore.setState({ users: [host, self] })
+      video.currentTime = 8
+      if (reason === '离房') useAppStore.setState({ users: [self] })
+      update({ ...snapshot(2, 'waiting', 6, false), state: 'waiting' })
+      expect(video.paused).toBe(false)
+      if (reason === '离房') useAppStore.setState({ hostId: '' })
+      else
+        useAppStore.setState({
+          users: [{ ...host, playbackStatus: 'failed' }, self],
+        })
+      expect(video).toMatchObject({ paused: true, currentTime: 8 })
+      expect(manual).toHaveBeenLastCalledWith('waiting')
+      expect(video.pause).toHaveBeenCalledOnce()
+      useAppStore.setState({ hostId: 'host', users: [host, self] })
+      expect(video.paused).toBe(true)
+      update(snapshot(3, 'restore', 6, true))
+      expect(video).toMatchObject({ paused: true, currentTime: 6 })
+      update(snapshot(4, 'play', 6, false))
+      expect(video.paused).toBe(false)
+    },
+  )
+
+  it('正常网络首播和再播保留小偏差校正，早到心跳不把调速提前撤销', () => {
+    const { video, update } = setup(false, online)
+    video.readyState = 4
+    video.buffered = { length: 1, start: () => 0, end: () => 90 }
+    video.dispatchEvent(new Event('loadeddata'))
+    video.currentTime = 2
+    update({ ...snapshot(1, 'play', 2.15, false), rate: 2 })
+    expect(video.currentTime).toBe(2)
+    expect(video.playbackRate).toBeCloseTo(2.075)
+    vi.advanceTimersByTime(1000)
+    video.currentTime = 4.05
+    update({ ...snapshot(2, 'heartbeat', 4.15, false), rate: 2 })
+    expect(video.playbackRate).toBeCloseTo(2.05)
+    vi.advanceTimersByTime(2000)
+    video.currentTime = 8.12
+    update({ ...snapshot(3, 'heartbeat', 8.15, false), rate: 2 })
+    expect(video.playbackRate).toBe(2)
+    update(snapshot(4, 'pause', 8.2, true))
+    update(snapshot(5, 'play', 8.24, false))
+    expect(video.currentTime).toBe(8.12)
+    expect(video.playbackRate).toBeCloseTo(1.04)
+  })
+
+  it('仅有首帧时直接开播不加速消耗余量', () => {
+    const { video, update } = setup(false, online)
+    video.readyState = 2
+    video.buffered.end = () => 0.4
+    video.buffered.length = 1
+    video.dispatchEvent(new Event('loadeddata'))
+    update(snapshot(1, 'play', 0.15, false))
+    expect(video).toMatchObject({
+      currentTime: 0,
+      playbackRate: 1,
+      paused: false,
+    })
+  })
+
+  it.each([1, 1.5, 2])(
+    '正常网络 %s 倍速，两分钟小抖动不跳转、不误报、不反复请求快照',
+    rate => {
+      const { video, update, socket } = playing()
+      video.duration = 500
+      video.buffered.end = () => 500
+      useAppStore.setState({ requestId: 'active' })
+      socket.emit.mockClear()
+      update({ ...snapshot(2, 'rate', 1, false), rate })
+      for (let n = 1; n <= 60; n++) {
+        vi.advanceTimersByTime(2000)
+        const time = 1 + n * 2 * rate
+        video.currentTime = time
+        update({
+          ...snapshot(n + 2, 'heartbeat', time + (n % 2 ? -0.07 : 0.07), false),
+          rate,
+        })
+        expect(video).toMatchObject({
+          currentTime: time,
+          playbackRate: rate,
+          paused: false,
+        })
+      }
+      expect(socket.emitWithAck).not.toHaveBeenCalledWith(
+        'request_media',
+        'active',
+      )
+      expect(
+        socket.emit.mock.calls.filter(([k]) => k === 'update_follow_state'),
+      ).toEqual([])
+    },
+  )
+
+  it.each([0.8, 1.8, 10])('本机缺数据落后 %s 秒，不追帧也不加速', gap => {
+    const { video, update } = playing()
+    video.currentTime = 5
+    video.buffered.end = () => 5.341
+    video.readyState = 2
+    video.dispatchEvent(new Event('waiting'))
+    vi.advanceTimersByTime((4 + gap) * 1000)
+    update(snapshot(2, 'heartbeat', 5 + gap, false))
+    expect(video).toMatchObject({ currentTime: 5, playbackRate: 1 })
+  })
+
+  it('两个心跳间余量见底，回升到三秒不能重新加速', () => {
+    const { video, update } = playing()
+    vi.advanceTimersByTime(2000)
+    update(snapshot(2, 'heartbeat', 3, false))
+    expect(video.playbackRate).toBe(1.04)
+    video.buffered.end = () => video.currentTime + 1
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(video.playbackRate).toBe(1)
+    video.buffered.end = () => video.currentTime + 3
+    vi.advanceTimersByTime(2000)
+    update(snapshot(3, 'heartbeat', 5, false))
+    expect(video.playbackRate).toBe(1)
+  })
+
+  it('六秒未收到新进度就退出调速，限频核对，期间仍响应房主跳转', () => {
+    const { video, update, socket } = playing()
+    useAppStore.setState({ requestId: 'current-room' })
+    vi.advanceTimersByTime(2000)
+    update(snapshot(2, 'heartbeat', 3, false))
+    expect(video.playbackRate).toBe(1.04)
+    const checks = () =>
+      socket.emitWithAck.mock.calls.filter(([key]) => key === 'request_media')
+    vi.advanceTimersByTime(5999)
+    expect(checks()).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(checks()).toEqual([['request_media', 'current-room']])
+    expect(video.playbackRate).toBe(1)
+    expect(socket.emit).toHaveBeenCalledWith(
+      'update_follow_state',
+      expect.objectContaining({ detail: { kind: 'checking' } }),
+    )
+    vi.advanceTimersByTime(4000)
+    expect(checks()).toHaveLength(1)
+    update(snapshot(3, 'seek', 39, false))
+    expect(video.currentTime).toBe(39)
+    vi.advanceTimersByTime(2000)
+    expect(checks()).toHaveLength(1)
+  })
+
+  it('房主多次短停按累计领先量计，触顶只停一次，稳定后不回跳', () => {
+    const { video, update, manual } = playing()
+    const wait = (sequence: number, t: number) =>
+      update({ ...snapshot(sequence, 'waiting', t, false), state: 'waiting' })
+    wait(2, 1)
+    video.currentTime = 9
+    vi.advanceTimersByTime(8000)
+    update(snapshot(3, 'heartbeat', 1, false))
+    expect(video).toMatchObject({ paused: false, currentTime: 9 })
+    video.currentTime = 10
+    wait(4, 2)
+    video.currentTime = 13.9
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(video.pause).not.toHaveBeenCalled()
+    video.currentTime = 14
+    video.dispatchEvent(new Event('timeupdate'))
+    wait(5, 2)
+    expect(video.pause).toHaveBeenCalledOnce()
+    expect(manual).toHaveBeenLastCalledWith('waiting')
+    update(snapshot(6, 'heartbeat', 2, false))
+    expect(video.paused).toBe(true)
+    vi.advanceTimersByTime(12000)
+    update(snapshot(7, 'heartbeat', 14, false))
+    expect(video).toMatchObject({ paused: false, currentTime: 14 })
+  })
+
+  it('普通暂停再播保留未看内容，用户明确跳转立即生效', () => {
+    const { video, update } = playing()
+    video.currentTime = 3
+    update(snapshot(2, 'pause', 11, true))
+    expect(video).toMatchObject({ paused: true, currentTime: 3 })
+    update(snapshot(3, 'play', 11, false))
+    expect(video).toMatchObject({ paused: false, currentTime: 3 })
+    update(snapshot(4, 'seek', 41, false))
+    expect(video.currentTime).toBe(41)
+  })
+
+  it('有首帧但缓冲有空洞，等连续五秒才报告就绪', () => {
+    const { video, socket } = setup(true, online)
+    video.readyState = 2
+    video.buffered = {
+      length: 2,
+      start: (i = 0) => (i ? 12 : 0),
+      end: (i = 0) => (i ? 70 : 0.4),
+    }
+    video.dispatchEvent(new Event('loadeddata'))
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'online_ready',
+      expect.anything(),
+    )
+    video.buffered.end = () => 5
+    video.dispatchEvent(new Event('progress'))
+    expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+      revision: 1,
+      duration: 100,
+    })
+  })
+})
+
+it.each(['超时', '开播', '换片', '卸载'])(
+  '预缓冲期间%s后不会误发或重复报告',
+  reason => {
+    const { video, socket, controller } = setup(true, online)
+    video.readyState = 2
+    video.buffered = { length: 1, start: () => 0, end: () => 0.4 }
+    video.dispatchEvent(new Event('loadeddata'))
+    const reports = () =>
+      socket.emit.mock.calls.filter(([k]) => k === 'online_ready')
+    vi.advanceTimersByTime(5999)
+    expect(reports()).toHaveLength(0)
+    if (reason === '开播') {
+      video.paused = false
+      video.dispatchEvent(new Event('play'))
+      expect(reports()).toHaveLength(1)
+    }
+    if (reason === '卸载') controller.dispose()
+    if (reason === '换片')
+      useAppStore.setState(s => ({ media: { ...s.media, revision: 2 } }))
+    vi.advanceTimersByTime(6001)
+    expect(reports()).toHaveLength(
+      reason === '超时' || reason === '开播' ? 1 : 0,
+    )
+  },
+)
+
+it('首帧前收到房主 restore 后仍然先缓冲，避免新序号绕过预加载', () => {
+  const { video, socket, update } = setup(false, online)
+  update(snapshot(1, 'restore', 0, true))
+  video.readyState = 2
+  video.buffered = { length: 1, start: () => 0, end: () => 0.4 }
+  video.dispatchEvent(new Event('loadeddata'))
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'online_ready',
+    expect.anything(),
+  )
+  video.buffered.end = () => 6
+  video.dispatchEvent(new Event('progress'))
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: 100,
+  })
+})
+
+it('有首帧但还没有任何可读缓冲区间，最多推迟就绪六秒', () => {
+  const { video, socket } = setup(false, online)
+  video.readyState = 2
+  video.dispatchEvent(new Event('loadeddata'))
+  vi.advanceTimersByTime(5999)
+  expect(socket.emit).not.toHaveBeenCalledWith(
+    'online_ready',
+    expect.anything(),
+  )
+  vi.advanceTimersByTime(1)
+  expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+    revision: 1,
+    duration: 100,
+  })
+})
+
+it('初始地址失败，换到新地址后仍按当前帧所在区间预缓冲', async () => {
+  const { video, socket, update } = setup(false, online)
+  socket.emitWithAck.mockResolvedValueOnce({
+    success: true,
+    stream: { version: 2, url: 'https://test.bilivideo.com/b.mp4' },
+  })
+  video.dispatchEvent(new Event('error'))
+  await Promise.resolve()
+  update(snapshot(2, 'restore', 0, true))
+  video.readyState = 2
+  video.buffered = { length: 1, start: () => 0, end: () => 0.6 }
+  video.dispatchEvent(new Event('loadeddata'))
+  const ready = () =>
+    socket.emit.mock.calls.filter(
+      ([event, data]) => event === 'online_ready' && data.duration === 100,
+    )
+  expect(ready()).toHaveLength(0)
+  video.buffered.end = () => 5.2
+  video.dispatchEvent(new Event('progress'))
+  expect(ready()).toHaveLength(1)
 })

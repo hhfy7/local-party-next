@@ -105,3 +105,18 @@ describe('P1-10 播放采样时钟', () => {
     expect(command()).not.toHaveProperty('capturedAt')
   })
 })
+
+it.each([1, 2])(
+  '哔哩哔哩 %s 倍速只使用新鲜下行观测，校时过期回到未知',
+  async rate => {
+    probe(0)
+    await vi.advanceTimersByTimeAsync(0)
+    const at = performance.now()
+    for (const age of [0, 999, 1000, 1001, 1500, 1501, 1800, -101]) {
+      const s = { ...snapshot, rate, sampledAt: 10000 - age }
+      expect(clock.timely(s, at)).toBe(age >= -100 && age <= 1000)
+    }
+    vi.advanceTimersByTime(20000)
+    expect(clock.timely(snapshot, at)).toBeUndefined()
+  },
+)

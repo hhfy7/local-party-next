@@ -41,18 +41,25 @@ export function correction(
   const starting = phase === 'startup'
   if (Math.abs(drift) > (starting ? 0.25 : 1.5))
     return { type: 'seek', time: target }
+  return {
+    type: 'rate',
+    rate: correctionRate(drift, baseRate, phase !== 'steady'),
+  }
+}
+
+export function correctionRate(
+  drift: number,
+  baseRate: number,
+  adjusting: boolean,
+) {
   // Leave steady playback alone for minor jitter. Once correcting, finish
   // the adjustment even if the next heartbeat arrives early.
-  if (Math.abs(drift) < (phase === 'steady' ? 0.2 : 0.05))
-    return { type: 'rate', rate: baseRate }
+  if (Math.abs(drift) < (adjusting ? 0.05 : 0.2)) return baseRate
   // Seeking a short distance on resume discards the already decoded frame.
   // Spread the correction over a heartbeat, capped at 4% of the base rate.
   const limit = baseRate * 0.04
   const change = drift / (HEARTBEAT_MS / 1000)
-  return {
-    type: 'rate',
-    rate: baseRate + Math.max(-limit, Math.min(limit, change)),
-  }
+  return baseRate + Math.max(-limit, Math.min(limit, change))
 }
 
 // A temporary pause freezes the frame, not the room clock. Only a new

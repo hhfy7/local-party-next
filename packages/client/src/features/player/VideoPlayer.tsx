@@ -158,12 +158,25 @@ export const VideoPlayer = memo(function VideoPlayer({
   const roomState = useAppStore(s => s.media.playback?.state)
   const offlineHost = useAppStore(s => s.hostId === '')
   const roomPlaying = roomState === 'playing'
+  const detail = useAppStore(s => s.currentUser?.followDetail?.kind)
   const waiting =
     followState !== 'waiting' || offlineHost
       ? null
-      : !isHost && roomState && !roomPlaying
+      : !isHost &&
+          detail !== 'buffering' &&
+          (detail === 'waitingForHost' || (roomState && !roomPlaying))
         ? '等待房主'
         : '缓冲等待'
+  const preloading = useAppStore(
+    s =>
+      s.media.source?.kind === 'online' &&
+      s.media.source.player === 'native' &&
+      s.media.playback?.kind === 'restore' &&
+      s.media.playback.state === 'paused' &&
+      s.media.playback.timestamp === 0 &&
+      s.currentUser?.matchedRevision === s.media.revision &&
+      s.currentUser.playbackStatus === 'loading',
+  )
   const pausedAt = useAppStore(s =>
     s.connected &&
     s.media.source?.kind === 'online' &&
@@ -555,6 +568,10 @@ export const VideoPlayer = memo(function VideoPlayer({
               </button>
             )}
           </div>
+        ) : preloading && frameReady && followState === 'following' ? (
+          <span role="status" className="playback-notice">
+            {isHost ? '正在预缓冲，可直接播放' : '正在预缓冲'}
+          </span>
         ) : !isHost && followState === 'paused' ? (
           <span role="status" className="playback-notice">
             临时暂停 · 点击播放跟上房主

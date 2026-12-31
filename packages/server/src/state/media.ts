@@ -1,5 +1,6 @@
 import {
   emptyMedia,
+  PLAYBACK_SAMPLE_WINDOW_MS,
   type MediaSource,
   type FileMatch,
   type PlaybackCommand,
@@ -17,6 +18,7 @@ export function resetMedia(room: RoomState, source: MediaSource | null) {
     delete user.videoDuration
     delete user.playbackStatus
     delete user.followState
+    delete user.followDetail
     if (source?.kind === 'online') {
       user.matchedRevision = revision
       user.playbackStatus = 'loading'
@@ -96,8 +98,22 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
     capturedAt !== undefined
       ? sampledAt - capturedAt
       : 0
-  // Reject stale clock estimates. The media position itself is authoritative.
-  const advance = elapsed > 0 && elapsed <= 1000 ? (rate * elapsed) / 1000 : 0
+  // Never stamp an old steady observation with a new sequence and time.
+  // Transitions (including the first heartbeat after waiting) still carry intent.
+  if (
+    room.media.source?.kind === 'online' &&
+    room.media.source.player === 'native' &&
+    kind === 'heartbeat' &&
+    previous.state === 'playing' &&
+    state === 'playing' &&
+    rate === previous.rate &&
+    (elapsed > PLAYBACK_SAMPLE_WINDOW_MS || elapsed < -100)
+  )
+    return null
+  const advance =
+    elapsed > 0 && elapsed <= PLAYBACK_SAMPLE_WINDOW_MS
+      ? (rate * elapsed) / 1000
+      : 0
   const playback = {
     revision,
     kind,

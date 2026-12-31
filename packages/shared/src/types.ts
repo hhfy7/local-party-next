@@ -8,6 +8,17 @@ export type FollowState =
   | 'unmatched'
   | 'unsupportedRate'
 
+// A transient observation, independent of the member's playback intent.
+export type FollowDetail =
+  | { kind: 'behind'; seconds: number }
+  | { kind: 'waitingForHost' | 'checking' | 'buffering' }
+
+export function followDetailKey(detail?: FollowDetail) {
+  return detail?.kind === 'behind'
+    ? String(detail.seconds)
+    : (detail?.kind ?? '')
+}
+
 export interface User {
   id: string
   username: string
@@ -16,6 +27,7 @@ export interface User {
   roomId: string
   awaitingReceipt?: true
   followState?: FollowState
+  followDetail?: FollowDetail
   matchedRevision?: number
   playbackStatus?: 'loading' | 'ready' | 'failed'
 }
@@ -236,6 +248,9 @@ export type FileMatch = { revision: number } & (
   | { matched: true; status: 'loading' | 'failed' }
   | { matched: true; status: 'ready'; duration: number }
 )
+
+export const PLAYBACK_SAMPLE_WINDOW_MS = 1000
+export const FOLLOW_REPORT_TTL_MS = 6000
 
 interface PlaybackState {
   revision: number
@@ -506,7 +521,12 @@ export interface ClientToServerEvents {
     data: { revision: number; version: number },
     reply: (result: Reply<{ stream: StreamAddress }>) => void,
   ) => void
-  update_follow_state: (data: { revision: number; status: FollowState }) => void
+  update_follow_state: (data: {
+    revision: number
+    status: FollowState
+    sequence?: number
+    detail?: FollowDetail
+  }) => void
   playback_command: (command: PlaybackCommand) => void
   sync_subtitle: (
     data: { revision: number; subtitle: SubtitleUpload | null },

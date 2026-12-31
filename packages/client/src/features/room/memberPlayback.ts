@@ -57,6 +57,14 @@ export function memberPlayback(user: User, room: Room) {
     }
   }
   if (user.followState === 'paused') return 'paused'
+  if (playback?.state === 'playing' || playback?.state === 'waiting') {
+    const detail = user.followDetail
+    if (detail?.kind === 'checking') return 'unknown'
+    if (detail?.kind === 'waitingForHost') return 'waitingForHost'
+    if (detail?.kind === 'buffering') return 'buffering'
+    if (detail?.kind === 'behind' && playback.state === 'playing')
+      return 'behind'
+  }
   // 房主缓冲时两种播放器也会上报 waiting，不能据此认定每位成员都在缓冲。
   if (user.followState === 'waiting') {
     if (playback?.state === 'ended') return 'ended'

@@ -1,7 +1,7 @@
 import { saveRoom } from '../../state/recovery'
 import { screening } from '../../sessions/screening'
 import { appendSubtitle } from '../../state/subtitle'
-import { publishMemberStatus } from '../memberStatus'
+import { publishMemberStatus, setFollowDetail } from '../memberStatus'
 import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -25,6 +25,8 @@ import {
   roomFile,
   sameFile,
   formatDuration,
+  type FollowDetail,
+  FOLLOW_REPORT_TTL_MS,
 } from '@local-party/shared'
 
 function validIdentity(file: FileIdentity) {
@@ -175,10 +177,58 @@ export function registerSyncHandlers(
         'waiting',
         'offline',
         'unmatched',
-      ].includes(status) ||
-      user.followState === status
+      ].includes(status)
     )
       return
+    let detail: FollowDetail | undefined
+    if (data.detail !== undefined) {
+      const { source, playback } = room.media
+      const { sequence } = data
+      if (
+        !data.detail ||
+        source?.kind !== 'online' ||
+        source.player !== 'native' ||
+        !playback ||
+        !['playing', 'waiting'].includes(playback.state) ||
+        sequence === undefined ||
+        !Number.isSafeInteger(sequence) ||
+        sequence <
+          Math.max(
+            0,
+            playback.sequence - 1,
+            playback.lastSeek?.sequence ?? 0,
+          ) ||
+        sequence > playback.sequence
+      )
+        return
+      const { kind } = data.detail
+      if (kind === 'behind') {
+        const seconds = data.detail.seconds
+        if (
+          status !== 'following' ||
+          playback.state !== 'playing' ||
+          !Number.isSafeInteger(seconds) ||
+          seconds < 2 ||
+          seconds > 3600 ||
+          seconds % 2 !== 0 ||
+          room.playbackAt === undefined ||
+          performance.now() - room.playbackAt >= FOLLOW_REPORT_TTL_MS
+        )
+          return
+        detail = { kind, seconds }
+      } else if (
+        (status === 'waiting' &&
+          (kind === 'waitingForHost' || kind === 'buffering')) ||
+        (status === 'following' && kind === 'checking')
+      )
+        detail = { kind }
+      else return
+    }
+    const changed = setFollowDetail(io, room, user, detail)
+    if (user.followState === status) {
+      if (changed) publishMemberStatus(io, room, user)
+      return
+    }
     screening(room).playback.discardSample(user)
     user.followState = status
     log('media.follow', {

@@ -5,6 +5,11 @@ import type {
   User,
 } from '@local-party/shared'
 import type { RoomMember, RoomState } from '../state/RoomState'
+import {
+  followDetailKey,
+  FOLLOW_REPORT_TTL_MS,
+  type FollowDetail,
+} from '@local-party/shared'
 import { publicUser } from '../state/publicUser'
 import { roomStore } from '../state/roomStore'
 import { rateLimit } from './rateLimit'
@@ -33,7 +38,8 @@ export function publishMemberStatus(
     last &&
     last.matchedRevision === user.matchedRevision &&
     last.playbackStatus === user.playbackStatus &&
-    last.followState === user.followState
+    last.followState === user.followState &&
+    followDetailKey(last.followDetail) === followDetailKey(user.followDetail)
   )
     return
   const wait = statusWait(room, user.clientId)
@@ -54,4 +60,38 @@ export function publishMemberStatus(
   }
   delivery.last = publicUser(user)
   io.to(room.id).emit('user_updated', delivery.last)
+}
+
+const followTimers = new WeakMap<RoomMember, NodeJS.Timeout>()
+
+// Renew locally without broadcasting the same badge on every heartbeat.
+// A stale report cannot keep a prior episode or disconnected seat alive.
+export function setFollowDetail(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  room: RoomState,
+  user: RoomMember,
+  detail?: FollowDetail,
+) {
+  const changed = followDetailKey(user.followDetail) !== followDetailKey(detail)
+  clearTimeout(followTimers.get(user))
+  if (!detail) {
+    delete user.followDetail
+    return changed
+  }
+  user.followDetail = detail
+  if (detail.kind !== 'checking') {
+    const revision = room.media.revision
+    const timer = setTimeout(() => {
+      if (
+        room.media.revision !== revision ||
+        user.followDetail !== detail ||
+        roomStore.findConfirmedMember(user.id)?.user !== user
+      )
+        return
+      user.followDetail = { kind: 'checking' }
+      publishMemberStatus(io, room, user)
+    }, FOLLOW_REPORT_TTL_MS)
+    followTimers.set(user, timer)
+  }
+  return changed
 }

@@ -57,6 +57,8 @@ export function usePlaybackAttention() {
       room.users.map(user => {
         if (user.id === room.currentUser?.id) return null
         const status = memberPlayback(user, room)
+        if (status === 'behind' && room.hostId === room.currentUser?.id)
+          return '追赶中'
         if (status === 'blocked') return '待点击'
         if (status === 'failed') return '加载异常'
         if (status === 'unsupportedRate') return '倍速受限'

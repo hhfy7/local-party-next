@@ -5,6 +5,7 @@ import type {
   PlaybackSnapshot,
   ServerToClientEvents,
 } from '@local-party/shared'
+import { PLAYBACK_SAMPLE_WINDOW_MS } from '@local-party/shared'
 import { targetTime } from './syncPolicy'
 
 type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
@@ -82,6 +83,13 @@ export class PlaybackClock {
     }
   }
 
+  timely(snapshot: PlaybackSnapshot, receivedAt: number) {
+    const sample = this.recentSample(performance.now())
+    if (!sample) return undefined
+    const age = receivedAt + sample.offset - snapshot.sampledAt
+    return age >= -100 && age <= PLAYBACK_SAMPLE_WINDOW_MS
+  }
+
   target(snapshot: PlaybackSnapshot, receivedAt: number, duration: number) {
     const now = performance.now()
     const sample = this.recentSample(now)
@@ -90,7 +98,7 @@ export class PlaybackClock {
       snapshot,
       receivedAt,
       now,
-      delay > 0 && delay <= 1000 ? delay : 0,
+      delay > 0 && delay <= PLAYBACK_SAMPLE_WINDOW_MS ? delay : 0,
       duration,
     )
   }

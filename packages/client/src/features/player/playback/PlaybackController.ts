@@ -6,6 +6,7 @@ import type {
   PlaybackCommand,
   PlaybackSnapshot,
 } from '@local-party/shared'
+import { FOLLOW_REPORT_TTL_MS, followDetailKey } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import {
   matchesRoomVideo,
@@ -40,6 +41,9 @@ export class PlaybackController {
   private readonly follower: FollowerPlayback
   private readonly clock = new PlaybackClock()
   private publishedFollow: FollowState | null = null
+  private lastDetail = ''
+  private detailAt = -Infinity
+  private checkedAt = -Infinity
   private waiting = false
   private seekWaitTimer: ReturnType<typeof setTimeout> | undefined
   private pauseTimer?: ReturnType<typeof setTimeout>
@@ -76,7 +80,12 @@ export class PlaybackController {
     this.refresh()
   }
 
+  private onProgress = () => {
+    if (this.stream?.needsFrame && this.hasMetadata()) this.stream.ready()
+  }
+
   private onTimeUpdate = () => {
+    if (!this.isHost && this.joined()) this.follower.checkProgress()
     if (this.stream?.needsFrame && this.video.readyState >= 2)
       this.onMediaLoaded()
   }
@@ -90,7 +99,10 @@ export class PlaybackController {
     const video = this.video
     for (const name of mediaEvents)
       video.addEventListener(name, this.onMediaLoaded)
-    if (this.stream) video.addEventListener('timeupdate', this.onTimeUpdate)
+    if (this.stream) {
+      video.addEventListener('timeupdate', this.onTimeUpdate)
+      video.addEventListener('progress', this.onProgress)
+    }
     video.addEventListener('volumechange', this.rememberPlayback)
     video.addEventListener('error', this.onError)
     for (const name of Object.keys(this.playbackEvents))
@@ -104,6 +116,13 @@ export class PlaybackController {
         state.media !== previous.media ||
         state.currentUser?.id !== previous.currentUser?.id ||
         state.hostId !== previous.hostId ||
+        (this.stream &&
+          state.media.playback?.state === 'waiting' &&
+          state.users !== previous.users &&
+          state.users.some(
+            user =>
+              user.id === state.hostId && user.playbackStatus === 'failed',
+          )) ||
         state.connected !== previous.connected
       )
         this.refresh()
@@ -112,7 +131,29 @@ export class PlaybackController {
       if (this.stream?.checkProgress()) this.failStream(true)
       if (!video.paused && (!video.seeking || (this.stream && this.waiting)))
         this.send('heartbeat')
-      if (this.publishedFollow) this.observe(this.publishedFollow)
+      if (this.stream && this.joined()) {
+        const { media, requestId, playbackReceivedAt } = useAppStore.getState()
+        const now = performance.now()
+        if (
+          media.playback?.state === 'playing' &&
+          matchesRoomVideo(this.identity, media) &&
+          (now - playbackReceivedAt >= FOLLOW_REPORT_TTL_MS ||
+            (!this.isHost && this.follower.uncertain)) &&
+          now - this.checkedAt >= FOLLOW_REPORT_TTL_MS
+        ) {
+          this.checkedAt = now
+          this.clock.start(this.socket)
+          if (requestId)
+            void this.socket
+              .timeout(5000)
+              .emitWithAck('request_media', requestId)
+              .catch(() => {})
+        }
+        if (!this.isHost && this.publishedFollow) {
+          this.follower.checkProgress()
+          this.publishFollowState()
+        }
+      } else if (this.publishedFollow) this.observe(this.publishedFollow)
     }, HEARTBEAT_MS)
     const source = useAppStore.getState().media.source
     if (
@@ -140,6 +181,7 @@ export class PlaybackController {
     for (const name of mediaEvents)
       video.removeEventListener(name, this.onMediaLoaded)
     video.removeEventListener('timeupdate', this.onTimeUpdate)
+    video.removeEventListener('progress', this.onProgress)
     video.removeEventListener('volumechange', this.rememberPlayback)
     video.removeEventListener('error', this.onError)
     for (const name of Object.keys(this.playbackEvents))
@@ -225,7 +267,7 @@ export class PlaybackController {
         this.rememberPlayback()
     }
     if (startSeries && media.playback) {
-      this.stream?.ready()
+      this.stream?.ready(true)
       this.playIntent = true
       this.host.restore({
         timestamp: 0,
@@ -248,7 +290,21 @@ export class PlaybackController {
     }
     const target = media.playback ? this.target(media.playback) : 0
     if (this.isHost) this.host.sync(media, matches, target, change)
-    else this.follower.sync(media, matches, target)
+    else {
+      const { playbackReceivedAt, users } = useAppStore.getState()
+      this.follower.sync(
+        media,
+        matches,
+        target,
+        media.playback
+          ? this.clock.timely(media.playback, playbackReceivedAt)
+          : undefined,
+        !!hostId &&
+          !users.some(
+            user => user.id === hostId && user.playbackStatus === 'failed',
+          ),
+      )
+    }
     this.publishFollowState()
   }
 
@@ -296,6 +352,8 @@ export class PlaybackController {
         : 'reconnect'
     this.sessionSocketId = this.socket.id
     this.isHost = host
+    this.lastDetail = ''
+    this.checkedAt = -Infinity
     this.publishedFollow = null
     this.host.cancel()
     this.follower.invalidate()
@@ -361,13 +419,36 @@ export class PlaybackController {
           ? waiting && this.host.state === 'following'
             ? 'waiting'
             : this.host.state
-          : this.follower.status(waiting)
+          : this.follower.status(
+              this.waiting,
+              state.media.playback?.state === 'waiting',
+            )
     this.onFollowState(follow)
-    if (!this.isHost && this.joined() && this.publishedFollow !== follow) {
+    const snapshot = state.media.playback
+    const detail =
+      snapshot &&
+      (snapshot.state === 'playing' || snapshot.state === 'waiting') &&
+      (follow === 'following' || follow === 'waiting')
+        ? this.stream && this.waiting
+          ? { kind: 'buffering' as const }
+          : this.follower.detail()
+        : undefined
+    const key = followDetailKey(detail)
+    const now = performance.now()
+    if (
+      !this.isHost &&
+      this.joined() &&
+      (this.publishedFollow !== follow ||
+        this.lastDetail !== key ||
+        (detail && now - this.detailAt >= HEARTBEAT_MS))
+    ) {
       this.publishedFollow = follow
+      this.lastDetail = key
+      this.detailAt = now
       this.socket.emit('update_follow_state', {
         revision: state.media.revision,
         status: follow,
+        ...(detail && snapshot && { detail, sequence: snapshot.sequence }),
       })
     }
     this.observe(follow)
@@ -426,12 +507,16 @@ export class PlaybackController {
   private reportWaiting() {
     this.waiting = true
     if (this.isHost) this.send('waiting')
-    else this.publishFollowState()
+    else {
+      this.follower.localWaiting(true)
+      this.publishFollowState()
+    }
   }
 
   private onPlaying = () => {
     this.stream?.watchStability()
     this.diagnostics.playing()
+    this.follower.localWaiting(false)
     this.clearSeekWait()
     this.waiting = false
     if (this.isHost) this.send('heartbeat')
@@ -445,6 +530,7 @@ export class PlaybackController {
   private onPlay = () => {
     clearTimeout(this.pauseTimer)
     this.playIntent = true
+    if (this.hasMetadata()) this.stream?.ready(true)
     if (this.isHost) {
       this.host.onPlay()
       this.send('play')
@@ -552,7 +638,11 @@ export class PlaybackController {
       this.clock.start(this.socket)
       if (this.isHost) {
         if (!this.video.ended) this.send('heartbeat')
-      } else if (this.follower.state === 'following') this.resync()
+      } else if (
+        this.follower.state === 'following' &&
+        !this.follower.continuous
+      )
+        this.resync()
     }
   }
 

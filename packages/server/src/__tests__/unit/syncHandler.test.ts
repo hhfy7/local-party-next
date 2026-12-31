@@ -10,6 +10,7 @@ import { registerChatHandlers } from '../../socket/handlers/chatHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { roomStore } from '../../state/roomStore'
+import { resetMedia } from '../../state/media'
 import { roomSnapshot } from '../../state/roomAdmission'
 import { activeTransfers } from '../../state/transferState'
 import {
@@ -1235,4 +1236,78 @@ it('错误采样时间、序号、越权及旧版本播放请求不写快照、�
   expect(notify).not.toHaveBeenCalled()
   owner.playback_command({ ...play, capturedAt: Date.now() - 2000.5 })
   expect(room.media.playback).toMatchObject({ sequence: 1, timestamp: 4 })
+})
+
+it('持续落后只接受本人同片的有效观测，续报不刷屏，过期显示待确认', () => {
+  vi.useFakeTimers()
+  try {
+    const { room, guest, owner, member, notify } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    const revision = room.media.revision
+    room.media.source = {
+      kind: 'online',
+      player: 'native',
+      videoId: 'BV1B7411m7LV',
+      provider: { id: 'bilibili', name: '哔哩哔哩' },
+      title: '测试片',
+      part: { id: '1', label: '正片', durationSeconds: 60 },
+      stream: { version: 1, url: 'test' },
+    }
+    guest.matchedRevision = revision
+    guest.playbackStatus = 'ready'
+    owner.playback_command({
+      revision,
+      kind: 'play',
+      state: 'playing',
+      rate: 1,
+      timestamp: 20,
+    })
+    const report = {
+      revision,
+      status: 'following',
+      sequence: 1,
+      detail: { kind: 'behind', seconds: 10 },
+    } as const
+    notify.mockClear()
+    member.update_follow_state({ ...report, revision: 0 })
+    member.update_follow_state({ ...report, sequence: 2 })
+    member.update_follow_state({
+      ...report,
+      detail: { kind: 'behind', seconds: -1 },
+    })
+    owner.update_follow_state(report)
+    expect(notify).not.toHaveBeenCalled()
+    member.update_follow_state(report)
+    expect(guest.followDetail).toEqual(report.detail)
+    expect(notify).toHaveBeenCalledWith(
+      'user_updated',
+      expect.objectContaining({ id: guest.id, followDetail: report.detail }),
+    )
+    vi.advanceTimersByTime(2000)
+    member.update_follow_state(report)
+    vi.advanceTimersByTime(5999)
+    expect(notify).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    expect(guest.followDetail).toEqual({ kind: 'checking' })
+    member.update_follow_state(report)
+    expect(guest.followDetail).toEqual({ kind: 'checking' })
+    member.update_follow_state({ revision, status: 'paused' })
+    expect(guest.followDetail).toBeUndefined()
+    const waiting = {
+      ...report,
+      status: 'waiting',
+      detail: { kind: 'buffering' },
+    } as const
+    member.update_follow_state(waiting)
+    expect(guest.followDetail).toEqual(waiting.detail)
+    resetMedia(room, room.media.source)
+    expect(guest.followDetail).toBeUndefined()
+    notify.mockClear()
+    member.update_follow_state(waiting)
+    vi.advanceTimersByTime(6001)
+    expect(guest.followDetail).toBeUndefined()
+    expect(notify).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
 })

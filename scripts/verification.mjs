@@ -28,8 +28,18 @@ const resume = {
   large: /transfer-resume\.spec.*@large/,
 }
 const bilibili = {
-  client: ['PlaybackController.test.ts'],
-  server: ['sourceHandler.test.ts', 'history.test.ts'],
+  client: [
+    'PlaybackController.test.ts',
+    'PlaybackClock.test.ts',
+    'continuity.test.ts',
+    'RoomPanel.test.tsx',
+  ],
+  server: [
+    'sourceHandler.test.ts',
+    'history.test.ts',
+    'syncHandler.test.ts',
+    'media.test.ts',
+  ],
   fast: /出错端刷新|双端首播失败|单片首帧连续/,
   slow: /哔哩哔哩网络/,
 }

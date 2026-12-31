@@ -59,6 +59,12 @@ function viewingTogether(room: AppState) {
   const ready = playableCount(room)
   if (ready === null) return '重连中'
   if (!hostId) return '等待房主回房'
+  if (
+    currentUser.id !== hostId &&
+    memberPlayback(currentUser, room) === 'behind' &&
+    currentUser.followDetail?.kind === 'behind'
+  )
+    return '约慢 ' + currentUser.followDetail.seconds + ' 秒 · 追赶中'
   if (users.length > 2) return ready + ' 人可播放 · 共 ' + users.length + ' 人'
   const other = users.find(person => person.id !== currentUser.id)
   if (!other) return ''
@@ -94,6 +100,8 @@ function viewingTogether(room: AppState) {
       return name + ' · 加载中'
     case 'paused':
       return name + ' · 临时暂停'
+    case 'behind':
+      return name + ' · 追赶中'
     case 'following':
       if (self === 'playing') return '和' + name + '一起看'
       break
