@@ -118,6 +118,22 @@ React 事件回调可以异步执行，仍需在回调内处理失败。检查�
 
 `pnpm test:coverage` 在 `packages/client` 和 `packages/server` 各自的 `node_modules/.cache/coverage/` 生成 `index.html` 与 `coverage-final.json`，只统计本包源码。语句、分支、函数和行覆盖率各自至少 70%。本地 `pnpm verify` 跑常规单测，不生成覆盖率报告或执行容器冒烟。可用 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory="$WORK/client"` 单独指定一个包和报告位置。
 
+### 列出漏测分支
+
+| 命令 | 输出 |
+| --- | --- |
+| `pnpm test:gaps` | 直接读取上述两份 JSON，分包列出覆盖率、文件、漏测分支所在行和未调用函数所在行。按未命中分支数降序排列。 |
+| `pnpm test:gaps --file resumeStore.ts` | 按路径片段筛选，逐条列出文件、行、列和分支类型。可用目录名筛选整个功能。 |
+| `pnpm test:gaps --all` | 展开全部缺口。同一行的两个判断或同一判断的两条出路会分别列出。 |
+| `pnpm test:gaps --min-branches 80` | 自选下限。任一匹配报告的命中比例低于 80% 则命令失败。可与 `--file` 组合，只统计匹配范围。原有 CI 门槛不变。 |
+| `pnpm test:gaps "$WORK/client/coverage-final.json"` | 只看指定报告。也可传入共享代码的单独报告。 |
+
+这些命令不执行测试。报告只反映生成时的测试范围。报告内源码已更新或缺失会警告，带下限时会失败。新增文件、测试或依赖变化不能仅靠源码时间识别，需重新测量。逻辑表达式的「第 2 项」表示该项从未被求值。已执行过的分支也要检查结果和顺序，例如先收到新反馈与先清理缺报的结果是否一致。
+
+纯逻辑用例在文件开头加 `// @vitest-environment node`，沿用 Vitest 的文件隔离。依赖页面、FileReader 或存储事件的测试继续用 jsdom。[断点读写](../packages/client/src/features/transfer/__tests__/indexedStorage.test.ts)使用内存 IndexedDB、Node Web Locks 和真实字节，验证回滚、跨页互斥、断点接管与文件完整性。[存储消息](../packages/server/src/__tests__/unit/storageWorker.test.ts)在进程内运行 Worker 的分派函数和内存 SQLite，另由原有 Journal 测试验证跨线程通信。见[全仓复测和改错结果](research/reviews/2026-12-29-unit-tests.md#反馈到期与存储回滚)。
+
+### 单测范围
+
 共享规则在服务端的 Node 环境中直接测试。要单看这些测试及服务端其他用例命中的共享源码，可运行 `pnpm --filter @local-party/server test:coverage --coverage.allowExternal --coverage.include="../shared/src/**/*.ts" --coverage.reportsDirectory=node_modules/.cache/coverage-shared`。两端都会调用共享代码，合并统计时须按源码位置取并集。
 
 - [共享规则](../packages/server/src/__tests__/unit/sharedRules.test.ts)与[播放纠偏](../packages/client/src/features/player/playback/syncPolicy.test.ts)覆盖分享终态、影片身份、链接及双向时间偏差的边界。

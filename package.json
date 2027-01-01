@@ -21,6 +21,7 @@
     "test:install": "playwright install --with-deps chromium",
     "test:unit": "pnpm -r run test:unit:run",
     "test:coverage": "pnpm test:unit --coverage --coverage.reportsDirectory=node_modules/.cache/coverage",
+    "test:gaps": "node scripts/coverage-gaps.mjs",
     "perf": "node scripts/probe.mjs perf",
     "smoke": "node scripts/probe.mjs smoke",
     "review:cinema": "node e2e/smoke/cinema-screenshots.mjs"

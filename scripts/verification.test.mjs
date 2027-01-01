@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { groups, plan } from './verification.mjs'
+import { gaps } from './coverage-gaps.mjs'
 
 test('full runs the unfiltered browser suite once and keeps the production smoke', () => {
   const full = plan([])
@@ -182,4 +191,97 @@ test('哔哩哔哩连续观看的假时钟进快速单测，实际晚播仅在�
     title,
     new RegExp(plan(['edge', 'bilibili', '--slow']).commands.at(-1).at(-1)),
   )
+})
+
+test('分支缺口保留同一行的多个结果，隐式 else 回到条件位置，无分支的未调用函数单列', () => {
+  const loc = (line, column = 0) => ({ start: { line, column } })
+  const file = { b: {}, branchMap: {}, f: {}, fnMap: {} }
+  const report = {
+    'untested.ts': { ...file, f: { 0: 0 }, fnMap: { 0: { loc: loc(6) } } },
+    'partial.ts': {
+      ...file,
+      b: { 0: [0, -1], 1: [0, 2] },
+      branchMap: {
+        0: {
+          type: 'if',
+          locations: [loc(9, 7), { start: {} }],
+          loc: loc(9, 7),
+        },
+        1: { type: 'binary-expr', locations: [loc(2), loc(2, 4)], loc: loc(2) },
+      },
+    },
+    'covered.ts': {
+      ...file,
+      b: { 0: [1, 1] },
+      branchMap: { 0: { type: 'if', locations: [loc(1), loc(1)] } },
+    },
+  }
+  assert.deepEqual(gaps(report), {
+    matched: 3,
+    branches: 6,
+    missed: 3,
+    files: [
+      {
+        path: 'partial.ts',
+        total: 4,
+        missing: [
+          { line: 2, column: 1, label: '逻辑表达式第 1 项' },
+          { line: 9, column: 8, label: 'if 成立' },
+          { line: 9, column: 8, label: 'if 不成立' },
+        ],
+        functions: [],
+      },
+      { path: 'untested.ts', total: 0, missing: [], functions: [6] },
+    ],
+  })
+  assert.deepEqual(gaps(report, 'covered.ts'), {
+    matched: 1,
+    branches: 2,
+    missed: 0,
+    files: [],
+  })
+  assert.equal(gaps(report, 'absent').matched, 0)
+})
+
+test('按文件检查下限时不让高覆盖文件掩盖漏测，旧报告不能通过检查', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'party-gaps-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const report = join(dir, 'coverage-final.json')
+  const source = join(dir, 'progress.ts')
+  const other = join(dir, 'healthy.ts')
+  const loc = { start: { line: 3, column: 2 } }
+  const file = {
+    f: {},
+    branchMap: { 0: { type: 'if', loc, locations: [loc, { start: {} }] } },
+  }
+  writeFileSync(source, '')
+  writeFileSync(other, '')
+  writeFileSync(
+    report,
+    JSON.stringify({
+      [source]: { ...file, b: { 0: [1, 0] } },
+      [other]: { ...file, b: { 0: [1, 1] } },
+    }),
+  )
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      ['scripts/coverage-gaps.mjs', report, ...args],
+      { encoding: 'utf8' },
+    )
+  expectExit(run('--min-branches', '75'), 0)
+  const selected = run('--file', 'progress.ts', '--min-branches', '75')
+  expectExit(selected, 1)
+  assert.match(selected.stdout, /progress\.ts:3:3 +if 不成立/)
+  assert.doesNotMatch(selected.stdout, /healthy\.ts/)
+  assert.match(selected.stderr, /低于要求/)
+  assert.match(run('--file', 'missing').stderr, /没有匹配/)
+  utimesSync(report, 1, 1)
+  const stale = run('--min-branches', '10')
+  expectExit(stale, 1)
+  assert.match(stale.stderr, /已更新或缺失/)
+
+  function expectExit(result, code) {
+    assert.equal(result.status, code, result.stderr)
+  }
 })
