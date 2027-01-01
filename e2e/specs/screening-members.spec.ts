@@ -132,6 +132,10 @@ test('只为可见的新成员入场一次，手机停在聊天时显示来人�
     await field.fill('阿苏')
     await field.press('Enter')
     await expect(page.getByRole('article', { name: '阿苏' })).toBeVisible()
+    // The host can receive the rename before the guest finishes saving it.
+    await expect(
+      guest.page.getByRole('button', { name: '修改昵称 阿苏', exact: true }),
+    ).toBeVisible()
     await guest.page.reload()
     await expect(
       guest.page.getByRole('article', { name: '阿苏' }),
