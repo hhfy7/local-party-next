@@ -259,8 +259,12 @@ function CloseDialog({
   const [operation] = useState(createRandomId)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [uncertain, setUncertain] = useState(false)
+  const [failure, setFailure] = useState<RequestError | 'uncertain'>()
+  const uncertain = failure === 'uncertain'
+  const locked = disabled || busy || uncertain || failure?.status === 409
+  const error = uncertain
+    ? '操作结果待确认，请到房间记录核对。'
+    : failure?.message
   return (
     <Dialog
       title="确认强制关房"
@@ -283,7 +287,9 @@ function CloseDialog({
       <form
         onSubmit={async event => {
           event.preventDefault()
-          if (busy || disabled || uncertain || !reason) return
+          if (locked || !reason) return
+          const form = event.currentTarget
+          setFailure(undefined)
           setBusy(true)
           try {
             const response = await request<CloseRecord>('close', {
@@ -292,24 +298,31 @@ function CloseDialog({
               operation,
               reason,
             })
+            // The administrator can navigate away while either request is pending.
+            if (!form.isConnected) return
             if (response.result !== 'closed')
               toast('关房结果待确认，请查看操作记录。')
             done(room.sessionId)
           } catch (err) {
-            const uncertain =
-              !(err instanceof RequestError) || err.status >= 500
-            if (uncertain) {
+            if (!form.isConnected) return
+            if (err instanceof RequestError && err.status < 500) {
+              setFailure(err)
+            } else {
               // An interrupted response must never cause a second write.
               const saved = await request<CloseRecord>(
                 'operations/' + operation,
               ).catch(() => null)
+              if (!form.isConnected) return
               if (saved?.result === 'closed') {
                 done(room.sessionId)
                 return
               }
-              setUncertain(true)
-              setError('操作结果待确认，请到房间记录核对。')
-            } else setError((err as Error).message)
+              setFailure(
+                saved?.result === 'changed'
+                  ? new RequestError(409)
+                  : 'uncertain',
+              )
+            }
             refresh()
           } finally {
             setBusy(false)
@@ -321,7 +334,7 @@ function CloseDialog({
           <ChoiceMenu
             label="关房原因"
             placeholder="请选择原因"
-            disabled={busy || disabled || uncertain}
+            disabled={locked}
             value={reason}
             options={closeReasons.map(r => ({ value: r, label: labels[r] }))}
             onChange={setReason}
@@ -343,7 +356,7 @@ function CloseDialog({
           ) : (
             <Button
               className="adm-danger"
-              disabled={disabled || busy || !reason}
+              disabled={locked || !reason}
               type="submit"
             >
               {busy ? '正在关闭…' : '确认关闭'}

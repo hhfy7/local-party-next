@@ -130,6 +130,41 @@ it('满队列补写中收到关房记录，首批失败后完整重试，只淘�
   ])
 })
 
+it('全为终态的满队列拒绝普通记录，新的结场只挤掉最早一笔任务终态', async () => {
+  const queue = new Backlog()
+  const task: TaskRecord = {
+    sender: 'A',
+    receiver: 'B',
+    taskId: 'first',
+    status: 'completed',
+    step: 'confirming',
+    started: Date.now(),
+    updated: Date.now(),
+    side: null,
+    failure: null,
+  }
+  for (let order = 0; order < capacity; order++) {
+    const record =
+      order === 1 || order === 2
+        ? { ...change('task'), task: { ...task, taskId: String(order) } }
+        : change('empty')
+    queue.append({ order, changes: [record] })
+  }
+  queue.append({ order: capacity, changes: [change('matched')] })
+  queue.append({ order: capacity + 1, changes: [change('empty')] })
+  const replayed: Change[] = []
+  while (queue.length)
+    await queue.commitNext(async batch => {
+      replayed.push(...batch)
+    })
+  expect(replayed.filter(c => c.session.reason === 'empty')).toHaveLength(
+    capacity - 1,
+  )
+  expect(
+    replayed.filter(c => !c.session.reason).map(c => c.task?.taskId),
+  ).toEqual(['2'])
+})
+
 it('记录服务暂停时拒绝建房与关房，恢复后不会补执行先前拒绝的操作', async () => {
   const j = await open()
   try {
@@ -329,4 +364,69 @@ it('启动被独占锁阻止时只传回稳定分类，不把数据库路径透�
   } finally {
     await j.close()
   }
+})
+
+it('在途请求达到容量时先暂停写入，待回执排空后再补写结场，不漏记也不重复', async () => {
+  const journal = await open()
+  try {
+    // Queue every read in the same turn, before the first Worker response.
+    const reads = Array.from({ length: capacity }, () =>
+      journal.lookup('a'.repeat(32)),
+    )
+    await expect(journal.history(filters)).rejects.toMatchObject({
+      code: 'capacity',
+    })
+    expect(journal.writable).toBe(false)
+    expect(await journal.save([change('empty')])).toBe(false)
+    await Promise.all(reads)
+    expect(journal.health).toMatchObject({ pendingWrites: 1, dropped: 0 })
+    await journal.retry()
+    expect(journal.health).toMatchObject({
+      storageWritable: true,
+      pendingWrites: 0,
+    })
+    expect((await journal.history(filters)).events.map(e => e.kind)).toEqual([
+      'created',
+      'empty',
+    ])
+  } finally {
+    await journal.close()
+  }
+})
+
+it('记录线程在读写回执前退出，读请求明确失败，写请求进入未保存数，关停后不再接单', async () => {
+  const journal = await open()
+  // Hold the two messages before dispatch so termination always wins the race.
+  const post = vi
+    .spyOn(Worker.prototype, 'postMessage')
+    .mockImplementationOnce(() => {})
+    .mockImplementationOnce(() => {})
+  const read = expect(journal.history(filters)).rejects.toMatchObject({
+    code: 'worker',
+  })
+  const saved = journal.save([change('joined')])
+  const worker = post.mock.contexts[0] as Worker
+  post.mockRestore()
+  await worker.terminate()
+  await read
+  expect(await saved).toBe(false)
+  await expect(journal.history(filters)).rejects.toMatchObject({
+    code: 'worker',
+  })
+  expect(journal.health).toMatchObject({
+    storageWorkerAlive: false,
+    storageWritable: false,
+    pendingWrites: 1,
+  })
+  await expect(journal.close()).rejects.toMatchObject({ code: 'unsaved' })
+  await expect(journal.save([change('empty')])).rejects.toMatchObject({
+    code: 'closing',
+  })
+  expect(journal.health.pendingWrites).toBe(1)
+  expect(
+    vi.mocked(console.error).mock.calls.map(([line]) => JSON.parse(line)),
+  ).toMatchObject([
+    { event: 'storage.worker_exited', pendingWrites: 1 },
+    { event: 'storage.unsaved', pendingWrites: 1 },
+  ])
 })

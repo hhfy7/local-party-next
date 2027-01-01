@@ -134,16 +134,24 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
   browser,
 }) => {
   const hostContext = await browser.newContext()
-  const host = await hostContext.newPage()
-  const home = await hostContext.newPage()
-  const guest = await browser.newPage()
+  const [host, home, guest] = await Promise.all([
+    hostContext.newPage(),
+    hostContext.newPage(),
+    browser.newPage(),
+  ])
   try {
     const { roomId, url } = await new RoomHelper(host).createRoom('专场房主')
     const sessionId = new URL(url).searchParams.get('session')!
-    await new RoomHelper(guest).joinRoom(url, '专场访客', true)
-    await home.goto('/')
-    await expect(home.getByText(/回到房间/)).toBeVisible()
-    await loginAdmin(page)
+    // The other host tab only needs the host's saved session. Load it while
+    // the guest joins, then fetch the administrator's two-person snapshot.
+    await Promise.all([
+      new RoomHelper(guest).joinRoom(url, '专场访客', true),
+      home.goto('/'),
+    ])
+    await Promise.all([
+      expect(home.getByText(/回到房间/)).toBeVisible(),
+      loginAdmin(page),
+    ])
     const room = page.getByRole('complementary').getByRole('button', {
       name: new RegExp(roomId),
     })
@@ -182,17 +190,19 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     await page.getByRole('option', { name: '应成员请求', exact: true }).click()
     await page.getByRole('button', { name: '确认关闭' }).click()
     await expect(detail).toContainText('关房操作')
-    for (const peer of [host, guest]) {
-      await expect(peer).toHaveURL('/')
-      await expect(peer.getByText('本场放映已由管理员结束。')).toBeVisible()
-      await expect(peer.getByText(/回到房间/)).toHaveCount(0)
-      expect(
-        await peer.evaluate(
-          key => localStorage.getItem('lp_room_session_' + key),
-          roomId,
-        ),
-      ).toBeNull()
-    }
+    await Promise.all(
+      [host, guest].map(async peer => {
+        await expect(peer).toHaveURL('/')
+        await expect(peer.getByText('本场放映已由管理员结束。')).toBeVisible()
+        await expect(peer.getByText(/回到房间/)).toHaveCount(0)
+        expect(
+          await peer.evaluate(
+            key => localStorage.getItem('lp_room_session_' + key),
+            roomId,
+          ),
+        ).toBeNull()
+      }),
+    )
     await expect(home.getByText(/回到房间/)).toHaveCount(0)
     await host.goto(url)
     await expect(host).toHaveURL('/')
@@ -224,8 +234,7 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     await expect(page.getByRole('button', { name: /峰值 2 人/ })).toBeFocused()
     await expect(page.getByLabel('搜索历史房间')).toHaveValue('专场访客')
   } finally {
-    await hostContext.close()
-    await guest.close()
+    await Promise.all([hostContext.close(), guest.close()])
   }
 })
 

@@ -309,13 +309,14 @@ export class TransferQuality {
     }
   }
   // A report or settlement can win the race with the periodic sweep.
-  private expire(task: Task, now: number) {
-    if (
-      task.record.step !== 'transferring' ||
-      task.stale ||
-      now - (task.feedback ?? task.record.updated) < 30000
+  private expired(task: Task, now: number) {
+    return (
+      task.record.step === 'transferring' &&
+      now - (task.feedback ?? task.record.updated) >= 30000
     )
-      return
+  }
+  private expire(task: Task, now: number) {
+    if (task.stale || !this.expired(task, now)) return
     if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
     task.stalled = false
     delete task.marks.stalledSince
@@ -326,18 +327,24 @@ export class TransferQuality {
     for (const task of this.tasks.values()) this.expire(task, now)
   }
   live(): LiveTask[] {
-    return [...this.tasks.values()].map(t => ({
-      ...t.record,
-      senderName: this.name(t.record.sender) ?? t.record.senderName ?? null,
-      receiverName:
-        this.name(t.record.receiver) ?? t.record.receiverName ?? null,
-      diagnosis: snapshot(t),
-      ...(t.marks.percent !== undefined && { percent: t.marks.percent }),
-      ...(!t.stale && t.speed !== undefined && { speed: t.speed }),
-      ...(t.feedback !== undefined && { feedback: t.feedback }),
-      stalled: t.stalled,
-      stale: t.stale,
-    }))
+    const now = Date.now()
+    return [...this.tasks.values()].map(t => {
+      const stale = t.stale || this.expired(t, now)
+      const diagnosis = snapshot(t)
+      if (stale) delete diagnosis.stalledSince
+      return {
+        ...t.record,
+        senderName: this.name(t.record.sender) ?? t.record.senderName ?? null,
+        receiverName:
+          this.name(t.record.receiver) ?? t.record.receiverName ?? null,
+        diagnosis,
+        ...(t.marks.percent !== undefined && { percent: t.marks.percent }),
+        ...(!stale && t.speed !== undefined && { speed: t.speed }),
+        ...(t.feedback !== undefined && { feedback: t.feedback }),
+        stalled: !stale && t.stalled,
+        stale,
+      }
+    })
   }
   end() {
     this.tick(Date.now())

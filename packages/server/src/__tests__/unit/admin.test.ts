@@ -13,7 +13,13 @@ import { screening } from '../../sessions/screening'
 import { roomStore } from '../../state/roomStore'
 import { generateRecordId } from '../../utils/idGenerator'
 import { resetMedia, recordPlayback } from '../../state/media'
-import { activeTransfers } from '../../state/transferState'
+import {
+  activeTransfers,
+  enqueueTransfer,
+  finishTransfer,
+  inviteTransfer,
+  promoteTransfers,
+} from '../../state/transferState'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
 import {
   itemAt,
@@ -72,6 +78,7 @@ function setup() {
   const io = {
     to: () => ({ emit }),
     in: () => ({ socketsLeave }),
+    sockets: { sockets: new Map() },
   } as unknown as Parameters<typeof closeRoom>[0]
   const request = (): CloseRequest => ({
     reason: 'support',
@@ -467,6 +474,13 @@ it.each(['定时检查先到', '新反馈先到'])(
     ])
 
     vi.advanceTimersByTime(1)
+    const beforeRead = session.events.length
+    expect(session.live(false)).toMatchObject({
+      attention: false,
+      missing: true,
+      tasks: [{ stalled: false, stale: true, percent: 3 }],
+    })
+    expect(session.events).toHaveLength(beforeRead)
     if (order === '定时检查先到') {
       session.tick(Date.now())
       expect(session.live(false).tasks).toMatchObject([
@@ -496,24 +510,59 @@ it.each(['定时检查先到', '新反馈先到'])(
   },
 )
 
+async function sharingRoom() {
+  const context = setup()
+  const { session, room, io, users, emit } = context
+  await session.create()
+  for (const receiver of users.slice(1)) {
+    inviteTransfer(io, room, receiver.id, users[0], receiver, 1024)
+    enqueueTransfer(io, activeTransfers.get(receiver.id)!)
+    promoteTransfers(io, room.id)
+  }
+  expect([...activeTransfers.values()].map(t => t.phase)).toEqual([
+    'active',
+    'active',
+    'queued',
+  ])
+  emit.mockClear()
+  return context
+}
+
+it('停服保留各分享中断前的阶段，排队者不递补，过期邀请和迟到的完成不能重写历史', async () => {
+  journal = await openJournal(':memory:')
+  const { room, session, users, io, emit, socketsLeave } = await sharingRoom()
+  const invited = buildMockUser({ roomId: room.id })
+  room.users.push(invited)
+  inviteTransfer(io, room, invited.id, users[0], invited, 1024)
+  const ids = [...activeTransfers.values()].map(t => t.taskId)
+  const first = activeTransfers.get(users[1].id)!
+  const other = roomStore.createRoom(buildMockRoom({ id: 'OTHER' }))
+  const elsewhere = { ...first, id: 'elsewhere', roomId: other.id }
+  activeTransfers.set(elsewhere.id, elsewhere)
+
+  await shutdownRooms(io, journal)
+  expect([...activeTransfers.keys()]).toEqual(['elsewhere'])
+  expect(socketsLeave).toHaveBeenCalledExactlyOnceWith(room.id)
+  finishTransfer(io, first, { status: 'completed' }, 'receiver')
+  vi.advanceTimersByTime(120001)
+  expect(emit).not.toHaveBeenCalled()
+  // A suspended session is still live. Its tasks remain searchable by number.
+  const tasks = await Promise.all(ids.map(id => journal!.liveTask(id)))
+  expect(tasks.map(t => [t?.task.step, t?.task.status])).toEqual([
+    ['connecting', 'interrupted'],
+    ['connecting', 'interrupted'],
+    ['queued', 'interrupted'],
+    ['invited', 'interrupted'],
+  ])
+  const page = await journal.history({ ...filters, selected: session.id })
+  expect(page.selected).toBeNull()
+  expect(page.operations).toEqual([])
+})
+
 it('双人并发发送和第三人排队时只关房一次，无递补，旧操作不影响同号新场', async () => {
   journal = await openJournal(':memory:')
-  const { session, room, io, emit, request, users, socketsLeave } = setup()
-  await session.create()
-  for (const [index, u] of users.slice(1).entries()) {
-    const id = 'task' + index
-    activeTransfers.set(id, {
-      id,
-      taskId: generateRecordId(),
-      roomId: room.id,
-      senderId: users[0].id,
-      receiverId: u.id,
-      revision: 0,
-      phase: index === 2 ? 'queued' : 'active',
-    })
-    session.transfers.invite(activeTransfers.get(id)!, users[0], u, 1024)
-    session.transfers.step(id, index === 2 ? 'queued' : 'connecting')
-  }
+  const { session, room, io, emit, request, users, socketsLeave } =
+    await sharingRoom()
   const req = request()
   const results = await Promise.all([
     closeRoom(io, journal, req),
@@ -573,6 +622,40 @@ it('同号重建后重试旧场关房，换操作号仍返回原结果，复用�
   expect(next.socketsLeave).not.toHaveBeenCalled()
   expect(roomStore.getRoom(next.room.id)).toBe(next.room)
 })
+
+it.each(['同场', '其他场次'])(
+  '查重后落盘前%s已占用操作号，不得再次执行关房',
+  async origin => {
+    journal = await openJournal(':memory:')
+    const { session, room, request, io, socketsLeave } = setup()
+    await session.create()
+    const other = screening(
+      buildMockRoom({ instanceId: generateRecordId(), writer: journal }),
+    )
+    await other.create()
+    const req = request()
+    const existing: CloseRecord = {
+      operation: req.operation,
+      sessionId: origin === '同场' ? session.id : other.id,
+      result: 'pending',
+      reason: 'abuse',
+      people: 1,
+      tasks: 0,
+      at: Date.now(),
+    }
+    const store = journal.intent.bind(journal)
+    vi.spyOn(journal, 'intent').mockImplementationOnce(async incoming => {
+      await store(existing)
+      return store(incoming)
+    })
+    expect(await closeRoom(io, journal, req)).toEqual(
+      origin === '同场' ? existing : null,
+    )
+    expect(await journal.lookup(req.operation)).toEqual(existing)
+    expect(roomStore.getRoom(room.id)).toBe(room)
+    expect(socketsLeave).not.toHaveBeenCalled()
+  },
+)
 
 it('停服时快照写入失败必须报告，其他存储实例的房间保持在线', async () => {
   journal = await openJournal(':memory:')
@@ -1267,6 +1350,13 @@ it.each(['到期前一毫秒', '到期时新反馈先到', '到期时先检查']
       beat()
     }
     vi.advanceTimersByTime(expired ? 5000 : 4999)
+    const beforeRead = session.events.length
+    const board = session.live(false)
+    expect(board.missing).toBe(expired)
+    expect(board.attention).toBe(!expired)
+    expect(board.members[1]?.stale).toBe(expired)
+    expect(board.members[1]?.issue).toBe(expired ? undefined : 'buffering')
+    expect(session.events).toHaveLength(beforeRead)
     if (order === '到期时先检查') session.tick(Date.now())
     session.report(guest, { ...report, seq: 2, issue: null, playing: true })
     session.tick(Date.now())
@@ -1338,3 +1428,178 @@ it.each(['取消', '关房'])(
     ).toEqual(['started', 'unknown'])
   },
 )
+
+it('未开播的选片失败排到最前，五分钟后恢复按开房时间排序', () => {
+  const { session } = setup()
+  const attempt = session.sources.start('youtube', 'identify')
+  attempt.sent()
+  attempt.failed(Error('offline'))
+  for (const id of ['BRAVO', 'CHARL']) {
+    vi.advanceTimersByTime(1)
+    screening(roomStore.createRoom(buildMockRoom({ id })))
+  }
+  const order = () =>
+    dashboard({ writable: true } as Journal).rooms.map(r => r.code)
+  vi.advanceTimersByTime(299997)
+  expect(order()).toEqual(['ABCDE', 'CHARL', 'BRAVO'])
+  vi.advanceTimersByTime(1)
+  expect(order()).toEqual(['CHARL', 'BRAVO', 'ABCDE'])
+  expect(session.live(false).attempt).toBeUndefined()
+  expect(session.events.filter(e => e.kind === 'sourceFailed')).toHaveLength(1)
+})
+
+it('房主等待后暂停不会计作已恢复，房主自报漂移和暂停期成员漂移不能制造故障', () => {
+  const {
+    users: [host, guest],
+    room,
+    session,
+  } = setup()
+  resetMedia(room, {
+    kind: 'file',
+    file: { fileName: 'a.mp4', fileSize: 10, fileHash: 'a' },
+  })
+  const { revision } = room.media
+  for (const user of [host, guest])
+    Object.assign(user, {
+      matchedRevision: revision,
+      playbackStatus: 'ready',
+      followState: 'following',
+    })
+  const play = (state: 'playing' | 'waiting' | 'paused') => {
+    const previous = room.media.playback!
+    recordPlayback(room, {
+      kind: 'heartbeat',
+      afterSequence: previous.sequence,
+      timestamp: 0,
+      state,
+      revision,
+      rate: 1,
+    })
+    session.playback.hostUpdate(previous)
+  }
+  const drift = {
+    kind: 'player',
+    seq: 1,
+    sessionId: session.id,
+    revision,
+    playing: true,
+    issue: 'drift',
+  } as const
+  play('playing')
+  session.report(host, drift)
+  play('waiting')
+  vi.advanceTimersByTime(2100)
+  session.tick(Date.now())
+  expect(session.live(false).members[0]?.issue).toBe('buffering')
+  play('paused')
+  session.report(guest, drift)
+  expect(session.live(false)).toMatchObject({
+    attention: false,
+    stage: 'paused',
+  })
+  expect(session.live(false).members[0]?.buffers).toEqual({ count: 1, ms: 0 })
+  expect(session.events.map(e => [e.kind, e.outcome])).toEqual([
+    ['buffering', 'started'],
+    ['buffering', 'unknown'],
+  ])
+  play('playing')
+  session.report(guest, { ...drift, seq: 2 })
+  expect(session.live(false).members[1]?.issue).toBe('drift')
+})
+
+it('接收方选保存位置可以取消后重试，排队和连接前的进度不能伪造写入、停滞或完成', () => {
+  const {
+    users: [host, guest],
+    room,
+    session,
+  } = setup()
+  const transferId = 'save-picker'
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: transferId },
+    host,
+    guest,
+    100,
+  )
+  const base = {
+    kind: 'receive',
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId,
+    stalled: false,
+    bytes: 0,
+  } as const
+  const input = receiveDiagnostic(guest.id)
+  const task = () => session.live(false).tasks[0]!
+  input({ ...base, seq: 1, step: 'preparing' })
+  expect(task().status).toBe('preparing')
+  const progress = {
+    ...base,
+    bytes: 100,
+    step: 'confirming',
+    committed: true,
+    arrived: true,
+  } as const
+  input({ ...progress, seq: 2 })
+  input({ ...base, seq: 3, step: 'transferring', stalled: true })
+  expect(task().status).toBe('preparing')
+  input({ ...base, seq: 4, step: 'invited' })
+  expect(task().status).toBe('invited')
+  session.transfers.step(transferId, 'queued')
+  input({ ...progress, seq: 5 })
+  expect(task()).toMatchObject({ status: 'queued', stalled: false })
+  expect(task().percent).toBeUndefined()
+  expect(task().diagnosis).not.toHaveProperty('writtenAt')
+  expect(task().diagnosis).not.toHaveProperty('committedAt')
+  session.transfers.step(transferId, 'connecting')
+  input({ ...progress, seq: 6 })
+  expect(task()).toMatchObject({
+    status: 'confirming',
+    percent: 99,
+    diagnosis: { writtenAt: Date.now(), committedAt: Date.now() },
+  })
+})
+
+it('分享停滞期间结场只记恢复未知，迟到的状态和重复结场不能续写历史', async () => {
+  const {
+    users: [host, guest],
+    room,
+    session,
+  } = setup()
+  const transferId = 'closing'
+  session.transfers.invite(
+    { taskId: generateRecordId(), id: transferId },
+    host,
+    guest,
+    100,
+  )
+  session.transfers.step(transferId, 'connecting')
+  const progress = {
+    kind: 'receive',
+    seq: 1,
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId,
+    step: 'transferring',
+    bytes: 5,
+    stalled: true,
+  } as const
+  session.report(guest, progress)
+  const write = vi.spyOn(room.writer, 'save')
+  session.beginClose()
+  await session.end('admin')
+  expect(session.events.slice(-3).map(e => [e.kind, e.outcome])).toEqual([
+    ['stalled', 'started'],
+    ['stalled', 'unknown'],
+    ['admin', null],
+  ])
+  expect(write).toHaveBeenCalledTimes(1)
+  const events = structuredClone(session.events)
+  vi.advanceTimersByTime(90000)
+  session.tick(Date.now())
+  session.report(guest, { ...progress, seq: 2, stalled: false })
+  session.event('matched', guest.clientId)
+  await session.end('empty')
+  expect(session.summary.reason).toBe('admin')
+  expect(session.events).toEqual(events)
+  expect(write).toHaveBeenCalledTimes(1)
+})

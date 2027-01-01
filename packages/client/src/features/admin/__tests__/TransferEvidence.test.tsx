@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LiveTask, TransferDiagnosis } from '@local-party/shared/admin'
 import { TransferEvidence } from '../TransferEvidence'
@@ -144,4 +144,83 @@ it('粘贴旧分享详情先取分享编号，版本号、截断编号不可误�
   expect(diagnosticNumber('发送端版本 114f32f31ebc')).toBeUndefined()
   expect(diagnosticNumber('任务编号 ' + 'a'.repeat(19))).toBeUndefined()
   expect(diagnosticNumber('房间日志编号 123456789012')).toBe('123456789012')
+})
+
+it('旧采样未见应答时以实际选中与确认通道为准，复制的诊断与当前提示一致', async () => {
+  const writeText = vi.fn(async (_text: string) => {})
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const signals = { ...diagnosis.signals!, answeredRound: 1 }
+  const sample = {
+    ...diagnosis.senderIce!,
+    round: 1,
+    checks: { tested: 3, responded: 0, succeeded: 0, incoming: 0 },
+  }
+  const observed = {
+    ...diagnosis,
+    signals,
+    senderIce: sample,
+    receiverIce: sample,
+    noResponse: true,
+    overlap: true,
+    retryAt: [4000],
+  }
+  const evidence = (marks: TransferDiagnosis) => (
+    <TransferEvidence
+      task={{ ...task, diagnosis: { ...observed, ...marks } }}
+      now={20000}
+    />
+  )
+  const { rerender } = render(evidence({}))
+  expect(screen.getByText(/双方本轮均发出了探测/)).toBeInTheDocument()
+  rerender(evidence({ selectedAt: 17000 }))
+  expect(screen.getByText(/已选择通道，等待接收端确认/)).toBeInTheDocument()
+  rerender(evidence({ selectedAt: 17000, readyAt: 18000 }))
+  expect(screen.getByText(/通道已确认，等待接收反馈/)).toBeInTheDocument()
+  expect(screen.queryByText(/暂未收到应答/)).toBeNull()
+  await act(async () => {
+    fireEvent.click(screen.getByText('复制诊断'))
+  })
+  const report = writeText.mock.lastCall![0]
+  expect(report).toContain('通道已确认，等待接收反馈')
+  expect(report).not.toContain('暂未收到应答')
+  expect(report).toContain('本轮转发 · offer 是 / answer 是')
+  expect(report).toContain('收到对端请求 0 组')
+  expect(report).toContain('末轮重叠')
+  expect(report).toMatch(
+    /已分配槽位.*第 1 次重试.*发送端已选择通道.*发送端收到通道确认/s,
+  )
+})
+
+it('首片到达不等于写入，缺报、断线、保存和房间确认按阶段切换提示', () => {
+  const view = (
+    status: LiveTask['status'],
+    marks: TransferDiagnosis,
+    stale = false,
+  ) => (
+    <TransferEvidence
+      task={{ ...task, status, diagnosis: { ...diagnosis, ...marks }, stale }}
+      now={30000}
+    />
+  )
+  const { rerender } = render(view('transferring', {}))
+  expect(screen.getByText(/等待接收端报告首片/)).toBeInTheDocument()
+  rerender(view('transferring', { arrivedAt: 18000 }))
+  expect(screen.getByText(/首片已到，等待首次写入/)).toBeInTheDocument()
+  rerender(
+    view('transferring', {
+      arrivedAt: 18000,
+      writtenAt: 20000,
+      interrupted: true,
+    }),
+  )
+  expect(screen.getByText(/等待原页面恢复/)).toBeInTheDocument()
+  rerender(view('transferring', { writtenAt: 20000 }, true))
+  expect(screen.getByText(/上次写入进度已过期/)).toBeInTheDocument()
+  rerender(view('confirming', { writtenAt: 20000 }))
+  expect(screen.getByText('正在校验或保存文件。')).toBeInTheDocument()
+  rerender(view('confirming', { committedAt: 25000 }))
+  expect(screen.getByText(/校验与保存成功，等待房间确认/)).toBeInTheDocument()
+  rerender(view('completed', { committedAt: 25000 }))
+  expect(screen.getByText(/房间已确认传输完成/)).toBeInTheDocument()
+  expect(screen.queryByText(/等待房间确认/)).toBeNull()
 })

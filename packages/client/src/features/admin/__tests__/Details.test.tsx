@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
+import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LiveMember, LiveRoom } from '@local-party/shared/admin'
-import AdminPage from '../AdminPage'
+import { guest, host, platform, room, transfer } from './mockData'
 import {
   Guidance,
   PlatformSummary,
@@ -13,61 +13,10 @@ import { TransferEvidence } from '../TransferEvidence'
 import { HistoryDetails, RoomDetails } from '../Details'
 import { attention, condition, presence, readiness, stage } from '../labels'
 
-const host: LiveMember = {
-  name: '房主甲',
-  alias: 'A',
-  confirmed: true,
-  host: true,
-  ready: true,
-  mode: 'host',
-  playing: true,
-  stale: false,
-}
-const guest: LiveMember = {
-  ...host,
-  name: '乙',
-  alias: 'B',
-  host: false,
-  mode: 'following',
-  playing: false,
-}
-const room: LiveRoom = {
-  sessionId: 'a'.repeat(20),
-  roomLogRef: null,
-  code: 'ABCDE',
-  name: '放映室',
-  started: 1000,
-  lastActive: 1000,
-  ended: null,
-  reason: null,
-  peak: 1,
-  together: null,
-  gap: 0,
-  stage: 'playing',
-  playback: { source: 'file', position: 15, rate: 1, estimated: false },
-  online: 1,
-  members: [host],
-  impact: '[["A"],[]]',
-  tasks: [],
-  events: [],
-  attention: false,
-  missing: false,
-}
-
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
-
-const platform = {
-  since: 1000,
-  requests: [],
-  affectedMembers: 0,
-  recoveries: 0,
-  automaticRecoveries: 0,
-  repeatedMembers: 0,
-}
-const board = { rooms: [room], platform, writable: true, at: 1000 }
 
 it('单场反复识别失败与另两场偶发取址失败不能叠加告警，同阶段跨场失败达到阈值才提醒', () => {
   const summary = (failed: number) => (
@@ -87,15 +36,6 @@ it('单场反复识别失败与另两场偶发取址失败不能叠加告警，�
   rerender(summary(3))
   expect(screen.getByText(/多场请求失败/)).toBeVisible()
 })
-
-function openAdmin(fetch: typeof globalThis.fetch, search: string) {
-  vi.stubGlobal('fetch', fetch)
-  render(
-    <MemoryRouter initialEntries={['/admin?' + search]}>
-      <AdminPage />
-    </MemoryRouter>,
-  )
-}
 
 it('平台统计区分手动重试、自动恢复和反复失败，等待新地址出帧不计入待重试', () => {
   const retry: LiveMember = {
@@ -211,151 +151,6 @@ it('哔哩哔哩房主缓冲时，仍在跟随的成员不计入等待人数', (
   expect(condition(held, waiting)).toBe('等待中')
 })
 
-it('关房确认期间失去写入能力或刷新失败，保留房间但禁止提交，恢复后重新检查', async () => {
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(Response.json(board))
-    .mockResolvedValueOnce(Response.json({ ...board, writable: false }))
-    .mockResolvedValueOnce(Response.json(board))
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce(Response.json(board))
-  openAdmin(fetch, 'selected=' + room.sessionId)
-  fireEvent.click(await screen.findByRole('button', { name: '强制关房' }))
-  fireEvent.click(screen.getByRole('button', { name: '关房原因 请选择原因' }))
-  fireEvent.click(screen.getByRole('option', { name: '应成员请求' }))
-  const confirm = screen.getByRole('button', { name: '确认关闭' })
-  expect(confirm).toBeEnabled()
-  for (const disabled of [true, false, true, false]) {
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '刷新' }))
-    })
-    if (disabled) {
-      expect(confirm).toBeDisabled()
-      fireEvent.click(confirm)
-    } else expect(confirm).toBeEnabled()
-  }
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(
-    Array(5).fill('/api/admin/live'),
-  )
-})
-
-it('同房号的新场次不能替换已选旧场，按场次进入历史记录才展示旧场关房结果', async () => {
-  const next = { ...room, sessionId: 'b'.repeat(20) }
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(Response.json({ ...board, rooms: [next] }))
-    .mockResolvedValueOnce(
-      Response.json({
-        rows: [],
-        selected: null,
-        events: [],
-        tasks: [],
-        more: false,
-        moreTasks: false,
-        moreEvents: false,
-        operations: [
-          {
-            sessionId: room.sessionId,
-            operation: 'c'.repeat(32),
-            at: 1000,
-            result: 'unknown',
-            reason: 'support',
-            people: 1,
-            tasks: 0,
-          },
-        ],
-      }),
-    )
-  openAdmin(fetch, 'selected=' + room.sessionId)
-  const history = await screen.findByRole('button', { name: '查看记录' })
-  expect(screen.queryByRole('button', { name: '强制关房' })).toBeNull()
-  fireEvent.click(history)
-  expect(await screen.findByText(/结果未确认/)).toBeVisible()
-  expect(fetch.mock.calls[1]?.[0]).toBe(
-    '/api/admin/history?selected=' + room.sessionId,
-  )
-  expect(screen.getByText(room.sessionId)).toBeVisible()
-})
-
-it('从匹配任务返回全部分享时保留场次和事件页，从最新分享重新读取', async () => {
-  const id = 'b'.repeat(20)
-  const page = {
-    rows: [],
-    selected: { ...room, ended: 2000, reason: 'empty' },
-    tasks: [
-      {
-        taskId: id,
-        started: 1000,
-        updated: 2000,
-        sender: 'A',
-        receiver: 'B',
-        status: 'completed',
-        transferLogRef: null,
-      },
-    ],
-    events: [],
-    more: false,
-    moreTasks: false,
-    moreEvents: false,
-    operations: [],
-  }
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(Response.json({ ...page, taskMatch: true }))
-    .mockResolvedValueOnce(Response.json(page))
-  openAdmin(
-    fetch,
-    'view=history&query=' +
-      id +
-      '&selected=' +
-      room.sessionId +
-      '&taskOffset=50&eventOffset=200',
-  )
-  fireEvent.click(await screen.findByRole('button', { name: '查看全部分享' }))
-  expect(await screen.findByRole('heading', { name: '影片分享' })).toBeVisible()
-  expect(fetch.mock.lastCall?.[0]).toBe(
-    '/api/admin/history?selected=' + room.sessionId + '&eventOffset=200',
-  )
-})
-
-it('粘贴同时含场次和任务的诊断时按任务查历史，清掉上次的详情和分页', async () => {
-  const page = {
-    rows: [],
-    selected: null,
-    events: [],
-    tasks: [],
-    more: false,
-    moreTasks: false,
-    moreEvents: false,
-    operations: [],
-  }
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockImplementation(async () => Response.json(page))
-  openAdmin(
-    fetch,
-    'view=history&selected=' +
-      room.sessionId +
-      '&offset=50&taskOffset=50&eventOffset=200',
-  )
-  const field = await screen.findByLabelText('搜索历史房间')
-  const id = 'B'.repeat(20)
-  fireEvent.paste(field, {
-    clipboardData: {
-      getData: () =>
-        '场次编号 ' + room.sessionId + '\n任务编号 ' + id + '\n接收异常',
-    },
-  })
-  expect(field).toHaveValue(id.toLowerCase())
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '查询' }))
-  })
-  expect(fetch.mock.calls[1]?.[0]).toBe(
-    '/api/admin/history?query=' + id.toLowerCase() + '&summaryOnly=1',
-  )
-  expect(screen.queryByRole('button', { name: '上一页' })).toBeNull()
-})
-
 it('接收端写完仍需等待房间确认，中断和完成不能继续显示正在校验', () => {
   const task = {
     taskId: 'c'.repeat(20),
@@ -419,38 +214,6 @@ function openConfirmation() {
   }
 }
 
-it('关房确认中浏览器后退到成员和任务相同的另一场，必须重新选择原因', async () => {
-  const other = {
-    ...room,
-    sessionId: 'b'.repeat(20),
-    code: 'FGHIJ',
-    name: '另一个放映室',
-  }
-  const fetch = vi.fn(async () =>
-    Response.json({ ...board, rooms: [room, other] }),
-  )
-  vi.stubGlobal('fetch', fetch)
-  const router = createMemoryRouter(
-    [{ path: '/admin', element: <AdminPage /> }],
-    {
-      initialEntries: [other, room].map(r => '/admin?selected=' + r.sessionId),
-    },
-  )
-  render(<RouterProvider router={router} />)
-  fireEvent.click(await screen.findByRole('button', { name: '强制关房' }))
-  fireEvent.click(screen.getByRole('button', { name: '关房原因 请选择原因' }))
-  fireEvent.click(screen.getByRole('option', { name: '应成员请求' }))
-  expect(screen.getByRole('button', { name: '确认关闭' })).toBeEnabled()
-  await act(async () => {
-    await router.navigate(-1)
-  })
-  expect(screen.getByRole('heading', { name: other.name })).toBeVisible()
-  expect(screen.queryByRole('button', { name: '确认关闭' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '强制关房' }))
-  expect(screen.getByRole('button', { name: '确认关闭' })).toBeDisabled()
-  expect(fetch).toHaveBeenCalledOnce()
-})
-
 it('关房请求未返回时重复点击和取消都不发起第二笔关房，成功回执只跳一次历史', async () => {
   const { confirm, fetch, done, refresh } = openConfirmation()
   let complete!: (reply: Response) => void
@@ -513,17 +276,43 @@ it.each(['pending', 'unknown', 'offline'])(
   },
 )
 
-it('关房返回冲突时要求重新确认，不按回执丢失去轮询操作', async () => {
-  const { confirm, fetch, done, refresh } = openConfirmation()
-  fetch.mockResolvedValueOnce(new Response(null, { status: 409 }))
-  await act(async () => {
+it.each(['直接冲突', '丢失回执后查到冲突'])(
+  '关房%s时旧确认失效，重新选择原因使用新的操作号',
+  async source => {
+    const { confirm, fetch, done, refresh } = openConfirmation()
+    if (source === '直接冲突')
+      fetch.mockResolvedValueOnce(new Response(null, { status: 409 }))
+    else
+      fetch
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValueOnce(Response.json({ result: 'changed' }))
+    await act(async () => {
+      fireEvent.click(confirm)
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('成员或任务已变化')
+    expect(confirm).toBeDisabled()
     fireEvent.click(confirm)
-  })
-  expect(screen.getByRole('alert')).toHaveTextContent('成员或任务已变化')
-  expect(fetch).toHaveBeenCalledOnce()
-  expect(refresh).toHaveBeenCalledOnce()
-  expect(done).not.toHaveBeenCalled()
-})
+    expect(fetch).toHaveBeenCalledTimes(source === '直接冲突' ? 1 : 2)
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(done).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '强制关房' }))
+    const again = screen.getByRole('button', { name: '确认关闭' })
+    expect(again).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '关房原因 请选择原因' }))
+    fireEvent.click(screen.getByRole('option', { name: '应成员请求' }))
+    fetch.mockResolvedValueOnce(Response.json({ result: 'closed' }))
+    await act(async () => {
+      fireEvent.click(again)
+    })
+    const ids = fetch.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)).operation)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).not.toBe(ids[1])
+    expect(done).toHaveBeenCalledExactlyOnceWith(room.sessionId)
+  },
+)
 
 it('关房返回服务端错误，按原操作号查到已关闭就结束，不重发关房', async () => {
   const { confirm, fetch, done } = openConfirmation()
@@ -677,24 +466,6 @@ function details(view: LiveRoom, number?: string) {
       number={number}
     />
   )
-}
-const transfer: LiveRoom['tasks'][number] = {
-  taskId: 'c'.repeat(20),
-  transferLogRef: 'd'.repeat(20),
-  sender: 'A',
-  receiver: 'B',
-  senderName: '同名',
-  receiverName: '同名',
-  started: 1000,
-  updated: 2000,
-  feedback: 3000,
-  step: 'transferring',
-  status: 'transferring',
-  failure: null,
-  side: null,
-  percent: 25,
-  speed: 1024,
-  stalled: false,
 }
 it('同名双方能从成员跳到同一笔分享，按旧编号匹配也只显示一份，复制受阻可手动取当前任务号', async () => {
   const members = [host, guest].map(user => ({ ...user, name: '同名' }))

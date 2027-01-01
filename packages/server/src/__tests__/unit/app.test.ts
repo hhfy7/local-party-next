@@ -15,6 +15,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createPartyServer } from '../../app'
 import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
+import type { RoomState } from '../../state/RoomState'
+import { screening } from '../../sessions/screening'
 import {
   buildMockRoom,
   buildMockUser,
@@ -22,10 +24,11 @@ import {
   createMockSocket,
 } from '../utils/testUtils'
 
-function createRoom() {
+function createRoom(writer?: RoomState['writer']) {
   const host = buildMockUser({ id: 'host' })
   return roomStore.createRoom(
     buildMockRoom({
+      ...(writer && { writer }),
       users: [host],
       hostId: host.id,
       hostMemberId: host.clientId,
@@ -55,6 +58,12 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw Error('未开始监听')
     const base = 'http://127.0.0.1:' + address.port + '/local-party/'
+    const root = await fetch(new URL('/', base), { redirect: 'manual' })
+    expect(root.status).toBe(301)
+    expect(root.headers.get('location')).toBe('/local-party/')
+    const malformed = await fetch(base + 'room/%ff?session=private-value')
+    expect(malformed.status).toBe(400)
+    expect(await malformed.text()).toBe('Bad Request')
     const asset = await fetch(base + 'assets/movie-v1.js')
     expect(asset.status).toBe(200)
     expect(asset.headers.get('cache-control')).toMatch(
@@ -115,7 +124,13 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
     expect(await preview('[::1]:3000')).toContain(
       'http://[::1]:3000/local-party/invite.jpg',
     )
-    for (const value of ['user@host', 'bad"tag', 'evil/abc', 'host:654321'])
+    for (const value of [
+      'user@host',
+      'bad"tag',
+      'evil/abc',
+      'host:654321',
+      'host:65536',
+    ])
       expect(await preview(value)).toBe(entry)
   } finally {
     await close()
@@ -210,6 +225,44 @@ it('维护排空时保留已有房间，健康检查和恢复接口反映实际�
       activeRooms: 0,
     })
     expect(await request('/health')).toEqual(health)
+  } finally {
+    await close()
+  }
+})
+
+it('发布前快照失败返回 503，保留在线房间并允许按新状态重新保存', async () => {
+  vi.useRealTimers()
+  const { httpServer, close, journal } = await createPartyServer(
+    undefined,
+    ':memory:',
+    '',
+  )
+  try {
+    httpServer.listen(0, '127.0.0.1')
+    await once(httpServer, 'listening')
+    const address = httpServer.address()
+    if (!address || typeof address === 'string') throw Error('服务未监听 TCP')
+    const base = 'http://127.0.0.1:' + address.port
+    const checkpoint = () =>
+      fetch(base + '/maintenance/checkpoint', { method: 'POST' })
+    const room = createRoom(journal)
+    await screening(room).create()
+    const save = vi.spyOn(journal, 'checkpoint').mockResolvedValueOnce(false)
+    const failed = await checkpoint()
+    expect(failed.status).toBe(503)
+    expect(await failed.json()).toEqual({ activeRooms: 1 })
+    expect(roomStore.getRoom(room.id)).toBe(room)
+    room.name = '新片场'
+    const retried = await checkpoint()
+    expect(retried.status).toBe(200)
+    expect(await retried.json()).toEqual({ activeRooms: 1 })
+    expect(save).toHaveBeenLastCalledWith([
+      expect.objectContaining({ name: '新片场' }),
+    ])
+    expect(await (await fetch(base + '/health')).json()).toMatchObject({
+      draining: false,
+      canCreateRoom: true,
+    })
   } finally {
     await close()
   }

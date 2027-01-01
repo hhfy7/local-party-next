@@ -71,6 +71,7 @@ it('长场次只读取当前页，分页没有重叠或遗漏，概况始终覆�
       const task: TaskRecord = {
         taskId,
         transferLogRef: i === 1 ? 'b'.repeat(12) : null,
+        ...(i === 1 && { diagnosis: { committedAt: now, percent: 100 } }),
         sender: 'A',
         receiver: 'B',
         started: now,
@@ -135,6 +136,10 @@ it('长场次只读取当前页，分页没有重叠或遗漏，概况始终覆�
       const found = history({ query: query.toUpperCase(), taskOffset: 50 })
       expect(found.rows.map(s => s.sessionId)).toEqual([session.sessionId])
       expect(found.tasks.map(t => t.taskId)).toEqual(['0'.repeat(19) + '1'])
+      expect(found.tasks[0]?.diagnosis).toEqual({
+        committedAt: now,
+        percent: 100,
+      })
       expect(found.moreTasks).toBe(false)
     }
     expect(history({ query: session.sessionId }).rows).toHaveLength(1)
@@ -221,6 +226,12 @@ it('先筛选再分页，结束时间相同仍能逐场查全，精确查询遵�
     )
     expect(page.rows[0]).not.toHaveProperty('roomLogRef')
     expect(history({ query: 'a'.repeat(12) }).rows).toHaveLength(50)
+    const exact = itemAt(ids, 11)
+    expect(history({ query: exact.toUpperCase() })).toMatchObject({
+      rows: [{ sessionId: exact }],
+      selected: { sessionId: exact },
+      events: [{ kind: 'buffering' }],
+    })
     expect(history({ sessionId: itemAt(ids, 1) }).rows).toHaveLength(1)
     expect(
       history({ sessionId: itemAt(ids, 1), from: now - 1, to: now }).rows,

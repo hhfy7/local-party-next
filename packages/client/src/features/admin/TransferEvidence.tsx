@@ -79,9 +79,10 @@ function conclusion(task: LiveTask, d: TransferDiagnosis) {
       (d.checkpoint === 'write' ? '。请检查接收设备的存储状态。' : '')
     )
   if (task.status === 'connecting') {
+    // A channel can open between ICE samples, before the next receiver report.
+    if (d.readyAt !== undefined) return '通道已确认，等待接收反馈。'
+    if (d.selectedAt !== undefined) return '发送端已选择通道，等待接收端确认。'
     if (d.noResponse) return '双方本轮均发出了探测，暂未收到应答。'
-    if (d.readyAt) return '通道已确认，等待接收反馈。'
-    if (d.selectedAt && !d.readyAt) return '发送端已选择通道，等待接收端确认。'
     if (d.signals?.answeredRound !== d.signals?.iceRestarts)
       return d.signals?.offerForwarded
         ? '已转发连接请求，等待应答。'

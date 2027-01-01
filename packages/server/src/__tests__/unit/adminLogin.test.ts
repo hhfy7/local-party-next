@@ -3,7 +3,7 @@ import { randomBytes, scryptSync } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { createLogin } from '../../admin/login'
 import { clientAddress } from '../../utils/clientAddress'
 import { adminRouter } from '../../admin/router'
@@ -34,7 +34,7 @@ it('直连忽略转发头，只允许指定的单跳代理，折叠 IPv4 映射�
 
 it('管理配置错误日志只记录分类，不包含哈希或代理输入', async () => {
   vi.stubEnv('LP_TRUSTED_PROXY', 'private-proxy')
-  await withServer('private-hash', async base => {
+  await withLoginServer('private-hash', async base => {
     expect((await fetch(base + '/api/admin/live')).status).toBe(503)
   })
   const entries = vi
@@ -47,27 +47,55 @@ it('管理配置错误日志只记录分类，不包含哈希或代理输入', a
   expect(JSON.stringify(entries)).not.toContain('private')
 })
 
-it('成功清空失败记录，滑动窗口淘汰旧记录，并发验证不能绕过限制', async () => {
+it('同一地址串行验证，全局最多同时验证两个地址，完成后释放名额', async () => {
   const login = createLogin(hash)!
   const first = login('one', password)
   expect(await login('one', password)).toEqual({ retryAfter: 1 })
   const second = login('two', password)
   expect(await login('three', password)).toEqual({ retryAfter: 1 })
   expect(await Promise.all([first, second])).toEqual(['ok', 'ok'])
+  expect(await login('three', password)).toBe('ok')
+})
+
+it('登录成功立即清除此前四次失败', async () => {
+  const login = createLogin(hash)!
   const fail = () => login('one', 'wrong')
   for (let i = 0; i < 4; i++) expect(await fail()).toBe('invalid')
   expect(await login('one', password)).toBe('ok')
   expect(await fail()).toBe('invalid')
-  vi.advanceTimersByTime(5 * 60_000)
-  for (let i = 0; i < 4; i++) expect(await fail()).toBe('invalid')
+})
+
+it('五分钟窗口只淘汰到期的失败，后一秒的记录仍计入封禁', async () => {
+  const fail = createLogin(hash)!.bind(null, 'one', 'wrong')
+  expect(await fail()).toBe('invalid')
+  vi.advanceTimersByTime(1000)
+  expect(await fail()).toBe('invalid')
+  vi.advanceTimersByTime(299_000)
+  for (let i = 0; i < 3; i++) expect(await fail()).toBe('invalid')
   expect(await fail()).toEqual({ retryAfter: 900 })
 })
+
+// Login and permission checks only read storage health. Every router still
+// gets its own sessions and rate limits. Tests that write keep a private DB.
+let readOnly: Journal | undefined
+afterAll(async () => {
+  await readOnly?.close()
+})
+
+async function withLoginServer(
+  config: string,
+  run: (base: string) => Promise<void>,
+) {
+  readOnly ??= await openJournal(':memory:')
+  return withServer(config, run, readOnly)
+}
 
 async function withServer(
   config: string,
   run: (base: string, journal: Journal) => Promise<void>,
+  shared?: Journal,
 ) {
-  const journal = await openJournal(':memory:')
+  const journal = shared ?? (await openJournal(':memory:'))
   const app = express()
   const io = {
     to: () => ({ emit: vi.fn() }),
@@ -84,28 +112,33 @@ async function withServer(
   } finally {
     server.close()
     await once(server, 'close')
-    await journal.close()
+    if (!shared) await journal.close()
   }
 }
 
 it('未配置、无效哈希或代理配置有误均禁用管理接口', async () => {
   vi.stubEnv('LP_TRUSTED_PROXY', 'true')
-  await withServer(hash, async base => {
+  await withLoginServer(hash, async base => {
     expect((await fetch(base + '/api/admin/live')).status).toBe(503)
   })
   vi.stubEnv('LP_TRUSTED_PROXY', '')
   for (const config of ['', 'invalid']) {
-    await withServer(config, async base => {
+    await withLoginServer(config, async base => {
       expect((await fetch(base + '/api/admin/live')).status).toBe(503)
     })
   }
 })
 
-it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地址及原有会话不受影响', async () => {
+async function withProxy(
+  run: (
+    login: (key: string, ip?: string, origin?: string) => Promise<Response>,
+    live: (cookie: string) => Promise<Response>,
+  ) => Promise<void>,
+) {
   vi.useRealTimers()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.stubEnv('LP_TRUSTED_PROXY', '127.0.0.1')
-  await withServer(hash, async base => {
+  await withLoginServer(hash, async base => {
     const login = (
       key: string,
       ip = '192.0.2.1',
@@ -121,17 +154,39 @@ it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地
         },
         body: JSON.stringify({ password: key }),
       })
+    await run(login, cookie =>
+      fetch(base + '/api/admin/live', {
+        headers: { cookie: cookie.split(';')[0] },
+      }),
+    )
+  })
+}
+
+it('非法来源、代理地址和输入不发会话，成功会话在八小时整失效', async () => {
+  await withProxy(async (login, live) => {
     expect(
       (await login(password, '192.0.2.1', 'https://other.invalid')).status,
     ).toBe(403)
+    expect((await login(password, 'bad-address')).status).toBe(403)
+    for (const invalid of ['', 'x'.repeat(257)]) {
+      const denied = await login(invalid)
+      expect(denied.status).toBe(400)
+      expect(denied.headers.has('set-cookie')).toBe(false)
+    }
     const response = await login(password)
     const cookie = response.headers.get('set-cookie')!
     expect(cookie).toMatch(/HttpOnly.*Secure.*SameSite=Strict/)
     expect(cookie).not.toContain(password)
-    const live = () =>
-      fetch(base + '/api/admin/live', {
-        headers: { cookie: cookie.split(';')[0] },
-      })
+    vi.advanceTimersByTime(8 * 3600_000 - 1)
+    expect((await live(cookie)).status).toBe(200)
+    vi.advanceTimersByTime(1)
+    expect((await live(cookie)).status).toBe(401)
+  })
+})
+
+it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地址及原有会话不受影响', async () => {
+  await withProxy(async (login, live) => {
+    const cookie = (await login(password)).headers.get('set-cookie')!
     for (let i = 1; i <= 4; i++) expect((await login('wrong')).status).toBe(401)
     const fifth = await login('wrong')
     expect(fifth.status).toBe(429)
@@ -141,12 +196,10 @@ it('同一 IP 第五次失败即封禁，正确口令也要等解禁，其他地
     expect(denied.status).toBe(429)
     expect(denied.headers.get('retry-after')).toBe('1')
     expect(denied.headers.get('set-cookie')).toBeNull()
-    expect((await live()).status).toBe(200)
+    expect((await live(cookie)).status).toBe(200)
     expect((await login(password, '192.0.2.2')).status).toBe(200)
     vi.advanceTimersByTime(1000)
     expect((await login(password)).status).toBe(200)
-    vi.advanceTimersByTime(8 * 3600_000)
-    expect((await live()).status).toBe(401)
   })
 })
 
@@ -238,9 +291,9 @@ it('查已滚出实时列表的分享时只补入原场次，同号新房不继�
           },
         },
       ])
-      const lookup = async () => {
+      const lookup = async (number = taskId) => {
         const response = await fetch(
-          base + '/api/admin/live?number=' + taskId,
+          base + '/api/admin/live?number=' + number,
           { headers },
         )
         expect(response.status).toBe(200)
@@ -256,6 +309,31 @@ it('查已滚出实时列表的分享时只补入原场次，同号新房不继�
       expect(
         ((await live.json()) as Dashboard).rooms[0]?.recentTasks ?? [],
       ).toHaveLength(0)
+      const read = vi.spyOn(journal, 'liveTask')
+      for (const tail of ['invalid', taskId + '&number=' + taskId]) {
+        const invalid = await fetch(base + '/api/admin/live?number=' + tail, {
+          headers,
+        })
+        expect(invalid.status).toBe(400)
+      }
+      const active = 'd'.repeat(20)
+      session.transfers.invite(
+        { id: 'new', taskId: active },
+        buildMockUser(),
+        buildMockUser(),
+        100,
+      )
+      expect((await lookup(active)).tasks).toMatchObject([{ taskId: active }])
+      session.transfers.finish('new', { status: 'completed' })
+      expect((await lookup(active)).recentTasks).toMatchObject([
+        { taskId: active, status: 'completed' },
+      ])
+      expect(read).not.toHaveBeenCalled()
+      expect((await lookup()).recentTasks?.map(t => t.taskId)).toEqual([
+        active,
+        taskId,
+      ])
+      expect(read).toHaveBeenCalledWith(taskId)
       // 模拟新场已创建、原场的结场记录仍在排队。
       session.beginClose()
       const newer = roomStore.createRoom(
@@ -305,6 +383,37 @@ it('历史接口只接受安全的分页范围和已知查询模式', async () =
     expect(
       await (await query('eventOffset=200&taskOffset=50&summaryOnly=1')).json(),
     ).toMatchObject({ rows: [], selected: null, tasks: [], events: [] })
+    const first = 'a'.repeat(20)
+    const second = 'b'.repeat(20)
+    for (const id of [first, second, 'c'.repeat(20)]) {
+      const room = buildMockRoom({
+        instanceId: id,
+        name: '午场',
+        writer: journal,
+      })
+      const session = screening(room)
+      await session.create()
+      if (id !== second) session.event('buffering', 'guest', 'started')
+      await session.end('empty')
+    }
+    const search = async (params: string) => (await query(params)).json()
+    expect(
+      await search(
+        'query=午场&problem=buffering&sessionId=' +
+          first +
+          '&selected=' +
+          second,
+      ),
+    ).toMatchObject({
+      rows: [{ sessionId: first, problems: ['buffering'] }],
+      selected: { sessionId: second },
+    })
+    expect(await search('query=夜场&problem=buffering')).toMatchObject({
+      rows: [],
+    })
+    expect(
+      await search('query=午场&problem=buffering&sessionId=' + second),
+    ).toMatchObject({ rows: [] })
   })
 })
 
