@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { presentDialog } from './overlayMotion'
+import { presentDialog } from '../overlayMotion'
 
 afterEach(() => {
   vi.runOnlyPendingTimers()

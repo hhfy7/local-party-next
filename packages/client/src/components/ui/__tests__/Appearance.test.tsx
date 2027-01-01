@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ScreeningArt } from '@/features/room/ScreeningArt'
 import * as landscape from '@/features/room/landscape'
-import { Appearance } from './Appearance'
-import { initializeTheme, useTheme } from './theme'
+import { Appearance } from '../Appearance'
+import { initializeTheme, useTheme } from '../theme'
 
 afterEach(() => {
   cleanup()

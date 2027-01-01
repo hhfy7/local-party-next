@@ -1,0 +1,113 @@
+@theme {
+  /* 定义更自然的缓动曲线 */
+  --ease-smooth: cubic-bezier(0.2, 0.8, 0.2, 1); /* 丝滑减速 */
+
+  /* 动画定义 */
+  --animate-fade-in: fadeIn 0.15s var(--ease-smooth) forwards;
+  --animate-fade-in-up: fadeInUp 0.18s var(--ease-smooth) forwards;
+
+  @keyframes fadeIn {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes fadeInUp {
+    0% {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+/* Semantic palette shared by every surface. The film itself never changes color scheme. */
+:root,
+:root[data-theme='light'],
+.cinema-home[data-sky-theme='light'] {
+  --page: #f5f9ff;
+  --panel: #fff;
+  --raised: #eaf1fa;
+  --body: #152b45;
+  --muted: #526681;
+  --disabled: #6f8199;
+  --line: #d5e0ef;
+  --accent: #175bce;
+  --accent-hover: #104db8;
+  --accent-soft: #e6efff;
+  --on-accent: #fff;
+  --ready: #126648;
+  --ready-soft: #ddf4ec;
+  --attention: #8c5111;
+  --attention-soft: #fff0da;
+  --danger: #b52d44;
+  --danger-soft: #fae8ec;
+  --film-spectrum: linear-gradient(90deg, #d67b50, #e7c077 42%, #73ac99 86%);
+  --shadow: 0 18px 60px #1937651c;
+}
+:root[data-theme='dark'],
+.cinema-home[data-sky-theme='dark'] {
+  --page: #101929;
+  --panel: #19253b;
+  --raised: #24344f;
+  --body: #f4f7fc;
+  --muted: #b9c6dc;
+  --disabled: #93a6c4;
+  --line: #374965;
+  --accent: #adceff;
+  --accent-hover: #cee1ff;
+  --accent-soft: #283d5b;
+  --on-accent: #102440;
+  --ready: #90dfba;
+  --ready-soft: #183935;
+  --attention: #ffd08c;
+  --attention-soft: #463629;
+  --danger: #ffa4b3;
+  --danger-soft: #432832;
+  --shadow: 0 18px 60px #0004;
+}
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-body: var(--body);
+  --color-muted: var(--muted);
+  --color-disabled: var(--disabled);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-ready: var(--ready);
+  --color-ready-soft: var(--ready-soft);
+  --color-attention: var(--attention);
+  --color-attention-soft: var(--attention-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+}
+
+/* One surface for entering a room and watching together. */
+:root {
+  --motion-reveal: 380ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --gutter: clamp(16px, 1.6vw, 28px);
+  --screen-radius: 16px;
+  --inset-start: max(var(--gutter), env(safe-area-inset-left));
+  --inset-end: max(var(--gutter), env(safe-area-inset-right));
+  --inset-bottom: max(var(--gutter), env(safe-area-inset-bottom));
+  --display-face:
+    'Songti SC', STSong, 'Noto Serif CJK SC', 'Source Han Serif SC', serif;
+}
+
+@media (max-width: 599px) {
+  :root {
+    --gutter: 10px;
+    --screen-radius: 14px;
+  }
+}

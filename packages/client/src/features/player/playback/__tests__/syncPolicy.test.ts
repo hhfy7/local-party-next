@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { PlaybackSnapshot } from '@local-party/shared'
-import { correction, targetTime } from './syncPolicy'
+import { correction, targetTime } from '../syncPolicy'
 
 describe('播放进度外推', () => {
   const snapshot: PlaybackSnapshot = {

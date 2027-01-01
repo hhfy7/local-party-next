@@ -56,7 +56,7 @@
 | P1-01 文件名公开 | A 选甲，B 误选乙，C 已在房内，D 随后加入再离开。C 不选片，用两份摘要不同的合法测试片。A、C、D 均能看到乙的文件名 | A、C 的实时消息和 D 的快照只有匹配结论。乙的文件名、时长、大小、摘要不进入公开成员数据、卡片标题或日志。房主已发布的甲仍可识别 |
 | P1-02 误发布     | A 主动离开，未匹配的 B 接任，断线重连后乙成为目标。分别让乙在移交前、移交后完成校验                              | B 未明确重新选片前，乙始终不会成为目标。另测匹配者接任，保留原片、字幕和暂停位置。普通房主重连不创建新片                       |
 
-**回归入口**　[媒体处理](../../../../packages/server/src/__tests__/unit/syncHandler.test.ts) · [房主移交](../../../../packages/server/src/state/roomMembership.ts) · [控制器测试](../../../../packages/client/src/features/player/playback/PlaybackController.test.ts) · [多人浏览器测试](../../../../e2e/specs/multiplayer.spec.ts)。本阶段涉及的事件直接改完两端与测试，不等下一阶段再同步。
+**回归入口**　[媒体处理](../../../../packages/server/src/__tests__/unit/syncHandler.test.ts) · [房主移交](../../../../packages/server/src/state/roomMembership.ts) · [控制器测试](../../../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts) · [多人浏览器测试](../../../../e2e/specs/multiplayer.spec.ts)。本阶段涉及的事件直接改完两端与测试，不等下一阶段再同步。
 
 ### 阶段二 · 房间会话与前后端协议
 
@@ -96,7 +96,7 @@
 | P2-01 换址卡住   | 取得新地址后只收到 `stalled`，无元数据或错误，推进虚拟时钟 120 秒仍在等待                                                          | 取址和媒体加载分别计时。故障端在有限等待后可重试，健康端不换址，旧请求不能覆盖新片                                                             |
 | P2-02 字幕丢句   | SRT 两句，第二句时间箭头两边各两个空格，对照单空格                                                                                 | 两句均能显示。损坏混合样本不得静默部分导入，保留旧轨并指出错误行号。核对 BOM、换行和 UTF-8 字节上限                                            |
 
-**代码与回归**　[原生控制器](../../../../packages/client/src/features/player/playback/PlaybackController.ts) · [时间策略](../../../../packages/client/src/features/player/playback/syncPolicy.ts) · [服务端时间](../../../../packages/server/src/state/media.ts) · [媒体单测](../../../../packages/server/src/__tests__/unit/media.test.ts) · [YouTube 测试](../../../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts) · [换址](../../../../e2e/specs/online-video.bilibili.spec.ts) · [字幕解析](../../../../packages/client/src/features/subtitle/__tests__/subtitle.test.ts) · [双端字幕](../../../../e2e/specs/subtitle.spec.ts)。
+**代码与回归**　[原生控制器](../../../../packages/client/src/features/player/playback/PlaybackController.ts) · [时间策略](../../../../packages/client/src/features/player/playback/syncPolicy.ts) · [服务端时间](../../../../packages/server/src/state/media.ts) · [媒体单测](../../../../packages/server/src/__tests__/unit/media.test.ts) · [YouTube 测试](../../../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts) · [换址](../../../../e2e/specs/online-video.bilibili.spec.ts) · [字幕解析](../../../../packages/client/src/features/subtitle/__tests__/subtitle.test.ts) · [双端字幕](../../../../e2e/specs/subtitle.spec.ts)。
 
 ### 阶段四 · P2P 传输、存储与交付
 

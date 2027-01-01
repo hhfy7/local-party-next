@@ -62,7 +62,7 @@
 - 在修改前，六条浏览器回归分别复现同片重置、分享勾选复活、提交送达前后断线、首片确认竞争和接任后离线换片问题。另在单测复现过期拒绝仍展示原片、未完成签收就操作房间等问题。
 - 在 `5e6382d` 工作区用 Chromium 跑两批浏览器验证，分别 15 和 8 条通过，去重共 22 条。覆盖[七条恢复路径](../../e2e/specs/room-recovery.spec.ts)、[四人误选](../../e2e/specs/multiplayer.spec.ts)、[入房回执延迟](../../e2e/specs/room-session.spec.ts)、[一分钟后归还房主和重新直传](../../e2e/specs/screening-transfer.spec.ts)，以及首页、在线片切换、待播与字幕。两批之间补齐了版本拒绝后的核对提示。在线平台使用仓库夹具。
 - 同步到 `b815f23` 后，`pnpm lint`、`pnpm test:unit`（客户端 724 条、服务端 318 条）、`pnpm build` 和 `pnpm smoke production` 均通过。重新执行七条房间恢复回归及新基线的 [P2P 房间 UDP middle](../../e2e/specs/p2p-network.spec.ts)，8 条全部通过。环境为 Linux、Node.js 24.24.0、pnpm 10.34.10、Chromium 160.0.8195.19。
-- 独立审查新增 12 条[页面回归](../../packages/client/src/pages/RoomPage.test.tsx)，逐项复现后修复。已确认首片未送达就释放提交权限，让用户直接改选或重试。重新入房撤销旧确认，交出房主立即清空待播。原房主可匹配接任者保留的新片。最终提交检查覆盖已打开的选集和等待识别的推荐，避免本地首帧与在线选片互相覆盖。
+- 独立审查新增 12 条[页面回归](../../packages/client/src/pages/__tests__/RoomPage.test.tsx)，逐项复现后修复。已确认首片未送达就释放提交权限，让用户直接改选或重试。重新入房撤销旧确认，交出房主立即清空待播。原房主可匹配接任者保留的新片。最终提交检查覆盖已打开的选集和等待识别的推荐，避免本地首帧与在线选片互相覆盖。
 - 复核后 `pnpm lint`、`pnpm test:unit`（客户端 736 条、服务端 318 条）、`pnpm build` 和 `pnpm smoke production` 均通过。审查阶段 Chromium 专项 23 条通过，覆盖房间恢复、手机草稿、首页建房、聊天选集、在线换片、待播与连播。另在其中的[双人房交接](../../e2e/specs/screening-transfer.spec.ts)实际等待 60 秒，验证归还房主后可主动放回影片，完成直传且两端可播放。
 - 同步到 `4501edb` 后重新验证与直连诊断改动的兼容性。`pnpm lint`、`pnpm test:unit`（客户端 740 条、服务端 319 条）、`pnpm build` 和 `pnpm smoke production` 均通过。七条房间恢复回归及两条房间 UDP 直连回归（open、middle）共 9 条全部通过。
 - 尚需真机复核手机同时播放原片和检查候选首帧的资源占用、后台切回和较大文件验证。浏览器故障注入覆盖上述交错，未穷举任意事件顺序。

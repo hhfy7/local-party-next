@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { PlaybackSnapshot } from '@local-party/shared'
 import { expect, it } from 'vitest'
-import { FollowPolicy } from './syncPolicy'
+import { FollowPolicy } from '../syncPolicy'
 
 it.each(['native', 'youtube'] as const)(
   '%s 重连时只按新跳转更新暂停画面，换版本时清除暂停点',

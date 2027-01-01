@@ -25,7 +25,7 @@
 pnpm --filter @local-party/client exec vitest run PlaybackController.test.ts -t '缺数据且心跳迟到'
 ```
 
-[控制器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts)在 1×、2× 下都模拟媒体缓冲耗尽且心跳迟到 1.8 秒。两种顺序都要检查中间状态。
+[控制器单测](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)在 1×、2× 下都模拟媒体缓冲耗尽且心跳迟到 1.8 秒。两种顺序都要检查中间状态。
 
 | 先恢复哪一项 | 另一项仍异常时 | 两项都恢复且确认落后时 |
 | --- | --- | --- |
@@ -48,14 +48,14 @@ pnpm --filter @local-party/server exec vitest run syncHandler.test.ts sourceHand
 
 **何时加浏览器。** 需要验证换址、双端出画和界面提示时，按下列范围选一项。
 
-- `pnpm verify edge bilibili` 跑播放器和时钟、[连续观看策略](../../packages/client/src/features/player/playback/continuity.test.ts)、成员面板、片源、历史、同步处理和房间媒体单测，再跑较快的换址浏览器用例。用可控时钟模拟五分钟内的双向追平，覆盖 5 秒预缓冲目标、6 秒超时、短停累计领先上限、过时观测、状态清理和显式跳转。无需实际等五分钟。
+- `pnpm verify edge bilibili` 跑播放器和时钟、[连续观看策略](../../packages/client/src/features/player/playback/__tests__/continuity.test.ts)、成员面板、片源、历史、同步处理和房间媒体单测，再跑较快的换址浏览器用例。用可控时钟模拟五分钟内的双向追平，覆盖 5 秒预缓冲目标、6 秒超时、短停累计领先上限、过时观测、状态清理和显式跳转。无需实际等五分钟。
 - `pnpm verify edge bilibili --slow` 追加首个请求挂起和[晚播十秒的双端浏览器回归](../../e2e/specs/online-video.continuity.spec.ts)。后者实际等待播放和提示出现，核对逐帧媒体时间、起播偏差超过 250 ms 时的首次定位、持续观看期间零自动定位、房主提示、各自暂停的位置以及明确跳转。保留在在线分组和完整验收，不加到 `@quick` 或 `@release`。
 - `pnpm verify bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，[完整 CI](../TESTING.md#github-actions) 已包含这些单测与浏览器场景，无需重复调用专项命令。
 - `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、成员晚播、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
 
 #### 失败和重试的预期结果
 
-- [片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)对识别、取址和换址注入 429、503、无效 JSON 和超时，核对失败保留原片、允许重试，七人同时换址只产生一次模拟上游调用。[控制器测试](../../packages/client/src/features/player/playback/PlaybackController.test.ts)以可控时钟验证跳转后停滞、慢速下载、离线恢复、重复错误、暂停和片尾。重复 100 次相同错误不会重复上报本次故障。
+- [片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)对识别、取址和换址注入 429、503、无效 JSON 和超时，核对失败保留原片、允许重试，七人同时换址只产生一次模拟上游调用。[控制器测试](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)以可控时钟验证跳转后停滞、慢速下载、离线恢复、重复错误、暂停和片尾。重复 100 次相同错误不会重复上报本次故障。
 - [浏览器回归](../../e2e/specs/online-video.bilibili.spec.ts)挂起房主首个 CDN 请求，检查换址一次、健康成员保留原地址、两端真实解码且进度差小于 0.5 秒。管理页验证自动与手动恢复分类、平均用时及历史不含媒体标识或播放位置。
 
 单片首帧专项给桌面房主和触屏成员连续返回两次 `403 text/html`，第 3 个地址提供正常视频。检查两端使用同一组三个地址、都能解码、未自动开播，房主播放后成员跟随。故障仅发生在成员端且第 3 条也失败时，检查手动重试可以跟上新进度，房主保留原地址。真实平台的响应类型、剩余有效期和浏览器报错要用[独立实验](../research/multi-video-sources/bilibili/2026-12-29-orb.md)观察，页面拿不到跨域媒体的具体 HTTP 状态。
@@ -69,7 +69,7 @@ pnpm --filter @local-party/server exec vitest run syncHandler.test.ts sourceHand
 
 #### 选片与连播
 
-[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。[选片回归](../../e2e/specs/online-video.picker.spec.ts)从正常选片入口操作。
+[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。[选片回归](../../e2e/specs/online-video.picker.spec.ts)从正常选片入口操作。
 
 Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。[双端用例](../../e2e/specs/online-video.admin.spec.ts)还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。
 
@@ -85,7 +85,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 ### 触屏拖动进度条
 
-`pnpm --filter @local-party/client exec vitest run timeline.test.tsx FollowPolicy.test.ts PlaybackController.test.ts YouTubePlayback.test.ts` 可离线复测。[时间轴](../../packages/client/src/features/player/__tests__/timeline.test.tsx)按原片时长和五次跳转顺序检查进度写入，覆盖拖动中的 `input`、松手后迟到的 `change`、切到后台和换址清空旧手势。手指按住时，鼠标按下和松开都不能接管拖动。[原生播放器](../../packages/client/src/features/player/playback/PlaybackController.test.ts)在上一帧尚未解码时接受第二次微调，只从新目标开始计时等待。[跟随策略](../../packages/client/src/features/player/playback/FollowPolicy.test.ts)检查重连时同一跳转只更新一次暂停画面。[YouTube](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)检查回调与定时采样读到同一位置时只报告一次。
+`pnpm --filter @local-party/client exec vitest run timeline.test.tsx FollowPolicy.test.ts PlaybackController.test.ts YouTubePlayback.test.ts` 可离线复测。[时间轴](../../packages/client/src/features/player/__tests__/timeline.test.tsx)按原片时长和五次跳转顺序检查进度写入，覆盖拖动中的 `input`、松手后迟到的 `change`、切到后台和换址清空旧手势。手指按住时，鼠标按下和松开都不能接管拖动。[原生播放器](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)在上一帧尚未解码时接受第二次微调，只从新目标开始计时等待。[跟随策略](../../packages/client/src/features/player/playback/__tests__/FollowPolicy.test.ts)检查重连时同一跳转只更新一次暂停画面。[YouTube](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)检查回调与定时采样读到同一位置时只报告一次。
 
 `pnpm test screening-player --grep 手机房主拖动进度条` 运行[触屏回归](../../e2e/specs/screening-player.spec.ts)。用哔哩哔哩离线样片让成员临时暂停，房主播放中前后拖动五次。拖动中成员画面不动，每次松手后更新到目标并保持暂停，两端各见五条记录。本地文件暂停时分别用 Esc 和失焦取消拖动，手指继续移动不能引起跳转。再拖到 22.2 秒、点到 22.8 秒，两次都应生效，聊天应保留两条显示为 00:22 的记录。
 
@@ -191,11 +191,11 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 `pnpm test --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。
 
-[控制器单测](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。暂停时同一次采样读到跳转和变速，只发一条带新倍速的跳转。成员因倍速不支持而停下后，即使漏收调速通知，也能从下一条带可用倍速的心跳或跳转恢复。
+[控制器单测](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。暂停时同一次采样读到跳转和变速，只发一条带新倍速的跳转。成员因倍速不支持而停下后，即使漏收调速通知，也能从下一条带可用倍速的心跳或跳转恢复。
 
 [服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../../e2e/smoke/production.mjs)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
 
-[播放器回归](../../packages/client/src/features/player/youtube/YouTubePlayer.test.tsx)模拟第 95 秒才就绪，验证保留原 iframe、恢复播放、手动重试和清理旧事件。
+[播放器回归](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayer.test.tsx)模拟第 95 秒才就绪，验证保留原 iframe、恢复播放、手动重试和清理旧事件。
 
 ### YouTube 真实平台验收
 
@@ -214,7 +214,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 2026-12-13 在本机 Chrome 的两个独立上下文中使用真实 Data API。390 × 844 成员从聊天发送同一视频的短链、带时间和列表参数的 watch、Shorts 和 embed 形式，电脑房主收到同一标题和 22:24 时长，待播只加入一次。开启封面后成功解码 320 像素宽的缩略图。放入房间后两端均成功请求官方脚本及嵌入页，但未在 20 秒内就绪，重试仍超时。另用单独页面加载官方嵌入页，超过两分钟没有出现可播放画面。更换为另一条 1 分 46 秒的公开样本，在仅本次测试禁用 QUIC 和 HTTP/2 的独立 Chrome 进程中重试，已解码 640 像素宽的画面并播放超过两秒。未修改网站的网络协议或系统代理。
 
-2026-12-20 云环境复测，代理拒绝连接官方 `iframe_api`（HTTP 403），Chromium 报 `ERR_TUNNEL_CONNECTION_FAILED`。长缓冲后的跳转判定已用[模拟时钟](../../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)复测。真实平台需对照进入缓冲和恢复时的播放位置，确认拖动时能读到跳转目标，普通缓冲时临时暂停的成员画面保持不变。
+2026-12-20 云环境复测，代理拒绝连接官方 `iframe_api`（HTTP 403），Chromium 报 `ERR_TUNNEL_CONNECTION_FAILED`。长缓冲后的跳转判定已用[模拟时钟](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)复测。真实平台需对照进入缓冲和恢复时的播放位置，确认拖动时能读到跳转目标，普通缓冲时临时暂停的成员画面保持不变。
 
 2026-12-12 合并后在生产构建做了三项复测。
 

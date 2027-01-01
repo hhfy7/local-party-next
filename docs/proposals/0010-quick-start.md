@@ -43,7 +43,7 @@
 
 桌面大图、有效粘贴后表单变化、手机入口和双人简化方向已确认。桌面按钮放在大图说明旁，旧局部稿不作为桌面布局。完整稿中的手机输入方式、拖放提示和错误文案是待评审细节。
 
-2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.home.spec.ts)、[原片断线重试](../../packages/client/src/pages/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。真实平台授权、手机剪贴板权限和跨网仍需设备复验。
+2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.home.spec.ts)、[原片断线重试](../../packages/client/src/pages/__tests__/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。真实平台授权、手机剪贴板权限和跨网仍需设备复验。
 
 | Chromium 界面 | 改动前 | 改动后 |
 | --- | --- | --- |

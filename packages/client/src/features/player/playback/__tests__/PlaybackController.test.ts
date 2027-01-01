@@ -5,8 +5,8 @@ import type {
   OnlineVideo,
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import { playbackIdentity } from '../videoIdentity'
-import { PlaybackController } from './PlaybackController'
+import { playbackIdentity } from '../../videoIdentity'
+import { PlaybackController } from '../PlaybackController'
 
 const file: FileIdentity = {
   fileName: 'film.mp4',

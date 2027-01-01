@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createEclipse, observeEclipse } from './eclipse'
+import { createEclipse, observeEclipse } from '../eclipse'
 
 const paint = vi.fn()
 const clear = vi.fn()
-vi.mock(import('./sunburst'), async importOriginal => ({
+vi.mock(import('../sunburst'), async importOriginal => ({
   ...(await importOriginal()),
   createSunburst: () => ({ paint, clear }),
 }))

@@ -63,17 +63,19 @@
 
 ### 单测范围
 
+客户端用例放在[所属模块的 `__tests__` 目录](decisions/README.md#客户端测试与样式目录)，例如 [PlaybackClock.test.ts](../packages/client/src/features/player/playback/__tests__/PlaybackClock.test.ts)。迁移后运行 `pnpm --dir packages/client exec vitest list --filesOnly` 核对发现的文件，按文件名选跑的命令保持不变。
+
 纯逻辑优先用 Node，客户端可在文件开头加 `// @vitest-environment node`。依赖页面、FileReader 或存储事件的测试用 jsdom。用可控时钟、受控回执和小分片验证超时、乱序与边界。真实解码、浏览器存储、跨页锁和 WebRTC 互通按[场景验收](#场景验收)另测。
 
 | 从哪里找相近的单测 | 适合在这里验证 |
 | --- | --- |
-| [共享规则](../packages/server/src/__tests__/unit/sharedRules.test.ts)、[房间媒体](../packages/server/src/__tests__/unit/media.test.ts)、[跟随策略](../packages/client/src/features/player/playback/FollowPolicy.test.ts)、[纠偏](../packages/client/src/features/player/playback/syncPolicy.test.ts) | 影片身份、临时暂停、重连、移交、时间偏差 |
-| [房间页面](../packages/client/src/pages/RoomPage.test.tsx)、[选片卡](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)、[字幕上传](../packages/client/src/features/subtitle/__tests__/useSubtitle.test.tsx) | 取消、过期回执、角色变化、换片后停止发送旧字幕 |
-| [原生播放](../packages/client/src/features/player/playback/PlaybackController.test.ts)、[YouTube](../packages/client/src/features/player/youtube/YouTubePlayback.test.ts)、[播放器控件](../packages/client/src/features/player/__tests__/VideoStage.test.tsx) | 换址、跳转和倍速恢复，全屏、画中画及投屏订阅释放 |
+| [共享规则](../packages/server/src/__tests__/unit/sharedRules.test.ts)、[房间媒体](../packages/server/src/__tests__/unit/media.test.ts)、[跟随策略](../packages/client/src/features/player/playback/__tests__/FollowPolicy.test.ts)、[纠偏](../packages/client/src/features/player/playback/__tests__/syncPolicy.test.ts) | 影片身份、临时暂停、重连、移交、时间偏差 |
+| [房间页面](../packages/client/src/pages/__tests__/RoomPage.test.tsx)、[选片卡](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)、[字幕上传](../packages/client/src/features/subtitle/__tests__/useSubtitle.test.tsx) | 取消、过期回执、角色变化、换片后停止发送旧字幕 |
+| [原生播放](../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)、[YouTube](../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)、[播放器控件](../packages/client/src/features/player/__tests__/VideoStage.test.tsx) | 换址、跳转和倍速恢复，全屏、画中画及投屏订阅释放 |
 | [影片摘要](../packages/client/src/features/player/__tests__/videoIdentity.test.ts)、[文件切换](../packages/client/src/features/player/__tests__/useFileHandler.test.ts)、[导出](../packages/client/src/utils/__tests__/fileHelpers.test.ts)、[断点读写](../packages/client/src/features/transfer/__tests__/indexedStorage.test.ts) | 末尾分片、迟到缓存、写入失败、回滚和文件完整性 |
 | [入房与接管](../packages/server/src/__tests__/unit/authHandler.test.ts)、[传输会话](../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)、[通道选择](../packages/client/src/features/transfer/__tests__/DirectConnection.test.ts)、[直传处理器](../packages/server/src/__tests__/unit/p2pHandler.test.ts) | 排队、信令方向、协商失败和超时释放 |
 | [会话状态](../packages/client/src/stores/__tests__/useAppStore.test.ts)、[本地存储](../packages/client/src/utils/__tests__/storage.test.ts)、[选片](../packages/server/src/__tests__/unit/sourceHandler.test.ts)、[维护接口](../packages/server/src/__tests__/unit/app.test.ts) | 旧场次通知、缓存删除失败、限流与恢复 |
-| [外观和候场](../packages/client/src/components/ui/Appearance.test.tsx)、[聊天与推荐](../packages/client/src/features/chat/__tests__/ChatPanel.test.tsx)、[成员操作](../packages/client/src/features/room/__tests__/RoomPanel.test.tsx) | 后台停止绘制、换房时取消旧封面、房主权限变化后重新确认 |
+| [外观和候场](../packages/client/src/components/ui/__tests__/Appearance.test.tsx)、[聊天与推荐](../packages/client/src/features/chat/__tests__/ChatPanel.test.tsx)、[成员操作](../packages/client/src/features/room/__tests__/RoomPanel.test.tsx) | 后台停止绘制、换房时取消旧封面、房主权限变化后重新确认 |
 | [管理接口](../packages/server/src/__tests__/unit/adminLogin.test.ts)、[登录与查询](../packages/client/src/features/admin/__tests__/AdminPage.test.tsx)、[管理详情](../packages/client/src/features/admin/__tests__/Details.test.tsx)、[诊断](../packages/server/src/__tests__/unit/admin.test.ts) | 关房冲突、回执丢失后按操作号核对、停滞与缺报 |
 
 [存储消息](../packages/server/src/__tests__/unit/storageWorker.test.ts)用内存 SQLite 在进程内检查消息分派，[Journal](../packages/server/src/__tests__/unit/journal.test.ts)另测跨线程通信。主线程报告看不到的执行记录，需对照[实际测试结果](research/reviews/2026-12-29-unit-tests.md#反馈到期与存储回滚)。
@@ -197,7 +199,7 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 
 对应[需求 0012 的操作组合](proposals/0012-room-consistency.md#验收)。先按改动选择单测，需要观察多个浏览器之间的状态时再跑端到端用例。
 
-- 客户端执行 `pnpm --filter @local-party/client exec vitest run RoomPage.test.tsx SourcePicker.test.tsx UpNext.test.tsx localMedia.test.ts useFileHandler.test.ts verifyVideoFrame.test.ts VideoActions.test.tsx ShareCard.test.tsx useP2PManager.test.ts`。模拟选择器迟回、首帧不足、取消、旧回执和同一批次内交接又归还。在[房间页面回归](../packages/client/src/pages/RoomPage.test.tsx)中交换链接识别、在线提交和本地首帧的先后顺序，核对只发送一笔写入。另测核对首片未送达后再次重连或直接改选、同连接重入及接任者保留新片时原房主回房。
+- 客户端执行 `pnpm --filter @local-party/client exec vitest run RoomPage.test.tsx SourcePicker.test.tsx UpNext.test.tsx localMedia.test.ts useFileHandler.test.ts verifyVideoFrame.test.ts VideoActions.test.tsx ShareCard.test.tsx useP2PManager.test.ts`。模拟选择器迟回、首帧不足、取消、旧回执和同一批次内交接又归还。在[房间页面回归](../packages/client/src/pages/__tests__/RoomPage.test.tsx)中交换链接识别、在线提交和本地首帧的先后顺序，核对只发送一笔写入。另测核对首片未送达后再次重连或直接改选、同连接重入及接任者保留新片时原房主回房。
 - 服务端执行 `pnpm --filter @local-party/server exec vitest run authHandler.test.ts syncHandler.test.ts sourceHandler.test.ts`。控制时钟跑保护期到期前后 1 毫秒和确认超时，核对签收顺序、权限、版本和字幕正文。真实一分钟保护期另跑 `pnpm test screening-transfer.spec.ts -g '双人房手机房主断线超时'`。
 
 **双端检查。** 运行 [`pnpm test room-recovery.spec.ts`](../e2e/specs/room-recovery.spec.ts)。用真实文件和独立浏览器上下文检查另一端的影片、字幕、位置、邀请和发送次数。分别在发送前断开、服务端已换片后截断下行、仅丢弃一条媒体广播。最后一种应只补读一次，原连接保持可用。另测首片广播延迟、资格短暂失效、接任后断线保留未另存的直传副本。
@@ -286,7 +288,7 @@ P2P_ALL_INTERFACES=1 pnpm test --grep 'P2P 协商 16384 B' --workers=1 --timeout
 | [一到七人候场](../e2e/specs/screening-entry.spec.ts) | 七个独立会话逐一确认。关闭动效，晴海逐人核对近远鸥。独处、满员、第一位朋友先离开、恢复独处时切换日夜，比较夜晚船灯实际绘制的像素，确认独处构图可恢复。开启动效后逐景用鼠标悬停唤醒。[到场单测](../packages/client/src/features/room/__tests__/useArrivals.test.ts)覆盖待确认、重复连接和提示消失。[进度单测](../packages/client/src/features/room/__tests__/companyMotion.test.ts)覆盖同批到达、折返和静置收尾。帧间隔按[生产对照](PERFORMANCE.md#七人候场与指针跟随)复测。 |
 | [私下选片](../e2e/specs/screening-picker.spec.ts) | 校验只发生在对应草稿，迟到权限不能抢回焦点。失败、长标题和坏封面保留取消与恢复入口。320 × 270 仍可填写链接、读到聊天草稿、核对本地文件。已放片时往返横竖屏并模拟键盘收起，换片焦点仍在可视区。 |
 | [到场、改名与移交](../e2e/specs/screening-members.spec.ts) | 夜场切回晴海，第一位朋友的海鸥飞近后再让两位朋友连续进入，原伙伴不消失，远处各多一只小鸥，欢迎语原位合并成两人。检查手机迎客提示的落点与退场、确认后的行位移和最终房主顺序。窄栏中文组词、长昵称、出错、取消和移交均可见，切换标签、侧栏或重连不重播。[保存昵称](../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)后在按钮挂载时归还焦点，用户已转到聊天框时保留输入焦点。 |
-| [聊天与推荐](../e2e/specs/screening-chat.spec.ts) | 旧消息、重复推荐与隐藏封面不触发误导动画。双方按同一集判断，换片在原卡确认。鼠标和触屏连点取消清聊，检查暂停、草稿、焦点及回车重开。[单测](../packages/client/src/components/ui/overlayMotion.test.ts)另查异步关闭和其他位置的操作。 |
+| [聊天与推荐](../e2e/specs/screening-chat.spec.ts) | 旧消息、重复推荐与隐藏封面不触发误导动画。双方按同一集判断，换片在原卡确认。鼠标和触屏连点取消清聊，检查暂停、草稿、焦点及回车重开。[单测](../packages/client/src/components/ui/__tests__/overlayMotion.test.ts)另查异步关闭和其他位置的操作。 |
 | [封面与首帧](../e2e/specs/screening-chat.spec.ts) | 两端等待飞行完成。封面抵达后、首帧前开启减少动效，检查投影立即清除。中途检查封面仍可见，点播放立即撤下。阻塞视频响应时保留暗封面，放行后核对揭幕和副本清理。 |
 | [待播与片尾](../e2e/specs/screening-queue.spec.ts) | 新增回弹，置顶、删除不回弹。可播放数和分享定位反馈能结束，减少动效仍可定位。同名分集置顶保留焦点，列表独立滚动。删除末项返回入口。连播优先，稍后再说保留待播。 |
 | [播放器换集](../e2e/specs/screening-player.spec.ts) | 阻塞下一集响应，保留画面与时间，标题和来源已交替。放行后临时画布回收，进度恢复可用。[本地首片回执](../e2e/specs/mobile-layout.spec.ts)在换片面板打开后才到时，草稿仍在，退出仍聚焦换片按钮。 |
@@ -401,7 +403,7 @@ Playwright 用专用口令和内存库，不读取部署代理设置。下面的
 - [页面更新](../e2e/smoke/client-update.mjs) 随生产和容器冒烟执行。在 320px 视口模拟旧入口脚本，验证稍后提醒、真实断线重连、昵称保留、手动刷新更新，以及已移除的房间分包返回 404 后刷新恢复。[状态单测](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖同版、离房和回滚。
 - [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke production`。
 - 隔离发布检查用 [`bash e2e/smoke/deploy-guards.sh`](../e2e/smoke/deploy-guards.sh)，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。模拟时钟测试截止前一秒、到期先快照、并发推送沿用截止时间、抢先建房、旧服务、构建和保存失败。手动强制用例显式指定 `ALLOW_ACTIVE_ROOMS=1`。安装了 `flock` 时也会验证旧任务持锁期间有新提交到达的情况。隔离检查不会切换真实服务。
-- 用 `pnpm test room-maintenance` 验证[手机房间和首页接收公告、刷新、加入和取消](../e2e/specs/room-maintenance.spec.ts)。[倒计时单测](../packages/client/src/components/ui/MaintenanceNotice.test.tsx)模拟后台唤醒和最后十秒。构建后用 `node e2e/smoke/room-restart.mjs --browser` 验证双端播放中收到通知，到期排空、保存、重启，回房暂停并由房主继续播放。
+- 用 `pnpm test room-maintenance` 验证[手机房间和首页接收公告、刷新、加入和取消](../e2e/specs/room-maintenance.spec.ts)。[倒计时单测](../packages/client/src/components/ui/__tests__/MaintenanceNotice.test.tsx)模拟后台唤醒和最后十秒。构建后用 `node e2e/smoke/room-restart.mjs --browser` 验证双端播放中收到通知，到期排空、保存、重启，回房暂停并由房主继续播放。
 
 ### GitHub Actions
 

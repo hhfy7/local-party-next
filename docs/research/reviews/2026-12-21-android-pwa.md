@@ -37,7 +37,7 @@
 
 2026-12-21 对照 `3a76858` 和项目所有者提供的安卓录屏（720 × 1280，约 24 帧/秒）。约 0.46 秒桌面图标开始放大，0.50 秒出现浅色底上的深蓝方块。0.75 秒方块宽约为手机可见宽度的六成。约 0.78 秒已能看到首页，方块仍叠在海报下沿和表单上，约 1.03 秒消失。这次录屏无法确定安装所用的浏览器、版本或启动方式，时长仅代表这一次打开。
 
-录屏时，[应用清单](../../../packages/client/public/app.webmanifest)的启动背景与[浅色首页](../../../packages/client/src/index.css)同为 `#f5f9ff`，而[图标](../../../packages/client/public/icon-512.png)自带 `#152b45` 方形底色。[Android 启动画面](https://web.dev/learn/pwa/web-app-manifest#splash_screens)可由系统和浏览器根据清单生成。方块外观与图标一致，网页无法指定桌面窗口的缩放曲线、图标显示尺寸或淡出时长。
+录屏时，[应用清单](../../../packages/client/public/app.webmanifest)的启动背景与[浅色首页](../../../packages/client/src/styles/tokens.css)同为 `#f5f9ff`，而[图标](../../../packages/client/public/icon-512.png)自带 `#152b45` 方形底色。[Android 启动画面](https://web.dev/learn/pwa/web-app-manifest#splash_screens)可由系统和浏览器根据清单生成。方块外观与图标一致，网页无法指定桌面窗口的缩放曲线、图标显示尺寸或淡出时长。
 
 [原速与四分之一速对比样片](2026-12-21-android-pwa.mp4)按录屏节奏模拟，首页取自本地生产构建，桌面、系统栏和转场为示意。左栏展示改动前的效果。项目所有者[选定方案 B](../../decisions/README.md#从桌面启动)，未增加网页等待时间。
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { playFeedback } from './motion'
+import { playFeedback } from '../motion'
 
 afterEach(() => vi.restoreAllMocks())
 

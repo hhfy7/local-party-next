@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { onlineSessionKey, type PlaybackSnapshot } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
-import { YouTubePlayback } from './YouTubePlayback'
-import { FollowerPlayback } from '../playback/FollowerPlayback'
+import { YouTubePlayback } from '../YouTubePlayback'
+import { FollowerPlayback } from '../../playback/FollowerPlayback'
 import { Frame, id, youtubeRoom } from '@/__tests__/utils/youtube'
 
 let current: YouTubePlayback

@@ -13,7 +13,7 @@ import { emptyMedia, type ShareMessage, type User } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { verifyVideoFrame } from '@/features/player/verifyVideoFrame'
 import { saveNickname } from '@/utils/storage'
-import { RoomPage } from './RoomPage'
+import { RoomPage } from '../RoomPage'
 
 const host = {
   id: 'host',

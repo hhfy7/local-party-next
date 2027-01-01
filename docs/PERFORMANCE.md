@@ -326,7 +326,7 @@ cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
 
 ### 日月开关
 
-[月球位移和星轨](../packages/client/src/components/ui/eclipse.ts)由同一个动画帧回调推进。拖动改写当前位置，反向时复用星轨进度。两者都到达终点后不再请求帧。首次播放时按显示宽度和设备像素比确定画布尺寸，边长限在 240 到 900 像素。[火花](../packages/client/src/components/ui/sunburst.ts)沿日轮切线散开，按相近颜色和角速度合并成 16 组路径，避免逐粒描边。静置、反向和减少动效见[时序测试](../packages/client/src/components/ui/eclipse.test.ts)，拖动预览和触屏取消见[浏览器回归](../e2e/specs/cinema.spec.ts)。
+[月球位移和星轨](../packages/client/src/components/ui/eclipse.ts)由同一个动画帧回调推进。拖动改写当前位置，反向时复用星轨进度。两者都到达终点后不再请求帧。首次播放时按显示宽度和设备像素比确定画布尺寸，边长限在 240 到 900 像素。[火花](../packages/client/src/components/ui/sunburst.ts)沿日轮切线散开，按相近颜色和角速度合并成 16 组路径，避免逐粒描边。静置、反向和减少动效见[时序测试](../packages/client/src/components/ui/__tests__/eclipse.test.ts)，拖动预览和触屏取消见[浏览器回归](../e2e/specs/cinema.spec.ts)。
 
 Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分别将 `1b7479b` 和优化后的开关单独打包，按顶栏原尺寸连续点按六次，日场与夜场交替，每次采集 3.2 秒。用 `performance.now()` 记录动画帧回调执行耗时，另用独立的 `requestAnimationFrame` 记录帧间隔。优化前后，回调耗时 P95 从 1.9 降至 0.5 毫秒，累计耗时从 687 降至 214 毫秒。帧间隔 P95 均为 16.8 毫秒，超过 25 毫秒的间隔从 32/1102 变为 20/1123。该对照只覆盖开关，不包含候场背景和播放解码，回调耗时不包含后续的浏览器合成。真机功耗待测。
 

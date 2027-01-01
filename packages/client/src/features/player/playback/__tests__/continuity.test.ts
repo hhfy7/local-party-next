@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { Continuity, bufferedSeconds } from './continuity'
+import { Continuity, bufferedSeconds } from '../continuity'
 import type { PlaybackSnapshot } from '@local-party/shared'
 
 const beat: PlaybackSnapshot = {

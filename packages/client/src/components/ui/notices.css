@@ -1,0 +1,38 @@
+.maintenance-notice {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.maintenance-notice button {
+  padding: 4px 8px;
+}
+:is(.cinema-player, .youtube-stage) > .maintenance-notice {
+  position: absolute;
+  inset: max(12px, env(safe-area-inset-top)) 5% auto;
+  width: fit-content;
+  margin-inline: auto;
+  border-radius: 10px;
+  background: var(--panel);
+  z-index: 45;
+  pointer-events: none;
+}
+
+.update-notice {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  padding-top: env(safe-area-inset-top);
+  height: calc(52px + env(safe-area-inset-top));
+}
+.update-notice .cinema-button {
+  padding-inline: 12px;
+}
+.update-notice ~ :is(.cinema-home, .room-layout) {
+  padding-top: calc(52px + env(safe-area-inset-top));
+}

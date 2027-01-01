@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/stores/useAppStore'
-import { MaintenanceNotice } from './MaintenanceNotice'
-import { GlobalConnectionAlert } from './GlobalConnectionAlert'
+import { MaintenanceNotice } from '../MaintenanceNotice'
+import { GlobalConnectionAlert } from '../GlobalConnectionAlert'
 
 beforeEach(() => {
   vi.useFakeTimers()

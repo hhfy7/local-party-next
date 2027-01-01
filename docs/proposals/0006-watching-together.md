@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | P1a、P1b、P2、P3 | P1a 已覆盖双向与单向丢包，P3 修正过早重启，P1b 电脑到手机小视频已传成功。P2 分享卡操作和诊断展示已合入 `04db041`，[分享卡回归](../../packages/client/src/features/transfer/__tests__/ShareCard.test.tsx) | P1b 缺新版同网和反向对照，现场原失败原因仍无法确定 |
 | A1、A2 | 成员状态判断 `8bc8a45` 和异常提示定位 `f88e72f` 已合入。[状态定义](../../packages/client/src/features/room/memberPlayback.ts) · [面板回归](../../packages/client/src/features/room/__tests__/RoomPanel.test.tsx) | A2 的多人、焦点和读屏验收见下方清单 |
-| B1、B2 | B1 走查发现的触控与字幕修复 `79c5a50`、B2 同标签重入保留静音和临时暂停 `b01127c` 已合入。[安全区](../../e2e/specs/mobile-safe-area.spec.ts) · [重入回归](../../packages/client/src/features/player/playback/PlaybackController.test.ts) | 仍需按设备记录 iPhone Safari、Android Chrome 后台返回和锁屏表现 |
+| B1、B2 | B1 走查发现的触控与字幕修复 `79c5a50`、B2 同标签重入保留静音和临时暂停 `b01127c` 已合入。[安全区](../../e2e/specs/mobile-safe-area.spec.ts) · [重入回归](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts) | 仍需按设备记录 iPhone Safari、Android Chrome 后台返回和锁屏表现 |
 
 ### 原分工与依赖
 

@@ -1,0 +1,100 @@
+.youtube-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 252px;
+  background: black;
+  color: white;
+}
+.youtube-viewport {
+  flex: 1;
+  min-width: 200px;
+  min-height: 200px;
+}
+.youtube-viewport > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+}
+
+/* Keep the fullscreen target outside the official iframe. On tall screens
+   where the film needs the full width, use a separate bottom row. */
+.youtube-stage[data-room-fullscreen='true'] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: minmax(200px, 1fr) auto;
+  .youtube-viewport {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  iframe {
+    margin-inline: auto;
+  }
+  .youtube-actions {
+    grid-row: 2;
+  }
+  &:is([data-portrait='true'], :fullscreen, [data-page-fullscreen='true']) {
+    container: youtube / size;
+    .youtube-actions {
+      background: black;
+      color: #eee;
+      padding-block: 2px;
+    }
+  }
+}
+.youtube-stage[data-portrait='true'] {
+  .youtube-viewport {
+    container-type: size;
+  }
+  iframe {
+    /* Give the timeline and caption controls room on short phones. */
+    width: min(100%, max(320px, 100cqh * var(--video-ratio)));
+  }
+}
+.youtube-stage[data-portrait='false']:not(
+    :fullscreen,
+    [data-page-fullscreen='true']
+  ):has(.youtube-fullscreen) {
+  background: var(--raised);
+  .youtube-viewport {
+    background: black;
+  }
+  .youtube-fullscreen {
+    color: var(--accent);
+    align-self: center;
+  }
+}
+.youtube-fullscreen {
+  grid-area: 2 / 2;
+  place-self: end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: white;
+  svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+.youtube-fullscreen:hover {
+  background: #ffffff24;
+}
+/* With room for side margins, give the picture the entire available height
+   and keep a 44px tap target in the right margin. */
+@container youtube (min-width: 288px) and (min-aspect-ratio: 7/10) {
+  .youtube-viewport iframe {
+    max-width: calc(100% - 88px);
+  }
+  .youtube-fullscreen {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .youtube-actions {
+    grid-column: 1 / -1;
+  }
+}
+.youtube-stage:is(:fullscreen, [data-page-fullscreen='true']) {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: auto;
+}

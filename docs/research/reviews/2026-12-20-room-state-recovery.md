@@ -234,7 +234,7 @@
 
 | 顺序 | 工作与主要落点 | 达到什么结果才进入下一步 |
 | --- | --- | --- |
-| 1　固定证据 | 在 [RoomPage 测试](../../../packages/client/src/pages/RoomPage.test.tsx)、[选片测试](../../../packages/client/src/features/player/__tests__/useFileHandler.test.ts)与[媒体发布测试](../../../packages/client/src/features/player/__tests__/localMedia.test.ts)写期望行为。保留两个成功对照 | R1、R4、R5、R6 在对应缺陷处明确失败，R2、R3 和原两人房回归继续通过。诊断中「看到异常」的断言要反转 |
+| 1　固定证据 | 在 [RoomPage 测试](../../../packages/client/src/pages/__tests__/RoomPage.test.tsx)、[选片测试](../../../packages/client/src/features/player/__tests__/useFileHandler.test.ts)与[媒体发布测试](../../../packages/client/src/features/player/__tests__/localMedia.test.ts)写期望行为。保留两个成功对照 | R1、R4、R5、R6 在对应缺陷处明确失败，R2、R3 和原两人房回归继续通过。诊断中「看到异常」的断言要反转 |
 | 2　保护当前操作 | 先阻止 R5 释放原片、R6 沿用旧确认。对 R1、R4 明示房间片，提供恢复原片或再次确认，覆盖[工具条](../../../packages/client/src/features/player/__tests__/VideoActions.test.tsx) | 甲看懂当前片并能继续，乙收到的目标正确。验证取消、重试、二次确认中被移交，不新增自动发布 |
 | 3　统一界面判断 | 片名、共看、字幕、两人快捷分享和多人选人共用同一份判断。用小模型遍历转移和往返，补[传输管理](../../../packages/client/src/features/transfer/__tests__/useP2PManager.test.ts)的交接用例 | 所有入口在同样输入下给出一致的理由。每条规则有正常例和反例，失败可按记录重放，移交不破坏合法的本机资源 |
 | 4　按证据决定协议投入 | 用真实浏览器核对未知结果、正常回执和过期拒绝。若仍需靠重新入房才能判定，评估为发布增加明确回执 | 在线冲突能在明确期限内被解释，过期结果不能覆盖新选择。若允许重发，验证同一操作最多产生一次可见变更 |

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlaybackSnapshot } from '@local-party/shared'
-import { PlaybackClock } from './PlaybackClock'
+import { PlaybackClock } from '../PlaybackClock'
 
 const snapshot: PlaybackSnapshot = {
   revision: 1,

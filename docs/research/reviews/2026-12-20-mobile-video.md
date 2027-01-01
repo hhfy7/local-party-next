@@ -12,7 +12,7 @@
 
 [原生播放器](../../../packages/client/src/features/player/VideoPlayer.tsx)在指定视频地址前声明内联播放属性。默认保留随操作显隐的网页控件。不按浏览器名称猜测接管，不禁用画中画或投屏，也不改成画布转绘。提高网页叠层顺序无法保证越过应用自己的视频表面。
 
-本地文件和哔哩哔哩可在「外观」打开「播放控件固定在画面下方」。偏好只在当前页面生效。沿用同一个视频元素、控制条和权限判断，给[网页控制条](../../../packages/client/src/features/player/controlPlacement.css)分配独立空间，避免视频层拦截点击。极矮窗口沿用侧排。[全屏](../../../packages/client/src/features/player/usePlayerFullscreen.ts)仍先请求整个播放器全屏。在固定模式下，浏览器仅支持接管视频或拒绝容器全屏时，保留网页内全屏和返回操作。YouTube 继续使用官方播放器。
+本地文件和哔哩哔哩可在「外观」打开「播放控件固定在画面下方」。偏好只在当前页面生效。沿用同一个视频元素、控制条和权限判断，给[网页控制条](../../../packages/client/src/features/player/control-placement.css)分配独立空间，避免视频层拦截点击。极矮窗口沿用侧排。[全屏](../../../packages/client/src/features/player/usePlayerFullscreen.ts)仍先请求整个播放器全屏。在固定模式下，浏览器仅支持接管视频或拒绝容器全屏时，保留网页内全屏和返回操作。YouTube 继续使用官方播放器。
 
 如果系统直接切出网页，或者画面在动而网页本身不再收到视频事件，移动按钮只能解决布局问题。此时需关闭浏览器自带的视频接管功能或在其他浏览器打开房间。无需向业务服务器传送视频或签名地址。
 

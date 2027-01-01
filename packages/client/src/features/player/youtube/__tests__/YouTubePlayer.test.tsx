@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { onlineSessionKey } from '@local-party/shared'
 import { Frame, id, youtubeRoom } from '@/__tests__/utils/youtube'
 import { useAppStore } from '@/stores/useAppStore'
-import YouTubePlayer from './YouTubePlayer'
-import { loadPlayer } from './api'
+import YouTubePlayer from '../YouTubePlayer'
+import { loadPlayer } from '../api'
 
 type Options = ConstructorParameters<Awaited<ReturnType<typeof loadPlayer>>>[1]
 const frames: Embed[] = []

@@ -61,9 +61,9 @@
 - 两人、七人分别覆盖断线第 59 秒返回、60 秒到期、临界时刻重入、保护期满房和主动离开。确认保护期内无接任入口，服务端同样拒绝越权。测试误后退再回房与主动离开后重入的差异。
 - 分别在手机和电脑当房主，复测刷新、锁屏、切应用、重载、换集与移交。检查角色、进度、倍速、字幕、静音、临时暂停和恢复操作次数。选错文件、取消和过期回调均不打断对方。
 - 成员自己打开或已保存影片时刷新，重选同片后恢复跟随，无需新邀请。未保存且文件已失效时给出真实下一步。确认关页、刷新、误退与主动离开的角色和影片差异。未另存整片的自动复用另按 [V4.1](0005-transfer-resume.md#v41完整影片刷新复用) 验收。
-- 先补边界失败用例，再改状态和权限。沿用[入房回归](../../e2e/specs/auth-security.spec.ts)、[多人回归](../../e2e/specs/multiplayer.spec.ts)、[传输回归](../../e2e/specs/p2p.spec.ts)和[播放器单测](../../packages/client/src/features/player/playback/PlaybackController.test.ts)。原型不代替真机验收。
+- 先补边界失败用例，再改状态和权限。沿用[入房回归](../../e2e/specs/auth-security.spec.ts)、[多人回归](../../e2e/specs/multiplayer.spec.ts)、[传输回归](../../e2e/specs/p2p.spec.ts)和[播放器单测](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)。原型不代替真机验收。
 
-2026-12-19 本地复测。旧版 Chromium 两端在第 8 秒后退会立即交接，新版[双端用例](../../e2e/specs/multiplayer.spec.ts)覆盖等待、回房、选错、重新打开、移交和归还，核对字幕、进度和 1.5 倍速。保护期及抢占边界由[服务端时钟测试](../../packages/server/src/__tests__/unit/authHandler.test.ts)验证。另有[刷新前提醒](../../packages/client/src/components/ui/ClientUpdateNotice.test.tsx)与[移交确认过期](../../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)回归。锁屏、切应用及平台真实授权仍待真机验收。
+2026-12-19 本地复测。旧版 Chromium 两端在第 8 秒后退会立即交接，新版[双端用例](../../e2e/specs/multiplayer.spec.ts)覆盖等待、回房、选错、重新打开、移交和归还，核对字幕、进度和 1.5 倍速。保护期及抢占边界由[服务端时钟测试](../../packages/server/src/__tests__/unit/authHandler.test.ts)验证。另有[刷新前提醒](../../packages/client/src/components/ui/__tests__/ClientUpdateNotice.test.tsx)与[移交确认过期](../../packages/client/src/features/room/__tests__/RoomPanel.test.tsx)回归。锁屏、切应用及平台真实授权仍待真机验收。
 
 | Chromium 界面 | 改动前 | 改动后 |
 | --- | --- | --- |

@@ -6,7 +6,7 @@ import type {
 import type { VideoLink } from '@local-party/shared/videoLinks'
 import { motionAllowed, observeMotion } from '@/components/ui/motion'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
-import './coverTransition.css'
+import './cover-transition.css'
 
 export function sameEpisode(source: MediaSource | null, link: VideoLink) {
   return (

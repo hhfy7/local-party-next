@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { createEclipse, prepareEclipse } from './eclipse'
 import { setTheme, useDarkTheme, useTheme } from './theme'
-import './ThemeSwitch.css'
+import './theme-switch.css'
 
 type Drag = {
   id: number

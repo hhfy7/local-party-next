@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { report } from '@/features/room/diagnostics'
-import { PlaybackDiagnostics } from './PlaybackDiagnostics'
+import { PlaybackDiagnostics } from '../PlaybackDiagnostics'
 import type { PlaybackSnapshot } from '@local-party/shared'
 
 vi.mock('@/features/room/diagnostics', () => ({ report: vi.fn() }))

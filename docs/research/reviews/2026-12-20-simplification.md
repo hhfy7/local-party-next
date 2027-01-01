@@ -67,7 +67,7 @@
 | [房间标题](../../../packages/client/src/features/room/RoomHeader.tsx#L22)、[选片](../../../packages/client/src/features/player/SourcePicker.tsx#L85)、[字幕](../../../packages/client/src/features/subtitle/useSubtitle.ts#L18)等 | 10 处使用同一表达式判断连接是否对应当前成员。用同一个只读 selector 供 UI 调用，不另存布尔状态。 | Socket 已重连但尚未恢复成员时，操作仍不可用。只合并相同判断。[选片授权](../../../packages/client/src/features/player/localMedia.ts#L13)还要核对房主、入房回执、请求和媒体版本。 |
 | [发送会话](../../../packages/client/src/features/transfer/TransferSession.ts#L527)和 [FileSender](../../../packages/client/src/features/transfer/FileSender.ts#L39) | ACK 的整数、递增和上限检查集中在知道实际入队量的发送器。会话保留文本格式检查、失败反馈和首个 ACK 标记。 | 二进制、倒退、重复、超过已入队字节的确认都要拒绝。续传从已有偏移算起，失败结算后不能更新进度。见[发送窗口测试](../../../packages/client/src/features/transfer/__tests__/FileSender.test.ts#L57)。 |
 | [推荐卡](../../../packages/client/src/features/chat/Recommendation.tsx#L209)和[聊天内选集](../../../packages/client/src/features/player/SourcePicker.tsx#L172) | 共用整卡能否放下、上下越界和 6 px 留白的计算。目标选择和焦点仍由各自组件决定。 | 空间不足时分别露出确认操作、错误或选集区。弹窗打开时不抢焦点，旋转屏幕后仍能操作。[聊天选集回归](../../../e2e/specs/online-video.chat.spec.ts#L141) |
-| [服务端测试工具](../../../packages/server/src/__tests__/utils/testUtils.ts)与[基础样式](../../../packages/client/src/index.css#L362) | `createMockFn`、`createMockRequest`、`createMockResponse`、`createMockNext`、`wait`、`flushPromises` 没有找到调用方。`.tool-icon`、`--film-spectrum` 和两组淡入动画也未找到产品引用。 | 可先清理测试工具及其专用导入。样式先复核动态类名和构建输出，核对按钮、焦点、转场及减少动态效果设置。 |
+| [服务端测试工具](../../../packages/server/src/__tests__/utils/testUtils.ts)与[基础样式](../../../packages/client/src/components/ui/cinema-ui.css) | `createMockFn`、`createMockRequest`、`createMockResponse`、`createMockNext`、`wait`、`flushPromises` 没有找到调用方。`.tool-icon`、`--film-spectrum` 和两组淡入动画也未找到产品引用。 | 可先清理测试工具及其专用导入。样式先复核动态类名和构建输出，核对按钮、焦点、转场及减少动态效果设置。 |
 
 ## 管理后台的三处取舍
 

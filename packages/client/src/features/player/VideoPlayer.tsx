@@ -1,7 +1,7 @@
 import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
-import './controlPlacement.css'
+import './control-placement.css'
 import { useControlsBelow } from './controlPlacement'
 import {
   memo,

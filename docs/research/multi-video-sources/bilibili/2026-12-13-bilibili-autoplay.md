@@ -90,7 +90,7 @@
 
 ## 实施后复测
 
-[服务端单测](../../../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录缺失、权限、片尾去重、重播、取消与跳过。[播放器单测](../../../../packages/client/src/features/player/playback/PlaybackController.test.ts)核对换片清理、解码失败和首帧后的恢复边界。[双端浏览器测试](../../../../e2e/specs/online-video.series.spec.ts)通过可重复的三集样本验证从第二集链接回到首集、连续两次换集、末集停下、网页全屏、倍速、手动暂停与静音。另测播放授权拒绝和连续 403。
+[服务端单测](../../../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录缺失、权限、片尾去重、重播、取消与跳过。[播放器单测](../../../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)核对换片清理、解码失败和首帧后的恢复边界。[双端浏览器测试](../../../../e2e/specs/online-video.series.spec.ts)通过可重复的三集样本验证从第二集链接回到首集、连续两次换集、末集停下、网页全屏、倍速、手动暂停与静音。另测播放授权拒绝和连续 403。
 
 按同一版客户端和服务端构建复测，两端独立加入本地房间。真实 B 站样本通过拖到片尾前几秒加快验证，等待播放器实际结束。以下记录只反映当次返回的目录和媒体，不承诺特定清晰度、域名或可用性。
 

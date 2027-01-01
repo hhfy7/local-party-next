@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/stores/useAppStore'
-import { AppErrorBoundary } from './ErrorBoundary'
-import { ClientUpdateNotice } from './ClientUpdateNotice'
+import { AppErrorBoundary } from '../ErrorBoundary'
+import { ClientUpdateNotice } from '../ClientUpdateNotice'
 
 afterEach(() => {
   vi.restoreAllMocks()

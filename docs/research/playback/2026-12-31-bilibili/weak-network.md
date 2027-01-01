@@ -16,14 +16,14 @@
 
 | 输入 | 旧实现 | 回归判据 |
 | --- | --- | --- |
-| 还剩 6 秒媒体，房主从 1× 切到 2×，成员落后 240 ms | 继续播放和暂停再播都加到 2.08× | [控制器](../../../../packages/client/src/features/player/playback/PlaybackController.test.ts)保持 2×。缓冲增加到 10 秒媒体后允许 2.08× |
-| 余量充足时只差 70 ms，随后余量降到 3 秒才出现 1 秒偏差 | 小抖动未调速，却提前获得继续加速的条件 | [连续观看策略](../../../../packages/client/src/features/player/playback/continuity.test.ts)继续保持 1× |
+| 还剩 6 秒媒体，房主从 1× 切到 2×，成员落后 240 ms | 继续播放和暂停再播都加到 2.08× | [控制器](../../../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)保持 2×。缓冲增加到 10 秒媒体后允许 2.08× |
+| 余量充足时只差 70 ms，随后余量降到 3 秒才出现 1 秒偏差 | 小抖动未调速，却提前获得继续加速的条件 | [连续观看策略](../../../../packages/client/src/features/player/playback/__tests__/continuity.test.ts)继续保持 1× |
 | 首次跟随直接定位到第 1 秒。下个心跳时落后 250 ms，连续余量 3 秒 | 起播时算出的加速被定位取代，下次仍按已经加速处理，升至 1.04× | 只有播放器实际在加速，才能使用 2 秒的维持门槛。这里仍保持 1× |
 | 第一次发现落后后后台停报 10 秒，计时器没运行 | 一恢复就显示持续落后 | 先显示待确认。新观测重新开始计时 |
 | 快追上时在两次心跳间又等了 500 ms | 连同等待时间一起算满 4 秒，提前撤销提示 | 从恢复后的首次达标观测起连续稳定 4 秒才撤销 |
 | 同一轮 ICE 第 5 秒的无应答统计到第 12 秒才返回，第 10 秒已观察到应答 | 第 15 秒把应答组数从 1 改成 0，样本年龄从 5 秒改成 3 秒 | [直传会话](../../../../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)保留更新的有效统计。若第二次没有数据，则保留第一份及其原始时间 |
 | 哔哩哔哩房主缓冲，一名成员跟随、一名等待 | 管理页显示两人等待房主 | [看板](../../../../packages/client/src/features/admin/__tests__/Details.test.tsx)只计一人等待。管理快照未提供本机等待的具体原因 |
-| 同一连接复核时钟，成员从缺数据中恢复，第三个心跳仍迟到 1.8 秒 | 丢失未过期的时差估计，误加速到 1.04× 或 2.08× | [控制器](../../../../packages/client/src/features/player/playback/PlaybackController.test.ts)保持房主指定倍速。复核和周期校时共用在途请求。等有效心跳和足够的连续缓存再纠偏 |
+| 同一连接复核时钟，成员从缺数据中恢复，第三个心跳仍迟到 1.8 秒 | 丢失未过期的时差估计，误加速到 1.04× 或 2.08× | [控制器](../../../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)保持房主指定倍速。复核和周期校时共用在途请求。等有效心跳和足够的连续缓存再纠偏 |
 | 已播缓存每次回收 1 秒，播放点前方增长 0.01 秒 | 只看总量，仍在下载时请求换址 | 有进展不换址。最后一次增长后满 15 秒的首个心跳只换一次 |
 | 离线 200 ms 就重新上线，或用户把系统时间回拨一分钟 | 同一秒内的新唤醒被合并，旧探活超时仍能断开新网络上的连接。回拨后也可能长期不再探活 | [前台恢复](../../../../packages/client/src/features/room/__tests__/foregroundConnection.test.ts)在断网时取消旧检查。新网络独立获得 1.5 秒握手期，唤醒窗口按单调时钟计算 |
 | 首次片尾取址未回，拖回正片再播完。或手动重试后立即停止连播 | 新片尾被旧请求阻挡，停止后又出现旧超时报错 | [连播提示](../../../../packages/client/src/features/player/__tests__/SeriesBanner.test.tsx)只接纳本轮结果，允许新片尾立即推进。服务端同时验证两个请求交错时的目录和序号 |

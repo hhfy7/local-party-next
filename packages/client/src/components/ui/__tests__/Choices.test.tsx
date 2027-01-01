@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ChoiceMenu } from './Choices'
+import { ChoiceMenu } from '../Choices'
 
 afterEach(cleanup)
 const options = [

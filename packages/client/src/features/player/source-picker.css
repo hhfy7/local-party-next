@@ -229,7 +229,7 @@
 @media (max-width: 599px), (max-width: 1199px) and (orientation: portrait) {
   /* On a stacked screen the picker, tools and conversation share the actual
      room height. Only the stage yields space to a taller composer or toolbar.
-     A short 500–599px landscape uses the two-column layout in index.css. */
+     A short 500–599px landscape uses the two-column layout in room-layout.css. */
   @container room (max-width: 499px) or (min-width: 600px) or (min-height: 451px) {
     .room-body:has(.source-picker) {
       overflow-y: auto;
