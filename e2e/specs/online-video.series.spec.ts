@@ -371,7 +371,7 @@ test('手机长按加速到片尾，下一集按原倍速播放，迟到的抬�
     })
     await expect(video).toHaveJSProperty('seeking', false)
     const end = await holdPicture(page, 0.8)
-    await expect(video).toHaveJSProperty('playbackRate', 1.5)
+    await expect(video).toHaveJSProperty('playbackRate', 1.75)
     await expect(video).toHaveAttribute('src', /\.com\/102\//)
     await expect(video).toHaveJSProperty('paused', false)
     await expect(video).toHaveJSProperty('playbackRate', 1.25)

@@ -369,16 +369,18 @@ test('房主触屏长按左右半边同步临时调速，松手恢复且不跳�
     const check = (rate: number) => expectPlayingRate(video, guest, rate)
     await check(1.25)
     for (const [fraction, rate] of [
-      [0.8, 1.5],
+      [0.8, 1.75],
       [0.2, 1],
     ] as const) {
       const end = await holdPicture(host.page, fraction)
-      await expect(host.page.locator('.player-hold-rate')).toContainText(
-        rate + '×',
-      )
+      const hint = host.page.locator('.player-hold-rate')
+      await expect(hint).toContainText(rate + '×')
+      await expect(hint).toBeVisible()
+      await check(rate)
+      await expect(hint).toBeHidden({ timeout: 2000 })
       await check(rate)
       await end()
-      await expect(host.page.locator('.player-hold-rate')).toHaveCount(0)
+      await expect(hint).toHaveCount(0)
       await check(1.25)
     }
     const end = await holdPicture(member.page, 0.8)
@@ -421,7 +423,7 @@ test('房主触屏长按加速时断线，双端恢复原倍速，重连后从�
     })
     await expect.poll(() => position(guest)).toBeGreaterThan(0.5)
     const release = await holdPicture(host.page, 0.8)
-    await expectPlayingRate(video, guest, 1.5)
+    await expectPlayingRate(video, guest, 1.75)
     const before = await position(guest)
     await connection.disconnect()
     const offline = member.page.getByText(/房主暂时离线/)

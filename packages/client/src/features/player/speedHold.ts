@@ -15,15 +15,17 @@ export function watchSpeedHold(
 
   const listeners = new AbortController()
   const options = { signal: listeners.signal, capture: true }
-  const rate = Math.min(2, Math.max(0.5, base + (right ? 0.25 : -0.25)))
+  const rate = Math.min(2, Math.max(0.5, base + (right ? 0.5 : -0.25)))
   let active = false
-  const timer = setTimeout(() => {
+  let timer = setTimeout(() => {
     if (video.paused || video.ended || video.playbackRate !== base)
       return finish()
     active = true
     consume()
     holdRate(video, rate)
     show(rate)
+    // Only dismiss the hint after its fade. The hold lasts until release.
+    timer = setTimeout(() => show(null), 1200)
   }, 400)
 
   function finish() {

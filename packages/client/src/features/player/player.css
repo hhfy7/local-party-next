@@ -135,6 +135,14 @@
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
+.player-hold-rate {
+  animation: player-hold-fade 200ms ease-out 1s forwards;
+}
+@keyframes player-hold-fade {
+  to {
+    opacity: 0;
+  }
+}
 .player-feedback {
   animation: player-feedback 440ms ease-out both;
 }

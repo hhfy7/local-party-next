@@ -1616,6 +1616,7 @@ it.each(['到期前一毫秒', '到期时先检查', '到期时心跳先到'])(
 
 it.each([
   { baseRate: 0.75, rate: 0.5 },
+  { baseRate: 1, rate: 1.5 },
   { baseRate: 1.75, rate: 2 },
 ])(
   '长按调至 $rate 倍后松手，旧心跳不能重设临时速度，后续按 $baseRate 倍补偿',

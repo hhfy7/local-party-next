@@ -2516,7 +2516,7 @@ it.each(['移交', '掉线'])(
       timestamp: 10,
     } as const
     member.send('playback_command', hold)
-    for (const baseRate of [0.1, 3, NaN, 1, '1.25'])
+    for (const baseRate of [0.1, 3, NaN, 0.75, 2, '1.25'])
       owner.send('playback_command', { ...hold, baseRate })
     expect(room.media.playback?.sequence).toBe(0)
     owner.send('playback_command', hold)
