@@ -293,3 +293,95 @@ it('手动重试后立即停止连播，旧重试超时不能重新显示失败�
   expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   expect(screen.queryByRole('button', { name: '跳过' })).toBeNull()
 })
+
+it.each([
+  '房间实例更换',
+  '房主转交',
+  '更换连接',
+  '底层连接中断',
+  '片尾时间不同',
+])('心跳片尾被拒时遇到%s，不能沿用旧请求推进连播', async change => {
+  const { emit, confirmEnd, reply } = finish('heartbeat')
+  confirmEnd()
+  const { socket, media } = useAppStore.getState()
+  act(() => {
+    switch (change) {
+      case '房间实例更换':
+        useAppStore.setState({ instanceId: 'new-room' })
+        break
+      case '房主转交':
+        useAppStore.setState({ hostId: 'other' })
+        break
+      case '更换连接':
+        useAppStore.setState({
+          socket: { ...socket } as AppState['socket'],
+        })
+        break
+      case '底层连接中断':
+        socket!.connected = false
+        break
+      case '片尾时间不同':
+        useAppStore.setState({
+          media: { ...media, playback: { ...media.playback!, timestamp: 31 } },
+        })
+        break
+    }
+  })
+  await reply()
+  expect(emit).toHaveBeenCalledOnce()
+})
+
+it('跳过请求超时后清除旧失败集号，手动重试按最新序号正常推进', async () => {
+  const { emit, reply, confirmEnd } = finish('ended')
+  await reply('source_unavailable', 1)
+  emit.mockRejectedValueOnce(new Error('timeout'))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '跳过' }))
+  })
+  expect(screen.getByRole('status')).toHaveTextContent('请检查房间连接')
+  expect(screen.getByRole('status')).not.toHaveTextContent('第 2 集')
+  expect(screen.queryByRole('button', { name: '跳过' })).toBeNull()
+  confirmEnd()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  })
+  expect(emit).toHaveBeenCalledTimes(3)
+  expect(emit).toHaveBeenLastCalledWith('series_control', {
+    action: 'advance',
+    revision: 1,
+    sequence: 5,
+  })
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+})
+
+it.each([0.5, 1.25, 2])(
+  '%s 倍速按剩余观看时间提前五秒提示下一集，拖回正片后撤下提示',
+  rate => {
+    const video = document.createElement('video')
+    Object.defineProperty(video, 'duration', { value: 60 })
+    video.playbackRate = rate
+    render(
+      <SeriesBanner
+        mediaRef={{ current: video }}
+        series={{ startRevision: 1, index: 0, total: 2, nextTitle: '第二集' }}
+        revision={1}
+        host={false}
+        visible={false}
+        ready
+        followState="following"
+        waiting={null}
+      />,
+    )
+    const seek = (remaining: number) => {
+      video.currentTime = 60 - remaining * rate
+      fireEvent.timeUpdate(video)
+    }
+    seek(5.1)
+    expect(screen.getByRole('status')).toHaveTextContent('第 1 / 2 集')
+    seek(5)
+    expect(screen.getByRole('status')).toHaveTextContent('接下来 · 第二集')
+    expect(screen.queryByRole('button')).toBeNull()
+    seek(15)
+    expect(screen.getByRole('status')).toHaveTextContent('第 1 / 2 集')
+  },
+)

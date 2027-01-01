@@ -827,3 +827,32 @@ it('同页重入时原通道已丢失且没有阶段报告，明确要从头传�
   expect(screen.getByText(/从头传输/)).toBeVisible()
   expect(screen.queryByText('继续接收')).toBeNull()
 })
+
+it.each([
+  ['receive', 'transferring', 'write', '本机写入超时，请检查可用空间。'],
+  ['send', 'transferring', 'write', '接收端未能及时完成写入。'],
+  ['receive', 'transferring', 'next_chunk', '已写入部分视频，仍在等下一片。'],
+  ['receive', 'confirming', 'commit', '接收端已收齐，仍在校验或保存文件。'],
+  ['send', 'confirming', 'receipt', '发送端已提交全部分片，仍在等接收结果。'],
+] as const)(
+  '%s 在 %s 的 %s 超时，摘要只提示已知原因，详情保留原始记录',
+  (direction, step, checkpoint, summary) => {
+    const { update } = setup([{ ...view, direction, phase: 'failed' }])
+    const reason = '传输超时。请检查两端网络和接收设备的可用空间后重新分享。'
+    const details = '已确认 45 / 100 B'
+    update({
+      status: 'failed',
+      reason,
+      details,
+      step,
+      checkpoint,
+      failure: 'timeout',
+    })
+    expect(screen.getByText(summary)).toBeVisible()
+    expect(screen.queryByText(/请检查两端网络/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '传输详情' }))
+    expect(screen.getByText(/请检查两端网络/).textContent).toBe(
+      reason + '\n' + details,
+    )
+  },
+)

@@ -1603,3 +1603,140 @@ it('分享停滞期间结场只记恢复未知，迟到的状态和重复结场�
   expect(session.events).toEqual(events)
   expect(write).toHaveBeenCalledTimes(1)
 })
+
+function activeDownload() {
+  const {
+    room,
+    users: [host, guest],
+    session,
+  } = setup()
+  const transfer = { id: 'film', taskId: generateRecordId(), waiting: false }
+  session.transfers.invite(transfer, host, guest, 100)
+  session.transfers.step(transfer.id, 'connecting')
+  const report = {
+    kind: 'receive',
+    sessionId: session.id,
+    revision: room.media.revision,
+    transferId: transfer.id,
+    step: 'transferring',
+    bytes: 40,
+    stalled: false,
+    seq: 1,
+  } as const
+  const task = () => session.live(false).tasks[0]!
+  return { session, host, guest, transfer, report, task }
+}
+
+it.each([
+  ['字节倒退', { bytes: 39 }],
+  ['超出文件大小', { bytes: 101 }],
+  ['非整数进度', { bytes: 44.5 }],
+  ['复用量超过进度', { bytes: 50, reused: 51 }],
+  ['复用量为负', { bytes: 50, reused: -1 }],
+  ['复用量为小数', { bytes: 50, reused: 0.5 }],
+  ['建连阶段携带进度', { step: 'connecting' }],
+] as const)('收到%s的异常反馈不续期、不改速度或已有诊断', (_, invalid) => {
+  const { guest, report, task } = activeDownload()
+  const input = receiveDiagnostic(guest.id)
+  input(report)
+  const baseline = task()
+  expect(baseline.percent).toBe(40)
+  vi.advanceTimersByTime(29_999)
+  input({
+    ...report,
+    ...invalid,
+    seq: 2,
+    stalled: true,
+    checkpoint: 'write',
+    noWriteMs: 16000,
+  })
+  expect(task()).toEqual(baseline)
+  vi.advanceTimersByTime(1)
+  expect(task()).toMatchObject({ stale: true, stalled: false, percent: 40 })
+  expect(task().speed).toBeUndefined()
+})
+
+it.each([
+  [14_999, false],
+  [15_000, true],
+  [86_400_000, true],
+  [86_400_001, false],
+] as const)(
+  '接收端报告停滞 %i 毫秒，只有可信时长才回推起点，恢复后清除等待步骤',
+  (noWriteMs, trusted) => {
+    const { guest, report, task, session } = activeDownload()
+    session.report(guest, {
+      ...report,
+      stalled: true,
+      checkpoint: 'write',
+      noWriteMs,
+    })
+    expect(task()).toMatchObject({
+      stalled: true,
+      diagnosis: { checkpoint: 'write' },
+    })
+    expect(task().diagnosis?.stalledSince).toBe(
+      trusted ? Date.now() - noWriteMs : undefined,
+    )
+    vi.advanceTimersByTime(1000)
+    session.report(guest, { ...report, seq: 2, bytes: 60 })
+    expect(task()).toMatchObject({ stalled: false, percent: 60, speed: 20 })
+    expect(task().diagnosis).not.toHaveProperty('stalledSince')
+    expect(task().diagnosis).not.toHaveProperty('checkpoint')
+    expect(
+      session.events.filter(e => e.kind === 'stalled').map(e => e.outcome),
+    ).toEqual(['started', 'recovered'])
+  },
+)
+
+it('双方断线和重新绑定期间拒收旧连接诊断，恢复后只采信双方新连接', () => {
+  const { host, guest, transfer, report, task, session } = activeDownload()
+  const send = { ...report, kind: 'send', mark: 'submittedAt' } as const
+  const feedback = (sender: User, receiver: User) => {
+    session.report(sender, send)
+    session.report(receiver, report)
+  }
+  const before = task()
+  transfer.waiting = true
+  feedback(host, guest)
+  expect(task()).toEqual(before)
+  const sender = { ...host, id: 'new-host' }
+  const receiver = { ...guest, id: 'new-guest' }
+  session.transfers.rebind(transfer.id, sender.id, 'senderId')
+  session.transfers.rebind(transfer.id, receiver.id, 'receiverId')
+  transfer.waiting = false
+  feedback(host, guest)
+  expect(task()).toEqual(before)
+  vi.advanceTimersByTime(2000)
+  feedback(sender, receiver)
+  expect(task()).toMatchObject({
+    percent: 40,
+    diagnosis: { submittedAt: Date.now(), writtenAt: Date.now() },
+  })
+})
+
+it('最后一片写入前不能记录保存成功，满额后只接受首个提交时间，房间确认才记百分百', () => {
+  const { session, guest, report, task } = activeDownload()
+  const submit = (bytes: number, seq: number) =>
+    session.report(guest, {
+      ...report,
+      seq,
+      bytes,
+      step: 'confirming',
+      committed: true,
+    })
+  submit(99, 1)
+  expect(task().diagnosis?.committedAt).toBeUndefined()
+  vi.advanceTimersByTime(100)
+  const at = Date.now()
+  submit(100, 2)
+  vi.advanceTimersByTime(100)
+  submit(100, 3)
+  expect(task()).toMatchObject({ percent: 99, diagnosis: { committedAt: at } })
+  session.transfers.finish(report.transferId, { status: 'completed' })
+  submit(100, 4)
+  expect(session.live(false).recentTasks?.[0]).toMatchObject({
+    status: 'completed',
+    diagnosis: { percent: 100, committedAt: at },
+  })
+})

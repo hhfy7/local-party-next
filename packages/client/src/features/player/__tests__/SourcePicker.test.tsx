@@ -875,3 +875,94 @@ it('长分 P 列表按数字精确筛选，清空或退出恢复焦点，未确�
   })
   expect(close).toHaveBeenCalledOnce()
 })
+
+it.each(['识别成功', '识别超时'])(
+  '选择手动输入后旧请求才%s，不替换新输入、不抢走聊天焦点',
+  async outcome => {
+    let finish!: () => void
+    emitWithAck.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = () => {
+          if (outcome === '识别成功') resolve(candidate)
+          else reject(new Error('timeout'))
+        }
+      }),
+    )
+    render(<HostPicker />)
+    await pasteLink()
+    expect(emitWithAck).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText('手动输入'))
+    const input = screen.getByLabelText('视频链接')
+    expect(input).toHaveValue(link + '/')
+    fireEvent.change(input, { target: { value: '' } })
+    const chat = screen.getByLabelText('聊天消息')
+    chat.focus()
+    await act(async () => finish())
+    await settle()
+    expect(chat).toHaveFocus()
+    expect(input).toHaveValue('')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('放入房间')).toBeNull()
+    expect(emitWithAck).toHaveBeenCalledOnce()
+  },
+)
+
+it('推荐选集超时后断线禁止重试，恢复时重新识别，不能直接换片', async () => {
+  emitWithAck
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValueOnce(series('new'))
+  const close = vi.fn()
+  render(
+    <SourcePicker
+      revision={1}
+      initialLink={link}
+      chatSummary={() => null}
+      onClose={close}
+    />,
+  )
+  await settle()
+  expect(screen.getByRole('alert')).toHaveTextContent('识别超时')
+  act(() => useAppStore.setState({ connected: false }))
+  const retry = screen.getByRole('button', { name: '重新识别' })
+  expect(retry).toBeDisabled()
+  fireEvent.click(retry)
+  await settle()
+  expect(emitWithAck).toHaveBeenCalledOnce()
+  act(() => useAppStore.setState({ connected: true }))
+  await settle()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('option', { name: /续集/ })).toBeVisible()
+  expect(emitWithAck.mock.calls).toEqual([
+    ['identify_video', link + '/'],
+    ['identify_video', link + '/'],
+  ])
+  expect(close).not.toHaveBeenCalled()
+})
+
+it('无效输入不发请求，修正后回车立即识别，原定时识别不重复提交', async () => {
+  emitWithAck.mockResolvedValueOnce(candidate)
+  render(
+    <SourcePicker
+      revision={1}
+      initialLink=""
+      onClose={vi.fn()}
+      onPick={vi.fn()}
+    />,
+  )
+  const input = screen.getByLabelText('视频链接')
+  fireEvent.change(input, {
+    target: { value: 'https://example.org/unrelated' },
+  })
+  await settle()
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(emitWithAck).not.toHaveBeenCalled()
+  fireEvent.change(input, { target: { value: link } })
+  fireEvent.submit(input.closest('form')!)
+  await immediate()
+  expect(screen.getByText('预览影片')).toBeVisible()
+  await settle()
+  expect(emitWithAck).toHaveBeenCalledExactlyOnceWith(
+    'identify_video',
+    link + '/',
+  )
+})

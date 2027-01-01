@@ -244,6 +244,60 @@ describe('P1-04 房间请求生命周期', () => {
     current()
   })
 
+  it.each([
+    ['缺少本人席位', { users: [] }],
+    ['请求编号不符', { requestId: 'other' }],
+    ['房号不符', { roomId: 'ROOM2' }],
+    ['同号场次发生变化', { instanceId: 'other' }],
+  ] satisfies [string, Partial<Snapshot>][])(
+    '入房成功快照%s时撤回原请求，不覆盖已保存的凭据，仍能重试',
+    async (_, changes) => {
+      const { socket, pending, join, success } = connect()
+      const stored = { instanceId: 'instance-0', resumeToken: 'previous' }
+      saveRoomSession('ROOM1', stored)
+      const request = join()
+      success(0, changes)
+      expect(await request).toMatchObject({ success: false, code: 'cancelled' })
+      expect(socket.emit).toHaveBeenLastCalledWith(
+        'leave_room',
+        pending(0).requestId,
+      )
+      expect(socket.emit).not.toHaveBeenCalledWith(
+        'room_received',
+        expect.anything(),
+        expect.anything(),
+      )
+      expect(useAppStore.getState().currentUser).toBeNull()
+      expect(getRoomSession('ROOM1')).toEqual(stored)
+      expect(getLastRoom()).toBeNull()
+      const retry = join()
+      success(1, { instanceId: stored.instanceId })
+      expect(await retry).toMatchObject({ success: true })
+      expect(getRoomSession('ROOM1')?.resumeToken).toBe('token-1')
+    },
+  )
+
+  it.each(['连接未就绪', '缺少连接编号'])(
+    '%s时建房、加入都不发送，连接恢复后正常提交',
+    async condition => {
+      const { socket, create, join, success } = connect()
+      if (condition === '连接未就绪') socket.connected = false
+      else socket.id = ''
+      for (const run of [create, join])
+        expect(await run()).toMatchObject({
+          success: false,
+          code: 'not_connected',
+        })
+      expect(socket.emit).not.toHaveBeenCalled()
+      socket.connected = true
+      socket.id = 'next'
+      const retry = join()
+      success(0)
+      expect(await retry).toMatchObject({ success: true })
+      expect(useAppStore.getState().currentUser?.id).toBe('next')
+    },
+  )
+
   it('重复提交不覆盖首笔请求，只为首笔确认入房', async () => {
     const { join, socket, pending, success } = connect()
     const first = join()

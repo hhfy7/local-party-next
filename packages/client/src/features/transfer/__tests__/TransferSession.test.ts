@@ -716,6 +716,104 @@ describe('TransferSession', () => {
     session.settle({ status: 'cancelled' })
   })
 
+  it.each(['send', 'receive'] as const)(
+    '%s 设备不支持 WebRTC 时只结算一次建连失败，迟到的开始通知无效',
+    async direction => {
+      const { session, socket, end, received } = setup(direction)
+      if (direction === 'receive') await session.accept()
+      vi.stubGlobal('RTCPeerConnection', undefined)
+      socket.emit.mockClear()
+      for (let i = 0; i < 2; i++) {
+        session.queue()
+        if (direction === 'send') await session.startSending()
+        else session.startReceiving()
+      }
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          step: 'connecting',
+          failure: 'connection',
+          reason: expect.stringContaining('WebRTC'),
+        }),
+      )
+      expect(session.view.phase).toBe('settling')
+      session.settle({ status: 'failed', reason: '无法连接' })
+      expect(received).not.toHaveBeenCalled()
+      expect(end).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([true, false])(
+    '房间中断期间才收到通道就绪，重入前不读文件，恢复后沿用原通道（本端中断 %s）',
+    async local => {
+      vi.useFakeTimers()
+      const { session, socket, end } = setup('send')
+      session.queue()
+      await session.startSending()
+      const peer = Peer.last
+      peer.iceConnectionState = 'connected'
+      peer.connectionState = 'connected'
+      const { channel } = peer
+      channel.onopen?.()
+      expect(channel.send).toHaveBeenCalledExactlyOnceWith('select')
+      channel.send.mockClear()
+      session.interruptRoom(local)
+      // FileReader completion runs outside the fake clock. Check when the
+      // read starts as well as when the bytes reach the data channel.
+      const read = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer')
+      try {
+        channel.onmessage?.({ data: 'ready' })
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(session.view).toMatchObject({
+          phase: 'transferring',
+          recovery: 'room',
+        })
+        expect(read).not.toHaveBeenCalled()
+        expect(channel.send).not.toHaveBeenCalled()
+        session.rejoinRoom('guest')
+        session.rejoinRoom('guest')
+        await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+        expect(read).toHaveBeenCalledOnce()
+      } finally {
+        read.mockRestore()
+      }
+      expect(session.view.recovery).toBeUndefined()
+      expect(new Uint8Array(channel.send.mock.calls[0]![0])).toEqual(
+        Uint8Array.of(49, 50, 51),
+      )
+      expect(peer.createOffer).toHaveBeenCalledOnce()
+      channel.onmessage?.({ data: '3' })
+      expect(session.view).toMatchObject({ phase: 'confirming', bytes: 3 })
+      session.settle({ status: 'completed' })
+      expect(end).toHaveBeenCalledOnce()
+      expect(socket.emit).not.toHaveBeenCalledWith(
+        'end_transfer',
+        't1',
+        expect.anything(),
+      )
+    },
+  )
+
+  it.each(['邀请', '排队'])(
+    '%s阶段本端断线后立即释放任务，重入及旧开始通知都不重建通道',
+    async stage => {
+      vi.useFakeTimers()
+      const { session, socket, end } = setup('send')
+      session.waitForAcceptance()
+      if (stage === '排队') session.queue()
+      session.interruptRoom(true)
+      expect(session.view.phase).toBe('failed')
+      session.rejoinRoom('other')
+      session.queue()
+      await session.startSending()
+      vi.advanceTimersByTime(120_000)
+      expect(socket.emit).not.toHaveBeenCalled()
+      expect(end).toHaveBeenCalledOnce()
+    },
+  )
+
   it('重叠期间房间短断重入，不重开连接或清掉两条已协商的路径', async () => {
     const { session, first, last } = await raceSender()
     session.interruptRoom(false)
@@ -2114,6 +2212,54 @@ describe('TransferSession', () => {
       expect(end).toHaveBeenCalledOnce()
     },
   )
+  it('最后一片校验时连接已断但事件还没到，不能交付暂存或补发完成消息', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer, received, end } = await startReceiver()
+    selectReceiver(peer)
+    peer.channel.onmessage?.({ data: Uint8Array.of(49, 50, 51).buffer })
+    socket.connected = false
+    await vi.advanceTimersByTimeAsync(0)
+    expect(session.view.phase).toBe('discarded')
+    session.interruptRoom(true)
+    socket.connected = true
+    session.rejoinRoom('host')
+    session.settle({ status: 'completed' })
+    expect(received).not.toHaveBeenCalled()
+    expect(end).toHaveBeenCalledOnce()
+    expect(peer.close).toHaveBeenCalledOnce()
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.anything(),
+    )
+  })
+
+  it('进度确认发送失败时按实际落盘量报错，迟到分片不再交付', async () => {
+    vi.useFakeTimers()
+    const { session, socket, peer, received } = await startReceiver()
+    selectReceiver(peer)
+    peer.channel.send.mockImplementationOnce(() => {
+      throw new DOMException('closed', 'InvalidStateError')
+    })
+    peer.channel.onmessage?.({ data: Uint8Array.of(49).buffer })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(socket.emit).toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        step: 'transferring',
+        reason: '无法确认接收进度',
+        details: expect.stringContaining('已确认 1 / 3 B'),
+      }),
+    )
+    peer.channel.onmessage?.({ data: Uint8Array.of(50, 51).buffer })
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(peer.channel.send).toHaveBeenCalledOnce()
+    expect(session.view.phase).toBe('failed')
+    expect(received).not.toHaveBeenCalled()
+  })
+
   it('房主断线时最后分片仍到达，重入后只确认一次，房间确认前不交付', async () => {
     vi.useFakeTimers()
     const { session, socket, peer, received, end } = await startReceiver()
@@ -2256,6 +2402,53 @@ describe('P1-07 目标文件提交与房间确认', () => {
       session.settle({ status: 'cancelled' })
     },
   )
+  it.each([
+    ['QuotaExceededError', 'quota'],
+    ['SecurityError', 'storage'],
+  ])(
+    '大文件暂存失败且无法选保存位置，%s 按准备阶段上报，不能接受邀请',
+    async (name, failure) => {
+      const { session, socket } = setup('receive')
+      session.view.file.size = MEMORY_TRANSFER_LIMIT + 1
+      vi.stubGlobal('showSaveFilePicker', undefined)
+      vi.stubGlobal('navigator', {})
+      vi.stubGlobal('indexedDB', {
+        open() {
+          throw new DOMException('unavailable', name)
+        },
+      })
+      await session.accept()
+      await session.accept()
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          failure,
+          step: 'preparing',
+          reason: expect.stringContaining(name),
+        }),
+      )
+      expect(session.view.phase).toBe('settling')
+      session.settle({ status: 'failed', reason: '暂存失败' })
+    },
+  )
+
+  it('浏览器不支持暂存但能选择保存位置，保留邀请并且不误报空间不足', async () => {
+    const { session, socket } = setup('receive')
+    session.view.file.size = MEMORY_TRANSFER_LIMIT + 1
+    vi.stubGlobal('showSaveFilePicker', vi.fn())
+    vi.stubGlobal('navigator', {})
+    vi.stubGlobal('indexedDB', undefined)
+    await session.accept()
+    expect(session.view.phase).toBe('invited')
+    expect(session.view.reason).toContain('选择保存位置并接收')
+    expect(session.view.reason).not.toContain('空间不足')
+    expect(window.showSaveFilePicker).not.toHaveBeenCalled()
+    expect(socket.emit).not.toHaveBeenCalled()
+    session.settle({ status: 'cancelled' })
+  })
+
   it('浏览器暂存试写时配额不足，支持指定文件的接收者可直接改选位置', async () => {
     const { session, socket } = setup('receive')
     session.view.file.size = MEMORY_TRANSFER_LIMIT + 1

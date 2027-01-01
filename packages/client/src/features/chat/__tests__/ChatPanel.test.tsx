@@ -643,3 +643,69 @@ it('采纳后的下一帧已经换房就不显示旧封面，当前房间等首�
     vi.restoreAllMocks()
   }
 })
+
+it.each(['原样重试', '切换为文字', '修改内容'])(
+  '推荐回执超时后%s，仅相同发送意图沿用原消息编号',
+  async action => {
+    const text = '看看这部 https://b23.tv/sample'
+    socket.emitWithAck
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ success: true })
+    render(<ChatPanel />)
+    const field = screen.getByLabelText('聊天消息')
+    fireEvent.change(field, { target: { value: text } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '发送推荐' }))
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('发送未确认')
+    expect(field).toHaveValue(text)
+    const original = socket.emitWithAck.mock.lastCall![1]
+    if (action === '切换为文字') fireEvent.click(screen.getByText('仅发文字'))
+    if (action === '修改内容')
+      fireEvent.change(field, { target: { value: '晚点看' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^发送(消息|推荐)$/ }))
+    })
+    expect(socket.emitWithAck).toHaveBeenCalledTimes(2)
+    const latest = socket.emitWithAck.mock.lastCall![1]
+    if (action === '原样重试') expect(latest).toEqual(original)
+    else {
+      expect(latest).toEqual({
+        id: expect.any(String),
+        content: action === '切换为文字' ? text : '晚点看',
+      })
+      expect(latest.id).not.toBe(original.id)
+    }
+    expect(field).toHaveValue('')
+    expect(screen.queryByRole('alert')).toBeNull()
+  },
+)
+
+it('输入法选词及回执等待中阻止重复提交，发送时保留手机输入焦点', async () => {
+  let finish!: () => void
+  socket.emitWithAck.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = () => resolve({ success: true })
+    }),
+  )
+  render(<ChatPanel />)
+  const input = screen.getByLabelText('聊天消息')
+  const form = input.closest('form')!
+  input.focus()
+  fireEvent.compositionStart(input)
+  fireEvent.change(input, { target: { value: '一起看' } })
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false)
+  fireEvent.submit(form)
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+  fireEvent.compositionEnd(input)
+  expect(fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })).toBe(false)
+  const send = screen.getByRole('button', { name: '发送消息' })
+  expect(fireEvent.pointerDown(send, { pointerType: 'touch' })).toBe(false)
+  expect(input).toHaveFocus()
+  fireEvent.click(send)
+  fireEvent.submit(form)
+  expect(socket.emitWithAck).toHaveBeenCalledOnce()
+  expect(send).toBeDisabled()
+  await act(async () => finish())
+  expect(input).toHaveValue('')
+})

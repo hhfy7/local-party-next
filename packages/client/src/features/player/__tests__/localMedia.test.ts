@@ -244,3 +244,32 @@ it('未完成入房、断线时即使仍显示房主也不能取得选片授权'
   })
   expect(publicationIntent(useAppStore.getState())).toBeNull()
 })
+
+it.each([
+  ['同号新场', { instanceId: 'replacement' }],
+  ['重新进房', { requestId: 'rejoined' }],
+  ['接管后身份更换', { currentUser: { ...member, clientId: 'another' } }],
+  ['房主移交', { hostId: 'a' }],
+  ['房间影片已重置', { media: emptyMedia(3) }],
+] as const)(
+  '本地首帧到达前发生%s，旧授权不能发布，仍可匹配房间新目标',
+  (_, change) => {
+    const { video, socket, intent } = setup(true)
+    Object.assign(video, { readyState: 1 })
+    stop = observeLocalFile(video, file, intent, publish)
+    useAppStore.setState(change)
+    Object.assign(video, { readyState: 2 })
+    video.dispatchEvent(new Event('loadeddata'))
+    expect(publish).not.toHaveBeenCalled()
+    expect(socket.emit).not.toHaveBeenCalled()
+    useAppStore.setState({ media: { ...emptyMedia(4), source: target } })
+    video.dispatchEvent(new Event('canplay'))
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith('report_file_match', {
+      revision: 4,
+      matched: true,
+      status: 'ready',
+      duration: 100,
+    })
+    expect(publish).not.toHaveBeenCalled()
+  },
+)

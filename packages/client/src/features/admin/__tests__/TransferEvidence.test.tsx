@@ -224,3 +224,75 @@ it('首片到达不等于写入，缺报、断线、保存和房间确认按阶�
   expect(screen.getByText(/房间已确认传输完成/)).toBeInTheDocument()
   expect(screen.queryByText(/等待房间确认/)).toBeNull()
 })
+
+it('新一轮协商按本轮的请求和应答判断阶段，旧轮映射不能算入本轮', () => {
+  const evidence = (offerForwarded: boolean, answeredRound: number) => (
+    <TransferEvidence
+      now={16000}
+      task={{
+        ...task,
+        diagnosis: {
+          ...diagnosis,
+          signals: {
+            ...diagnosis.signals!,
+            senderMappedRound: 0,
+            receiverMappedRound: 1,
+            offerForwarded,
+            answeredRound,
+          },
+        },
+      }}
+      matched
+    />
+  )
+  const { container, rerender } = render(evidence(false, 0))
+  expect(container).toHaveTextContent('等待发送端发起协商')
+  expect(container).toHaveTextContent('本轮转发 · offer 否 / answer 否')
+  expect(container).toHaveTextContent('本轮观察到映射 否 / 是')
+  rerender(evidence(true, 0))
+  expect(container).toHaveTextContent('已转发连接请求，等待应答')
+  expect(container).toHaveTextContent('本轮转发 · offer 是 / answer 否')
+  rerender(evidence(true, 1))
+  expect(container).toHaveTextContent('双方描述已转发，等待文件通道确认')
+  expect(container).not.toHaveTextContent('等待应答')
+})
+
+it('手动复制保留所选的旧报告，恢复剪贴板后重新复制使用最新进展', async () => {
+  const writeText = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('denied'))
+    .mockResolvedValueOnce(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const view = (checkpoint: 'write' | 'next_chunk') => (
+    <TransferEvidence
+      now={20000}
+      task={{
+        ...task,
+        status: 'transferring',
+        step: 'transferring',
+        diagnosis: { checkpoint },
+      }}
+      matched
+    />
+  )
+  const { rerender } = render(view('write'))
+  const copy = screen.getByRole('button', { name: '复制诊断' })
+  fireEvent.click(copy)
+  const report = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+    name: '手动复制诊断',
+  })
+  report.focus()
+  const original = report.value
+  expect(original).toContain('请检查接收设备的存储状态')
+  expect(report.selectionEnd - report.selectionStart).toBe(original.length)
+  rerender(view('next_chunk'))
+  expect(report).toHaveValue(original)
+  await act(async () => {
+    fireEvent.click(copy)
+  })
+  expect(writeText).toHaveBeenLastCalledWith(
+    expect.stringContaining('仍在等下一片'),
+  )
+  expect(writeText.mock.lastCall![0]).not.toContain('检查接收设备的存储状态')
+  expect(screen.queryByRole('textbox')).toBeNull()
+})

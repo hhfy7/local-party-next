@@ -1171,36 +1171,42 @@ it('两批邀请按接受顺序排队，每空出一个发送槽只启动一笔�
   expectBoth('transfer_accepted', 'a', 'b', 'd', 'c')
 })
 
-it('排队中自己打开了同一影片，空位直接给下一人，迟到的取消不能再释放一个名额', () => {
-  const { offer, peer, sent, room } = setup(['a', 'b', 'c', 'd', 'e'])
-  offer('a', 'b')
-  offer('c', 'd')
-  offer('e')
-  for (const id of ['a', 'b', 'c', 'd', 'e'])
-    peer(id)('accept_transfer', 't-' + id)
-  expect(activeTransfers.get('t-c')?.phase).toBe('queued')
-  const receiver = itemAt(room.users, 3)
-  receiver.matchedRevision = room.media.revision
-  receiver.playbackStatus = 'ready'
-  sent.mockClear()
-  peer('a')('end_transfer', 't-a', { status: 'completed' })
-  expect(activeTransfers.has('t-c')).toBe(false)
-  expect(room.messages[2]).toMatchObject({
-    transferId: 't-c',
-    state: { status: 'cancelled' },
-  })
-  for (const id of ['c', 'host'])
-    expect(sent).toHaveBeenCalledWith(id, 'transfer_ended', 't-c', {
-      status: 'cancelled',
+it.each(['自己打开了同一影片', '已不在成员列表'])(
+  '排队中%s，空位直接给下一人，迟到的取消不能再释放一个名额',
+  change => {
+    const { offer, peer, sent, room } = setup(['a', 'b', 'c', 'd', 'e'])
+    offer('a', 'b')
+    offer('c', 'd')
+    offer('e')
+    for (const id of ['a', 'b', 'c', 'd', 'e'])
+      peer(id)('accept_transfer', 't-' + id)
+    expect(activeTransfers.get('t-c')?.phase).toBe('queued')
+    const receiver = itemAt(room.users, 3)
+    if (change === '已不在成员列表') roomStore.removeMember(room, receiver.id)
+    else {
+      receiver.matchedRevision = room.media.revision
+      receiver.playbackStatus = 'ready'
+    }
+    sent.mockClear()
+    peer('a')('end_transfer', 't-a', { status: 'completed' })
+    expect(activeTransfers.has('t-c')).toBe(false)
+    expect(room.messages[2]).toMatchObject({
+      transferId: 't-c',
+      state: { status: 'cancelled' },
     })
-  peer('c')('end_transfer', 't-c', { status: 'cancelled' })
-  expect(
-    sent.mock.calls.filter(([, event]) => event === 'transfer_accepted'),
-  ).toHaveLength(2)
-  for (const id of ['d', 'host'])
-    expect(sent).toHaveBeenCalledWith(id, 'transfer_accepted', 't-d')
-  expect(activeTransfers.get('t-e')?.phase).toBe('queued')
-})
+    for (const id of ['c', 'host'])
+      expect(sent).toHaveBeenCalledWith(id, 'transfer_ended', 't-c', {
+        status: 'cancelled',
+      })
+    peer('c')('end_transfer', 't-c', { status: 'cancelled' })
+    expect(
+      sent.mock.calls.filter(([, event]) => event === 'transfer_accepted'),
+    ).toHaveLength(2)
+    for (const id of ['d', 'host'])
+      expect(sent).toHaveBeenCalledWith(id, 'transfer_accepted', 't-d')
+    expect(activeTransfers.get('t-e')?.phase).toBe('queued')
+  },
+)
 
 it('房主离开一次结束传输、排队和邀请，清理过程中不启动下一笔直连', () => {
   const ids = ['a', 'b', 'c', 'd']
@@ -1579,4 +1585,84 @@ it('ICE 字段错误、越权和轮次不符不计数也不转发，保留空串
   const extra = { ...end, private: 'secret' }
   guest('send_ice_candidate', id, extra)
   expect(sent).toHaveBeenLastCalledWith('host', 'ice_candidate', id, end)
+})
+
+it.each(['换片', '接收人成为房主', '发送人失去房主身份'])(
+  '原页面重连时已%s，旧直连失效，重复回执和超时不能二次结算',
+  change => {
+    vi.useFakeTimers()
+    const { room, io, leave, connect, sent } = negotiated()
+    const sender = change === '发送人失去房主身份'
+    const id = sender ? 'host' : 'guest'
+    const clientId = 'client-' + id
+    room.resumeTokens.set(clientId, { requestId: 'previous', token: 'token' })
+    leave(id)
+    expect(sent).toHaveBeenCalledWith(
+      sender ? 'guest' : 'host',
+      'transfer_interrupted',
+      't-guest',
+    )
+    const user = buildMockUser({ id: 'new', clientId, roomId: room.id })
+    roomStore.addMember(room, user)
+    if (change === '换片') room.media.revision++
+    else {
+      roomStore.cancelHostProtection(room.id)
+      room.hostId = sender ? 'other' : user.id
+    }
+    const returned = connect(user.id)
+    sent.mockClear()
+    rejoinTransfers(io, room, user, 'previous')
+    expect(activeTransfers.has('t-guest')).toBe(false)
+    rejoinTransfers(io, room, user, 'previous')
+    returned('end_transfer', 't-guest', { status: 'completed' })
+    vi.advanceTimersByTime(TRANSFER_REJOIN_MS)
+    expect(
+      sent.mock.calls.filter(([, name]) => name === 'transfer_rejoined'),
+    ).toHaveLength(0)
+    expect(
+      sent.mock.calls.filter(([, name]) => name === 'transfer_ended'),
+    ).toHaveLength(2)
+    expect(room.messages[0]).toMatchObject({
+      state: { status: 'failed', failure: 'disconnected' },
+    })
+  },
+)
+
+it('接收端换页释放原名额，旧连接的迟到事件不影响并行传输与递补者', () => {
+  vi.useFakeTimers()
+  const { room, io, offer, peer, leave, sent, guest } = negotiated([
+    'guest',
+    'b',
+    'c',
+    'd',
+  ])
+  offer('b', 'c')
+  offer('d')
+  for (const id of ['b', 'c', 'd']) peer(id)('accept_transfer', 't-' + id)
+  leave('guest')
+  const user = buildMockUser({
+    id: 'new',
+    clientId: 'client-guest',
+    roomId: room.id,
+  })
+  roomStore.addMember(room, user)
+  sent.mockClear()
+  rejoinTransfers(io, room, user, 'another-tab')
+  guest('end_transfer', 't-guest', { status: 'completed' })
+  rejoinTransfers(io, room, user, 'previous')
+  vi.advanceTimersByTime(TRANSFER_REJOIN_MS)
+  expect(
+    sent.mock.calls.filter(
+      ([to, name]) => to === 'host' && name === 'transfer_accepted',
+    ),
+  ).toEqual([['host', 'transfer_accepted', 't-c']])
+  expect(activeTransfers.has('t-guest')).toBe(false)
+  expect(activeTransfers.get('t-b')?.phase).toBe('active')
+  expect(activeTransfers.get('t-d')?.phase).toBe('queued')
+  peer('b')('end_transfer', 't-b', { status: 'completed' })
+  expect(room.messages[1]).toMatchObject({
+    transferId: 't-b',
+    state: { status: 'completed' },
+  })
+  expect(activeTransfers.get('t-d')?.phase).toBe('active')
 })

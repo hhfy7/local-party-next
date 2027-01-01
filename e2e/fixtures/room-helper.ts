@@ -1,5 +1,27 @@
 import { type Browser, Page, expect } from '@playwright/test'
 
+// Cut the room socket without touching WebRTC. Hold the next polling handshake
+// so the test can observe the outage before Socket.IO finishes reconnecting.
+export async function controlRoomConnection(page: Page) {
+  const resume = Promise.withResolvers<void>()
+  const socket = Promise.withResolvers<() => Promise<unknown>>()
+  await page.routeWebSocket(/socket\.io/, client => {
+    const server = client.connectToServer()
+    socket.resolve(() => Promise.all([server.close(), client.close()]))
+  })
+  return {
+    async disconnect() {
+      await page.route(/socket\.io.*transport=polling/, async route => {
+        await resume.promise
+        await route.continue()
+      })
+      const close = await socket.promise
+      await close()
+    },
+    resume: () => resume.resolve(),
+  }
+}
+
 // Two real contacts in the same zone, above the controls on a short phone.
 export async function doubleTapPicture(page: Page, fraction = 0.5) {
   const box = (await page.locator('.player-picture').boundingBox())!

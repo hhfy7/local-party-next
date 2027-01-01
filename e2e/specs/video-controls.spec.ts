@@ -1,5 +1,6 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
 import {
+  controlRoomConnection,
   doubleTapPicture,
   holdPicture,
   RoomHelper,
@@ -325,6 +326,21 @@ test('触屏中央双击切换播放，两侧双击只跳转，全屏由按钮�
   }
 })
 
+// During playback a follower may correct drift by up to 4% of the host rate.
+// Paused players must report the exact rate.
+async function expectPlayingRate(host: Locator, member: Locator, rate: number) {
+  await expect(host).toHaveJSProperty('playbackRate', rate)
+  await expect(member).toHaveJSProperty('paused', false)
+  await expect
+    .poll(async () => {
+      const actual = await member.evaluate(
+        (v: HTMLVideoElement) => v.playbackRate,
+      )
+      return Math.abs(actual - rate)
+    })
+    .toBeLessThanOrEqual(rate * 0.04 + Number.EPSILON)
+}
+
 test('房主触屏长按左右半边同步临时调速，松手恢复且不跳转', async ({
   browser,
 }) => {
@@ -350,13 +366,7 @@ test('房主触屏长按左右半边同步临时调速，松手恢复且不跳�
       })
       await v.play()
     })
-    await expect(guest).toHaveJSProperty('paused', false)
-    const check = async (rate: number) => {
-      await expect(video).toHaveJSProperty('playbackRate', rate)
-      await expect
-        .poll(() => guest.evaluate((v: HTMLVideoElement) => v.playbackRate))
-        .toBeCloseTo(rate, 1)
-    }
+    const check = (rate: number) => expectPlayingRate(video, guest, rate)
     await check(1.25)
     for (const [fraction, rate] of [
       [0.8, 1.5],
@@ -380,6 +390,70 @@ test('房主触屏长按左右半边同步临时调速，松手恢复且不跳�
     await expect(video).toHaveJSProperty('paused', false)
     await expect(host.page.getByText(/^跳转到了 /)).toHaveCount(0)
   } finally {
+    await Promise.all([host.page.close(), member.page.close()])
+  }
+})
+
+test('房主触屏长按加速时断线，双端恢复原倍速，重连后从冻结位置续播', async ({
+  browser,
+}) => {
+  const host = new RoomHelper(
+    await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    }),
+  )
+  const member = await RoomHelper.open(browser)
+  const connection = await controlRoomConnection(host.page)
+  try {
+    const { url } = await host.createRoom('房主')
+    await host.injectVideoFile(testVideo)
+    await member.joinRoom(url, '成员', true)
+    await member.injectVideoFile(testVideo)
+    const video = host.page.locator('video')
+    const guest = member.page.locator('video')
+    const position = (target: typeof video) =>
+      target.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await video.evaluate(async (v: HTMLVideoElement) => {
+      v.playbackRate = 1.25
+      await v.play()
+    })
+    await expect.poll(() => position(guest)).toBeGreaterThan(0.5)
+    const release = await holdPicture(host.page, 0.8)
+    await expectPlayingRate(video, guest, 1.5)
+    const before = await position(guest)
+    await connection.disconnect()
+    const offline = member.page.getByText(/房主暂时离线/)
+    await expect(offline).toBeVisible()
+    await expect(guest).toHaveJSProperty('paused', true)
+    await expect(guest).toHaveJSProperty('playbackRate', 1.25)
+    await expect(video).toHaveJSProperty('playbackRate', 1.25)
+    await expect(host.page.locator('.player-hold-rate')).toHaveCount(0)
+    const frozen = await position(guest)
+    expect(frozen).toBeGreaterThanOrEqual(before - 0.25)
+
+    connection.resume()
+    await expect(offline).toBeHidden({ timeout: 16_000 })
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect
+      .poll(async () => Math.abs((await position(video)) - frozen))
+      .toBeLessThan(0.25)
+    await release()
+    for (const target of [video, guest]) {
+      await expect(target).toHaveJSProperty('paused', true)
+      await expect(target).toHaveJSProperty('playbackRate', 1.25)
+    }
+    await video.evaluate((v: HTMLVideoElement) => v.play())
+    await expect.poll(() => position(guest)).toBeGreaterThan(frozen + 1)
+    await expectPlayingRate(video, guest, 1.25)
+    await video.evaluate((v: HTMLVideoElement) => v.pause())
+    await expect(guest).toHaveJSProperty('paused', true)
+    await expect(guest).toHaveJSProperty('playbackRate', 1.25)
+    await expect(video).toHaveJSProperty('playbackRate', 1.25)
+    await expect(host.page.getByText(/^跳转到了 /)).toHaveCount(0)
+  } finally {
+    connection.resume()
     await Promise.all([host.page.close(), member.page.close()])
   }
 })

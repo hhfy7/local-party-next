@@ -199,30 +199,38 @@ it('预读已失效的本地待播文件时仍保留原片、顺序和重选入�
   expect(openFile).not.toHaveBeenCalled()
 })
 
-it('确认时交出房主权限，文件预读完成也不能打开', async () => {
-  const file = new File(['A'], '原件.mp4')
-  let complete!: (data: ArrayBuffer) => void
-  const probe = new Promise<ArrayBuffer>(resolve => {
-    complete = resolve
-  })
-  vi.spyOn(file, 'slice').mockReturnValue(
-    Object.assign(new Blob(), {
-      arrayBuffer: () => probe,
-    }),
-  )
-  render(<HostQueue file={file} />)
-  fireEvent.click(screen.getByText('加入待播'))
-  fireEvent.click(screen.getByRole('button', { name: '待播 1' }))
-  fireEvent.click(screen.getByText('确认换片'))
-  expect(screen.getByText('正在确认…')).toBeDisabled()
-  act(() => useAppStore.setState({ hostId: 'other' }))
-  expect(screen.queryByRole('dialog')).toBeNull()
-  await act(async () => {
-    complete(new ArrayBuffer(1))
-    await probe
-  })
-  expect(openFile).not.toHaveBeenCalled()
-})
+it.each(['交出房主权限', '房间断线', '切换影片', '重新进房'])(
+  '确认时%s，文件预读完成也不能打开',
+  async change => {
+    const file = new File(['A'], '原件.mp4')
+    let complete!: (data: ArrayBuffer) => void
+    const probe = new Promise<ArrayBuffer>(resolve => {
+      complete = resolve
+    })
+    vi.spyOn(file, 'slice').mockReturnValue(
+      Object.assign(new Blob(), {
+        arrayBuffer: () => probe,
+      }),
+    )
+    render(<HostQueue file={file} />)
+    fireEvent.click(screen.getByText('加入待播'))
+    fireEvent.click(screen.getByRole('button', { name: '待播 1' }))
+    fireEvent.click(screen.getByText('确认换片'))
+    expect(screen.getByText('正在确认…')).toBeDisabled()
+    act(() => {
+      if (change === '交出房主权限') useAppStore.setState({ hostId: 'other' })
+      if (change === '房间断线') useAppStore.setState({ connected: false })
+      if (change === '切换影片') useAppStore.setState({ media: emptyMedia(2) })
+      if (change === '重新进房') useAppStore.setState({ requestId: 'rejoined' })
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await act(async () => {
+      complete(new ArrayBuffer(1))
+      await probe
+    })
+    expect(openFile).not.toHaveBeenCalled()
+  },
+)
 
 it.each(['已是当前影片', '尚未发布'])(
   '待播本地文件%s，只有确认同片时才立即移除队首',
@@ -281,51 +289,52 @@ it('房主重新入房时撤销正在识别的待播确认，保留队首，旧�
   expect(screen.getAllByRole('listitem')).toHaveLength(2)
 })
 
+function playback(ended: boolean, nextTitle?: string) {
+  const media: RoomMedia = {
+    ...emptyMedia(1),
+    source: {
+      kind: 'online',
+      player: 'native',
+      ...video,
+      part,
+      stream: { version: 1, url: 'fixture' },
+      series: {
+        startRevision: 1,
+        index: nextTitle ? 0 : 1,
+        total: 2,
+        ...(nextTitle && { nextTitle }),
+      },
+    },
+    playback: {
+      revision: 1,
+      sequence: 5,
+      timestamp: 12,
+      lastSeek: null,
+      sampledAt: 5000,
+      rate: 1,
+      kind: ended ? 'ended' : 'play',
+      state: ended ? 'ended' : 'playing',
+    },
+  }
+  act(() => useAppStore.setState({ media }))
+}
+
 it('仅在没有可继续的连播、没有其他输入时，片尾询问一次', () => {
   render(<HostQueue file={new File(['A'], '下部.mp4')} />)
   fireEvent.click(screen.getByText('加入待播'))
-  const update = (ended: boolean, nextTitle?: string) => {
-    const media: RoomMedia = {
-      ...emptyMedia(1),
-      source: {
-        kind: 'online',
-        player: 'native',
-        ...video,
-        part,
-        stream: { version: 1, url: 'fixture' },
-        series: {
-          startRevision: 1,
-          index: nextTitle ? 0 : 1,
-          total: 2,
-          ...(nextTitle && { nextTitle }),
-        },
-      },
-      playback: {
-        revision: 1,
-        sequence: 5,
-        timestamp: 12,
-        lastSeek: null,
-        sampledAt: 5000,
-        rate: 1,
-        kind: ended ? 'ended' : 'play',
-        state: ended ? 'ended' : 'playing',
-      },
-    }
-    act(() => useAppStore.setState({ media }))
-  }
-  update(true, '第二集')
+  playback(true, '第二集')
   expect(screen.queryByRole('dialog')).toBeNull()
-  update(false)
+  playback(false)
   const input = render(<input aria-label="草稿" />)
   screen.getByLabelText('草稿').focus()
-  update(true)
+  playback(true)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByLabelText('草稿')).toHaveFocus()
   input.unmount()
-  update(false)
-  update(true)
+  playback(false)
+  playback(true)
   fireEvent.click(screen.getByText('稍后再说'))
-  update(true)
+  playback(true)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(openFile).not.toHaveBeenCalled()
 })
@@ -400,3 +409,75 @@ it('待播分集消失或换片被拒绝时保留队首，成功重试只用新�
     { candidateId: 'fresh', partId: 'p1', revision: 1 },
   ])
 })
+
+it.each(['选片', '聊天推荐', '确认直传', '编辑成员'])(
+  '%s操作期间播完不弹待播，操作结束后须再次播完才询问',
+  task => {
+    render(<HostQueue file={new File(['A'], '下部.mp4')} />)
+    fireEvent.click(screen.getByText('加入待播'))
+    const panel = render(
+      task === '选片' ? (
+        <section data-source-picker="" />
+      ) : task === '聊天推荐' ? (
+        <article className="recommendation" data-selecting="" />
+      ) : task === '确认直传' ? (
+        <section className="transfer-confirm" />
+      ) : (
+        <article className="member-card">
+          <form />
+        </article>
+      ),
+    )
+    playback(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    panel.unmount()
+    playback(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    playback(false)
+    playback(true)
+    expect(screen.getByText('这部看完了，接着看？')).toBeVisible()
+    expect(openFile).not.toHaveBeenCalled()
+  },
+)
+
+it('拖回正片撤下片尾询问，手动打开的待播列表不受播放状态影响', () => {
+  render(<HostQueue file={new File(['A'], '下部.mp4')} />)
+  fireEvent.click(screen.getByText('加入待播'))
+  playback(true)
+  expect(screen.getByText('稍后再说')).toBeVisible()
+  playback(false)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByLabelText('待播 1'))
+  playback(true)
+  playback(false)
+  expect(screen.getByText('待播列表')).toBeVisible()
+  expect(openFile).not.toHaveBeenCalled()
+})
+
+it.each(['identify_video', 'select_video'])(
+  '待播影片 %s 超时后队列可编辑，改选其他影片时清除旧错误',
+  async event => {
+    const emitWithAck = vi.fn()
+    if (event === 'select_video')
+      emitWithAck.mockResolvedValueOnce({
+        success: true,
+        candidate: { ...preview, candidateId: 'fresh' },
+      })
+    emitWithAck.mockRejectedValueOnce(new Error('timeout'))
+    Object.assign(useAppStore.getState().socket!, {
+      timeout: vi.fn().mockReturnThis(),
+      emitWithAck,
+    })
+    render(<HostQueue file={new File(['A'], '原件.mp4')} more={[movie]} />)
+    fireEvent.click(screen.getByText('加入待播'))
+    fireEvent.click(screen.getByLabelText('待播 2'))
+    fireEvent.click(screen.getByLabelText('置顶 短片'))
+    fireEvent.click(screen.getByText('确认换片'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法确认选片')
+    expect(emitWithAck.mock.lastCall?.[0]).toBe(event)
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    fireEvent.click(screen.getByLabelText('置顶 原件.mp4'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('确认换片')).toHaveAttribute('title', '原件.mp4')
+  },
+)

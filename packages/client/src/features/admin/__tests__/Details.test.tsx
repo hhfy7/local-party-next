@@ -607,3 +607,82 @@ it('时间线按新到旧还原当时身份和故障，失联后未知的恢复�
   )
   expect(rows[3]).toHaveTextContent('旧名 → 新名 · 改名')
 })
+
+it('播放地址恢复各阶段只提示当前动作，缺报优先，首帧恢复后撤下故障', () => {
+  const view = (change: Partial<LiveMember>) => (
+    <Guidance
+      room={{
+        ...room,
+        playback: { source: 'bilibili', estimated: false },
+        members: [host, { ...guest, ...change }],
+      }}
+      at={12000}
+    />
+  )
+  const failure = {
+    ready: false,
+    issue: 'playError',
+    issueSince: 1000,
+  } as const
+  const { container, rerender } = render(
+    view({ ...failure, recovery: 'refreshing' }),
+  )
+  expect(container).toHaveTextContent('正在重新获取播放地址')
+  rerender(view({ ...failure, recovery: 'decoding' }))
+  expect(container).toHaveTextContent('等待这台设备解出首帧')
+  expect(container).not.toHaveTextContent('点「重试」')
+  rerender(view({ ...failure, recovery: 'retry' }))
+  expect(container).toHaveTextContent('点「重试」')
+  expect(container).not.toHaveTextContent('等待这台设备解出首帧')
+  rerender(view({ ...failure, recovery: 'retry', stale: true }))
+  expect(container).toHaveTextContent('请核对连接状态')
+  expect(container).not.toHaveTextContent('点「重试」')
+  rerender(view({ ready: true }))
+  expect(container).toBeEmptyDOMElement()
+})
+
+it('本地片房主缓冲，仅统计已确认、可播放且没有独立故障的跟随者', () => {
+  const waiting: LiveRoom = {
+    ...room,
+    stage: 'waiting',
+    members: [
+      { ...host, playing: false, issue: 'buffering' },
+      guest,
+      { ...guest, alias: 'C', mode: 'waiting' },
+      { ...guest, alias: 'D', mode: 'paused' },
+      { ...guest, alias: 'E', issue: 'blocked' },
+      { ...guest, alias: 'F', stale: true },
+      { ...guest, alias: 'G', ready: false },
+      { ...guest, alias: 'H', confirmed: false },
+    ],
+  }
+  const { container } = render(<Guidance room={waiting} at={12000} />)
+  expect(container).toHaveTextContent('2 人等待房主')
+  expect(container).toHaveTextContent('请该成员手动点播放')
+  expect(container).toHaveTextContent('请核对连接状态')
+})
+
+it.each([
+  ['youtube', 'unsupported', '允许嵌入播放'],
+  ['youtube', 'timeout', 'YouTube 配置'],
+  ['bilibili', 'unsupported', '支持单段 MP4'],
+  ['bilibili', 'part', '核对链接中的分 P 序号'],
+] as const)(
+  '%s 首次选片失败 %s，提示对应处理方式，不误称已有影片',
+  (source, result, tip) => {
+    const empty = { ...room }
+    delete empty.playback
+    const { container } = render(
+      <PlaybackPanel
+        room={{
+          ...empty,
+          attempt: { source, phase: 'identify', at: 1000, result },
+        }}
+      />,
+    )
+    expect(container).toHaveTextContent('最近选片')
+    expect(container).toHaveTextContent(tip)
+    expect(container).not.toHaveTextContent('当前影片未更换')
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  },
+)

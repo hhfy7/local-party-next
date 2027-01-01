@@ -1,10 +1,17 @@
 import { rtcBrowserArgs } from '../fixtures/rtc-browser.ts'
-import { chromium, test, expect, type Browser } from '@playwright/test'
+import {
+  chromium,
+  test,
+  expect,
+  type Browser,
+  type Page,
+} from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { RoomHelper } from '../fixtures/room-helper'
+import { controlRoomConnection, RoomHelper } from '../fixtures/room-helper'
 import { sizedVideo, testVideo as videoPath } from '../fixtures/sized-video'
 import {
+  fileSha256,
   verifyDownload,
   verifySavedFile,
   videoSha256,
@@ -305,6 +312,185 @@ for (const winningRound of [1, 2]) {
   })
 }
 
+// Hold only numeric write acknowledgements. The real 4 MiB send window
+// stops the 8 MiB file partway through, without depending on machine speed.
+async function holdWriteAcks(page: Page) {
+  const gate = await page.evaluateHandle(() => {
+    const send = RTCDataChannel.prototype.send
+    const held: { channel: RTCDataChannel; bytes: string }[] = []
+    RTCDataChannel.prototype.send = function (
+      this: RTCDataChannel,
+      data: unknown,
+    ) {
+      if (typeof data === 'string' && /^\d+$/.test(data)) {
+        held.push({ channel: this, bytes: data })
+        return
+      }
+      return Reflect.apply(send, this, [data])
+    }
+    return {
+      count: () => held.length,
+      state: () => held[0]?.channel.readyState,
+      release() {
+        RTCDataChannel.prototype.send = send
+        for (const { channel, bytes } of held.splice(0))
+          Reflect.apply(send, channel, [bytes])
+      },
+    }
+  })
+  return {
+    started: () =>
+      expect
+        .poll(() => gate.evaluate(g => g.count()), { timeout: 20_000 })
+        .toBeGreaterThan(0),
+    closed: () =>
+      expect.poll(() => gate.evaluate(g => g.state())).toBe('closed'),
+    release: () => gate.evaluate(g => g.release()),
+  }
+}
+
+test('P2P 传输中双方同时断开房间连接，原页重连后只发送一份文件 @ice', async ({
+  browser,
+}) => {
+  test.setTimeout(70_000)
+  const { path, size, cleanup } = await sizedVideo(8)
+  const [host, guest] = await RoomHelper.openPair(browser)
+  const peers = [host, guest]
+  const connections = await Promise.all(
+    peers.map(p => controlRoomConnection(p.page)),
+  )
+  try {
+    const { url } = await host.createRoom('房主')
+    await host.injectVideoFile(path)
+    await guest.joinRoom(url, '成员', true)
+    const writes = await holdWriteAcks(guest.page)
+    const wire = await host.page.evaluateHandle(() => {
+      const send = RTCDataChannel.prototype.send
+      const channels = new Set<RTCDataChannel>()
+      let bytes = 0
+      RTCDataChannel.prototype.send = function (
+        this: RTCDataChannel,
+        data: unknown,
+      ) {
+        const result = Reflect.apply(send, this, [data])
+        if (data instanceof ArrayBuffer) {
+          channels.add(this)
+          bytes += data.byteLength
+        }
+        return result
+      }
+      return () => ({ bytes, channels: channels.size })
+    })
+    await host.shareVideo()
+    await guest.acceptTransfer()
+    await writes.started()
+    const cards = peers.map(p =>
+      p.page.getByRole('region', { name: '文件传输' }),
+    )
+    const id = await cards[0]!.getAttribute('data-message-id')
+    expect(id).toBeTruthy()
+    await Promise.all(connections.map(c => c.disconnect()))
+    await Promise.all(
+      cards.map(card =>
+        expect(card.getByRole('status')).toHaveText('等待重新连接房间'),
+      ),
+    )
+    for (const c of connections) c.resume()
+    await Promise.all(
+      cards.map((card, index) =>
+        expect(card.getByRole('status')).toHaveText(
+          index === 0 ? '正在发送' : '正在接收',
+          { timeout: 8000 },
+        ),
+      ),
+    )
+    await writes.release()
+    await expect(host.page.getByText('2/2 可播放')).toBeVisible({
+      timeout: 25_000,
+    })
+    for (const card of cards) {
+      await expect(card).toHaveCount(1)
+      await expect(card).toHaveAttribute('data-message-id', id!)
+      await expect(card.getByRole('status')).toHaveText('视频传输完成')
+    }
+    expect(await wire.evaluate(read => read())).toEqual({
+      bytes: size,
+      channels: 1,
+    })
+    expect(await videoSha256(guest.page)).toBe(await fileSha256(path))
+  } finally {
+    for (const c of connections) c.resume()
+    await Promise.all(peers.map(p => p.page.close()))
+    await cleanup()
+  }
+})
+
+test('P2P 接收中新标签接管，旧传输结束且另一成员继续收完 @files', async ({
+  browser,
+}) => {
+  test.setTimeout(75_000)
+  const { path, cleanup } = await sizedVideo(8)
+  const [host, other] = await RoomHelper.openPair(browser)
+  const context = await browser.newContext()
+  const guest = new RoomHelper(await context.newPage())
+  try {
+    const { url } = await host.createRoom('房主')
+    await host.injectVideoFile(path)
+    await guest.joinRoom(url, '小林', true)
+    await other.joinRoom(url, '阿禾', true)
+    const first = await holdWriteAcks(guest.page)
+    const second = await holdWriteAcks(other.page)
+    await host.openSharePicker()
+    const picker = host.page.getByRole('dialog', { name: '分享影片' })
+    for (const name of ['小林', '阿禾'])
+      await picker.getByLabel('邀请 ' + name).check()
+    await picker.getByRole('button', { name: '邀请 2 位成员' }).click()
+    await Promise.all([guest.acceptTransfer(), other.acceptTransfer()])
+    await Promise.all([first.started(), second.started()])
+
+    const next = await context.newPage()
+    await next.goto(url)
+    await expect(guest.page).toHaveURL(/\/$/)
+    await expect(next.getByRole('button', { name: '邀请朋友' })).toBeVisible()
+    for (const page of [host.page, next]) {
+      const card = page.getByRole('region', { name: /文件传输，分享给 小林/ })
+      await expect(card.getByRole('status')).toHaveText('传输失败')
+      await expect(card.getByRole('button', { name: '接受' })).toHaveCount(0)
+    }
+    await first.closed()
+    await second.release()
+    await expect(host.page.getByText('2/3 可播放')).toBeVisible({
+      timeout: 25_000,
+    })
+    await expect(
+      host.page
+        .getByRole('region', { name: /文件传输，分享给 阿禾/ })
+        .getByRole('status'),
+    ).toHaveText('视频传输完成')
+    const hash = await fileSha256(path)
+    expect(await videoSha256(other.page)).toBe(hash)
+    await expect(next.locator('video')).toHaveCount(0)
+    await expect(guest.page.locator('video')).toHaveCount(0)
+
+    const cards = host.page.getByRole('region', {
+      name: /文件传输，分享给 小林/,
+    })
+    await cards.getByRole('button', { name: '重新分享当前视频' }).click()
+    await new RoomHelper(next).acceptTransfer()
+    await expect(host.page.getByText('3/3 可播放')).toBeVisible({
+      timeout: 25_000,
+    })
+    await expect(cards.getByRole('status')).toHaveText([
+      '传输失败',
+      '视频传输完成',
+    ])
+    expect(await videoSha256(next)).toBe(hash)
+  } finally {
+    await Promise.all([host.page.close(), other.page.close(), context.close()])
+    await cleanup()
+  }
+})
+
 for (const interruption of ['房主的房间网络', '成员的房间网络', '接收端 ICE']) {
   test(`P2P 传输中${interruption}中断后原页面重连，保留进度并通过文件校验 @ice`, async ({
     browser,
@@ -314,25 +500,27 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
     const [host, guest] = await RoomHelper.openPair(browser)
     const interrupted = interruption === '房主的房间网络' ? host : guest
     const other = interrupted === host ? guest : host
+    const connection =
+      interruption === '接收端 ICE'
+        ? undefined
+        : await controlRoomConnection(interrupted.page)
     try {
-      let cut: () => Promise<unknown>
       let restarts = 0
-      await interrupted.page.routeWebSocket(/socket\.io/, client => {
-        const server = client.connectToServer()
-        cut = () => Promise.all([server.close(), client.close()])
-        server.onMessage(data => {
-          if (
-            String(data).includes('"transfer_description"') &&
-            String(data).includes('"round":1')
-          )
-            restarts++
-          client.send(data)
+      if (!connection) {
+        interrupted.page.on('websocket', socket => {
+          socket.on('framereceived', ({ payload }) => {
+            if (
+              String(payload).includes('"transfer_description"') &&
+              String(payload).includes('"round":1')
+            )
+              restarts++
+          })
         })
-      })
+      }
       const { url } = await host.createRoom('房主用户')
       await host.injectVideoFile(path)
       await guest.joinRoom(url, '成员', true)
-      if (interruption === '接收端 ICE') {
+      if (!connection) {
         await guest.page.evaluate(() => {
           const Peer = window.RTCPeerConnection
           window.RTCPeerConnection = class extends Peer {
@@ -353,49 +541,17 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
           }
         })
       }
-      // Withhold write acknowledgements so the 4 MiB window stops the sender mid-file.
-      await guest.page.evaluate(() => {
-        const send = RTCDataChannel.prototype.send
-        const held: (() => void)[] = []
-        RTCDataChannel.prototype.send = function (
-          this: RTCDataChannel,
-          data: unknown,
-        ) {
-          if (data === 'ready') return Reflect.apply(send, this, [data])
-          held.push(() => Reflect.apply(send, this, [data]))
-        }
-        Object.assign(window, {
-          heldAcks: () => held.length,
-          releaseAcks: () => {
-            RTCDataChannel.prototype.send = send
-            for (const ack of held) ack()
-          },
-        })
-      })
+      const writes = await holdWriteAcks(guest.page)
       await host.shareVideo()
       await guest.acceptTransfer()
-      await expect
-        .poll(
-          () => guest.page.evaluate(() => Reflect.get(window, 'heldAcks')()),
-          { timeout: 20_000 },
-        )
-        .toBeGreaterThan(0)
-      if (interruption === '接收端 ICE') {
+      await writes.started()
+      if (!connection) {
         await guest.page.evaluate(() => Reflect.get(window, 'failIce')())
         await expect.poll(() => restarts).toBe(1)
       } else {
-        // Rejoining can finish on HTTP polling before the WebSocket upgrade.
-        const resume = Promise.withResolvers<void>()
-        await interrupted.page.route(
-          /socket\.io.*transport=polling/,
-          async route => {
-            await resume.promise
-            await route.continue()
-          },
-        )
-        await cut!()
+        await connection.disconnect()
         await expect(other.page.getByText('等待重新连接房间')).toBeVisible()
-        resume.resolve()
+        connection.resume()
         await expect(
           other.page
             .getByRole('region', { name: '文件传输' })
@@ -404,7 +560,7 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
           timeout: 8_000,
         })
       }
-      await guest.page.evaluate(() => Reflect.get(window, 'releaseAcks')())
+      await writes.release()
       await expect(host.page.getByText('2/2 可播放')).toBeVisible({
         timeout: 25_000,
       })
@@ -412,6 +568,7 @@ for (const interruption of ['房主的房间网络', '成员的房间网络', '�
         guest.page.getByRole('region', { name: '文件传输' }),
       ).toHaveCount(1)
     } finally {
+      connection?.resume()
       await Promise.all([host.page.close(), guest.page.close()])
       await cleanup()
     }

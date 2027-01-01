@@ -1846,6 +1846,11 @@ it.each([
   '失去捕获',
   '第二指',
   '暂停',
+  '等待缓冲',
+  '播完',
+  '媒体出错',
+  '清空媒体',
+  '离开页面',
   '断线',
   '换房主',
   '换片',
@@ -1881,6 +1886,21 @@ it.each([
       case '暂停':
         pause()
         break
+      case '等待缓冲':
+        fireEvent.waiting(video)
+        break
+      case '播完':
+        fireEvent.ended(video)
+        break
+      case '媒体出错':
+        fireEvent.error(video)
+        break
+      case '清空媒体':
+        fireEvent.emptied(video)
+        break
+      case '离开页面':
+        window.dispatchEvent(new Event('pagehide'))
+        break
       case '断线':
         useAppStore.setState({ connected: false })
         break
@@ -1905,6 +1925,37 @@ it.each([
   up()
   expect(video.playbackRate).toBe(1.5)
 })
+
+it('长按容许十像素斜向抖动，其他指针的移动和抬起不结束手势', async () => {
+  const { video, picture, point, down, advance, up } = await holdFixture()
+  down()
+  fireEvent.pointerMove(picture, { ...point, clientX: 156, clientY: 53 })
+  fireEvent.pointerMove(window, { ...point, pointerId: 9, clientY: 100 })
+  advance()
+  fireEvent.pointerUp(window, { ...point, pointerId: 9 })
+  expect(video.playbackRate).toBe(1.25)
+  up()
+  expect(video.playbackRate).toBe(1)
+})
+
+it.each(['paused', 'ended', 'playbackRate'])(
+  '长按生效前 %s 已变化但事件未到，计时到点和松手都保留新状态',
+  async property => {
+    const { video, down, advance, up } = await holdFixture()
+    down()
+    advance(399)
+    if (property === 'playbackRate') video.playbackRate = 1.5
+    else
+      Object.defineProperty(video, property, {
+        configurable: true,
+        value: true,
+      })
+    advance(1)
+    expect(screen.queryByText(/松手恢复/)).toBeNull()
+    up()
+    expect(video.playbackRate).toBe(property === 'playbackRate' ? 1.5 : 1)
+  },
+)
 
 it('轻点、拖动、鼠标、暂停和成员不能启动临时调速', async () => {
   const { video, picture, point, down, up, advance, pause, play } =

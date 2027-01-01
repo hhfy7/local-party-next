@@ -1613,3 +1613,62 @@ it.each(['到期前一毫秒', '到期时先检查', '到期时心跳先到'])(
     )
   },
 )
+
+it.each([
+  { baseRate: 0.75, rate: 0.5 },
+  { baseRate: 1.75, rate: 2 },
+])(
+  '长按调至 $rate 倍后松手，旧心跳不能重设临时速度，后续按 $baseRate 倍补偿',
+  ({ rate, baseRate }) => {
+    const { owner, room, revision, notify } = playingOnline()
+    const hold = {
+      revision,
+      kind: 'rate',
+      state: 'playing',
+      rate,
+      baseRate,
+      timestamp: 21,
+    } as const
+    owner.playback_command(hold)
+    expect(room.media.playback).toMatchObject(hold)
+    const held = room.media.playback!.sequence
+    owner.playback_command({
+      revision,
+      kind: 'rate',
+      state: 'playing',
+      rate: baseRate,
+      timestamp: 23,
+    })
+    const released = room.media.playback
+    expect(released).toMatchObject({ sequence: held + 1, rate: baseRate })
+    expect(released).not.toHaveProperty('baseRate')
+    notify.mockClear()
+    owner.playback_command({ ...hold, kind: 'heartbeat', afterSequence: held })
+    expect(room.media.playback).toBe(released)
+    expect(notify).not.toHaveBeenCalled()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+    try {
+      owner.playback_command({
+        revision,
+        kind: 'heartbeat',
+        state: 'playing',
+        afterSequence: held + 1,
+        timestamp: 24,
+        rate: baseRate,
+        capturedAt: 9500,
+      })
+      expect(room.media.playback).toMatchObject({
+        sequence: held + 2,
+        rate: baseRate,
+        timestamp: 24 + baseRate / 2,
+      })
+      expect(room.media.playback).not.toHaveProperty('baseRate')
+      expect(notify).toHaveBeenCalledExactlyOnceWith(
+        'playback_updated',
+        room.media.playback,
+      )
+    } finally {
+      now.mockRestore()
+    }
+  },
+)

@@ -45,7 +45,7 @@
 
 ### 按功能复测
 
-共享入口里一个字段的变化就可能选中几十个文件。只复查房主长按变速时，可先用 `pnpm test --list -t '长按'` 看哪些标题命中，再用 `pnpm test VideoStage.test.tsx PlaybackController.test.ts sourceHandler.test.ts -t '长按'` 检查触屏、心跳和服务端进度。只加 `-t` 仍会加载所有选中的文件。
+共享入口里一个字段的变化就可能选中几十个文件。只复查房主长按变速时，可先用 `pnpm test --list -t '长按'` 看哪些标题命中，再用 `pnpm test VideoStage.test.tsx PlaybackController.test.ts syncHandler.test.ts sourceHandler.test.ts -t '长按'` 检查触屏、心跳和服务端进度。只加 `-t` 仍会加载所有选中的文件。
 
 | 改动 | 先在本地验证 | 还需留意 |
 | --- | --- | --- |
@@ -249,6 +249,8 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 
 选片见 [链接与换片](../e2e/specs/online-video.picker.spec.ts)、[过时回复](../packages/client/src/features/player/__tests__/SourcePicker.test.tsx) 和 [本地拖放](../e2e/specs/room-interaction.spec.ts)。验证粘贴到房间会识别，粘贴到聊天只保留草稿，取消预览或拒绝替换不会中断原片。常规回归使用受控的平台响应、封面和 MP4。
 
+运行 `pnpm test SourcePicker.test.tsx localMedia.test.ts SeriesBanner.test.tsx UpNext.test.tsx`，检查首帧或识别结果迟到时的发布权限、同一片尾的连播确认和待播提示。成员操作、聊天推荐、选片或直传确认尚未结束时，片尾询问不应抢占当前操作。
+
 运行 `pnpm test:e2e --grep '首片发布晚到|待播|P1-07 目标文件' --workers=1` 可集中复测选片和恢复入口。[手机回归](../e2e/specs/mobile-layout.spec.ts)先拦住首片发布，打开换片面板并输入后再放行，核对输入和焦点。[待播回归](../e2e/specs/online-video.picker.spec.ts)覆盖推荐和加入待播不申请房主候选、双端分享与字幕保留、置顶和分集重识别、片尾稍后再说、本地换片及在线失败保留列表。[直传回归](../e2e/specs/p2p.spec.ts)在指定文件写入后切断完成确认，重连后从卡片打开已校验的文件，检查双方恢复可播放。
 
 用 `pnpm test:e2e room-recovery.spec.ts --grep '原页重连保留本地待播'` 单独复测[双端待播与移交](../e2e/specs/room-recovery.spec.ts)。房主打开待播列表后断线，确认面板应关闭。原页回房后还能看到原文件。移交时新房主看不到这份列表，归还后原房主再添加一部，应只看到新文件。[待播单测](../packages/client/src/features/player/__tests__/UpNext.test.tsx)另测识别途中重新入房，旧响应不能触发换片或关闭重开的列表。
@@ -312,7 +314,7 @@ P2P_ALL_INTERFACES=1 pnpm test:e2e --grep 'P2P 协商 16384 B' --workers=1 --tim
 | [待播与片尾](../e2e/specs/screening-queue.spec.ts) | 新增回弹，置顶、删除不回弹。可播放数和分享定位反馈能结束，减少动效仍可定位。同名分集置顶保留焦点，列表独立滚动。删除末项返回入口。连播优先，稍后再说保留待播。 |
 | [播放器换集](../e2e/specs/screening-player.spec.ts) | 阻塞下一集响应，保留画面与时间，标题和来源已交替。放行后临时画布回收，进度恢复可用。[本地首片回执](../e2e/specs/mobile-layout.spec.ts)在换片面板打开后才到时，草稿仍在，退出仍聚焦换片按钮。 |
 | [手机播放](../e2e/specs/screening-player.spec.ts) | 触屏片名及分 P 不横滚，点详情并旋屏保留原片。连播中打开画面外控件，等三秒核对画面与控件分离、进度连续，见[平台局限](research/reviews/2026-12-20-mobile-video.md)。手机连播中移交，核对双方暂停位置、画面不清空、新房主继续播放。 |
-| [房主触屏长按](../e2e/specs/video-controls.spec.ts) | 运行 `pnpm test:e2e video-controls.spec.ts online-video.series.spec.ts -g '触屏长按\|手机长按\|触屏中央双击'`。检查两端变速、松手恢复、成员权限和[片尾切集](../e2e/specs/online-video.series.spec.ts)。另用手机竖屏和全屏检查长按菜单、滑动和后台切换。 |
+| [房主触屏长按](../e2e/specs/video-controls.spec.ts) | 运行 `pnpm test:e2e video-controls.spec.ts online-video.series.spec.ts -g '触屏长按\|手机长按\|触屏中央双击'`。检查两端变速、松手恢复、成员权限和[片尾切集](../e2e/specs/online-video.series.spec.ts)。加速时断开房主连接，核对双方恢复原倍速，重连后迟到的松手不触发跳转，续播从冻结位置开始。另用手机竖屏和全屏检查长按菜单、滑动和后台切换。 |
 | [播放控件](../e2e/specs/screening-player.spec.ts) | 默认模式等控制栏隐去，分别点进度条、分享标记和同排画面中央，只有最后一次暂停。减少动效下快进至片尾，换集后清除跳转提示。用[触屏双点](../e2e/specs/video-controls.spec.ts)和[延迟点击](../packages/client/src/features/player/__tests__/VideoStage.test.tsx)确认全屏切换不会误播。 |
 | [可见性与焦点](../e2e/specs/mobile-safe-area.spec.ts) | 窄屏、全屏、等待和字幕重试保留操作。匹配原件和房主回房时，320 × 270 窗口的文件名区域完整可见，长文件名可聚焦并用方向键滚动。扩展到 1440 × 900 后，能完整显示时跳过该焦点。 |
 | [直传](../e2e/specs/screening-transfer.spec.ts) | 核对长昵称、限制接收人操作、真实收发、原卡焦点和完成反馈次数。多路上传和断线另按[传输清单](testing/transfer.md)走查。 |
