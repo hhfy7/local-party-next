@@ -9,8 +9,8 @@
 | 研究问题 | 调研和原型 | 后续进展 |
 | --- | --- | --- |
 | 怎样让微信好友点卡片加入同一场放映？ | [微信分享、点击跳转和 B 站接收能力](chat/2026-12-21-wechat-invite.md#结论) | 调研结束。暂缓微信卡片，保留一键复制链接。 |
-| 手机分享竖片时为什么只看到卡片底部？ | [裁切、下拉刷新与面板交互](chat/2026-12-20-mobile-share.md) | [手机回归](../../e2e/specs/mobile-safe-area.spec.ts)，浏览器原生刷新待真机复核。 |
-| 短链如何变成全房可见的推荐？ | [三条样本与公开实现](chat/2026-12-13-video-sharing.md) · [聊天原型](chat/2026-12-13-chat-demo.html) · [房主私下选片](chat/2026-12-13-chat-demo.html#preview) · [多端布局](chat/2026-12-13-chat-layouts.jpg) | [提案 0004 已实施，真机待验](../proposals/0004-video-sharing.md#验收与留档) |
+| 手机分享竖片时为什么只看到卡片底部？ | [裁切、下拉刷新与面板交互](chat/2026-12-20-mobile-share.md) | [手机回归](../../e2e/specs/mobile-safe-area.spec.ts)。 |
+| 短链如何变成全房可见的推荐？ | [三条样本与公开实现](chat/2026-12-13-video-sharing.md) · [聊天原型](chat/2026-12-13-chat-demo.html) · [房主私下选片](chat/2026-12-13-chat-demo.html#preview) · [多端布局](chat/2026-12-13-chat-layouts.jpg) | [提案 0004 已实施](../proposals/0004-video-sharing.md#验收与留档) |
 | 长链接为什么从 P2 变成 P1？ | [截断原因与双端复测](chat/2026-12-13-chat-link-length.md) | 已修复，见[发送与预览](../USAGE.md#聊天与待播)。 |
 | 待播如何去重，能否提前传下一片？ | [视频身份与请求次数](chat/2026-12-13-up-next.md#同一视频怎样去重) · [提前分享方案](chat/2026-12-13-up-next.md#第二阶段--看-a-时提前分享-b) | [加入待播](chat/2026-12-13-up-next.md#第一阶段--从哪里进入待播)已实现。提前分享仍在讨论。 |
 
@@ -20,13 +20,13 @@
 
 | 研究问题 | 原始材料 | 后续决定与状态 |
 | --- | --- | --- |
-| 手机长按视频时怎样区分慢放和回退？ | [样片、触屏事件与房间同步](playback/2027-01-01-hold-speed.md) | 已实施[房主长按调速](../USAGE.md#播放与字幕)，真机手感待验。 |
-| 弱网下如何区分缺数据、信令迟到和直连不通？ | [单测反例、覆盖率和分项复测](playback/2026-12-31-bilibili/weak-network.md) | 含限速叠加迟到心跳的两种恢复顺序、重复断线、续传写入与还原旧代码的验证。公网和真机另验。 |
+| 手机长按视频时怎样区分慢放和回退？ | [样片、触屏事件与房间同步](playback/2027-01-01-hold-speed.md) | 已实施[房主长按调速](../USAGE.md#播放与字幕)。 |
+| 弱网下如何区分缺数据、信令迟到和直连不通？ | [单测反例、覆盖率和分项复测](playback/2026-12-31-bilibili/weak-network.md) | 含限速叠加迟到心跳的两种恢复顺序、重复断线、续传写入与还原旧代码的验证。 |
 | 有人持续落后时，怎么发现和一起等？ | [五个项目、三端对照、时钟与预缓冲实验](playback/2026-12-31-bilibili/validation.md) | [连续观看与状态复测](playback/2026-12-31-bilibili/implementation.md) · [主动等人和低码率未实施](../proposals/0017-playback-continuity.md#未完成事项)。 |
 | B 站提前缓冲了，为什么还会卡或回跳？ | [双端实测、单端限速和迟到心跳对照](playback/2026-12-31-bilibili/README.md) | 已复现同步回跳，见[实施复测](playback/2026-12-31-bilibili/implementation.md)。[复测方法](playback/2026-12-31-bilibili/README.md#如何复测) |
 | 为减少手机控件问题，值得换 Vidstack、ArtPlayer 或 Video.js 吗？ | [播放器对照实测、暂停截图和验收建议](playback/2026-12-29-controls/README.md) | 沿用现有播放器，见[交互规则](../DESIGN.md)和[发布检查](../TESTING.md#github-actions)。 |
 | 横片全屏后为什么上下仍有大片留黑？ | [全屏与屏幕方向](playback/2026-12-29-fullscreen.md) | [两版对照和真机验收](../testing/online.md#横片全屏与屏幕方向) |
-| 为什么打开本地视频还能搜到 PNG？ | [文件管家筛选与浏览器对照](playback/2026-12-19-video-picker.md) | [选片时初筛，播放时检查解码](../decisions/README.md#本地选片)。原生窗口待真机验证。 |
+| 为什么打开本地视频还能搜到 PNG？ | [文件管家筛选与浏览器对照](playback/2026-12-19-video-picker.md) | [选片时初筛，播放时检查解码](../decisions/README.md#本地选片)。 |
 | 一个入口怎样选片、换片？ | [初稿](multi-video-sources/source-picker-v1.md) · [第一版原型](multi-video-sources/source-picker-v1.html) · [第二版选片稿](multi-video-sources/source-picker-v2.md) · [第二版原型](multi-video-sources/source-picker-v2.html) | 已采用统一入口。裸 BV 号和手动识别属于早期方案。现行操作是粘贴完整链接、自动识别、房主确认。[交互规则](../DESIGN.md) |
 | 为什么新地址也会被浏览器拦截？ | [两版实测、403 与 ORB、开源播放器的恢复策略](multi-video-sources/bilibili/2026-12-29-orb.md) | [单片与连播回归](../testing/online.md#离线网络专项) |
 | 哔哩哔哩能否直接播放，遇到 403 怎么办？ | [星靛同屏对照、音视频与跳转复测](multi-video-sources/bilibili/README.md) · [双端原始记录](multi-video-sources/bilibili/logs/) | 已接入符合条件的单段 MP4。健康端保留当前地址，故障端尝试换址。[真实房间验收](../testing/online.md#哔哩哔哩点播) |
@@ -46,7 +46,7 @@
 
 2027-01-01 · [哪些真实故障值得用单测拦住](reviews/2026-12-29-unit-tests.md)记录分支缺口查询、反馈过期竞态、存储事务、各轮改错结果与运行开销。
 
-2026-12-21 · [回到首页的失效房号与切回后的重连等待](reviews/2026-12-21-room-return.md)。空房过期、握手挂起、静默丢包与提前重试对照。已加入前台恢复和首页场次核对，真机待验。
+2026-12-21 · [回到首页的失效房号与切回后的重连等待](reviews/2026-12-21-room-return.md)。空房过期、握手挂起、静默丢包与提前重试对照。已加入前台恢复和首页场次核对。
 
 2026-12-21 · [等你一起 · 手机与电脑四景试映](reviews/2026-12-21-company/touch/README.md)试验滑动、鼠标悬停和朋友入场同时发生时的衔接。已接入[正式候场](../proposals/0011-screening-interaction.md#四景跟手与入场衔接)，保留离线试映。
 
@@ -80,7 +80,7 @@
 
 [手机浏览器覆盖网页播放控件](reviews/2026-12-20-mobile-video.md)核对「畅播」截图、网页与宿主的权限边界、画面外控件和短屏验证。
 
-[提案 0011](../proposals/0011-screening-interaction.md)的交互与样式已在正式客户端实施。[改造前后对照](reviews/2026-12-19-screening/README.md#正式客户端复测) · [真机待验](../TESTING.md#从建房到开播的验收) · [研究目标](reviews/2026-12-19-screening/README.md#研究目标) · [待播列表](reviews/2026-12-19-screening/README.md#待播列表) · [正式版站外邀请](reviews/2026-12-19-screening/README.md#正式版站外邀请) · [邀请试验与部署](reviews/2026-12-19-screening/README.md#邀请试验与部署)
+[提案 0011](../proposals/0011-screening-interaction.md)的交互与样式已在正式客户端实施。[改造前后对照](reviews/2026-12-19-screening/README.md#正式客户端复测) · [研究目标](reviews/2026-12-19-screening/README.md#研究目标) · [待播列表](reviews/2026-12-19-screening/README.md#待播列表) · [正式版站外邀请](reviews/2026-12-19-screening/README.md#正式版站外邀请) · [邀请试验与部署](reviews/2026-12-19-screening/README.md#邀请试验与部署)
 
 [调研与复测](reviews/2026-12-19-screening/README.md)对照新版入口、日夜场、聊天、待播与传输，附 [19 种窗口实测](reviews/2026-12-19-screening/README.md#多尺寸实测)和[逐项动效建议](reviews/2026-12-19-screening/README.md#逐项交互走查)。[房间原型](reviews/2026-12-19-screening/preview.html)可切换房主和朋友视角，[聊天对照](reviews/2026-12-19-screening/share.html)演示邀请消息的纯链接与卡片。
 

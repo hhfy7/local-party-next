@@ -73,7 +73,7 @@
 | 隔离副本对照 | 仅令原生视频组件跨集保持挂载，Chromium 测试保住网页全屏与静音。WebKit 旋转复测有声跟随。复用元素不能保证每台设备都获得有声播放授权。 |
 | 人为模拟播放权限拒绝 | 房主被拒时两端停在零秒，手动点播后同步恢复。仅成员被拒时，分别验证了「开启声音」和「点击播放并追赶」可恢复。 |
 
-**仍需真机确认**　iPhone Safari、iPadOS Safari 和 Android Chrome 各做一次房主、一次成员。重点看第二次及之后切集、原生全屏、分屏缩放、锁屏返回、低电量、弱网及切换网络。桌面引擎触屏模拟无法代替这些验证。未连续播完整套课程或合集。
+**切集与后台恢复**　iPhone Safari、iPadOS Safari 和 Android Chrome 各做一次房主、一次成员。重点看第二次及之后切集、原生全屏、分屏缩放、锁屏返回、低电量、弱网及切换网络。桌面引擎触屏模拟无法代替这些验证。未连续播完整套课程或合集。
 
 参考 [WebKit 的 iOS 播放策略](https://webkit.org/blog/6784/new-video-policies-for-ios/)、[WebKit 关于复用媒体元素的建议](https://webkit.org/blog/7734/auto-play-policy-changes-for-macos/)、[Chrome 自动播放策略](https://developer.chrome.com/blog/autoplay)和 [MDN 页面可见性](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API)。
 

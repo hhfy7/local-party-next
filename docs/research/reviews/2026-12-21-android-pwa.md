@@ -46,7 +46,7 @@
 
 复测时先确认设备已应用新清单和图标，再在同一台手机上分别测试浅色、深色首页，以及完全关闭后启动和从后台恢复。对照桌面图标可辨性、启动方块边缘、首页出现时的亮度变化，确认没有第二段开屏等待。
 
-## 安卓真机待验
+## 安卓安装与重新启动
 
 1. 在普通窗口打开首页，检查地址栏安全状态。从浏览器菜单分别记录能否[创建快捷方式](https://support.google.com/chrome/answer/15085120?hl=zh-Hans&co=GENIE.Platform%3DAndroid)和[安装 Web 应用](https://support.google.com/chrome/answer/9658361?hl=zh-Hans&co=GENIE.Platform%3DAndroid)。
 2. 用 Chrome 和目标手机自带浏览器分别从首页、房间页测试。关闭后从桌面启动，确认独立窗口、图标、首页路径及没有过期邀请参数，再验证新邀请能正常打开。

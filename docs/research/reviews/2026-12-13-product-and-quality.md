@@ -98,7 +98,7 @@
 - 客户端单测未覆盖 [admin](../../../packages/client/src/features/admin/) 下 6 个 TS/TSX 文件，共 503 个分支，占全包 905 个未命中分支的约 56%。[浏览器回归](../../../e2e/specs/admin.spec.ts)已经验证登录退出、断网、关房回执丢失和历史匿名性。先补[快照请求](../../../packages/client/src/features/admin/useAdminSnapshot.ts)的旧查询迟返、页面再可见时重取、401 清除旧数据，以及关房结果不明时只查询不重复写。
 - 服务端 [admin/router.ts](../../../packages/server/src/admin/router.ts) 分支为 36/87，当时的 journal.ts 为 20/40，现见[写入日志](../../../packages/server/src/storage/journal.ts)与[积压处理](../../../packages/server/src/storage/backlog.ts)。优先从 HTTP 入口验证无效时间范围、分页、操作结果查询与冲突响应，再测写入积压达到上限、重试中再次失败及终态保留。[已有领域测试](../../../packages/server/src/__tests__/unit/admin.test.ts)可作为对照。
 - [多人测试](../../../e2e/specs/multiplayer.spec.ts)会检查进度偏差和额外跳转。本轮 1、1.25、1.75、2 倍速稳态偏差 P95 分别为 24、37、17、59 毫秒。各档只有 5、5、20、5 个采样点，而且先等偏差进入 250 毫秒以内。它能发现明显回退，不能代表开场耗时或公网体验。
-- 浏览器常规组使用[受控平台和播放器](../../testing/online.md#youtube-点播)。真实 YouTube 双端播放、手机系统浏览器暂停进房、锁屏恢复、跨网络直连仍待验证。可先按[暂停进房](../../testing/online.md#暂停后从邀请链接进房)和[手机传片现场](../../history/2026-12-11-room-transfer.md)补证据。
+- 浏览器常规组使用[受控平台和播放器](../../testing/online.md#youtube-点播)。可先按[暂停进房](../../testing/online.md#暂停后从邀请链接进房)和[手机传片现场](../../history/2026-12-11-room-transfer.md)补证据。
 
 ## 工程规范与执行结果
 

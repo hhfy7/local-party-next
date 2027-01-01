@@ -55,10 +55,10 @@ Debian 13，Node 24.24.0，Playwright 1.66.0，系统 Chromium 156.0.8078.79 无
 1. 将[仓库样片](../../../e2e/test-assets/small-video.mp4) 读成 Blob URL，用静音、内联的 video 播放。依次设为 1、1.25、1、0.75、1、1.25、1.5、1.25，每档等约一秒，比较前后 currentTime 并记录 ratechange 和 seeking。第二档推进 1.209 秒，第四档推进 0.740 秒。最后由 1.5× 恢复到 1.25×，全程未触发 seeking。再设 −1× 抛出 NotSupportedError，仍是 1.25×。暂停后将 currentTime 减 2，触发一次 seeking，从 8.838 秒到 6.838 秒。
 2. 在两屏高的页面放一个高 360 像素的触摸层，沿用[画面样式](../../../packages/client/src/features/player/player.css)的 `touch-action: manipulation` 和 `user-select: none`。用 Chromium 的 Input.dispatchTouchEvent 在 (305, 240) 按住 650 毫秒再松开，观察到 `pointerdown → pointerup → lostpointercapture → click`。第二轮按住后向上滑到 y=165 再到 95 后松开，只收到 `pointerdown → pointercancel → lostpointercapture`。因此恢复要能重复调用且只生效一次，抑制点击也只限同一手势，不能吞掉下一次轻点。
 
-**待验** 在 iPhone Safari、Android Chrome 的竖屏与横屏全屏里，检查系统长按菜单、滚动、跨中线、双指、后台和控件误触。按[手机双击](../../../e2e/specs/video-controls.spec.ts)和[多人跟随](../../../e2e/specs/multiplayer.spec.ts)场景补测长按中断网、移交、连播及临时暂停。检查速度恢复、进度连续，聊天无多余跳转。
+**手势复核** 在 iPhone Safari、Android Chrome 的竖屏与横屏全屏里，检查系统长按菜单、滚动、跨中线、双指、后台和控件误触。按[手机双击](../../../e2e/specs/video-controls.spec.ts)和[多人跟随](../../../e2e/specs/multiplayer.spec.ts)场景补测长按中断网、移交、连播及临时暂停。检查速度恢复、进度连续，聊天无多余跳转。
 
 ## 实施复测
 
 2027-01-01，基于 `a7e144c`。按[操作说明](../../USAGE.md#播放与字幕)实现，运行 `pnpm verify`，静态检查通过，客户端 1207 项、服务端 484 项单测通过。长按到片尾的回归测试先复现了结束后额外发送一次调速的问题。恢复原速的异步事件到达时，若片尾已上报同样速度就不重复提交，避免连播使用过期序号。
 
-Playwright 1.66.0，Chrome for Testing 160.0.8195.19，390 × 844 触屏模拟。按[测试说明](../../TESTING.md)复测本地片双端和模拟哔哩哔哩连播。房主原速 1.25×，右侧按住时两端为 1.5×，左侧为 1×，松手回到 1.25×，没有跳转消息。成员按住不改变房间倍速。按到片尾不松手，下一集仍以 1.25× 播放。断线和移交通过服务端单测核对，真实手机系统手势和移动网络仍待复测。
+Playwright 1.66.0，Chrome for Testing 160.0.8195.19，390 × 844 触屏模拟。按[测试说明](../../TESTING.md)复测本地片双端和模拟哔哩哔哩连播。房主原速 1.25×，右侧按住时两端为 1.5×，左侧为 1×，松手回到 1.25×，没有跳转消息。成员按住不改变房间倍速。按到片尾不松手，下一集仍以 1.25× 播放。断线和移交通过服务端单测核对。

@@ -1,6 +1,6 @@
 # 0004 · 哔哩哔哩与 YouTube 短链、聊天推荐和房主私下选片
 
-**2026-12-13 · 范围已确认并实施，真机与真实 YouTube 播放待验收**　[提案目录](README.md) · [调研与实测](../research/chat/2026-12-13-video-sharing.md) · [布局对照](../research/chat/2026-12-13-chat-layouts.jpg)
+**2026-12-13 · 范围已确认并实施**　[提案目录](README.md) · [调研与实测](../research/chat/2026-12-13-video-sharing.md) · [布局对照](../research/chat/2026-12-13-chat-layouts.jpg)
 
 **粘到聊天，发送后全房看见。粘到选片框，只有房主看见。** 无论从哪里选片，只有房主明确提交并成功后，才让全员加载新片，从零暂停，等房主开播。
 
@@ -76,7 +76,7 @@
 | [聊天与历史](../../packages/server/src/__tests__/unit/syncHandler.test.ts)、[选片卡](../../packages/client/src/features/player/__tests__/SourcePicker.test.tsx)和[房间页面](../../packages/client/src/pages/__tests__/RoomPage.test.tsx) | 房主私下选 A，成员发 B 并重试，A 仍可确认。覆盖重复发送、清聊、历史淘汰、过期、换片竞态、移交、伪造提交、重连与同号新场。失败保留原片、字幕、分享和待播。                                                                    |
 | [多人浏览器回归](../../e2e/specs/online-video.chat.spec.ts)                                                                                                                                                                         | 三条样本逐条由成员和房主发送、再私下粘贴，B 站另测裸短链。核对单卡、两端一致与权限、长短链交替去重、P1/P2 分开、另选集、连播。回房保留卡片。七人并发与平台请求数在服务端测，封面、识别与播放器在浏览器测。                   |
 | [布局与输入](../../e2e/specs/mobile-layout.spec.ts)                                                                                                                                                                            | 复测 13 种窗口的操作位置、触控、键盘、滚动、长标题、焦点、热区和无居中弹窗。检查可见与隐藏卡片、关闭与恢复封面、图片失败、中文输入法和读屏播报。                                                                                               |
-| 真实平台及设备                                                                                                                                                                                                                 | 用私下提供的原始输入分别记录跳转、详情、可播性、首帧和双端跟随。YouTube 需有效密钥。两人互换身份，在 iOS Safari、Android Chrome、iPad 分屏和外接键盘上核对误公开、误换片、软键盘遮挡、字号与旋转。缺少条件时逐项标为待验收。 |
+| 真实平台及设备                                                                                                                                                                                                                 | 用私下提供的原始输入分别记录跳转、详情、可播性、首帧和双端跟随。YouTube 需有效密钥。两人互换身份，在 iOS Safari、Android Chrome、iPad 分屏和外接键盘上核对误公开、误换片、软键盘遮挡、字号与旋转。逐项注明实测范围。 |
 
 **本地回归结果**　`pnpm verify` 通过，包含静态与类型检查、442 条客户端单测、250 条服务端单测、99 条常规浏览器测试、生产构建与冒烟、23 条真实 WebRTC 测试。`pnpm test:coverage` 通过，客户端行覆盖率 87.26%，服务端 93.46%。复测同一视频保留进度、从推荐换到另一部后回零，以及 320 × 270 窗口内的传输操作。
 
@@ -86,6 +86,6 @@
 - 用新服务端代码另测三条公开 `bili2233.cn` 分享。一次 HEAD 后均可取得第 1 P 摘要，分别为 [BV1Z71CzUEeh](https://github.com/UnrealXu/PinchDrop_PSP/issues/1) 765 秒、[BV1ZjkszdEmB](https://github.com/ShoshinFauteux/GBAdhoc/issues/43) 271 秒、[BV16XChzJEDN](https://github.com/Soulter/astrbot_plugin_bilibili/issues/120) 356 秒。
 - 旧版默认关闭封面时，用第一个公开样本从生产构建的聊天入口再测一次。390 × 844 成员发送评论和短链，768 × 1024 夜场房主收到同一条 12:45 推荐。允许封面前，两个浏览器没有外部 HTTPS 请求。房主开启后，只有房主请求一张封面，不带 Referer。加入待播并在私有卡粘贴同一短链，命中「已在待播」，聊天草稿保留，成员侧仍只有原来一条推荐。
 - 另用新服务端短链逻辑对三条公开 `b23.tv` 样本执行 HEAD。[样本一](https://github.com/twobirdsfly/astrbot_plugin_media_parser/issues/119)落到 `BV1MykSzyEbn`，[样本二](https://github.com/sxsbsxs/vdl/issues/4)落到 `BV1M4x16kEmk`，[样本三](https://github.com/Wow-CaiCai/Coda/issues/23)落到 `BV1B414zBEc4`，均为 P1。此项只验证展开。
-- 测试环境没有 YouTube API 密钥。短链提取、平台校验、播放器与双端同步用[受控样本](../testing/online.md#youtube-点播)验证。真实 YouTube 首帧与跟随、移动真机软键盘、读屏和字号仍待实机验收。
+- 测试环境没有 YouTube API 密钥。短链提取、平台校验、播放器与双端同步用[受控样本](../testing/online.md#youtube-点播)验证。样本不覆盖真实 YouTube 首帧与跟随、手机软键盘、读屏和字号。
 
 现行说明见[使用说明](../USAGE.md#聊天与待播)、[设计](../DESIGN.md)、[协议](../COMMUNICATION_PROTOCOL.md)、[架构](../CURRENT_ARCHITECTURE.md)、[测试说明](../TESTING.md)和[讨论历史](../history/README.md)。

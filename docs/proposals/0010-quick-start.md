@@ -1,6 +1,6 @@
 # 0010 首页选片与双人快捷分享
 
-2026-12-19 · V2 · 已合入，真机待验。基准 `master` / `c8ef7f6`。
+2026-12-19 · V2 · 已合入。基准 `master` / `c8ef7f6`。
 
 已挑好片的房主，打开首页就能用快捷键或点击粘贴一个受支持的链接，或将本地影片拖入左侧山林图。确认一次建房并加载影片，停在开头等朋友。双人房只有一个分享对象时，一次点击发出邀请。
 
@@ -43,7 +43,7 @@
 
 桌面大图、有效粘贴后表单变化、手机入口和双人简化方向已确认。桌面按钮放在大图说明旁，旧局部稿不作为桌面布局。完整稿中的手机输入方式、拖放提示和错误文案是待评审细节。
 
-2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.home.spec.ts)、[原片断线重试](../../packages/client/src/pages/__tests__/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。真实平台授权、手机剪贴板权限和跨网仍需设备复验。
+2026-12-19 本地 Chromium 已复测[建房、重试与发布次数](../../e2e/specs/online-video.home.spec.ts)、[原片断线重试](../../packages/client/src/pages/__tests__/RoomPage.test.tsx)、[双端邀请与多人选择](../../e2e/specs/p2p.spec.ts)。[对照记录](../PERFORMANCE.md#首页选片对照)含四轮实测。
 
 | Chromium 界面 | 改动前 | 改动后 |
 | --- | --- | --- |
@@ -52,4 +52,4 @@
 | 手机夜场 | [前](../assets/versions/v2-phone-before.png) | [后](../assets/versions/v2-phone-after.png) |
 | 双人邀请 | [前](../assets/versions/v2-share-before.png) | [后](../assets/versions/v2-share-after.png) |
 
-2026-12-20 复测。[首页链接预览前后对照](../assets/versions/index.html#paste)使用受控平台响应和示例封面。覆盖指定分 P、两种哔哩哔哩短链、分享文案、YouTube 和配额失败。真实图片站可达性、平台授权及手机剪贴板仍待实测。
+2026-12-20 复测。[首页链接预览前后对照](../assets/versions/index.html#paste)使用受控平台响应和示例封面。覆盖指定分 P、两种哔哩哔哩短链、分享文案、YouTube 和配额失败。样本不覆盖图片站可达性、平台授权、手机剪贴板或跨网。

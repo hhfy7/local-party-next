@@ -220,4 +220,4 @@ pnpm test performance --grep '百条聊天' --repeat-each=6 --workers=1
 - 2026-12-20，以 9d8933e 为审查基准。隔离副本与主分支 packages、e2e 的 293 个跟踪文件逐一核对。未改动的副本中，客户端 37 个文件的 565 项、服务端 12 个文件的 296 项单测均通过。
 - macOS arm64，Node 24.24.0，pnpm 10.34.10，项目自带 Vitest、Oxlint 与 Chromium。浏览器按场景单 worker 运行。当前直传实验用 `P2P_ALL_INTERFACES=1`，平台返回使用测试样本。文中单列的旧版计时和聊天实验来自 833e2be 阶段，不能当作当前版完整复测。
 - 行数用于定位，圈复杂度沿用[原审查统计口径](https://github.com/hhfy7/local-party-next/blob/9d8933e397e2c9427de4a860658910fc87288280/docs/research/reviews/2026-12-19-code-complexity.md)。共同修改次数来自 `git log -60 --no-merges --format=%h --name-only 9d8933e -- packages`，只用于判断应一起阅读哪些文件。
-- 以上为两次审查的合并结果。实验原型没有合入。命令是后续实施时的复测入口。本轮整理核对了引用和用例清单，未重新运行完整 `pnpm verify`。真机、真实 YouTube 和原跨网环境仍待验收。
+- 以上为两次审查的合并结果。实验原型没有合入。命令是后续实施时的复测入口。本轮整理核对了引用和用例清单，未重新运行完整 `pnpm verify`，未覆盖真机、真实 YouTube 和原跨网环境。

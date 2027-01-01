@@ -278,7 +278,7 @@ node "$review/contrast.mjs"
 
 2026-12-20，微信试用反馈后，正式版[邀请按钮](../../../../packages/client/src/features/room/RoomInviteButton.tsx)只复制本场网址，顶栏显示有效期。撤回弹窗和图文写入，保留手动复制、平台抓取和同场规则。下文原型和截图保留旧试验以供对照。
 
-Linux 生产构建，Chromium 160、Firefox 162、WebKit 27.2 各自建普通房和密码房。触屏点击后无对话框，在另一 HTTP 来源的文本框用系统粘贴，六组均与原场次一致，只有密码房含免密片段。[自动回归](../../../../e2e/specs/screening-entry.spec.ts)另核对写入格式、访客入房和窄屏手动复制。未向外部账号发送，微信真机效果待复核。
+Linux 生产构建，Chromium 160、Firefox 162、WebKit 27.2 各自建普通房和密码房。触屏点击后无对话框，在另一 HTTP 来源的文本框用系统粘贴，六组均与原场次一致，只有密码房含免密片段。[自动回归](../../../../e2e/specs/screening-entry.spec.ts)另核对写入格式、访客入房和窄屏手动复制。未向外部账号发送，无法推断微信展示效果。
 
 ### 图文复制试验（`b6d77f9`，已撤回）
 

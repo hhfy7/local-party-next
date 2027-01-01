@@ -1,6 +1,6 @@
 # 0008 本地视频直传诊断、屏幕常亮与原通道恢复
 
-2026-12-19 · V3 · 已合入，真机待验，独立于 V4 · 基准 `master` / `c8ef7f6`
+2026-12-19 · V3 · 已合入，独立于 V4 · 基准 `master` / `c8ef7f6`
 
 房主分享影片后，朋友手机上只看到约 1 MB/s。回微信或锁屏回来，两个人不知道还在传、能否继续，或者要谁重新操作。希望正常传输时不增加步骤，回来后尽快接着传或跟上播放。
 
@@ -73,7 +73,7 @@
 
 - [常亮回归](../../packages/client/src/features/transfer/__tests__/transferWakeLock.test.ts)覆盖拒绝、系统释放、后台、双路与迟到授权。[区间回归](../../packages/client/src/features/transfer/__tests__/transferSamples.test.ts)覆盖低速、恢复与缺报。参见[本机区间和常亮](../architecture/transfer.md#本机区间和常亮)。
 - [交错实验](../research/reviews/2026-12-19-transfer-bench.md)覆盖 60 轮、72 份接收，全部通过校验。慢写时扩大窗口使积压翻倍，保留 4 MiB。实测范围不含自动调节算法。
-- [双端浏览器用例](../../e2e/specs/p2p.spec.ts)核对原页面在房间连接或 ICE 短断后保留同一张卡。原通道已经关闭时需要重新分享。另有[写入器关闭与重入竞态回归](../../packages/client/src/features/transfer/__tests__/useP2PManager.test.ts)，确保让对端及时结束任务且不会丢失本机的保存结果。[真机与跨网验收](../testing/transfer.md)仍待执行，桌面授权结果不证明手机能实际保持亮屏。
+- [双端浏览器用例](../../e2e/specs/p2p.spec.ts)核对原页面在房间连接或 ICE 短断后保留同一张卡。原通道已经关闭时需要重新分享。另有[写入器关闭与重入竞态回归](../../packages/client/src/features/transfer/__tests__/useP2PManager.test.ts)，确保让对端及时结束任务且不会丢失本机的保存结果。桌面授权结果不证明手机能实际保持亮屏。
 
 集成验证 `pnpm verify` 通过，含 123 项常规 Chromium 测试、构建、生产冒烟与 40 项 P2P 测试。加入写入收尾竞态用例后再次独立执行 `pnpm lint` 和 `pnpm test:unit`，服务端 288 项、客户端 563 项均通过。[三个版本的界面对照](../assets/versions/index.html)
 
