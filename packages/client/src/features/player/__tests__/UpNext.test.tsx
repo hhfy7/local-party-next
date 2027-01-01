@@ -39,11 +39,14 @@ const host = {
 }
 const openFile = vi.fn()
 
-function HostQueue({ file }: { file: File }) {
+function HostQueue({ file, more = [] }: { file: File; more?: QueuedMovie[] }) {
   const queue = useUpNext(true, null)
   return (
     <div className="cinema-main">
-      <button className="replace-tool" onClick={() => queue.add(local(file))}>
+      <button
+        className="replace-tool"
+        onClick={() => [local(file), ...more].forEach(queue.add)}
+      >
         加入待播
       </button>
       {queue.items.length > 0 && (
@@ -268,4 +271,75 @@ it('仅在没有可继续的连播、没有其他输入时，片尾询问一次'
   update(true)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(openFile).not.toHaveBeenCalled()
+})
+
+it('置顶改变下一部，移除后焦点留在相邻影片，清空后回到选片入口', () => {
+  render(
+    <HostQueue
+      file={new File(['1'], '甲.mp4')}
+      more={[movie, local(new File(['2'], '乙.mp4'))]}
+    />,
+  )
+  const add = screen.getByText('加入待播')
+  fireEvent.click(add)
+  fireEvent.click(screen.getByLabelText('待播 3'))
+  fireEvent.click(screen.getByLabelText('置顶 乙.mp4'))
+  expect(screen.getByRole('status')).toHaveTextContent(
+    '乙.mp4已置顶，下一部是乙.mp4',
+  )
+  expect(screen.getByRole('list').firstElementChild).toHaveFocus()
+  expect(screen.getByText('确认换片')).toHaveAttribute('title', '乙.mp4')
+  fireEvent.click(screen.getByLabelText('移除 乙.mp4'))
+  expect(screen.getByText('确认换片')).toHaveAttribute('title', '甲.mp4')
+  expect(document.activeElement).toHaveTextContent('甲.mp4')
+  fireEvent.click(screen.getByLabelText('移除 短片'))
+  expect(document.activeElement).toHaveTextContent('甲.mp4')
+  fireEvent.click(screen.getByLabelText('移除 甲.mp4'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(add).toHaveFocus()
+  expect(openFile).not.toHaveBeenCalled()
+})
+
+it('待播分集消失或换片被拒绝时保留队首，成功重试只用新候选且只移除已选影片', async () => {
+  const identify = (candidateId: string, parts = [part]) => ({
+    success: true,
+    candidate: { ...preview, candidateId, parts },
+  })
+  const emitWithAck = vi
+    .fn()
+    .mockResolvedValueOnce(identify('wrong', [{ ...part, id: 'p2' }]))
+    .mockResolvedValueOnce(identify('expired'))
+    .mockResolvedValueOnce({ success: false, error: '候选过期' })
+    .mockResolvedValueOnce(identify('fresh'))
+    .mockResolvedValueOnce({ success: true })
+  Object.assign(useAppStore.getState().socket!, {
+    timeout: vi.fn().mockReturnThis(),
+    emitWithAck,
+  })
+  render(<HostQueue file={new File(['1'], '片尾.mp4')} more={[movie]} />)
+  fireEvent.click(screen.getByText('加入待播'))
+  fireEvent.click(screen.getByLabelText('待播 2'))
+  fireEvent.click(screen.getByLabelText('置顶 短片'))
+  const confirm = screen.getByText('确认换片')
+  fireEvent.click(confirm)
+  expect(await screen.findByRole('alert')).toHaveTextContent('这个分集已不可用')
+  expect(emitWithAck.mock.calls.map(([event]) => event)).toEqual([
+    'identify_video',
+  ])
+  fireEvent.click(confirm)
+  expect(await screen.findByText('候选过期')).toBeVisible()
+  expect(confirm).toHaveAttribute('title', '短片')
+  fireEvent.click(confirm)
+  expect(await screen.findByLabelText('待播 1')).toHaveAttribute(
+    'title',
+    '下一部 · 片尾.mp4',
+  )
+  expect(
+    emitWithAck.mock.calls
+      .filter(([event]) => event === 'select_video')
+      .map(([, payload]) => payload),
+  ).toEqual([
+    { candidateId: 'expired', partId: 'p1', revision: 1 },
+    { candidateId: 'fresh', partId: 'p1', revision: 1 },
+  ])
 })

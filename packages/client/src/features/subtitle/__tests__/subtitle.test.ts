@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * subtitle 单元测试
  * 测试 SRT 格式转换和字幕 Blob URL 相关的纯函数
@@ -294,4 +295,33 @@ it('P2-02 SRT 转换后按 UTF-8 字节限制，中文和 WEBVTT 头均计入', 
   const file = new File([text], 'x.srt')
   expect(file.size).toBeLessThan(500000)
   await expect(readSubtitle(file, 'srt')).rejects.toThrow(/超过 500 KB/)
+})
+
+it('ASS 行内对齐覆盖样式，空白行不截断双语对白，软换行保留为同一行', () => {
+  const input = [
+    '[V4+ Styles]',
+    'Format: Name, Alignment',
+    'Style: Left,4',
+    '[Events]',
+    'Format: Start, End, Style, Text',
+    'Dialogue: 0:00:00.00,0:00:01.00,Left,中文\\N\\NSecond\\nline',
+    'Dialogue: 0:00:01.00,0:00:02.00,Left,{\\an3}下句',
+  ].join('\n')
+  expect(assToVtt(input)).toBe(
+    'WEBVTT\n\n00:00:00.000 --> 00:00:01.000 line:50% align:start position:5%\n中文\n\u00a0\nSecond line\n\n00:00:01.000 --> 00:00:02.000 align:end position:95%\n下句\n',
+  )
+})
+
+it.each([
+  ['Start, End, Text', '0:00:01.00,0:00:02.00'],
+  ['Start, Text, End', '0:00:01.00,含,逗号,0:00:02.00'],
+])('ASS 字段缺失或正文不在最后一列时按原行号拒绝整轨 %s', (format, line) => {
+  const input = [
+    '[Events]',
+    'Format: Start, End, Text',
+    'Dialogue: 0:00:00.00,0:00:01.00,完整',
+    'Format: ' + format,
+    'Dialogue: ' + line,
+  ].join('\r\n')
+  expect(() => assToVtt(input)).toThrow(/第 5 行的对白字段不完整/)
 })

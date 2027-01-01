@@ -47,8 +47,7 @@ export class PlaybackQuality {
     ) => void,
   ) {}
 
-  private hostExpired(now: number) {
-    const playback = this.room.media.playback
+  private hostExpired(now: number, playback = this.room.media.playback) {
     return (
       !!playback &&
       (playback.state === 'playing' || playback.state === 'waiting') &&
@@ -101,6 +100,16 @@ export class PlaybackQuality {
       this.event('missing', user.clientId, ready ? 'recovered' : 'unknown')
     const now = Date.now()
     const recovered = ready && prev?.issue === 'playError'
+    // Decoder failures suspend heartbeats. After the first frame, wait for a
+    // new command without treating the outage as buffering or a new clock.
+    if (
+      recovered &&
+      user.id === this.room.hostId &&
+      this.room.media.playback?.state === 'waiting'
+    ) {
+      this.playingSince = undefined
+      this.waitingAt = now
+    }
     const result =
       recovered && source === 'bilibili' && prev.recovery === 'decoding'
         ? prev.manual
@@ -154,7 +163,7 @@ export class PlaybackQuality {
           : undefined,
     })
   }
-  hostUpdate() {
+  hostUpdate(previous?: RoomState['media']['playback']) {
     const playback = this.room.media.playback
     if (playback && playback.kind !== 'heartbeat') {
       this.lastChange = playback.sequence
@@ -165,6 +174,9 @@ export class PlaybackQuality {
     if (!host) return
     const now = Date.now()
     const f = this.feedback.get(host.id) ?? { playing: false }
+    // Check the previous sample before the new command renews the host clock.
+    if (previous) this.expire(host, f, playback?.sampledAt ?? now, previous)
+    if (f.stale) this.waitingAt = undefined
     f.at = now
     f.playing = state === 'playing'
     if (state === 'waiting') this.waitingAt ??= now
@@ -252,13 +264,14 @@ export class PlaybackQuality {
       }
     }
     const synchronized = !host && playing && !d.issue && this.hostPlaying(now)
-    const old = this.feedback.get(user.id)
+    const old = this.feedback.get(user.id) ?? { playing: false }
+    this.expire(user, old, now)
     const issue = d.issue ?? undefined
     // Only a playback command renews the host clock. A player diagnostic
     // can resolve a local error, but cannot repair a missing host sample.
-    if (old?.stale && !host) this.event('missing', user.clientId, 'recovered')
-    if (old?.issue !== issue) {
-      if (old?.issue)
+    if (old.stale && !host) this.event('missing', user.clientId, 'recovered')
+    if (old.issue !== issue) {
+      if (old.issue)
         this.event(
           old.issue,
           user.clientId,
@@ -275,7 +288,7 @@ export class PlaybackQuality {
     let resumeFrom =
       user.followState === 'paused' || user.followState === 'offline'
         ? undefined
-        : old?.resumeFrom
+        : old.resumeFrom
     if (resumeFrom !== undefined && synchronized) {
       this.event('resumed', user.clientId, null, {
         elapsed: Math.max(0, now - resumeFrom),
@@ -285,14 +298,14 @@ export class PlaybackQuality {
     this.feedback.set(user.id, {
       at: now,
       ...(sample && { sample }),
-      stale: host && old?.stale,
+      stale: host && old.stale,
       playing,
       issue,
       resumeFrom,
       issueSince:
         issue === undefined
           ? undefined
-          : old?.issue === issue
+          : old.issue === issue
             ? old.issueSince
             : now,
     })
@@ -341,6 +354,37 @@ export class PlaybackQuality {
       return
     }
   }
+  // A late sample must not turn an unobserved interval into a recovery.
+  private expire(
+    user: User,
+    f: Feedback,
+    now: number,
+    playback = this.room.media.playback,
+  ) {
+    if (f.stale || user.playbackStatus === 'failed') return
+    if (user.id === this.room.hostId) {
+      const expected = this.playingSince ?? this.waitingAt
+      if (
+        expected === undefined ||
+        now - expected < hostTimeout ||
+        !this.hostExpired(now, playback)
+      )
+        return
+    } else if (
+      this.playingSince === undefined ||
+      !canPlay(user, this.room.media) ||
+      user.followState === 'paused' ||
+      now - Math.max(this.playingSince, f.at ?? 0) < memberTimeout
+    )
+      return
+
+    if (f.issue) this.event(f.issue, user.clientId, 'unknown')
+    f.issue = undefined
+    f.issueSince = undefined
+    f.resumeFrom = undefined
+    f.stale = true
+    this.event('missing', user.clientId, 'started')
+  }
   tick(now: number) {
     const room = this.room
     for (const user of room.users) {
@@ -358,26 +402,7 @@ export class PlaybackQuality {
         f.issueSince = this.waitingAt
         this.event('buffering', user.clientId, 'started')
       }
-      const expected =
-        user.id === room.hostId
-          ? (this.playingSince ?? this.waitingAt)
-          : canPlay(user, room.media) && user.followState !== 'paused'
-            ? this.playingSince
-            : undefined
-      if (
-        expected !== undefined &&
-        !f.stale &&
-        (user.id === room.hostId
-          ? this.hostExpired(now)
-          : now - Math.max(expected, f.at ?? 0) >= memberTimeout)
-      ) {
-        if (f.issue) this.event(f.issue, user.clientId, 'unknown')
-        f.issue = undefined
-        f.issueSince = undefined
-        f.resumeFrom = undefined
-        f.stale = true
-        this.event('missing', user.clientId, 'started')
-      }
+      this.expire(user, f, now)
       this.feedback.set(user.id, f)
     }
   }

@@ -243,9 +243,10 @@ export function registerSyncHandlers(
     const { room, user } = currentMember() ?? {}
     if (!room || !user || room.hostId !== socket.id || !validCommand(command))
       return
+    const previous = room.media.playback
     const playback = recordPlayback(room, command)
     if (!playback) return
-    screening(room).playback.hostUpdate()
+    screening(room).playback.hostUpdate(previous)
     if (command.kind !== 'heartbeat') void saveRoom(room)
     io.to(room.id).emit('playback_updated', playback)
     if (playback.kind !== 'heartbeat')

@@ -434,58 +434,67 @@ it('收齐字节后仍在等本机保存，提交和房间确认分开记，迟�
   expect(saved?.diagnosis).toMatchObject({ percent: 100, committedAt })
 })
 
-it('接收反馈满 30 秒过期，不能把停滞记成恢复，收到新进度才清除缺报', () => {
-  const {
-    session,
-    room,
-    users: [host, guest],
-  } = setup()
-  const report = {
-    seq: 1,
-    kind: 'receive' as const,
-    sessionId: session.id,
-    revision: room.media.revision,
-    transferId: 'invite',
-    step: 'transferring' as const,
-    bytes: 3,
-    stalled: true,
-  }
-  session.transfers.invite(
-    { taskId: generateRecordId(), id: report.transferId },
-    host,
-    guest,
-    100,
-  )
-  session.transfers.step(report.transferId, 'connecting')
-  session.report(guest, report)
-  vi.advanceTimersByTime(29_999)
-  session.tick(Date.now())
-  expect(session.live(false).tasks).toMatchObject([
-    { stalled: true, stale: false },
-  ])
+it.each(['定时检查先到', '新反馈先到'])(
+  '接收反馈满 30 秒过期，%s也不能把停滞记成恢复',
+  order => {
+    const {
+      session,
+      room,
+      users: [host, guest],
+    } = setup()
+    const report = {
+      seq: 1,
+      kind: 'receive' as const,
+      sessionId: session.id,
+      revision: room.media.revision,
+      transferId: 'invite',
+      step: 'transferring' as const,
+      bytes: 3,
+      stalled: true,
+    }
+    session.transfers.invite(
+      { taskId: generateRecordId(), id: report.transferId },
+      host,
+      guest,
+      100,
+    )
+    session.transfers.step(report.transferId, 'connecting')
+    session.report(guest, report)
+    vi.advanceTimersByTime(29_999)
+    session.tick(Date.now())
+    expect(session.live(false).tasks).toMatchObject([
+      { stalled: true, stale: false },
+    ])
 
-  vi.advanceTimersByTime(1)
-  session.tick(Date.now())
-  expect(session.live(false).tasks).toMatchObject([
-    { stalled: false, stale: true },
-  ])
-  session.report(guest, { ...report, seq: 2, bytes: 4, stalled: false })
-  expect(session.live(false)).toMatchObject({
-    missing: false,
-    tasks: [{ percent: 4, stale: false }],
-  })
-  expect(session.live(false).tasks[0]?.speed).toBeUndefined()
-  expect(
-    session.events
-      .filter(e => e.kind === 'stalled' || e.kind === 'missing')
-      .map(e => [e.kind, e.outcome]),
-  ).toEqual([
-    ['stalled', 'started'],
-    ['stalled', 'unknown'],
-    ['missing', 'started'],
-    ['missing', 'recovered'],
-  ])
-})
+    vi.advanceTimersByTime(1)
+    if (order === '定时检查先到') {
+      session.tick(Date.now())
+      expect(session.live(false).tasks).toMatchObject([
+        { stalled: false, stale: true },
+      ])
+    }
+    session.report(guest, { ...report, seq: 2, bytes: 4, stalled: false })
+    session.tick(Date.now())
+    expect(session.live(false)).toMatchObject({
+      missing: false,
+      tasks: [{ percent: 4, stale: false }],
+    })
+    expect(session.live(false).tasks[0]?.speed).toBeUndefined()
+    expect(
+      session.events
+        .filter(e => e.kind === 'stalled' || e.kind === 'missing')
+        .map(e => [e.kind, e.outcome]),
+    ).toEqual([
+      ['stalled', 'started'],
+      ['stalled', 'unknown'],
+      ['missing', 'started'],
+      ['missing', 'recovered'],
+    ])
+    vi.advanceTimersByTime(1000)
+    session.report(guest, { ...report, seq: 3, bytes: 14, stalled: false })
+    expect(session.live(false).tasks[0]?.speed).toBe(10)
+  },
+)
 
 it('双人并发发送和第三人排队时只关房一次，无递补，旧操作不影响同号新场', async () => {
   journal = await openJournal(':memory:')
@@ -580,7 +589,7 @@ it('停服时快照写入失败必须报告，其他存储实例的房间保持�
 
 it('意图落盘后即使人数未变，换人也需重新确认，同一人重新分享亦然', async () => {
   journal = await openJournal(':memory:')
-  const { session, room, io, request, users } = setup()
+  const { session, room, io, request, users, emit, socketsLeave } = setup()
   await session.create()
   const old = journal.intent.bind(journal)
   vi.spyOn(journal, 'intent').mockImplementationOnce(async r => {
@@ -589,9 +598,18 @@ it('意图落盘后即使人数未变，换人也需重新确认，同一人重�
     roomStore.addMember(room, buildMockUser())
     return result
   })
-  expect(await closeRoom(io, journal, request())).toMatchObject({
+  const before = request()
+  const changed = await closeRoom(io, journal, before)
+  expect(changed).toMatchObject({
+    operation: before.operation,
     result: 'changed',
+    people: 4,
   })
+  expect(await journal.lookup(before.operation)).toEqual(changed)
+  // A retry with the old operation number cannot close the replacement group.
+  expect(await closeRoom(io, journal, request())).toEqual(changed)
+  expect(emit).not.toHaveBeenCalled()
+  expect(socketsLeave).not.toHaveBeenCalled()
   session.transfers.invite(
     { taskId: generateRecordId(), id: 'first' },
     users[0],
@@ -1204,3 +1222,119 @@ it('同一连接并发两笔分享，里程碑只认本人首次反馈，最近�
   }
   expect(session.live(false).recentTasks).toHaveLength(5)
 })
+
+it.each(['到期前一毫秒', '到期时新反馈先到', '到期时先检查'])(
+  '成员缓冲，%s时只累计可确认的等待',
+  order => {
+    const expired = order !== '到期前一毫秒'
+    const {
+      room,
+      session,
+      users: [host, guest],
+    } = setup()
+    resetMedia(room, {
+      kind: 'file',
+      file: { fileName: 'x.mp4', fileSize: 100, fileHash: 'h' },
+    })
+    const revision = room.media.revision
+    for (const user of [host, guest])
+      Object.assign(user, {
+        matchedRevision: revision,
+        playbackStatus: 'ready',
+        followState: 'following',
+      })
+    const beat = () => {
+      recordPlayback(room, {
+        kind: 'heartbeat',
+        afterSequence: room.media.playback!.sequence,
+        timestamp: 0,
+        rate: 1,
+        revision,
+        state: 'playing',
+      })
+      session.playback.hostUpdate()
+    }
+    beat()
+    const report = { kind: 'player' as const, sessionId: session.id, revision }
+    session.report(guest, {
+      ...report,
+      seq: 1,
+      issue: 'buffering',
+      playing: false,
+    })
+    for (let i = 0; i < 17; i++) {
+      vi.advanceTimersByTime(5000)
+      beat()
+    }
+    vi.advanceTimersByTime(expired ? 5000 : 4999)
+    if (order === '到期时先检查') session.tick(Date.now())
+    session.report(guest, { ...report, seq: 2, issue: null, playing: true })
+    session.tick(Date.now())
+    expect(session.live(false).members[1]).toMatchObject({
+      stale: false,
+      playing: true,
+      buffers: { count: 1, ms: expired ? 0 : 89999 },
+    })
+    expect(
+      session.events
+        .filter(
+          e => e.member === 'B' && ['buffering', 'missing'].includes(e.kind),
+        )
+        .map(e => [e.kind, e.outcome]),
+    ).toEqual(
+      expired
+        ? [
+            ['buffering', 'started'],
+            ['buffering', 'unknown'],
+            ['missing', 'started'],
+            ['missing', 'recovered'],
+          ]
+        : [
+            ['buffering', 'started'],
+            ['buffering', 'recovered'],
+          ],
+    )
+  },
+)
+
+it.each(['取消', '关房'])(
+  '传输缺报满三十秒后%s，终态和缺报分开记，不补记成功恢复',
+  async action => {
+    const {
+      room,
+      session,
+      users: [host, guest],
+    } = setup()
+    const transferId = 'interrupted'
+    session.transfers.invite(
+      { taskId: generateRecordId(), id: transferId },
+      host,
+      guest,
+      100,
+    )
+    session.transfers.step(transferId, 'connecting')
+    session.report(guest, {
+      kind: 'receive',
+      transferId,
+      revision: room.media.revision,
+      sessionId: session.id,
+      seq: 1,
+      step: 'transferring',
+      bytes: 52,
+      stalled: false,
+    })
+    vi.advanceTimersByTime(30000)
+    if (action === '取消') {
+      const record = session.transfers.finish(transferId, {
+        status: 'cancelled',
+      })
+      expect(record).toMatchObject({
+        status: 'cancelled',
+        diagnosis: { percent: 52 },
+      })
+    } else await session.end('admin')
+    expect(
+      session.events.filter(e => e.kind === 'missing').map(e => e.outcome),
+    ).toEqual(['started', 'unknown'])
+  },
+)

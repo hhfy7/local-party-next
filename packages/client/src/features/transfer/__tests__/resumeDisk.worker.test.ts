@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { DiskCommand } from '../resumeDisk.worker'
 

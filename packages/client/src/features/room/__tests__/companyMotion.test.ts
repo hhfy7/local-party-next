@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from 'vitest'
 import { ROOM_CAPACITY } from '@local-party/shared'
 import { companyMotion } from '../companyMotion'

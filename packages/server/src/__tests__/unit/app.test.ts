@@ -1,6 +1,12 @@
 import { Worker } from 'node:worker_threads'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,6 +46,8 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
     '<html><head><title>Local Party</title></head><body>app</body></html>'
   writeFileSync(join(dir, 'index.html'), entry)
   writeFileSync(join(dir, 'build-time.txt'), 'fixture')
+  mkdirSync(join(dir, 'assets'))
+  writeFileSync(join(dir, 'assets', 'movie-v1.js'), 'fixture')
   const { httpServer, close } = await createPartyServer(dir, ':memory:', '')
   try {
     httpServer.listen(0, '127.0.0.1')
@@ -47,6 +55,18 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw Error('未开始监听')
     const base = 'http://127.0.0.1:' + address.port + '/local-party/'
+    const asset = await fetch(base + 'assets/movie-v1.js')
+    expect(asset.status).toBe(200)
+    expect(asset.headers.get('cache-control')).toMatch(
+      /max-age=31536000.*immutable/,
+    )
+    for (const path of ['build-time.txt', 'admin', '']) {
+      const response = await fetch(base + path)
+      expect(response.headers.get('cache-control')).toContain('no-cache')
+      expect(await response.text()).toBe(
+        path === 'build-time.txt' ? 'fixture' : entry,
+      )
+    }
     const session = '0123456789abcdef0123'
     const preview = async (
       host: string,
@@ -97,10 +117,21 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
     )
     for (const value of ['user@host', 'bad"tag', 'evil/abc', 'host:654321'])
       expect(await preview(value)).toBe(entry)
-    for (const path of ['', 'admin'])
-      expect(await (await fetch(base + path)).text()).toBe(entry)
   } finally {
     await close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('拒绝把数据库放进静态目录，在生成数据库文件之前终止启动', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'party-static-'))
+  const file = join(dir, 'assets', '..', 'party.sqlite')
+  try {
+    await expect(createPartyServer(dir, file, '')).rejects.toThrow(
+      '数据库必须存放在前端静态目录以外',
+    )
+    expect(existsSync(join(dir, 'party.sqlite'))).toBe(false)
+  } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -161,6 +192,17 @@ it('维护排空时保留已有房间，健康检查和恢复接口反映实际�
       ...health,
       canCreateRoom: false,
       draining: true,
+      activeRooms: 1,
+    })
+    const schedule = await fetch(base + '/maintenance/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deadline: Date.now() + 60000 }),
+    })
+    expect(schedule.status).toBe(409)
+    expect(await request('/health')).toMatchObject({
+      draining: true,
+      maintenanceDeadline: null,
       activeRooms: 1,
     })
     roomStore.deleteRoom(room.id)

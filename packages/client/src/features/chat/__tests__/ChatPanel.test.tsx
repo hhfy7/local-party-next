@@ -11,6 +11,7 @@ const socket = {
   id: 'member',
   connected: true,
   timeout: vi.fn().mockReturnThis(),
+  emit: vi.fn(),
   emitWithAck: vi.fn(),
 }
 const resize = new WeakMap<Element, () => void>()
@@ -363,4 +364,86 @@ it('推荐只在当场识别成功和唯一匹配被采纳时回应，重复推�
     rect.mockRestore()
     cue.mockRestore()
   }
+})
+
+it('聊天换片先确认，输入法取消不误触，Esc 退回原推荐，当前影片变化后旧确认失效', () => {
+  const { item, selected } = recommendation()
+  const media = {
+    ...selected,
+    source: { ...selected.source, videoId: 'aaaaaaaaaaa' },
+  }
+  useAppStore.setState({ hostId: socket.id, messages: [item], media })
+  render(<HostChat />)
+  const replace = () => screen.getByRole('button', { name: '换片' })
+  fireEvent.click(replace())
+  const cancel = screen.getByRole('button', { name: '取消' })
+  expect(cancel).toHaveFocus()
+  fireEvent.keyDown(cancel, { key: 'Escape', isComposing: true })
+  expect(screen.getByRole('button', { name: '确认换片' })).toBeEnabled()
+  fireEvent.keyDown(cancel, { key: 'Escape' })
+  expect(replace()).toHaveFocus()
+  fireEvent.click(replace())
+  act(() => useAppStore.setState({ media: { ...media, revision: 2 } }))
+  expect(screen.queryByText('确认换片')).toBeNull()
+  expect(replace()).toBeEnabled()
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+})
+
+it('同片重复推荐共享待播状态，识别失败不丢队列，采纳后解除两张卡的占用', async () => {
+  const { item, candidate } = recommendation()
+  useAppStore.setState({
+    hostId: socket.id,
+    messages: [item, { ...item, id: 'again' }],
+  })
+  socket.emitWithAck
+    .mockResolvedValueOnce({ success: false, error: '暂不可用' })
+    .mockResolvedValueOnce({ success: true, candidate })
+    .mockResolvedValueOnce({ success: true })
+  render(<HostChat />)
+  fireEvent.click(screen.getAllByText('加入待播')[0]!)
+  for (const button of screen.getAllByText('已在待播'))
+    expect(button).toBeDisabled()
+  const select = () =>
+    act(async () => {
+      fireEvent.click(screen.getAllByText('放入房间')[1]!)
+    })
+  await select()
+  expect(screen.getByText('暂不可用')).toBeVisible()
+  expect(screen.getAllByText('已在待播')).toHaveLength(2)
+  await select()
+  expect(screen.getAllByText('加入待播')).toHaveLength(2)
+  expect(socket.emitWithAck.mock.calls.map(([kind]) => kind)).toEqual([
+    'identify_video',
+    'identify_video',
+    'select_video',
+  ])
+})
+
+it('失败推荐断线禁重试，重新入房后只重试原消息，收到新摘要才允许放入房间', () => {
+  const { item } = recommendation()
+  const failed: RecommendationMessage = {
+    ...item,
+    state: { status: 'failed', error: '无法识别', providerUnavailable: true },
+  }
+  useAppStore.setState({
+    connected: false,
+    hostId: socket.id,
+    messages: [failed],
+  })
+  render(<HostChat />)
+  const retry = screen.getByRole('button', { name: '重试' })
+  expect(retry).toBeDisabled()
+  expect(screen.getByText(/暂不支持 YouTube 播放/)).toBeVisible()
+  act(() => useAppStore.setState({ connected: true, requestId: 'rejoined' }))
+  fireEvent.click(retry)
+  expect(socket.emit.mock.calls).toEqual([['retry_recommendation', item.id]])
+  act(() =>
+    useAppStore.setState({
+      messages: [{ ...item, state: { status: 'loading' } }],
+    }),
+  )
+  expect(screen.queryByText('重试')).toBeNull()
+  expect(screen.queryByText('放入房间')).toBeNull()
+  act(() => useAppStore.setState({ messages: [item] }))
+  expect(screen.getByRole('button', { name: '放入房间' })).toBeEnabled()
 })

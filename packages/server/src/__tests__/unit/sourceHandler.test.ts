@@ -1358,6 +1358,10 @@ it('房主网络出错后，收到首帧仍等待恢复播放，重复心跳只�
   expect(room.media.playback?.state).toBe('waiting')
   expect(resumeEvents()).toEqual([])
   vi.advanceTimersByTime(1500)
+  session.tick(Date.now())
+  expect(
+    session.events.filter(e => e.kind === 'missing' || e.kind === 'buffering'),
+  ).toEqual([])
   owner.send('playback_command', { ...play, kind: 'restore' })
   owner.send('playback_command', {
     ...play,
@@ -1367,6 +1371,31 @@ it('房主网络出错后，收到首帧仍等待恢复播放，重复心跳只�
   expect(room.media.playback?.sequence).toBe(4)
   expect(resumeEvents()).toMatchObject([{ member: 'A', elapsed: 10500 }])
   expect(session.summary.together).toBeNull()
+})
+
+it('房主首帧后一直没有新心跳，缺报从首帧起算，迟到的恢复不能算连续播放', async () => {
+  vi.useFakeTimers()
+  const { room, owner, identify } = setup()
+  await owner.request('select_video', await identify())
+  const { revision } = room.media
+  const session = screening(room)
+  const play = { revision, state: 'playing', timestamp: 5, rate: 1 }
+  owner.send('online_ready', { revision, duration: 21 })
+  owner.send('playback_command', { ...play, kind: 'play' })
+  owner.send('online_ready', { revision, duration: null })
+  vi.advanceTimersByTime(9000)
+  owner.send('online_ready', { revision, duration: 21 })
+  const gaps = () =>
+    session.events.filter(e => e.kind === 'missing').map(e => e.outcome)
+  vi.advanceTimersByTime(7999)
+  session.tick(Date.now())
+  expect(gaps()).toEqual([])
+  vi.advanceTimersByTime(1)
+  session.tick(Date.now())
+  expect(gaps()).toEqual(['started'])
+  owner.send('playback_command', { ...play, kind: 'restore' })
+  expect(gaps()).toEqual(['started', 'recovered'])
+  expect(session.events.some(e => e.kind === 'resumed')).toBe(false)
 })
 
 it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟到和原始错误', async () => {

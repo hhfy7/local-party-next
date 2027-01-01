@@ -665,3 +665,174 @@ it('场次详情到期后仍可按操作号核对未确认的关房结果', () =
   expect(screen.getByText(/结果未确认/)).toBeVisible()
   expect(screen.getByText('操作编号 ' + operation)).toBeVisible()
 })
+
+function details(view: LiveRoom, number?: string) {
+  return (
+    <RoomDetails
+      room={view}
+      at={12000}
+      disabled={false}
+      done={vi.fn()}
+      refresh={vi.fn()}
+      number={number}
+    />
+  )
+}
+const transfer: LiveRoom['tasks'][number] = {
+  taskId: 'c'.repeat(20),
+  transferLogRef: 'd'.repeat(20),
+  sender: 'A',
+  receiver: 'B',
+  senderName: '同名',
+  receiverName: '同名',
+  started: 1000,
+  updated: 2000,
+  feedback: 3000,
+  step: 'transferring',
+  status: 'transferring',
+  failure: null,
+  side: null,
+  percent: 25,
+  speed: 1024,
+  stalled: false,
+}
+it('同名双方能从成员跳到同一笔分享，按旧编号匹配也只显示一份，复制受阻可手动取当前任务号', async () => {
+  const members = [host, guest].map(user => ({ ...user, name: '同名' }))
+  vi.stubGlobal('navigator', {
+    clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+  })
+  render(
+    details({ ...room, members, tasks: [transfer] }, transfer.transferLogRef!),
+  )
+  expect(
+    screen.getByText('同名（第 1 位加入） → 同名（第 2 位加入）'),
+  ).toBeVisible()
+  const copy = screen.getByRole('button', { name: '复制任务编号' })
+  for (const name of ['发给 同名 · 接收中 25% ↓', '来自 同名 · 接收中 25% ↓']) {
+    const link = screen.getByRole('button', { name })
+    link.focus()
+    fireEvent.click(link)
+    expect(document.activeElement).toContainElement(copy)
+    expect(document.activeElement).toHaveTextContent('匹配的分享')
+  }
+  await act(async () => {
+    fireEvent.click(copy)
+  })
+  expect(window.getSelection()?.toString()).toBe(transfer.taskId)
+})
+
+it('反馈过期、写入停滞或进入校验时不沿用旧速度，仍显示已写入的进度和真正的失败方', () => {
+  const view = (change: Partial<typeof transfer>) =>
+    details({ ...room, tasks: [{ ...transfer, ...change }] })
+  const { rerender } = render(view({}))
+  expect(screen.getByText('1 KB/s')).toBeVisible()
+  rerender(view({ stale: true }))
+  expect(screen.queryByText('1 KB/s')).toBeNull()
+  expect(screen.getByText('反馈已过期')).toBeVisible()
+  expect(screen.getByRole('progressbar', { name: '已写入' })).toHaveValue(25)
+  rerender(view({ stalled: true, diagnosis: { stalledSince: 2000 } }))
+  expect(screen.getByText('传输停滞 · 10 秒无新写入')).toBeVisible()
+  expect(screen.queryByText('1 KB/s')).toBeNull()
+  rerender(view({ status: 'confirming', step: 'confirming', percent: 100 }))
+  expect(screen.getByRole('progressbar')).toHaveValue(100)
+  expect(screen.queryByText('1 KB/s')).toBeNull()
+  rerender(
+    details({
+      ...room,
+      recentTasks: [
+        {
+          ...transfer,
+          status: 'failed',
+          side: 'receiver',
+          failure: 'quota',
+          diagnosis: { percent: 25 },
+        },
+      ],
+    }),
+  )
+  expect(screen.getByText('接收端 · 接收中 · 存储空间不足')).toBeVisible()
+  expect(screen.queryByText('进行中的分享')).toBeNull()
+})
+
+it('成员偏差以房主为基准，清除过期采样时不再显示旧片进度和缓冲时长', () => {
+  const { rerender } = render(details(room))
+  for (const [offset, label] of [
+    [-2, '落后至少 3 秒'],
+    [-1, '落后 1 至不足 3 秒'],
+    [0, '相差不到 1 秒'],
+    [1, '领先 1 至不足 3 秒'],
+    [2, '领先至少 3 秒'],
+  ] as const) {
+    rerender(
+      details({
+        ...room,
+        members: [
+          host,
+          {
+            ...guest,
+            sample: { position: 15, sequence: 7, offset },
+            buffers: { count: 2, ms: 2500 },
+          },
+        ],
+      }),
+    )
+    expect(screen.getByText(new RegExp(label))).toHaveTextContent('00:15')
+  }
+  expect(
+    screen.getByText('本片缓冲 2 次 · 已恢复的等待共 2.5 秒'),
+  ).toBeVisible()
+  rerender(details({ ...room, members: [host, guest] }))
+  expect(screen.queryByText(/领先|本片缓冲/)).toBeNull()
+})
+
+it('时间线按新到旧还原当时身份和故障，失联后未知的恢复不能计为已恢复等待', () => {
+  render(
+    details({
+      ...room,
+      events: [
+        {
+          member: 'B',
+          at: 1000,
+          kind: 'renamed',
+          memberName: '新名',
+          previousName: '旧名',
+          outcome: null,
+        },
+        {
+          member: 'B',
+          at: 2000,
+          kind: 'sourceFailed',
+          phase: 'resolve',
+          source: 'bilibili',
+          result: 'timeout',
+          elapsed: 1200,
+          outcome: null,
+        },
+        {
+          member: 'B',
+          at: 3000,
+          kind: 'buffering',
+          memberName: '新名',
+          outcome: 'unknown',
+          elapsed: 9000,
+        },
+        {
+          member: 'B',
+          at: 4000,
+          kind: 'left',
+          departure: 'removed',
+          memberName: '新名',
+          outcome: null,
+        },
+      ],
+    }),
+  )
+  const rows = screen.getAllByRole('listitem')
+  expect(rows[0]).toHaveTextContent('新名 · 离开房间 · 被房主移出')
+  expect(rows[1]).toHaveTextContent('本机缓冲 · 恢复未知')
+  expect(rows[1]).not.toHaveTextContent('9 秒')
+  expect(rows[2]).toHaveTextContent(
+    'B（当时未记录昵称） · 取址失败 · 平台请求超时 · 哔哩哔哩 · 1.2 秒',
+  )
+  expect(rows[3]).toHaveTextContent('旧名 → 新名 · 改名')
+})

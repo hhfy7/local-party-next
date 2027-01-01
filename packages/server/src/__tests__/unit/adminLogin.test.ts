@@ -275,7 +275,7 @@ it('查已滚出实时列表的分享时只补入原场次，同号新房不继�
 
 it('历史接口只接受安全的分页范围和已知查询模式', async () => {
   vi.useRealTimers()
-  await withServer(hash, async base => {
+  await withServer(hash, async (base, journal) => {
     const { cookie } = await loginAdmin(base)
     const query = (filter: string) =>
       fetch(base + '/api/admin/history?' + filter, { headers: { cookie } })
@@ -296,6 +296,12 @@ it('历史接口只接受安全的分页范围和已知查询模式', async () =
     ]) {
       expect((await query(filter)).status, filter).toBe(400)
     }
+    vi.spyOn(journal, 'history').mockRejectedValueOnce(
+      new Error('private/database.sqlite'),
+    )
+    const failed = await query('offset=0')
+    expect(failed.status).toBe(503)
+    expect(await failed.json()).toEqual({ error: '管理请求暂时无法完成' })
     expect(
       await (await query('eventOffset=200&taskOffset=50&summaryOnly=1')).json(),
     ).toMatchObject({ rows: [], selected: null, tasks: [], events: [] })
@@ -333,6 +339,19 @@ it('管理接口拒绝无效关房请求，不写意图，合法操作仍能关�
         })
       const lookup = (id: string) =>
         fetch(base + '/api/admin/operations/' + id, { headers })
+      for (const [body, status] of [
+        ['{', 400],
+        [JSON.stringify({ impact: 'x'.repeat(2048) }), 413],
+      ] as const) {
+        const response = await fetch(base + '/api/admin/close', {
+          method: 'POST',
+          headers,
+          body,
+        })
+        expect(response.status).toBe(status)
+        expect(await response.json()).toEqual({ error: '管理请求暂时无法完成' })
+        expect(roomStore.getRoom(room.id)).toBe(room)
+      }
       for (const invalid of [
         { sessionId: 'bad' },
         { operation: 'not-an-operation' },
@@ -358,6 +377,14 @@ it('管理接口拒绝无效关房请求，不写意图，合法操作仍能关�
         operation,
         result: 'closed',
       })
+      const logout = await fetch(base + '/api/admin/logout', {
+        method: 'POST',
+        headers,
+        body: '{}',
+      })
+      expect(logout.status).toBe(200)
+      expect((await lookup(operation)).status).toBe(401)
+      expect((await close({})).status).toBe(401)
     } finally {
       roomStore.deleteRoom(room.id)
     }

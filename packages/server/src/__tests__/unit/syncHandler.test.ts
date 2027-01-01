@@ -1466,3 +1466,53 @@ it('持续落后只接受本人同片的有效观测，续报不刷屏，过期�
     vi.useRealTimers()
   }
 })
+
+it.each(['到期前一毫秒', '到期时先检查', '到期时心跳先到'])(
+  '房主缓冲，%s时只累计可确认的等待',
+  order => {
+    vi.useFakeTimers()
+    const expired = order !== '到期前一毫秒'
+    const { owner, room } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    const session = screening(room)
+    const beat = (state: 'waiting' | 'playing') =>
+      owner.playback_command({
+        revision: room.media.revision,
+        kind: 'heartbeat',
+        state,
+        afterSequence: room.media.playback!.sequence,
+        rate: 1,
+        timestamp: 10,
+      })
+    beat('waiting')
+    vi.advanceTimersByTime(2000)
+    session.tick(Date.now())
+    expect(session.live(false).members[0]?.issue).toBe('buffering')
+    vi.advanceTimersByTime(expired ? 6000 : 5999)
+    if (order === '到期时先检查') session.tick(Date.now())
+    beat('playing')
+    session.tick(Date.now())
+    expect(session.live(false).members[0]).toMatchObject({
+      stale: false,
+      playing: true,
+      buffers: { count: 1, ms: expired ? 0 : 7999 },
+    })
+    expect(
+      session.events
+        .filter(e => e.kind === 'buffering' || e.kind === 'missing')
+        .map(e => [e.kind, e.outcome]),
+    ).toEqual(
+      expired
+        ? [
+            ['buffering', 'started'],
+            ['buffering', 'unknown'],
+            ['missing', 'started'],
+            ['missing', 'recovered'],
+          ]
+        : [
+            ['buffering', 'started'],
+            ['buffering', 'recovered'],
+          ],
+    )
+  },
+)

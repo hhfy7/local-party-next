@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { PlaybackSnapshot } from '@local-party/shared'
 import { expect, it } from 'vitest'
 import { FollowPolicy } from './syncPolicy'

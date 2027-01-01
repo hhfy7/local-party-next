@@ -167,6 +167,7 @@ function useQueueEdits(queue: Props['queue'], onEdit: () => void) {
     if (target instanceof HTMLElement) {
       const from = new Map<Element, number>()
       if (
+        typeof node.getAnimations === 'function' &&
         window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches
       ) {
         // Read the positions as currently drawn, even if a previous move

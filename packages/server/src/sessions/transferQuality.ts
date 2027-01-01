@@ -186,6 +186,7 @@ export class TransferQuality {
   ) {
     const t = this.tasks.get(id)
     if (!t) return
+    this.expire(t, Date.now())
     if (t.stale) this.taskEvent(t, 'missing', 'unknown')
     if (t.stalled) this.taskEvent(t, 'stalled', 'unknown')
     const r = t.record
@@ -251,6 +252,7 @@ export class TransferQuality {
     )
       return
     const now = Date.now()
+    this.expire(t, now)
     if (t.stale) {
       this.taskEvent(t, 'missing', 'recovered')
       t.stale = false
@@ -306,20 +308,22 @@ export class TransferQuality {
       if (!stalled) delete t.marks.stalledSince
     }
   }
+  // A report or settlement can win the race with the periodic sweep.
+  private expire(task: Task, now: number) {
+    if (
+      task.record.step !== 'transferring' ||
+      task.stale ||
+      now - (task.feedback ?? task.record.updated) < 30000
+    )
+      return
+    if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
+    task.stalled = false
+    delete task.marks.stalledSince
+    task.stale = true
+    this.taskEvent(task, 'missing', 'started')
+  }
   tick(now: number) {
-    for (const task of this.tasks.values()) {
-      if (
-        task.record.step === 'transferring' &&
-        !task.stale &&
-        now - (task.feedback ?? task.record.updated) >= 30000
-      ) {
-        if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
-        task.stalled = false
-        delete task.marks.stalledSince
-        task.stale = true
-        this.taskEvent(task, 'missing', 'started')
-      }
-    }
+    for (const task of this.tasks.values()) this.expire(task, now)
   }
   live(): LiveTask[] {
     return [...this.tasks.values()].map(t => ({
@@ -336,6 +340,7 @@ export class TransferQuality {
     }))
   }
   end() {
+    this.tick(Date.now())
     for (const task of this.tasks.values()) {
       if (task.stalled) this.taskEvent(task, 'stalled', 'unknown')
       if (task.stale) this.taskEvent(task, 'missing', 'unknown')
