@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
+import {
+  doubleTapPicture,
+  holdPicture,
+  RoomHelper,
+} from '../fixtures/room-helper'
 import { testVideo } from '../fixtures/sized-video'
 
 test.describe('Video Playback Controls', () => {
@@ -318,5 +322,64 @@ test('触屏中央双击切换播放，两侧双击只跳转，全屏由按钮�
     await expect(video).toHaveJSProperty('paused', true)
   } finally {
     await page.close()
+  }
+})
+
+test('房主触屏长按左右半边同步临时调速，松手恢复且不跳转', async ({
+  browser,
+}) => {
+  const mobile = {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  }
+  const host = new RoomHelper(await browser.newPage(mobile))
+  const member = new RoomHelper(await browser.newPage(mobile))
+  try {
+    const { url } = await host.createRoom('房主用户')
+    await host.injectVideoFile(testVideo)
+    await member.joinRoom(url, '成员', true)
+    await member.injectVideoFile(testVideo)
+    const video = host.page.locator('video')
+    const guest = member.page.locator('video')
+    await video.evaluate(async (v: HTMLVideoElement) => {
+      v.playbackRate = 1.25
+      v.dataset.seeks = '0'
+      v.addEventListener('seeking', () => {
+        v.dataset.seeks = '1'
+      })
+      await v.play()
+    })
+    await expect(guest).toHaveJSProperty('paused', false)
+    const check = async (rate: number) => {
+      await expect(video).toHaveJSProperty('playbackRate', rate)
+      await expect
+        .poll(() => guest.evaluate((v: HTMLVideoElement) => v.playbackRate))
+        .toBeCloseTo(rate, 1)
+    }
+    await check(1.25)
+    for (const [fraction, rate] of [
+      [0.8, 1.5],
+      [0.2, 1],
+    ] as const) {
+      const end = await holdPicture(host.page, fraction)
+      await expect(host.page.locator('.player-hold-rate')).toContainText(
+        rate + '×',
+      )
+      await check(rate)
+      await end()
+      await expect(host.page.locator('.player-hold-rate')).toHaveCount(0)
+      await check(1.25)
+    }
+    const end = await holdPicture(member.page, 0.8)
+    await member.page.waitForTimeout(600)
+    await expect(member.page.locator('.player-hold-rate')).toHaveCount(0)
+    await check(1.25)
+    await end()
+    await expect(video).toHaveAttribute('data-seeks', '0')
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(host.page.getByText(/^跳转到了 /)).toHaveCount(0)
+  } finally {
+    await Promise.all([host.page.close(), member.page.close()])
   }
 })

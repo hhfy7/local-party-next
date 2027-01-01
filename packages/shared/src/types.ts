@@ -266,6 +266,8 @@ interface PlaybackState {
     | 'ended'
   timestamp: number
   rate: number
+  /** Present only while a host is holding a temporary playback speed. */
+  baseRate?: number
   state: 'playing' | 'paused' | 'waiting' | 'ended'
 }
 

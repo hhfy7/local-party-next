@@ -15,9 +15,9 @@ import { identifyVideo } from '../../sources/registry'
 import { registerSourceHandlers } from '../../socket/handlers/sourceHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
-import { resetMedia } from '../../state/media'
+import { resetMedia, snapshotMedia } from '../../state/media'
 import { capture, restoreRoom } from '../../state/recovery'
-import { promoteHost } from '../../state/roomMembership'
+import { promoteHost, protectHost } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
 import { itemAt, buildMockRoom, buildMockUser } from '../utils/testUtils'
 
@@ -2495,3 +2495,46 @@ it('房主播放中解码失败触发自动等待，等待期间不把成员误�
   vi.advanceTimersByTime(1)
   expect(guest().stale).toBe(true)
 })
+
+it.each(['移交', '掉线'])(
+  '长按时%s按临时速度结算进度，只保留原速',
+  async reason => {
+    const { owner, member, guest, host, room, io, emit } = setup()
+    const revision = room.media.revision
+    member.send('report_file_match', {
+      revision,
+      matched: true,
+      status: 'ready',
+      duration: 100,
+    })
+    const hold = {
+      revision,
+      kind: 'rate',
+      state: 'playing',
+      rate: 1.5,
+      baseRate: 1.25,
+      timestamp: 10,
+    } as const
+    member.send('playback_command', hold)
+    for (const baseRate of [0.1, 3, NaN, 1, '1.25'])
+      owner.send('playback_command', { ...hold, baseRate })
+    expect(room.media.playback?.sequence).toBe(0)
+    owner.send('playback_command', hold)
+    expect(emit).toHaveBeenCalledWith(
+      'playback_updated',
+      expect.objectContaining(hold),
+    )
+    room.playbackAt = performance.now() - 2000
+    const saved = capture(room).media.playback
+    expect(saved?.timestamp).toBeCloseTo(13, 1)
+    expect(saved?.rate).toBe(1.25)
+    expect(saved).not.toHaveProperty('baseRate')
+    expect(room.media.playback?.rate).toBe(1.5)
+    expect(room.messages).toEqual([])
+    if (reason === '移交') await promoteHost(io, room, guest)
+    else protectHost(io, room, host, snapshotMedia(room))
+    expect(room.media.playback?.rate).toBe(1.25)
+    expect(room.media.playback?.timestamp).toBeCloseTo(13, 1)
+    expect(room.media.playback).not.toHaveProperty('baseRate')
+  },
+)

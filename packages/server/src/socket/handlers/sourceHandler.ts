@@ -220,7 +220,7 @@ export function registerSourceHandlers(
       const { series } = selection
       const rate =
         series && series.startRevision <= room.media.revision
-          ? room.media.playback?.rate
+          ? (room.media.playback?.baseRate ?? room.media.playback?.rate)
           : undefined
       invalidateTransfers(io, room.id)
       resetMedia(room, {

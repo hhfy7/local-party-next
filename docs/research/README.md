@@ -20,6 +20,7 @@
 
 | 研究问题 | 原始材料 | 后续决定与状态 |
 | --- | --- | --- |
+| 手机长按视频时怎样区分慢放和回退？ | [样片、触屏事件与房间同步](playback/2027-01-01-hold-speed.md) | 已实施[房主长按调速](../USAGE.md#播放与字幕)，真机手感待验。 |
 | 弱网下如何区分缺数据、信令迟到和直连不通？ | [单测反例、覆盖率和分项复测](playback/2026-12-31-bilibili/weak-network.md) | 含限速叠加迟到心跳的两种恢复顺序、重复断线、续传写入与还原旧代码的验证。公网和真机另验。 |
 | 有人持续落后时，怎么发现和一起等？ | [五个项目、三端对照、时钟与预缓冲实验](playback/2026-12-31-bilibili/validation.md) | [连续观看与状态复测](playback/2026-12-31-bilibili/implementation.md) · [主动等人和低码率未实施](../proposals/0017-playback-continuity.md#未完成事项)。 |
 | B 站提前缓冲了，为什么还会卡或回跳？ | [双端实测、单端限速和迟到心跳对照](playback/2026-12-31-bilibili/README.md) | 已复现同步回跳，见[实施复测](playback/2026-12-31-bilibili/implementation.md)。[复测方法](playback/2026-12-31-bilibili/README.md#如何复测) |

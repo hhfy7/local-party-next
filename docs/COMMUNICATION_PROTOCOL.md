@@ -44,8 +44,10 @@ Socket.IO 同源 `/socket.io/` 承载房间、媒体控制、字幕和 WebRTC �
 
 - `revision` 是房间媒体版本，换片和移交房主时递增。可播成员接任时保留影片与字幕。重新发布相同的本地文件、更新字幕或原房主恢复不递增。
 - `source` 为 null、`{ kind: "file", file }` 或 `OnlineVideo`。本地身份包含文件名、大小和完整 SHA-256。在线身份含来源、稳定视频 ID、片名与分集。`player: "youtube"` 按视频 ID 创建官方播放器，分集 ID 固定为 `main`。只有 `player: "native"` 带临时 `stream: { version, url }`。
-- `playback`：当前版本、服务端 sequence、最近一次跳转 lastSeek、采样时间、影片时间点（秒）、基础倍速、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
+- `playback`：当前版本、服务端 sequence、最近一次跳转 lastSeek、采样时间、影片时间点（秒）、当前倍速 `rate`、长按前的可选倍速 `baseRate`、播放/暂停/等待/结束状态与更新类别；空媒体为 null。
 - `subtitle`：当前字幕的文件名、独立版本号、传输长度和 gzip 标志，未上传为 null。快照不携带正文。
+
+房主长按调速时，`playback_command` 及后续心跳同时带 `rate` 和 `baseRate`。两者均须在 0.5 至 2 之间，差值最多 0.25。服务端按 `rate` 推进时间，成员照常跟随。松手后房主上报原速并省略 `baseRate`，不发送跳转。若房主掉线、移交或房间写入恢复快照，先按实际倍速结算位置，再取原速。连播只继承原速。
 
 ### 本地文件发布
 

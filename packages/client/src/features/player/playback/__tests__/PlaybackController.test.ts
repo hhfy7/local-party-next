@@ -6,6 +6,7 @@ import type {
 } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { playbackIdentity } from '../../videoIdentity'
+import { holdRate, releaseRate } from '../heldRate'
 import { PlaybackController } from '../PlaybackController'
 
 const file: FileIdentity = {
@@ -2544,4 +2545,56 @@ it('初始地址失败，换到新地址后仍按当前帧所在区间预缓冲'
   video.buffered.end = () => 5.2
   video.dispatchEvent(new Event('progress'))
   expect(ready()).toHaveLength(1)
+})
+
+it('长按期间每次心跳保留基础倍速，松手后只发布原速', async () => {
+  const { video, socket } = setup(true)
+  const element = video as unknown as HTMLVideoElement
+  await video.play()
+  video.playbackRate = 1.5
+  holdRate(element, 1.25)
+  video.dispatchEvent(new Event('ratechange'))
+  expect(socket.emit).toHaveBeenCalledWith(
+    'playback_command',
+    expect.objectContaining({ kind: 'rate', rate: 1.25, baseRate: 1.5 }),
+  )
+  vi.advanceTimersByTime(2100)
+  expect(socket.emit).toHaveBeenCalledWith(
+    'playback_command',
+    expect.objectContaining({ kind: 'heartbeat', rate: 1.25, baseRate: 1.5 }),
+  )
+  releaseRate(element)
+  video.dispatchEvent(new Event('ratechange'))
+  const last = socket.emit.mock.lastCall?.[1]
+  expect(last).toMatchObject({ kind: 'rate', rate: 1.5 })
+  expect(last).not.toHaveProperty('baseRate')
+})
+
+it('换址恢复时不继承故障前的临时倍速', async () => {
+  const { video, socket } = setup(true, online)
+  await video.play()
+  holdRate(video as unknown as HTMLVideoElement, 1.25)
+  video.dispatchEvent(new Event('error'))
+  expect(socket.emit).toHaveBeenCalledWith(
+    'playback_command',
+    expect.objectContaining({ kind: 'waiting', rate: 1 }),
+  )
+})
+
+it('长按到片尾恢复倍速后的异步 ratechange 不使连播序号失效', async () => {
+  const { video, socket } = setup(true, online)
+  await video.play()
+  holdRate(video as unknown as HTMLVideoElement, 1.25)
+  socket.emit.mockClear()
+  video.currentTime = video.duration
+  video.ended = true
+  video.pause()
+  video.dispatchEvent(new Event('ended'))
+  video.dispatchEvent(new Event('ratechange'))
+  vi.advanceTimersByTime(100)
+  expect(
+    socket.emit.mock.calls.filter(([event]) => event === 'playback_command'),
+  ).toEqual([
+    ['playback_command', expect.objectContaining({ kind: 'ended', rate: 1 })],
+  ])
 })

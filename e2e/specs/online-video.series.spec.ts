@@ -10,7 +10,11 @@ import {
   serveVideo,
   trackIdentifications,
 } from '../fixtures/online'
-import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
+import {
+  doubleTapPicture,
+  holdPicture,
+  RoomHelper,
+} from '../fixtures/room-helper'
 
 test.beforeEach(({ page }) => offline(page))
 
@@ -343,5 +347,40 @@ test('连播首帧连续两次 403 时合并双端换址，下一集自动恢复
     await expect(page.locator('video')).toHaveJSProperty('paused', true)
   } finally {
     await guest.close()
+  }
+})
+
+test('手机长按加速到片尾，下一集按原倍速播放，迟到的抬手不跳转', async ({
+  browser,
+}) => {
+  const page = await peerPage(browser, {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    await new RoomHelper(page).createRoom('房主用户')
+    await serveVideo(page)
+    await identify(page)
+    await page.getByRole('button', { name: '从头连播' }).click()
+    const video = page.locator('video')
+    await expect(video).toHaveJSProperty('paused', false)
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.playbackRate = 1.25
+      v.currentTime = v.duration - 3.5
+    })
+    await expect(video).toHaveJSProperty('seeking', false)
+    const end = await holdPicture(page, 0.8)
+    await expect(video).toHaveJSProperty('playbackRate', 1.5)
+    await expect(video).toHaveAttribute('src', /\.com\/102\//)
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveJSProperty('playbackRate', 1.25)
+    await end()
+    await expect(page.locator('.player-hold-rate')).toHaveCount(0)
+    expect(
+      await video.evaluate((v: HTMLVideoElement) => v.currentTime),
+    ).toBeLessThan(10)
+  } finally {
+    await page.close()
   }
 })

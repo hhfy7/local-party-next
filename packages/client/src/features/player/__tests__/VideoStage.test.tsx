@@ -1766,3 +1766,166 @@ it('全屏快捷键的旧回调不能在播放器卸载后退出其他元素的�
   expect(exit).not.toHaveBeenCalled()
   expect(toast.error).not.toHaveBeenCalled()
 })
+
+async function holdFixture() {
+  useAppStore.setState({ connected: true })
+  const view = mount()
+  const picture = screen.getByTitle(/中央双击/)
+  vi.spyOn(picture, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(40, 0, 200, 120),
+  )
+  const point = {
+    pointerType: 'touch',
+    pointerId: 3,
+    isPrimary: true,
+    button: 0,
+    clientX: 150,
+    clientY: 45,
+  }
+  const down = (x = 150) =>
+    fireEvent.pointerDown(picture, { ...point, clientX: x })
+  const up = () => {
+    fireEvent.pointerUp(picture, point)
+    fireEvent.click(picture, point)
+  }
+  const advance = (ms = 400) =>
+    act(() => {
+      vi.advanceTimersByTime(ms)
+    })
+  await act(view.play)
+  return { ...view, picture, point, down, up, advance }
+}
+
+it('长按按画面中线分区，跨线不换档，松手恢复原倍速且不吞下一次双击', async () => {
+  const { video, picture, down, advance, up, point, pause } =
+    await holdFixture()
+  video.playbackRate = 1.5
+  pictureTap('touch', 150)
+  down()
+  advance(399)
+  expect(video.playbackRate).toBe(1.5)
+  advance(1)
+  expect(video.playbackRate).toBe(1.75)
+  fireEvent.pointerMove(picture, { ...point, clientX: 70 })
+  advance(2600)
+  expect(screen.getByText('1.75× · 松手恢复')).toBeVisible()
+  up()
+  expect(video.playbackRate).toBe(1.5)
+  expect(screen.queryByText(/松手恢复/)).toBeNull()
+  expect(pause).not.toHaveBeenCalled()
+  down(139)
+  advance()
+  expect(video.playbackRate).toBe(1.25)
+  up()
+  expect(video.playbackRate).toBe(1.5)
+  pictureTap('touch', 150)
+  expect(pause).not.toHaveBeenCalled()
+  pictureTap('touch', 150)
+  expect(pause).toHaveBeenCalledOnce()
+})
+
+it.each([
+  '失焦',
+  '后台',
+  '取消',
+  '失去捕获',
+  '第二指',
+  '暂停',
+  '断线',
+  '换房主',
+  '换片',
+  '换址',
+  '新倍速',
+])('长按中%s结束手势，迟到的抬手不覆盖新状态', async reason => {
+  const { video, picture, down, advance, up, point, pause, renderState } =
+    await holdFixture()
+  down()
+  advance()
+  expect(video.playbackRate).toBe(1.25)
+  act(() => {
+    switch (reason) {
+      case '失焦':
+        window.dispatchEvent(new Event('blur'))
+        break
+      case '后台':
+        document.dispatchEvent(new Event('visibilitychange'))
+        break
+      case '取消':
+        fireEvent.pointerCancel(picture, point)
+        break
+      case '失去捕获':
+        fireEvent.lostPointerCapture(picture, point)
+        break
+      case '第二指':
+        fireEvent.pointerDown(picture, {
+          ...point,
+          isPrimary: false,
+          pointerId: 4,
+        })
+        break
+      case '暂停':
+        pause()
+        break
+      case '断线':
+        useAppStore.setState({ connected: false })
+        break
+      case '换房主':
+        useAppStore.setState({ hostId: 'next' })
+        break
+      case '换片':
+        useAppStore.setState({ media: emptyMedia(22) })
+        break
+      case '换址':
+        renderState({ streamStatus: 'refreshing' })
+        break
+      case '新倍速':
+        video.playbackRate = 1.75
+        fireEvent.rateChange(video)
+        break
+    }
+  })
+  expect(video.playbackRate).toBe(reason === '新倍速' ? 1.75 : 1)
+  expect(screen.queryByText(/松手恢复/)).toBeNull()
+  video.playbackRate = 1.5
+  up()
+  expect(video.playbackRate).toBe(1.5)
+})
+
+it('轻点、拖动、鼠标、暂停和成员不能启动临时调速', async () => {
+  const { video, picture, point, down, up, advance, pause, play } =
+    await holdFixture()
+  down()
+  advance(399)
+  up()
+  advance()
+  down()
+  fireEvent.pointerMove(picture, { ...point, clientX: 161 })
+  advance()
+  expect(video.playbackRate).toBe(1)
+  fireEvent.pointerDown(picture, { ...point, pointerType: 'mouse' })
+  advance()
+  expect(video.playbackRate).toBe(1)
+  act(() => pause())
+  down()
+  advance()
+  expect(video.playbackRate).toBe(1)
+  act(() => useAppStore.setState({ hostId: 'other' }))
+  await act(play)
+  down()
+  advance()
+  expect(video.playbackRate).toBe(1)
+  expect(screen.queryByText(/松手恢复/)).toBeNull()
+})
+
+it.each([
+  [0.5, 130],
+  [2, 150],
+])('长按到菜单边界 %s 仍提示并消费点击', async (rate, x) => {
+  const { video, down, advance, up } = await holdFixture()
+  video.playbackRate = rate
+  down(x)
+  advance()
+  expect(screen.getByText(rate + '× · 松手恢复')).toBeVisible()
+  up()
+  expect(video.playbackRate).toBe(rate)
+})

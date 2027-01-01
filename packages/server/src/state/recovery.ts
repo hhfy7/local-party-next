@@ -2,7 +2,7 @@ import type { RoomMedia, SessionSummary } from '@local-party/shared'
 import { loadEpisode } from '../sources/bilibili'
 import { BAN_MS } from './roomAdmission'
 import { screening } from '../sessions/screening'
-import { snapshotMedia } from './media'
+import { releaseHold, snapshotMedia } from './media'
 import type { RoomCredential, RoomState } from './RoomState'
 import { EMPTY_ROOM_TTL, hostTransferTimers, roomStore } from './roomStore'
 
@@ -33,7 +33,7 @@ export interface RestoredRoom {
 export function capture(room: RoomState): RoomSnapshot {
   const now = Date.now()
   const protection = hostTransferTimers.get(room.id)
-  const media = { ...snapshotMedia(room), subtitle: null }
+  const media = { ...releaseHold(snapshotMedia(room)), subtitle: null }
   if (media.source?.kind === 'online') {
     media.source = { ...media.source }
     delete media.source.series

@@ -98,6 +98,7 @@
   display: grid;
   place-items: center;
   touch-action: manipulation;
+  -webkit-touch-callout: none;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -121,6 +122,7 @@
   transition: none;
 }
 .player-feedback,
+.player-hold-rate,
 .player-scrub-time {
   color: var(--player-ink);
   background: var(--player-surface);

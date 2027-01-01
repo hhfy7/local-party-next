@@ -51,6 +51,13 @@ function validCommand(command: PlaybackCommand) {
     Number.isFinite(command.rate) &&
     command.rate >= 0.25 &&
     command.rate <= 4 &&
+    (command.baseRate === undefined ||
+      (Number.isFinite(command.baseRate) &&
+        command.baseRate >= 0.5 &&
+        command.baseRate <= 2 &&
+        command.rate >= 0.5 &&
+        command.rate <= 2 &&
+        Math.abs(command.rate - command.baseRate) <= 0.25)) &&
     ['playing', 'paused', 'waiting', 'ended'].includes(command.state) &&
     [
       'play',

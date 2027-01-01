@@ -9,7 +9,7 @@ import type {
   ServerToClientEvents,
 } from '@local-party/shared'
 import { roomStore, hostTransferTimers } from './roomStore'
-import { resetMedia, snapshotMedia } from './media'
+import { releaseHold, resetMedia, snapshotMedia } from './media'
 import { appendMessage } from './chat'
 import { endTransferOnLeave, invalidateTransfers } from './transferState'
 import { log, roomFields } from '../logger'
@@ -114,6 +114,7 @@ function freezeHostPlayback(
   room: RoomState,
   previousMedia: RoomState['media'],
 ) {
+  previousMedia = releaseHold(previousMedia)
   // A new connection cannot inherit permission to auto-publish more videos.
   if (
     room.stream?.playlist &&
@@ -174,7 +175,7 @@ export function promoteHost(
     confirmed[0]
   // With only provisional seats, the first receipt resumes election.
   if (!host) return saveRoom(current)
-  const media = snapshotMedia(current)
+  const media = releaseHold(snapshotMedia(current))
   const needsSource = media.source && !canPlay(host, media)
   invalidateTransfers(io, current.id)
   current.hostId = host.id

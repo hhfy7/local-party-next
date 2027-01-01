@@ -10,6 +10,24 @@ export async function doubleTapPicture(page: Page, fraction = 0.5) {
     )
 }
 
+export async function holdPicture(page: Page, fraction: number) {
+  const box = (await page.locator('.player-picture').boundingBox())!
+  const client = await page.context().newCDPSession(page)
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [
+      { x: box.x + fraction * box.width, y: box.y + box.height * 0.32 },
+    ],
+  })
+  return async () => {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    })
+    await client.detach()
+  }
+}
+
 /**
  * 房间操作助手 (Room Helper Fixture)
  * 封装建房、加入、文件注入等通用逻辑

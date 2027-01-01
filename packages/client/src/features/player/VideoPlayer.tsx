@@ -2,6 +2,7 @@ import { MaintenanceNotice } from '@/components/ui/MaintenanceNotice'
 import type { StreamStatus } from './playback/StreamRecovery'
 import './player.css'
 import './control-placement.css'
+import { watchSpeedHold } from './speedHold'
 import { useControlsBelow } from './controlPlacement'
 import {
   memo,
@@ -157,6 +158,7 @@ export const VideoPlayer = memo(function VideoPlayer({
   const isHost = useAppStore(s => s.currentUser?.id === s.hostId)
   const roomState = useAppStore(s => s.media.playback?.state)
   const offlineHost = useAppStore(s => s.hostId === '')
+  const connected = useAppStore(s => s.connected)
   const roomPlaying = roomState === 'playing'
   const detail = useAppStore(s => s.currentUser?.followDetail?.kind)
   const waiting =
@@ -214,6 +216,9 @@ export const VideoPlayer = memo(function VideoPlayer({
     idle: boolean
     wakeOnly: boolean
   } | null>(null)
+  const [heldRate, setHeldRate] = useState<number | null>(null)
+  const stopHold = useRef<(() => void) | undefined>(undefined)
+  const consumed = useRef(false)
   const feedbackId = useRef(0)
   const pendingPlay = useRef(0)
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -226,6 +231,15 @@ export const VideoPlayer = memo(function VideoPlayer({
     clearTimeout(tap.current?.timer)
     tap.current = null
   }, [])
+
+  const canHold = isHost && connected && !suspended && !betweenEpisodes
+  useLayoutEffect(
+    () => () => {
+      stopHold.current?.()
+      stopHold.current = undefined
+    },
+    [src, sessionKey, revision, canHold],
+  )
 
   // A delayed single tap belongs to the role and video that received it.
   useLayoutEffect(
@@ -253,6 +267,13 @@ export const VideoPlayer = memo(function VideoPlayer({
     let timer: ReturnType<typeof setTimeout>
     let touch = window.matchMedia?.('(pointer: coarse)').matches
     const wake = (event: Event) => {
+      if (
+        event.type === 'click' &&
+        consumed.current &&
+        event.target instanceof Element &&
+        event.target.closest('.player-picture')
+      )
+        return
       if (
         event.type === 'play' ||
         event.type === 'pause' ||
@@ -366,6 +387,11 @@ export const VideoPlayer = memo(function VideoPlayer({
     flash((seconds > 0 ? '+' : '−') + Math.abs(seconds) + ' s')
   }
   const pictureClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (consumed.current) {
+      consumed.current = false
+      press.current = null
+      return
+    }
     container.current?.focus({ preventScroll: true })
     const down = press.current
     press.current = null
@@ -491,6 +517,8 @@ export const VideoPlayer = memo(function VideoPlayer({
         className="player-picture"
         aria-hidden="true"
         onPointerDown={event => {
+          if (event.isPrimary || event.pointerType !== 'touch')
+            consumed.current = false
           // A second contact within 300ms belongs to the same gesture, even
           // if the browser delivers the click later. A cancelled or suppressed
           // click must not carry over to a third contact.
@@ -523,22 +551,49 @@ export const VideoPlayer = memo(function VideoPlayer({
           picture.style.setProperty('--tap-x', clientX - rect.left + 'px')
           picture.style.setProperty('--tap-y', clientY - rect.top + 'px')
           if (wakeOnly) picture.setPointerCapture(event.pointerId)
+          else if (
+            canHold &&
+            event.isPrimary &&
+            event.pointerType === 'touch' &&
+            event.button === 0 &&
+            mediaRef.current
+          ) {
+            stopHold.current = watchSpeedHold(
+              mediaRef.current,
+              event.nativeEvent,
+              clientX >= rect.left + rect.width / 2,
+              () => {
+                consumed.current = true
+                cancelTap()
+              },
+              setHeldRate,
+            )
+          }
         }}
         onPointerCancel={() => {
           cancelTap()
           press.current = null
         }}
+        onContextMenu={event => {
+          if (consumed.current) event.preventDefault()
+        }}
         onClick={pictureClick}
         title={
           isHost
-            ? '触屏单点收放控件，中央双击播放或暂停 · 鼠标单击播放或暂停，中央双击全屏 · 两侧双击跳过 10 秒'
+            ? '触屏单点收放控件，中央双击播放或暂停 · 鼠标单击播放或暂停，中央双击全屏 · 两侧双击跳过 10 秒 · 触屏长按左半边减速、右半边加速，松手恢复'
             : '触屏单点收放控件，中央双击暂停或恢复跟随 · 鼠标单击暂停或恢复跟随，中央双击全屏'
         }
       >
-        {feedback && (
-          <span key={feedback.key} className="player-feedback">
-            {feedback.label}
+        {heldRate !== null ? (
+          <span className="player-hold-rate">
+            {Number(heldRate.toFixed(2))}× · 松手恢复
           </span>
+        ) : (
+          feedback && (
+            <span key={feedback.key} className="player-feedback">
+              {feedback.label}
+            </span>
+          )
         )}
       </div>
       <div className="player-notices">

@@ -18,6 +18,7 @@ import { HEARTBEAT_MS, type PlaybackPosition } from './syncPolicy'
 import { reconcileTabPlayback, saveTabPlayback } from './tabPlayback'
 import { PlaybackClock } from './PlaybackClock'
 import { FollowerPlayback } from './FollowerPlayback'
+import { heldBaseRate, releaseRate } from './heldRate'
 import { HostPlayback, type SessionChange } from './HostPlayback'
 
 type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
@@ -45,6 +46,7 @@ export class PlaybackController {
   private detailAt = -Infinity
   private checkedAt = -Infinity
   private waiting = false
+  private endedRate: number | undefined
   private seekWaitTimer: ReturnType<typeof setTimeout> | undefined
   private pauseTimer?: ReturnType<typeof setTimeout>
   private heartbeat?: ReturnType<typeof setInterval>
@@ -188,6 +190,7 @@ export class PlaybackController {
       video.removeEventListener(name, this.handlePlayback)
 
     document.removeEventListener('visibilitychange', this.onVisibility)
+    releaseRate(video)
     video.playbackRate = 1
   }
 
@@ -221,21 +224,22 @@ export class PlaybackController {
         : this.waiting
           ? 'waiting'
           : 'playing'
-    this.socket.emit(
-      'playback_command',
-      this.clock.command(
-        state.media.playback,
-        kind,
-        status,
-        this.video.currentTime,
-        this.video.playbackRate,
-      ),
+    const command = this.clock.command(
+      state.media.playback,
+      kind,
+      status,
+      this.video.currentTime,
+      this.video.playbackRate,
     )
+    const baseRate = heldBaseRate(this.video)
+    if (baseRate !== undefined) command.baseRate = baseRate
+    this.socket.emit('playback_command', command)
   }
 
   private refresh = () => {
     if (this.disposed || this.video.error || this.stream?.suspended) return
     if (!this.joined()) {
+      releaseRate(this.video)
       this.clock.stop()
       this.publishFollowState()
       return
@@ -474,8 +478,13 @@ export class PlaybackController {
   }
 
   private onRate = () => {
-    if (this.isHost) this.send('rate')
-    else {
+    if (this.isHost) {
+      // Restoring a hold queues ratechange after ended. A duplicate command
+      // would invalidate the sequence that the next episode depends on.
+      if (this.video.ended && this.video.playbackRate === this.endedRate) return
+      this.endedRate = undefined
+      this.send('rate')
+    } else {
       this.follower.onRateChange()
       this.publishFollowState()
     }
@@ -524,10 +533,14 @@ export class PlaybackController {
   }
 
   private onEnded = () => {
-    if (this.isHost) this.send('ended')
+    if (this.isHost) {
+      this.endedRate = this.video.playbackRate
+      this.send('ended')
+    }
   }
 
   private onPlay = () => {
+    this.endedRate = undefined
     clearTimeout(this.pauseTimer)
     this.playIntent = true
     if (this.hasMetadata()) this.stream?.ready(true)
@@ -590,6 +603,7 @@ export class PlaybackController {
   private onError = () => this.failStream(false)
 
   private failStream(stalled: boolean) {
+    releaseRate(this.video)
     this.clearSeekWait()
     this.host.cancel()
     clearTimeout(this.pauseTimer)
@@ -605,7 +619,9 @@ export class PlaybackController {
       const loaded = this.video.readyState >= 1
       this.resume = {
         timestamp: loaded ? this.video.currentTime : snapshot.timestamp,
-        rate: loaded ? this.video.playbackRate : snapshot.rate,
+        rate: loaded
+          ? this.video.playbackRate
+          : (snapshot.baseRate ?? snapshot.rate),
         playing:
           this.playIntent ??
           (snapshot.state === 'playing' ||
@@ -666,6 +682,8 @@ export class PlaybackController {
   private handlePlayback = (event: Event) => {
     // Replacing src can enqueue pause, seeking and ratechange on its own.
     if (this.stream?.suspended || this.video.error) return
+    if (['pause', 'ended', 'waiting', 'emptied'].includes(event.type))
+      releaseRate(this.video)
     this.playbackEvents[event.type]?.()
   }
 }

@@ -69,7 +69,7 @@ export function updateDevice(
   // bounds the clock. A failed decoder no longer reports a duration.
   const current =
     room.hostId === user.id && user.playbackStatus === 'failed'
-      ? snapshotMedia(room).playback
+      ? releaseHold(snapshotMedia(room)).playback
       : null
   if (report.matched && report.status === 'ready')
     user.videoDuration = report.duration
@@ -119,6 +119,7 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
     kind,
     state,
     rate,
+    ...(command.baseRate !== undefined && { baseRate: command.baseRate }),
     timestamp: Math.min(command.timestamp + advance, duration),
     sampledAt,
     sequence: sequence + 1,
@@ -133,6 +134,14 @@ export function recordPlayback(room: RoomState, command: PlaybackCommand) {
   room.media = { ...room.media, playback }
   room.playbackAt = performance.now()
   return playback
+}
+
+// First project elapsed time at the effective rate. Only the active host's
+// session may keep a finger down, never a successor or a restored room.
+export function releaseHold(media: RoomMedia): RoomMedia {
+  if (media.playback?.baseRate === undefined) return media
+  const { baseRate, ...playback } = media.playback
+  return { ...media, playback: { ...playback, rate: baseRate } }
 }
 
 export function snapshotMedia(room: RoomState): RoomMedia {
