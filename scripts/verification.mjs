@@ -14,13 +14,19 @@ export const groups = {
   screening: ['cinema|mobile-.+|screening-(?!transfer).+|video-controls'],
 }
 
+const temporaryStorage = [
+  'indexedStorage.test.ts',
+  'resumeDisk.worker.test.ts',
+  'temporaryFiles.test.ts',
+  'TemporaryStorage.test.tsx',
+]
 const resume = {
   client: [
     'resume.test.ts',
     'resumeCleanup.test.ts',
     'ResumeActions.test.tsx',
-    'temporaryFiles.test.ts',
-    'TemporaryStorage.test.tsx',
+    ...temporaryStorage,
+    'ShareCard.test.tsx',
     'TransferSession.test.ts',
   ],
   fast: /resume-(storage|cancel|cleanup)\.spec/,
@@ -47,18 +53,14 @@ const bilibili = {
 export const edges = {
   resume,
   storage: {
-    client: [
-      'FileReceiver.test.ts',
-      'FileSender.test.ts',
-      'temporaryFiles.test.ts',
-      'TemporaryStorage.test.tsx',
-    ],
+    client: ['FileReceiver.test.ts', 'FileSender.test.ts', ...temporaryStorage],
     fast: /transfer-limits\.spec|resume-storage\.spec/,
     slow: /p2p\.spec\.ts.*@files/,
     large: /p2p\.spec.*@large/,
   },
   network: {
     client: [
+      'DirectConnection.test.ts',
       'iceTrace.test.ts',
       'ShareCard.test.tsx',
       'TransferEvidence.test.tsx',
@@ -82,7 +84,7 @@ export const edges = {
 export function plan(argv) {
   const args = argv.filter(x => !x.startsWith('-'))
   const flags = argv.filter(x => x.startsWith('-'))
-  const [mode = 'full', name] = args
+  const [mode = 'local', name] = args
   const list = flags.includes('--list')
   const large = flags.includes('--large')
   const slow = flags.includes('--slow')
@@ -131,11 +133,12 @@ export function plan(argv) {
       browser('--grep', '@release')
       commands.push(['build'], ['smoke', 'production'])
       break
+    case 'local':
     case 'quick':
     case 'full':
       commands.push(['lint'], ['test:unit'])
       if (mode === 'quick') browser('--grep', '@quick')
-      else {
+      if (mode === 'full') {
         browser()
         commands.push(['build'], ['smoke', 'production'])
       }

@@ -19,19 +19,19 @@ function inventory(...options) {
       rows.length === Number(output.match(/Total: (\d+) tests? /)?.[1]),
     output,
   )
-  console.log(options.join(' ') || 'full', rows.length)
+  console.log(options.join(' '), rows.length)
   return rows.sort()
 }
 
 // Compare actual Playwright selections, including repeated titles and source locations.
-const all = inventory()
+const all = inventory('full')
 const selected = Object.keys(groups).flatMap(name => inventory('ci', name))
 assert.deepEqual(
   selected.sort(),
   all,
   'CI must run every default test exactly once',
 )
-const expanded = inventory('--large')
+const expanded = inventory('full', '--large')
 assert.deepEqual(
   expanded.filter(row => !row.includes('@large')),
   all,

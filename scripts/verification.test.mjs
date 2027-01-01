@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
+  globSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -10,11 +11,18 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { groups, plan } from './verification.mjs'
+import { edges, groups, plan } from './verification.mjs'
 import { gaps } from './coverage-gaps.mjs'
 
+test('默认本地验证只跑静态检查和单测，列计划也不加载浏览器套件', () => {
+  for (const args of [[], ['--list']]) {
+    assert.deepEqual(plan(args).commands, [['lint'], ['test:unit']])
+  }
+  assert.throws(() => plan(['--large']), /参数无效/)
+})
+
 test('full runs the unfiltered browser suite once and keeps the production smoke', () => {
-  const full = plan([])
+  const full = plan(['full'])
   assert.equal(full.large, false)
   assert.deepEqual(full.commands, [
     ['lint'],
@@ -23,8 +31,8 @@ test('full runs the unfiltered browser suite once and keeps the production smoke
     ['build'],
     ['smoke', 'production'],
   ])
-  assert.deepEqual(plan(['--large']).commands, full.commands)
-  assert.equal(plan(['--large']).large, true)
+  assert.deepEqual(plan(['full', '--large']).commands, full.commands)
+  assert.equal(plan(['full', '--large']).large, true)
   assert.ok(plan(['quick']).commands.at(-1).includes('@quick'))
 })
 
@@ -47,6 +55,26 @@ test('edge merges unit files and runs overlapping selections in one browser suit
     plan(['edge', 'resume', '--large', '--list']).commands.at(-1).at(-1),
     '--list',
   )
+})
+
+test('边界分组的单测筛选项都能命中实际文件，直连与暂存不依赖慢速浏览器测试', () => {
+  for (const pkg of ['client', 'server']) {
+    const files = globSync('src/**/*.test.{ts,tsx}', {
+      cwd: new URL('../packages/' + pkg + '/', import.meta.url),
+    })
+    for (const [name, suite] of Object.entries(edges))
+      for (const filter of suite[pkg] ?? [])
+        assert.ok(
+          files.some(file => file.includes(filter)),
+          name + ' 缺少 ' + filter,
+        )
+  }
+  const client = name => plan(['edge', name]).commands[0]
+  assert.ok(client('network').includes('DirectConnection.test.ts'))
+  for (const group of ['storage', 'resume']) {
+    assert.ok(client(group).includes('indexedStorage.test.ts'))
+    assert.ok(client(group).includes('resumeDisk.worker.test.ts'))
+  }
 })
 
 test('room edges include transfer cases in mobile and recovery suites only with --slow', () => {
