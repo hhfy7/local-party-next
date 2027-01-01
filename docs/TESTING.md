@@ -82,7 +82,7 @@
 
 客户端用例放在[所属模块的 `__tests__` 目录](decisions/README.md#客户端测试与样式目录)，例如 [PlaybackClock.test.ts](../packages/client/src/features/player/playback/__tests__/PlaybackClock.test.ts)。用 `describe` 和 `it` 写清触发条件与应有结果，清单直接读取标题。普通用例无需另写映射。新增跨端事件或 Worker 时，用 `--list` 核对两端，确有漏选再补[跨模块关系](../scripts/test-selection.mjs)和[选测用例](../scripts/test-selection.test.mjs)。迁移后运行 `pnpm --dir packages/client exec vitest list --filesOnly` 核对发现的文件，按文件名选跑的命令保持不变。
 
-纯逻辑优先用 Node。客户端在文件首行加 `// @vitest-environment node` 即可进入 `--logic` 组。服务端默认都是 Node，只把无需数据库、HTTP 或独立线程的快速文件加入[选择脚本](../scripts/test-selection.mjs)的 `logic`。依赖页面、FileReader 或存储事件的测试用 jsdom。用可控时钟、受控回执和小分片验证超时、乱序与边界。真实解码、浏览器存储、跨页锁和 WebRTC 互通按[场景验收](#场景验收)另测。
+纯逻辑优先用 Node。客户端在文件首行加 `// @vitest-environment node` 即可进入 `--logic` 组。服务端默认都是 Node，只把无需数据库、HTTP 或独立线程的快速文件加入[选择脚本](../scripts/test-selection.mjs)的 `logic`。依赖页面、FileReader 或存储事件的测试用 jsdom。用可控时钟、受控回执和小分片验证超时、乱序与边界。涉及[异步媒体事件](research/reviews/2026-12-29-unit-tests.md#媒体事件与假时钟)时，给事件队列执行机会，再检查用户看到的按钮和数值。真实解码、浏览器存储、跨页锁和 WebRTC 互通按[场景验收](#场景验收)另测。
 
 | 从哪里找相近的单测 | 适合在这里验证 |
 | --- | --- |

@@ -8,6 +8,14 @@
 
 2027-01-01 · 基线 `f07a02d`，环境同上。从[分支报告](../../TESTING.md#列出漏测分支)查找一侧未执行的条件，再对照已有的单测、浏览器用例和协议。重点核对两类结果，过期操作能否继续改变数据，以及失败后原有内容和控制权是否保留。
 
+### 媒体事件与假时钟
+
+2027-01-01，`b24f1fd`，环境同上。[切换客户端执行环境](../../PERFORMANCE.md#单测选取与耗时)后，`VideoStage.test.tsx` 的 87 条测试仍全部通过，静音和临时调速却少命中三个分支。jsdom 把 `volumechange` 和 `ratechange` 排入任务队列。只同步推进假时钟，可能在界面处理事件前就卸载了播放器。
+
+在 `packages/client` 对 `VideoStage.test.tsx` 使用[单文件覆盖率命令](../../TESTING.md#只重测一个文件)，分别指定 `--pool=forks` 和 `--pool=vmThreads`，统计 `PlayerControls.tsx` 与 `speedHold.ts`。原先两组命中 96/100 和 93/100。改用异步时钟、保留 399 和 400 毫秒的临界断言后，两组都命中同样的 96 个分支。
+
+在独立副本中，让音量条忽略静音，并把临时调速自己的通知误判为外部改速。用 `pnpm test VideoStage.test.tsx -t '音量、静音和倍速|长按按画面中线'` 对照。旧测试两条都通过，补强后分别发现静音时音量条还在 1、长按时菜单没有显示 1.75 倍速。还原后两条都通过。
+
 ### 全量复测
 
 在仓库根目录运行 `pnpm test:coverage`，调整后台测试后只重跑 `pnpm --filter @local-party/client test:coverage --coverage.reportsDirectory=node_modules/.cache/coverage`，再用 `pnpm test:gaps --all` 读两端的完整报告。下表为各包最后一次通过的耗时，受并发负载影响。前后均沿用原来的统计范围和下限。

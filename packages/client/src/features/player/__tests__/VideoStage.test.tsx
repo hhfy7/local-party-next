@@ -57,6 +57,15 @@ function mount(overrides: Partial<ComponentProps<typeof VideoStage>> = {}) {
     view.rerender(<VideoStage {...props} {...changes} />)
   return { video, play, pause, renderState, props, unmount: view.unmount }
 }
+
+// jsdom queues volumechange and ratechange as tasks outside the VM.
+// Yield to those tasks as well as the player's fake clock.
+async function advanceMediaClock(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
 const button = (name: string) => screen.getByRole('button', { name })
 function browserFeature(target: object, key: string, value: unknown) {
   const original = Object.getOwnPropertyDescriptor(target, key)
@@ -775,17 +784,20 @@ it('双击两侧只跳转，单击延后切换播放，音量、静音和倍速�
   expect(video.currentTime).toBe(10)
   fireEvent.click(picture, { clientX: 50 })
   expect(play).not.toHaveBeenCalled()
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(300)
-  })
+  await advanceMediaClock(300)
   expect(play).toHaveBeenCalledOnce()
   fireEvent.click(button('静音'))
   expect(video.muted).toBe(true)
-  fireEvent.change(screen.getByRole('slider', { name: '音量' }), {
-    target: { value: '0.5' },
-  })
+  await advanceMediaClock()
+  const volume = screen.getByRole('slider', { name: '音量' })
+  expect(volume).toHaveValue('0')
+  expect(button('取消静音')).toBeVisible()
+  fireEvent.change(volume, { target: { value: '0.5' } })
   expect(video.volume).toBe(0.5)
   expect(video.muted).toBe(false)
+  await advanceMediaClock()
+  expect(volume).toHaveValue('0.5')
+  expect(button('静音')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '播放速度 1×' }))
   fireEvent.click(screen.getByRole('option', { name: '1.5×' }))
   expect(video.playbackRate).toBe(1.5)
@@ -1802,10 +1814,13 @@ it('长按按画面中线分区，跨线不换档，松手恢复原倍速且不�
   video.playbackRate = 1.5
   pictureTap('touch', 150)
   down()
-  advance(399)
+  await advanceMediaClock(399)
   expect(video.playbackRate).toBe(1.5)
+  expect(button('播放速度 1.5×')).toBeVisible()
   advance(1)
   expect(video.playbackRate).toBe(1.75)
+  await advanceMediaClock(1)
+  expect(button('播放速度 1.75×')).toBeVisible()
   fireEvent.pointerMove(picture, { ...point, clientX: 70 })
   advance(2600)
   expect(screen.getByText('1.75× · 松手恢复')).toBeVisible()

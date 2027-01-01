@@ -28,7 +28,14 @@
 
 对照以 `a7e144c` 为基础，在 `packages/client` 用 `pnpm exec vitest run --no-cache --maxWorkers=3 --pool=vmThreads` 加下列文件名，另用 `--pool=forks` 复测。样本为 Appearance、ClientUpdateNotice、MaintenanceNotice、timeline、useFileHandler、useSubtitle、ShareMarkers、TemporaryStorage、fileHelpers。两组测试标题和通过数一致。独立副本中禁用字幕压缩，两组均检出实际分片数 3 与预期 2 不符。
 
-全量由 [CI](TESTING.md#github-actions) 计时。切换执行环境前的 [主分支第 75 次验证](https://github.com/hhfy7/local-party-next/actions/runs/53104863043/job/164445782935)（`6b9e3b6`）已含长按调速用例，`pnpm test:coverage` 步骤耗时 26.50 秒，前端 1,207 条、服务端 484 条，分支覆盖率分别为 90.47% 和 95.21%。这个时间不含依赖安装、浏览器和构建。目标是快速逻辑组 10–20 秒、全部单测 60–90 秒以内。局部样本无法证明本机全量耗时，也不能与不同机器上的 CI 耗时直接比较。
+[CI](TESTING.md#github-actions) 在相邻两次主分支验证中都执行了 1,207 条客户端和 484 条服务端用例。以下为 `pnpm test:coverage` 步骤，不含安装依赖、浏览器、构建和报告上传。两端并行，耗时不可相加。
+
+| CI 运行 | 客户端 | 服务端 | 整个步骤 |
+| --- | ---: | ---: | ---: |
+| [第 75 次，切换前](https://github.com/hhfy7/local-party-next/actions/runs/53104863043/job/164445782935) | 25.42 秒 | 7.50 秒 | 26.50 秒 |
+| [第 76 次，切换后](https://github.com/hhfy7/local-party-next/actions/runs/53105816689/job/164448655477) | 16.76 秒 | 8.19 秒 | 17.98 秒 |
+
+服务端分支覆盖率保持 95.21%。客户端从 90.47% 降至 90.44%，对照发现三条分支依赖异步媒体事件。补上界面断言后，两个进程池的[命中位置一致](research/reviews/2026-12-29-unit-tests.md#媒体事件与假时钟)。快速逻辑组目标 10–20 秒，全部单测目标 60–90 秒以内。本机只测小范围，不能从一次 CI 或局部对照推算本机全量耗时。
 
 ### 2026-12-20 本地验证与分组
 
