@@ -38,7 +38,7 @@ TAG=local docker compose up -d --build --wait
 
 ## 本地开发
 
-在仓库根目录运行以下命令。前两行使用 nvm 和 Corepack 准备环境。已安装 Node.js 24 和 pnpm 10 时可跳过这两行。
+在仓库根目录运行以下命令。nvm 按 [.nvmrc](.nvmrc) 安装 Node.js 24，Corepack 按 [package.json](package.json) 的 `packageManager` 选择 pnpm 12。已有对应版本时可跳过前两行。
 
 ```bash
 nvm install
@@ -46,6 +46,8 @@ corepack enable
 pnpm install --frozen-lockfile
 pnpm dev
 ```
+
+升级 pnpm 后，先在仓库根目录运行 `pnpm --version` 核对版本，再运行 `pnpm install --frozen-lockfile`。首次安装可能重建 `node_modules`，并联网读取依赖的发布时间以核对 24 小时等待期。
 
 前后端会一起启动。打开终端显示的 `Local` 地址，默认是 [http://localhost:5173/](http://localhost:5173/)。同一局域网的手机可用 `Network` 地址访问。
 

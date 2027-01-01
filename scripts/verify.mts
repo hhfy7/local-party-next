@@ -8,7 +8,7 @@ function run() {
     if (list && !args.includes('--list')) continue
     const pnpm = process.env.npm_execpath
     if (!pnpm) throw new Error('请用 pnpm verify 运行验证')
-    const child = spawnSync(process.execPath, [pnpm, ...args], {
+    const child = spawnSync(pnpm, args, {
       stdio: 'inherit',
       env: { ...process.env, P2P_LARGE: large ? '1' : '0' },
     })

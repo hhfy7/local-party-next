@@ -21,6 +21,24 @@ function lastArgument(commands: string[][]) {
   return arg
 }
 
+await test('verify 直接运行 pnpm 原生程序，首项失败时返回原退出码', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'party-verify-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  // 用 Node 代替 pnpm 原生程序，首个参数 lint 会作为脚本运行。
+  writeFileSync(join(dir, 'lint'), 'process.exitCode = 23')
+  const result = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, 'verify.mts')],
+    {
+      cwd: dir,
+      env: { ...process.env, npm_execpath: process.execPath },
+      encoding: 'utf8',
+    },
+  )
+  assert.equal(result.status, 23, result.stderr)
+  assert.doesNotMatch(result.stdout, /▶ pnpm test/)
+})
+
 await test('默认验证按改动选测，预览只传 --list，浏览器有独立入口', () => {
   const { scripts } = root
   assert.equal(scripts.test, 'node scripts/test.mts')
