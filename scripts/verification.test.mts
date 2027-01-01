@@ -167,23 +167,58 @@ await test('perf and smoke list their own tasks and reject unknown names', () =>
   }
 })
 
-await test('发布仅在同一版的静态检查、播放单测、核心浏览器测试和生产冒烟后执行', () => {
-  const { commands } = plan(['release'])
-  assert.deepEqual(commands[0], ['lint'])
-  assert.ok(commands[1]?.includes('src/features/player/'))
-  assert.ok(commands[2]?.includes('syncHandler.test.ts'))
-  assert.deepEqual(commands.slice(3), [
+await test('普通发布先跑全部单测，CI 通过后才安装浏览器，最后构建并验证生产产物', () => {
+  const checks = [['lint'], ['test:unit']]
+  const browserAndBuild = [
     ['exec', 'playwright', 'test', '--workers=1', '--grep', '@release'],
     ['build'],
     ['smoke', 'production'],
+  ]
+  assert.deepEqual(plan(['release']).commands, [...checks, ...browserAndBuild])
+  assert.deepEqual(plan(['release', '--install-browser']).commands, [
+    ...checks,
+    ['test:install', '--no-shell'],
+    ...browserAndBuild,
   ])
+  assert.throws(() => plan(['quick', '--install-browser']), /参数无效/)
+})
+
+await test('完整验证覆盖发布所需的静态检查、全部单测、浏览器、构建及同版生产冒烟', () => {
+  const workflow = readFileSync(
+    new URL('../.github/workflows/verify.yml', import.meta.url),
+    'utf8',
+  )
+  const [verify, e2e] = workflow.split('\n  e2e:\n')
+  assert.ok(verify && e2e)
+  assert.match(verify, /pnpm lint\s+node scripts\/check-test-groups\.mts/)
+  assert.match(verify, /run: pnpm test:coverage/)
+  assert.match(root.scripts['test:coverage'], /^pnpm test:unit --coverage\b/)
+  assert.match(
+    verify,
+    /pnpm build\s+SMOKE_COMMIT="\$GITHUB_SHA" pnpm smoke production/,
+  )
+  assert.ok(
+    verify.lastIndexOf('git status --porcelain') >
+      verify.indexOf('pnpm smoke production'),
+  )
+  assert.match(e2e, /^ +if: inputs\.scope != 'unit'/)
+  assert.match(e2e, /pnpm verify ci \$\{\{ matrix.group \}\}/)
+  assert.doesNotMatch(workflow, /continue-on-error|pnpm verify release/)
+})
+
+await test('部署只接受选定路径成功且另一条跳过，同一提交只验证一次', () => {
   const workflow = readFileSync(
     new URL('../.github/workflows/deploy.yml', import.meta.url),
     'utf8',
   )
   const [checks, deploy] = workflow.split('\n  deploy:\n')
   assert.ok(checks && deploy)
-  assert.match(checks, /\n {2}release:\n[\s\S]*run: pnpm verify release\n/)
+  assert.match(
+    checks,
+    /\n {2}release:\n {4}if: github.ref == 'refs\/heads\/master' && !inputs\.full_ci\n/,
+  )
+  assert.match(checks, /run: pnpm verify release --install-browser\n/)
+  assert.doesNotMatch(checks, /run: pnpm test:install/)
   assert.match(checks, /SMOKE_COMMIT: \$\{\{ github.sha \}\}/)
   assert.doesNotMatch(workflow, /^ {2}push:/m)
   assert.match(
@@ -196,9 +231,8 @@ await test('发布仅在同一版的静态检查、播放单测、核心浏览�
   assert.equal(
     condition.trim().replace(/\s+/g, ' '),
     "${{ !cancelled() && github.ref == 'refs/heads/master' && " +
-      "needs.release.result == 'success' && " +
-      "((inputs.full_ci && needs.tests.result == 'success') || " +
-      "(!inputs.full_ci && needs.tests.result == 'skipped')) }}",
+      "((inputs.full_ci && needs.tests.result == 'success' && needs.release.result == 'skipped') || " +
+      "(!inputs.full_ci && needs.release.result == 'success' && needs.tests.result == 'skipped')) }}",
   )
   assert.doesNotMatch(workflow, /continue-on-error|always\(\)/)
   assert.match(deploy, /DEPLOY_COMMIT='\$\{\{ github.sha \}\}'/)

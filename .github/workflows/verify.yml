@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -56,7 +58,7 @@ jobs:
           pnpm test:install --no-shell
           test -z "$(git status --porcelain)"
           pnpm build
-          SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke production
+          SMOKE_COMMIT="$GITHUB_SHA" pnpm smoke production
       - name: Verify room recovery across process restarts
         if: inputs.scope != 'unit'
         run: |
@@ -69,6 +71,8 @@ jobs:
           export TAG="$(git rev-parse HEAD)" GIT_COMMIT_HASH="$(git rev-parse HEAD)" GIT_HAS_CHANGES=false
           docker compose build
           SMOKE_COMMIT="$TAG" pnpm smoke container "$TAG"
+      - if: inputs.scope != 'unit'
+        run: test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -85,6 +89,8 @@ jobs:
         group: [network, ice, files, resume, room, online, screening]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

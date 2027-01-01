@@ -145,7 +145,7 @@ CI 的 `verify` 任务会运行 `bash e2e/smoke/deploy-guards.sh`。在开发机
 
 ## 从推送到上线
 
-1. 每次推送到 `master` 都由 [Verify and deploy master](../.github/workflows/verify-master.yml) 计数并调用 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。每次都要通过同一提交的 `pnpm verify release`，包括静态检查、核心单测、浏览器操作、构建和生产冒烟。每三次推送或最后一条提交消息带 `[full ci]` 时，并行运行[完整测试](TESTING.md#github-actions)，两项都通过才执行 SSH。任一必跑检查失败、超时、取消或跳过都会阻止该次部署。手动在 `master` 运行 Deploy 只要求发布检查，选择 `force` 也要通过。PR 和手动运行 Verify 都只验证。
+1. 每次推送到 `master` 都由 [Verify and deploy master](../.github/workflows/verify-master.yml) 计数并调用 [Deploy](../.github/workflows/deploy.yml)，部署串行执行。普通推送执行 Release，每第三次推送或最后一条提交消息带 `[full ci]` 时改用包含全部发布检查的[完整 Verify](TESTING.md#github-actions)。只有同一提交的指定任务成功、另一条路径按计划跳过，才执行 SSH。任一必跑检查失败、超时、取消或跳过都会阻止该次部署。手动在 `master` 运行 Deploy 只要求发布检查，选择 `force` 也要通过。PR 和手动运行 Verify 都只验证。
 2. Actions 通过 SSH 在服务器上运行 [deploy.sh](../deploy.sh)，用 `DEPLOY_COMMIT` 指定触发部署的提交。新发布会等待正在进行的检查或切换释放锁，取得锁后检查工作区干净、分支为 `master`，用 `git pull --ff-only origin master` 更新。如果已有更新的提交，就跳过旧版本，避免旧任务覆盖新版本。
 3. **服务器在本地重新构建镜像**，不依赖 CI 产物。服务器需要 Git、Docker、Docker Compose、`flock`，以及访问 Git 远端、基础镜像与 npm 包源的网络。拉取或构建失败时原容器继续运行。
 4. 推送及手动发布默认空闲即切换，有活动房间时限时等待。手动运行 Deploy 可选 `idle` 或 `force`，服务器命令见[常用操作](#常用操作)。开关由 Bash 读取，写进 Compose 的 `.env` 不会生效。

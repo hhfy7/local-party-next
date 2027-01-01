@@ -32,6 +32,18 @@ assert.deepEqual(
   all,
   'CI must run every default test exactly once',
 )
+const release = inventory('release')
+assert.deepEqual(
+  release,
+  selected.filter(row => row.includes('@release')),
+  'Full CI must include every release scenario exactly once',
+)
+for (const scenario of ['@quick 桌面布局', '@quick P1-04'])
+  assert.ok(
+    release.some(row => row.includes(scenario)),
+    '发布检查缺少 ' + scenario,
+  )
+
 const expanded = inventory('full', '--large')
 assert.deepEqual(
   expanded.filter(row => !row.includes('@large')),

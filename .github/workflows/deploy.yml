@@ -36,7 +36,7 @@ jobs:
     uses: ./.github/workflows/verify.yml
 
   release:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && !inputs.full_ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -49,8 +49,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:install --no-shell
-      - run: pnpm verify release
+      - run: pnpm verify release --install-browser
         env:
           SMOKE_COMMIT: ${{ github.sha }}
       - run: test -z "$(git status --porcelain)"
@@ -63,12 +62,11 @@ jobs:
 
   deploy:
     needs: [release, tests]
-    # Only an intentionally omitted full suite may be skipped.
+    # The selected check must pass and only the other path may be skipped.
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/master' &&
-          needs.release.result == 'success' &&
-          ((inputs.full_ci && needs.tests.result == 'success') ||
-           (!inputs.full_ci && needs.tests.result == 'skipped')) }}
+          ((inputs.full_ci && needs.tests.result == 'success' && needs.release.result == 'skipped') ||
+           (!inputs.full_ci && needs.release.result == 'success' && needs.tests.result == 'skipped')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Deploy via SSH

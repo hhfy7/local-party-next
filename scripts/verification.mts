@@ -1,17 +1,25 @@
 // Each CI worker runs one Playwright process. Keep the expensive real ICE,
 // file and resume scenarios on separate machines, with short suites alongside.
 export const groups: Record<string, [files: string, ...filters: string[]]> = {
-  network: ['admin|p2p-network|transfer-limits'],
+  network: ['p2p-network|transfer-limits'],
   ice: [
-    'p2p|kick-ban|lifecycle|performance',
+    'p2p|kick-ban|lifecycle|performance|video-controls',
     '--grep-invert',
     '^(?!.*@ice).*@files',
   ],
-  files: ['p2p', '--grep', '@files', '--grep-invert', '@ice'],
-  resume: ['resume-.+|transfer-resume|screening-transfer|online-video\\.admin'],
+  files: [
+    'p2p|admin',
+    '--grep',
+    '@files|admin\\.spec\\.ts',
+    '--grep-invert',
+    '@ice',
+  ],
+  resume: [
+    'resume-.+|transfer-resume|screening-transfer|online-video\\.(admin|chat)',
+  ],
   room: ['auth-security|multiplayer|room-.+|subtitle'],
-  online: ['online-video\\.(?!admin).+'],
-  screening: ['cinema|mobile-.+|screening-(?!transfer).+|video-controls'],
+  online: ['online-video\\.(?!(admin|chat)\\.).+'],
+  screening: ['cinema|mobile-.+|screening-(?!transfer).+'],
 }
 
 const temporaryStorage = [
@@ -100,6 +108,7 @@ export function plan(argv: string[]) {
   const large = flags.includes('--large')
   const slow = flags.includes('--slow')
   const allowed = ['--list']
+  if (mode === 'release') allowed.push('--install-browser')
   if (mode === 'edge') allowed.push('--slow')
   if (mode === 'edge' || mode === 'full') allowed.push('--large')
   if (
@@ -133,28 +142,18 @@ export function plan(argv: string[]) {
     }
   }
   switch (mode) {
-    case 'release':
-      commands.push(['lint'])
-      units([
-        {
-          client: ['src/features/player/', 'src/features/subtitle/'],
-          server: ['syncHandler.test.ts', 'media.test.ts'],
-        },
-      ])
-      browser('--grep', '@release')
-      commands.push(['build'], ['smoke', 'production'])
-      break
     case 'local':
       commands.push(['lint'], list ? ['test', '--list'] : ['test'])
       break
+    case 'release':
     case 'quick':
     case 'full':
       commands.push(['lint'], ['test:unit'])
-      if (mode === 'quick') browser('--grep', '@quick')
-      if (mode === 'full') {
-        browser()
-        commands.push(['build'], ['smoke', 'production'])
-      }
+      if (flags.includes('--install-browser'))
+        commands.push(['test:install', '--no-shell'])
+      if (mode === 'full') browser()
+      else browser('--grep', '@' + mode)
+      if (mode !== 'quick') commands.push(['build'], ['smoke', 'production'])
       break
     case 'edge': {
       const edge = name && Object.hasOwn(edges, name) ? edges[name] : undefined

@@ -77,7 +77,7 @@ for (const stage of ['预确认', '最终回执']) {
   )
 }
 
-test('@quick P1-04 入房快照已保存，发送最终确认时断线，重连只恢复一个席位', async ({
+test('@release @quick P1-04 入房快照已保存，发送最终确认时断线，重连只恢复一个席位', async ({
   page,
   browser,
 }) => {
