@@ -18,6 +18,9 @@
 
 ## 验证改动
 
-- 交付前通过 `pnpm lint`，按[改动风险](docs/TESTING.md#常用命令)选择相关单测。需要验证真实浏览器行为时，只跑对应场景。`pnpm verify` 包含静态检查和全部单测。
-- 跨模块高风险改动或需要完整验收时，把全量浏览器回归交给 [CI](docs/TESTING.md#github-actions)，避免本地重复跑。已获授权推送 `master` 且需要完整验证时，在最后一条提交消息加 `[full ci]`。局部改动不主动追加。已触发完整验证的 PR 或 `work` 推送无需重复触发。
+- 日常用 `pnpm test` 自动选择未提交改动相关的单测。已提交的改动用 `pnpm test --since <基准>`。交付前通过 `pnpm lint`。
+- 改到共享代码时先用 `pnpm test --list` 看选测原因和标题，脚本可读 `pnpm -s test --json`。复测具体问题用 `pnpm test 文件名 -t '标题关键词'`，快速检查逻辑用 `pnpm test --logic`。
+- 按[业务影响](docs/TESTING.md#按功能复测)补足漏选场景。确需真实浏览器时仅跑 `pnpm test:e2e 文件名 --grep '场景'`。报告实际执行范围和未验证项。
+- Agent 只在 [CI](docs/TESTING.md#github-actions) 跑全量。`master` 默认每三次推送自动跑一次，日常推送不加 `[full ci]`。只有大规模重构等确需提前完整验证时，才在获准推送的末条提交消息加该标记。
+- 补验前先查相同提交的结果。只需要全部单测和覆盖率时选 Verify 的 `unit`，需要完整浏览器回归时选 `full`。
 - 修改时间同步、P2P 状态机、权限或复杂状态逻辑时补单测。修复边界问题时先用回归测试复现。

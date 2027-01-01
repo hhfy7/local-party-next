@@ -14,10 +14,14 @@ import test from 'node:test'
 import { edges, groups, plan } from './verification.mjs'
 import { gaps } from './coverage-gaps.mjs'
 
-test('默认本地验证只跑静态检查和单测，列计划也不加载浏览器套件', () => {
-  for (const args of [[], ['--list']]) {
-    assert.deepEqual(plan(args).commands, [['lint'], ['test:unit']])
-  }
+test('默认验证按改动选测，预览只传 --list，浏览器有独立入口', () => {
+  const { scripts } = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  )
+  assert.equal(scripts.test, 'node scripts/test.mjs')
+  assert.equal(scripts['test:e2e'], 'playwright test')
+  assert.deepEqual(plan([]).commands, [['lint'], ['test']])
+  assert.deepEqual(plan(['--list']).commands, [['lint'], ['test', '--list']])
   assert.throws(() => plan(['--large']), /参数无效/)
 })
 

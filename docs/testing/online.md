@@ -4,14 +4,14 @@
 
 **日常回归用本地样本。** 单测可控制媒体事件与时间。离线端到端测试让 Chromium 实际播放工程样片，能验证页面操作、解码和同步。要确认站点授权、平台脚本或真实网络可用，另做[哔哩哔哩实测](#哔哩哔哩真实平台验收)或 [YouTube 实测](#youtube-真实平台验收)。
 
-`pnpm test online-video` 运行在线片源的离线浏览器回归。按场景单跑时可指定文件名，例如 `pnpm test online-video.series`。各组在每条用例开始前设置[离线拦截](../../e2e/fixtures/online.ts)，新开页面用同一文件的 `peerPage`，避免向真实平台发请求。
+用 `pnpm test:e2e online-video --list` 找到场景，再按文件和标题复测，例如 `pnpm test:e2e online-video.series --grep 连播`。各组在每条用例开始前设置[离线拦截](../../e2e/fixtures/online.ts)，新开页面用同一文件的 `peerPage`，避免向真实平台发请求。
 
 [首页建房](../../e2e/specs/online-video.home.spec.ts) · [选片和待播](../../e2e/specs/online-video.picker.spec.ts) · [聊天推荐](../../e2e/specs/online-video.chat.spec.ts) · [原生播放和换址](../../e2e/specs/online-video.bilibili.spec.ts) · [晚播与追赶](../../e2e/specs/online-video.continuity.spec.ts) · [选集和连播](../../e2e/specs/online-video.series.spec.ts) · [嵌入播放和全屏](../../e2e/specs/online-video.embed.spec.ts) · [管理诊断](../../e2e/specs/online-video.admin.spec.ts)
 
 <details>
 <summary>移动或拆分用例后，核对标题和重复次数</summary>
 
-文件名也参与标题筛选。移动用例时，分别用 `pnpm test online-video --list`、`pnpm test online-video --grep-invert YouTube --list` 和 `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --list` 核对改动前后的完整标题和重复次数。
+文件名也参与标题筛选。移动用例时，分别用 `pnpm test:e2e online-video --list`、`pnpm test:e2e online-video --grep-invert YouTube --list` 和 `pnpm test:e2e online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --list` 核对改动前后的完整标题和重复次数。
 
 </details>
 
@@ -22,7 +22,7 @@
 **先测恢复顺序。** 只查媒体缺数据和心跳迟到叠加时的逻辑，运行下面这一条，无需真实限速或等待。
 
 ```sh
-pnpm --filter @local-party/client exec vitest run PlaybackController.test.ts -t '缺数据且心跳迟到'
+pnpm test PlaybackController.test.ts -t '缺数据且心跳迟到'
 ```
 
 [控制器单测](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)在 1×、2× 下都模拟媒体缓冲耗尽且心跳迟到 1.8 秒。两种顺序都要检查中间状态。
@@ -40,8 +40,8 @@ pnpm --filter @local-party/client exec vitest run PlaybackController.test.ts -t 
 [弱网分项复测](../research/playback/2026-12-31-bilibili/weak-network.md)列出单端缺数据、心跳延迟叠加限速的两种恢复顺序、重复断线、写入中止和直连统计乱序的输入和判据。快速重跑可用下列命令。两组都使用模拟网络，不依赖外站。
 
 ```bash
-pnpm --filter @local-party/client exec vitest run continuity.test.ts PlaybackClock.test.ts PlaybackController.test.ts TransferSession.test.ts transferSamples.test.ts useAppStore.test.ts Details.test.tsx ChatPanel.test.tsx SeriesBanner.test.tsx foregroundConnection.test.ts resume.test.ts resumeDisk.worker.test.ts RoomPage.test.tsx
-pnpm --filter @local-party/server exec vitest run syncHandler.test.ts sourceHandler.test.ts p2pHandler.test.ts adminLogin.test.ts
+pnpm test continuity.test.ts PlaybackClock.test.ts PlaybackController.test.ts TransferSession.test.ts transferSamples.test.ts useAppStore.test.ts Details.test.tsx ChatPanel.test.tsx SeriesBanner.test.tsx foregroundConnection.test.ts resume.test.ts resumeDisk.worker.test.ts RoomPage.test.tsx
+pnpm test syncHandler.test.ts sourceHandler.test.ts p2pHandler.test.ts adminLogin.test.ts
 ```
 
 </details>
@@ -51,7 +51,7 @@ pnpm --filter @local-party/server exec vitest run syncHandler.test.ts sourceHand
 - `pnpm verify edge bilibili` 跑播放器和时钟、[连续观看策略](../../packages/client/src/features/player/playback/__tests__/continuity.test.ts)、成员面板、片源、历史、同步处理和房间媒体单测，再跑较快的换址浏览器用例。用可控时钟模拟五分钟内的双向追平，覆盖 5 秒预缓冲目标、6 秒超时、短停累计领先上限、过时观测、状态清理和显式跳转。无需实际等五分钟。
 - `pnpm verify edge bilibili --slow` 追加首个请求挂起和[晚播十秒的双端浏览器回归](../../e2e/specs/online-video.continuity.spec.ts)。后者实际等待播放和提示出现，核对逐帧媒体时间、起播偏差超过 250 ms 时的首次定位、持续观看期间零自动定位、房主提示、各自暂停的位置以及明确跳转。保留在在线分组和完整验收，不加到 `@quick` 或 `@release`。
 - `pnpm verify bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，[完整 CI](../TESTING.md#github-actions) 已包含这些单测与浏览器场景，无需重复调用专项命令。
-- `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、成员晚播、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
+- `pnpm test:e2e online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、成员晚播、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。
 
 #### 失败和重试的预期结果
 
@@ -73,23 +73,23 @@ pnpm --filter @local-party/server exec vitest run syncHandler.test.ts sourceHand
 
 Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。[双端用例](../../e2e/specs/online-video.admin.spec.ts)还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。
 
-`pnpm test online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后可按昵称查询且不含媒体标识的历史。
+`pnpm test:e2e online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后可按昵称查询且不含媒体标识的历史。
 
-B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普通单片、合集与分 P、片尾续播、末集停止、平板网页全屏、手机暂停、播放权限拒绝与首帧连续 403。首两条地址返回 403 时双端应合并取址，第三条正常时自动播放，第三条仍失败时显示手动重试。服务端[片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录校验、失败处理和过期请求。外网与真机需按[验收案例](../research/multi-video-sources/bilibili/2026-12-13-bilibili-autoplay.md#从用户入口验收)另测。
+B 站连播用 `pnpm test:e2e online-video --grep 连播` 从粘贴入口验证普通单片、合集与分 P、片尾续播、末集停止、平板网页全屏、手机暂停、播放权限拒绝与首帧连续 403。首两条地址返回 403 时双端应合并取址，第三条正常时自动播放，第三条仍失败时显示手动重试。服务端[片源测试](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)覆盖目录校验、失败处理和过期请求。外网与真机需按[验收案例](../research/multi-video-sources/bilibili/2026-12-13-bilibili-autoplay.md#从用户入口验收)另测。
 
 #### 手机成员恢复播放
 
-运行 `pnpm test --grep '手机成员刷新并重选同一文件|哔哩哔哩成员刷新后|手机成员待授权时'`。在[触屏模拟](../../e2e/specs/mobile-safe-area.spec.ts)中分别刷新静音跟随、静音且临时暂停的成员页面。重选同片后检查首次播放调用即为静音，临时暂停时等本人点击才播放。原页授权提示出现和消失时检查草稿、焦点、阅读位置与视频尺寸。[哔哩哔哩](../../e2e/specs/online-video.bilibili.spec.ts)使用离线样片。另用 iOS Safari、Android Chrome 验证锁屏、系统回收、实际声音与软键盘，手动刷新只模拟页面重建。
+运行 `pnpm test:e2e --grep '手机成员刷新并重选同一文件|哔哩哔哩成员刷新后|手机成员待授权时'`。在[触屏模拟](../../e2e/specs/mobile-safe-area.spec.ts)中分别刷新静音跟随、静音且临时暂停的成员页面。重选同片后检查首次播放调用即为静音，临时暂停时等本人点击才播放。原页授权提示出现和消失时检查草稿、焦点、阅读位置与视频尺寸。[哔哩哔哩](../../e2e/specs/online-video.bilibili.spec.ts)使用离线样片。另用 iOS Safari、Android Chrome 验证锁屏、系统回收、实际声音与软键盘，手动刷新只模拟页面重建。
 
 手机回归模拟首帧时长为 0、缺失 `loadeddata` 和有声播放受限，检查补报、只读进度条、静音跟随及开启声音。成员临时暂停后房主快进只更新画面。房间暂停期间成员点播放，应回到跟随状态并等待房主开播。[本地文件回归](../../e2e/specs/multiplayer.spec.ts)检查房主拖动前后暂停画面、普通成员的操作权限、三端成员列表和聊天记录。控制器单测还覆盖连续跳转、换址和重连错过跳转、元数据延迟与静音播放也被拒绝。
 
 ### 触屏拖动进度条
 
-`pnpm --filter @local-party/client exec vitest run timeline.test.tsx FollowPolicy.test.ts PlaybackController.test.ts YouTubePlayback.test.ts` 可离线复测。[时间轴](../../packages/client/src/features/player/__tests__/timeline.test.tsx)按原片时长和五次跳转顺序检查进度写入，覆盖拖动中的 `input`、松手后迟到的 `change`、切到后台和换址清空旧手势。手指按住时，鼠标按下和松开都不能接管拖动。[原生播放器](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)在上一帧尚未解码时接受第二次微调，只从新目标开始计时等待。[跟随策略](../../packages/client/src/features/player/playback/__tests__/FollowPolicy.test.ts)检查重连时同一跳转只更新一次暂停画面。[YouTube](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)检查回调与定时采样读到同一位置时只报告一次。
+`pnpm test timeline.test.tsx FollowPolicy.test.ts PlaybackController.test.ts YouTubePlayback.test.ts` 可离线复测。[时间轴](../../packages/client/src/features/player/__tests__/timeline.test.tsx)按原片时长和五次跳转顺序检查进度写入，覆盖拖动中的 `input`、松手后迟到的 `change`、切到后台和换址清空旧手势。手指按住时，鼠标按下和松开都不能接管拖动。[原生播放器](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts)在上一帧尚未解码时接受第二次微调，只从新目标开始计时等待。[跟随策略](../../packages/client/src/features/player/playback/__tests__/FollowPolicy.test.ts)检查重连时同一跳转只更新一次暂停画面。[YouTube](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)检查回调与定时采样读到同一位置时只报告一次。
 
-`pnpm test screening-player --grep 手机房主拖动进度条` 运行[触屏回归](../../e2e/specs/screening-player.spec.ts)。用哔哩哔哩离线样片让成员临时暂停，房主播放中前后拖动五次。拖动中成员画面不动，每次松手后更新到目标并保持暂停，两端各见五条记录。本地文件暂停时分别用 Esc 和失焦取消拖动，手指继续移动不能引起跳转。再拖到 22.2 秒、点到 22.8 秒，两次都应生效，聊天应保留两条显示为 00:22 的记录。
+`pnpm test:e2e screening-player --grep 手机房主拖动进度条` 运行[触屏回归](../../e2e/specs/screening-player.spec.ts)。用哔哩哔哩离线样片让成员临时暂停，房主播放中前后拖动五次。拖动中成员画面不动，每次松手后更新到目标并保持暂停，两端各见五条记录。本地文件暂停时分别用 Esc 和失焦取消拖动，手指继续移动不能引起跳转。再拖到 22.2 秒、点到 22.8 秒，两次都应生效，聊天应保留两条显示为 00:22 的记录。
 
-`pnpm --filter @local-party/server exec vitest run syncHandler.test.ts media.test.ts` 检查[服务端广播与聊天](../../packages/server/src/__tests__/unit/syncHandler.test.ts)。两倍速下模拟 100 毫秒上行延迟，房主跳到 22.8 秒和 22.9 秒。播放进度已过 23 秒，聊天仍应分别记录两次 00:22。换片后忽略旧版本的跳转，新片越界时按片尾记时。[播放快照](../../packages/server/src/__tests__/unit/media.test.ts)还检查房主在片尾附近解码失败时，房间进度最多走到片尾，保留上次跳转目标。
+`pnpm test syncHandler.test.ts media.test.ts` 检查[服务端广播与聊天](../../packages/server/src/__tests__/unit/syncHandler.test.ts)。两倍速下模拟 100 毫秒上行延迟，房主跳到 22.8 秒和 22.9 秒。播放进度已过 23 秒，聊天仍应分别记录两次 00:22。换片后忽略旧版本的跳转，新片越界时按片尾记时。[播放快照](../../packages/server/src/__tests__/unit/media.test.ts)还检查房主在片尾附近解码失败时，房间进度最多走到片尾，保留上次跳转目标。
 
 <details>
 <summary>历史实测 · 修复拖动一次发两条指令</summary>
@@ -102,7 +102,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 ### 暂停后从邀请链接进房
 
-`pnpm test online-video --grep '暂停后手机入房'` 模拟两台手机忽略预加载，其中一台还忽略首次主动加载。房主停在第 10 秒后两人加入，再跳到第 20 秒。核对自动加载、提示时间、点击后只加载本机、三端暂停画面一致和恢复播放。[播放器界面单测](../../packages/client/src/features/player/__tests__/VideoStage.test.tsx)检查慢网络下延后提示与换片清理，控制器单测检查重复的 `suspend` 事件、仅有元数据时重载和最新定位。
+`pnpm test:e2e online-video --grep '暂停后手机入房'` 模拟两台手机忽略预加载，其中一台还忽略首次主动加载。房主停在第 10 秒后两人加入，再跳到第 20 秒。核对自动加载、提示时间、点击后只加载本机、三端暂停画面一致和恢复播放。[播放器界面单测](../../packages/client/src/features/player/__tests__/VideoStage.test.tsx)检查慢网络下延后提示与换片清理，控制器单测检查重复的 `suspend` 事件、仅有元数据时重载和最新定位。
 
 小米自带浏览器仍需真机验收。用同一手机分别在系统浏览器和 Chrome 打开邀请链接，先让房主保持暂停，再测试播放中加入。暂停时应自动出帧或能点击加载，期间房主拖动时取最新位置。确认手机没有提前出声、没有进入「临时暂停」，出帧后计入可播放人数，房主开播后自动跟随。
 
@@ -127,7 +127,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 ## 横片全屏与屏幕方向
 
-运行 `pnpm test --grep '横片全屏|竖持平板播放本地横片'`。[B 站离线样片](../../e2e/specs/online-video.bilibili.spec.ts)保留浏览器的解码、全屏和方向接口。用 Chromium 的 `screenOrientationLockEmulation` 模拟设备，等浏览器报告接受横屏请求后再转动视口。检查播放时没有提前锁定，进入全屏只锁定一次，系统退出全屏时解锁，旋转和退出后原视频的进度各自继续前进。[本地横片](../../e2e/specs/mobile-safe-area.spec.ts)模拟拒绝锁定，检查全屏、退出按钮和暂停位置。`pnpm --filter @local-party/client exec vitest run VideoStage.test.tsx` 覆盖方向接口缺失、尺寸变化、同片换址、切集、快速退出重入及卸载。
+运行 `pnpm test:e2e --grep '横片全屏|竖持平板播放本地横片'`。[B 站离线样片](../../e2e/specs/online-video.bilibili.spec.ts)保留浏览器的解码、全屏和方向接口。用 Chromium 的 `screenOrientationLockEmulation` 模拟设备，等浏览器报告接受横屏请求后再转动视口。检查播放时没有提前锁定，进入全屏只锁定一次，系统退出全屏时解锁，旋转和退出后原视频的进度各自继续前进。[本地横片](../../e2e/specs/mobile-safe-area.spec.ts)模拟拒绝锁定，检查全屏、退出按钮和暂停位置。`pnpm test VideoStage.test.tsx` 覆盖方向接口缺失、尺寸变化、同片换址、切集、快速退出重入及卸载。
 
 [YouTube 横片回归](../../e2e/specs/online-video.embed.spec.ts)用[反馈短链的嵌入比例](../research/playback/2026-12-29-fullscreen.md#2026-12-30-追查-youtube-横片)和测试 MP4。手机房主在 390 × 844 下点播放保持内嵌，点全屏后只请求一次横屏，转为 844 × 390 后检查退出图标在 iframe 右侧。退出时解锁，原 iframe 继续播放。另用手机成员和电脑房主验证系统拒绝全屏时的网页展开与跟随。真机用原链接重试，核对官方控件、方向、进度和系统返回。
 
@@ -157,9 +157,9 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 ## 竖屏影片
 
-运行 `pnpm test --grep '竖片播放时'`，在[手机触摸回归](../../e2e/specs/mobile-safe-area.spec.ts)中发送 12 条消息，确认底部上拉放大、翻看历史、标题栏下拉还原、按钮切换、短屏输入、全屏退出和旋转后保留视频、进度与草稿。连续改变视口时，浏览器可能先触发滚动，再通知消息列表尺寸发生变化。测试分别检查读到末尾时继续显示最新消息、翻看历史时不跳到底部。[本地文件测试](../../packages/client/src/features/player/__tests__/localMedia.test.ts)覆盖只有音轨可用和画面尺寸迟到。
+运行 `pnpm test:e2e --grep '竖片播放时'`，在[手机触摸回归](../../e2e/specs/mobile-safe-area.spec.ts)中发送 12 条消息，确认底部上拉放大、翻看历史、标题栏下拉还原、按钮切换、短屏输入、全屏退出和旋转后保留视频、进度与草稿。连续改变视口时，浏览器可能先触发滚动，再通知消息列表尺寸发生变化。测试分别检查读到末尾时继续显示最新消息、翻看历史时不跳到底部。[本地文件测试](../../packages/client/src/features/player/__tests__/localMedia.test.ts)覆盖只有音轨可用和画面尺寸迟到。
 
-运行 `pnpm test online-video --grep '竖屏推荐|竖屏全屏'`。[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)在原生播放器和 YouTube 替身中解码带 440 Hz 测试音的 [270 × 480 色条](../../e2e/test-assets/portrait.mp4)。检查聊天推荐与普通短链、全屏图标与 iframe 不相交、手机和平板竖持时不调用系统全屏、桌面系统全屏、请求被拒绝时网页展开。成员在全屏内开启跟随，Web Audio 采样检查退出前后均有非静音信号，保留原 iframe 与音量。再换回横片检查布局和聊天草稿。
+运行 `pnpm test:e2e online-video --grep '竖屏推荐|竖屏全屏'`。[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)在原生播放器和 YouTube 替身中解码带 440 Hz 测试音的 [270 × 480 色条](../../e2e/test-assets/portrait.mp4)。检查聊天推荐与普通短链、全屏图标与 iframe 不相交、手机和平板竖持时不调用系统全屏、桌面系统全屏、请求被拒绝时网页展开。成员在全屏内开启跟随，Web Audio 采样检查退出前后均有非静音信号，保留原 iframe 与音量。再换回横片检查布局和聊天草稿。
 
 [服务端回归](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查宽高来自同一次查询、正方形和无效数据。[原生播放器回归](../../packages/client/src/features/player/__tests__/VideoStage.test.tsx)覆盖仅支持视频接管的浏览器、解码尺寸变化、竖持时绕开系统旋转、模拟返回手势退出和横持后系统全屏。
 
@@ -189,7 +189,7 @@ B 站连播用 `pnpm test online-video --grep 连播` 从粘贴入口验证普�
 
 ## YouTube 点播
 
-`pnpm test --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。
+`pnpm test:e2e --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。
 
 [控制器单测](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。暂停时同一次采样读到跳转和变速，只发一条带新倍速的跳转。成员因倍速不支持而停下后，即使漏收调速通知，也能从下一条带可用倍速的心跳或跳转恢复。
 

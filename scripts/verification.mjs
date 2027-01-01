@@ -134,6 +134,8 @@ export function plan(argv) {
       commands.push(['build'], ['smoke', 'production'])
       break
     case 'local':
+      commands.push(['lint'], list ? ['test', '--list'] : ['test'])
+      break
     case 'quick':
     case 'full':
       commands.push(['lint'], ['test:unit'])

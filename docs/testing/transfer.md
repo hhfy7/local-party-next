@@ -12,14 +12,14 @@
 
 ## 单机检查
 
-快速复测排队递补和原页重连，运行 `pnpm --filter @local-party/server exec vitest run p2pHandler.test.ts`。检查断线收尾、损坏分片和播放器接管，运行 `pnpm --filter @local-party/client exec vitest run DirectConnection.test.ts TransferSession.test.ts useP2PManager.test.ts`。这些单测模拟网络事件，实际直连请按上方 P2P 快速检查复测。
+快速复测排队递补和原页重连，运行 `pnpm test p2pHandler.test.ts`。检查断线收尾、损坏分片和播放器接管，运行 `pnpm test DirectConnection.test.ts TransferSession.test.ts useP2PManager.test.ts`。这些单测模拟网络事件，实际直连请按上方 P2P 快速检查复测。
 
 只验证本机两端能否完成一次传输，用第一条。第二条会访问外部 STUN 服务。第三条才跑含真实超时的恢复场景。
 
 ```sh
-pnpm test --grep 'P2P.*@quick' --workers=1
+pnpm test:e2e --grep 'P2P.*@quick' --workers=1
 pnpm diagnose:p2p
-pnpm test --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' --workers=1
+pnpm test:e2e --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' --workers=1
 ```
 
 1. 第一条用两个独立的 Chromium 上下文，经过真实房间邀请、协商、文件传输和 SHA-256 比对。两端共享本机网络。若失败，先做[同页直连对照](../TESTING.md#p2p-快速检查)。
@@ -29,7 +29,7 @@ pnpm test --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' -
    - 传输 8 MiB 影片时暂缓写入确认，在接收端注入 ICE 失败通知，检查重新协商、原通道完成传输和整片校验。故障通知由测试模拟，没有切换物理网卡。
    - 分别切断房主、成员的房间 WebSocket，检查对端卡片从等待重连回到发送或接收，原页面无需再次接受，最终同一张卡完成传输。房间重连可能在 HTTP 轮询阶段就已完成。
 
-**重叠连接回归**　运行 `pnpm test --grep '最后两次尝试重叠|双方没有可用候选' --workers=1`。前两个用例分别仅放行第 1 或第 2 次重试的地址。第 1 次重试的地址等到第 2 轮描述送达后再放行。两端都应只出现一张卡、一个选择和确认，发送字节等于文件大小，完成后两条连接都关闭。另见[竞态、重入和清理](../../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)和[服务端的轮次与 8 秒期限](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)。
+**重叠连接回归**　运行 `pnpm test:e2e --grep '最后两次尝试重叠|双方没有可用候选' --workers=1`。前两个用例分别仅放行第 1 或第 2 次重试的地址。第 1 次重试的地址等到第 2 轮描述送达后再放行。两端都应只出现一张卡、一个选择和确认，发送字节等于文件大小，完成后两条连接都关闭。另见[竞态、重入和清理](../../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)和[服务端的轮次与 8 秒期限](../../packages/server/src/__tests__/unit/p2pHandler.test.ts)。
 
 ## 按进度定位故障
 
@@ -61,7 +61,7 @@ pnpm test --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' -
 
 - 只看到一端报告，另一端标注「未收到诊断」。缺报不能证明对方断网。先核对双方版本、页面是否挂起和房间连接状态。
 - 同一轮两端都取得了映射地址、均发出探测却无应答时，再看两端「收到对端探测」。若一端大于零，说明该端至少观察到过对方的请求，仍可能没有可用的双向路径。两端都是零，说明采样的地址组合里都没有观察到入站请求。缺报时无法判断。这些结果都不足以认定运营商、代理或路由器拦截。
-- 单条候选被拒绝，浏览器继续尝试其余候选。运行 `pnpm test --grep 'P2P 浏览器拒绝错误候选|P2P 双方没有可用候选' --workers=1`，第一项先插入一条畸形候选，确认 Chromium 拒绝它后同一分享仍可完成。第二项禁用全部直连路径，确认失败卡可复制两端的最后一轮快照。
+- 单条候选被拒绝，浏览器继续尝试其余候选。运行 `pnpm test:e2e --grep 'P2P 浏览器拒绝错误候选|P2P 双方没有可用候选' --workers=1`，第一项先插入一条畸形候选，确认 Chromium 拒绝它后同一分享仍可完成。第二项禁用全部直连路径，确认失败卡可复制两端的最后一轮快照。
 - 每端的 STUN 报错和被拒绝候选数跨轮累计。错误按配置中的服务与错误码去重，未知服务只显示「未识别服务」。未报告错误也可能是浏览器没有提供事件。
 
 **对照各轮时间。** 建连失败详情中，服务端收到首轮 offer 记为 0 ms。例如「第 1 次重试 +25030」表示第二份 offer 在约 25 秒后到达。各轮「发送端」「接收端」用同一零点，区间表示服务端首次到末次收到该端独立映射候选的时间。「未见」不排除 SDP 中已有地址。重叠期间上一轮的末次到达时间可晚于下一轮开始。不要用这个区间推断网络往返耗时。重试原因能说明当时为何换轮，无法判断未到达的候选能否连通。见[迟到映射和双向丢包对照](../research/reviews/2026-12-20-ice.md)。
@@ -77,20 +77,20 @@ pnpm test --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' -
 
 [直传](../../e2e/specs/p2p.spec.ts) 还覆盖同点重邀、写入设备文件后丢失确认、仅房主换片、跨标签锁、磁盘与旧 URL。成员刷新后重新接收同片时，两端须回到原暂停点并恢复 2/2 可播放。
 
-运行 `pnpm test --grep 'P1-07 目标文件已提交后断线' --workers=1` 可复测 [129 MiB 文件保存后断线](../../e2e/specs/p2p.spec.ts)。第一段从点击保存到拦截完成确认，包括建连、传输、校验和回读。若这段超时，测试尚未切断房间连接。第二段从拦截到两端重新匹配，包含重连、文件摘要核对和手动打开。用 `P2P_ALL_INTERFACES=1` 做对照时，连接条件可能不同。
+运行 `pnpm test:e2e --grep 'P1-07 目标文件已提交后断线' --workers=1` 可复测 [129 MiB 文件保存后断线](../../e2e/specs/p2p.spec.ts)。第一段从点击保存到拦截完成确认，包括建连、传输、校验和回读。若这段超时，测试尚未切断房间连接。第二段从拦截到两端重新匹配，包含重连、文件摘要核对和手动打开。用 `P2P_ALL_INTERFACES=1` 做对照时，连接条件可能不同。
 
-**可选的 GiB 级验证。** 用 `P2P_LARGE=1 pnpm test --grep "P2P (1024|4096)MiB" --workers=1` 复测 1 GiB 和 4 GiB 加 1 字节。预留至少 10 GiB 本地磁盘。断点续传的大文件档位见下节。样片由工程小 MP4 追加合法 free box 扩展，验证实际读写和存储边界。要查高分辨率解码负载，使用[组合压力测试](../TESTING.md#生产与组合负载)。
+**可选的 GiB 级验证。** 用 `P2P_LARGE=1 pnpm test:e2e --grep "P2P (1024|4096)MiB" --workers=1` 复测 1 GiB 和 4 GiB 加 1 字节。预留至少 10 GiB 本地磁盘。断点续传的大文件档位见下节。样片由工程小 MP4 追加合法 free box 扩展，验证实际读写和存储边界。要查高分辨率解码负载，使用[组合压力测试](../TESTING.md#生产与组合负载)。
 
 ## 断点续传
 
-按改动选最短路径。只查状态逻辑可跑 `pnpm --filter @local-party/client exec vitest run resume.test.ts temporaryFiles.test.ts`。需要验证浏览器存储时跑 `pnpm verify edge resume`。它只跑相关单测与浏览器存储用例，用小分段、真实 OPFS / IndexedDB、标签页锁和可控时钟覆盖连点、取消、到期、重试、回收和损坏回退。5 GiB 偏移的编码与截断用小分片验证，无需真的发送 5 GiB。
+按改动选最短路径。只查状态逻辑可跑 `pnpm test resume.test.ts temporaryFiles.test.ts`。需要验证浏览器存储时跑 `pnpm verify edge resume`。它只跑相关单测与浏览器存储用例，用小分段、真实 OPFS / IndexedDB、标签页锁和可控时钟覆盖连点、取消、到期、重试、回收和损坏回退。5 GiB 偏移的编码与截断用小分片验证，无需真的发送 5 GiB。
 
-- 只改传输交互时，`pnpm test transfer-resume --grep 'OPFS 刷新'` 走一次真实双端直传，检查刷新、再次中断、重新邀请、触屏连点、键盘焦点和最终 SHA-256。只验证暂存丢失时，用 `--grep '邀请前暂存'`。确认从零开始、分片连续且写入了新断点后立即取消，完整重传和导出由跨页清理用例覆盖。
-- 用 `pnpm verify full --large` 在全量上追加大文件，或用 `P2P_LARGE=1 pnpm test --grep @large` 只跑四条大文件，预留至少 20 GiB 磁盘。改动实盘写入、协议边界或整片校验时按需选择下方档位。只验证跨越 32 位边界可单选 `--grep '0005 8 GiB'`。默认测试和 CI 不含 GiB 级样片。
-- `pnpm test --grep 'P2P 0005' --workers=1` 复测[真实直连与分享卡](../../e2e/specs/transfer-resume.spec.ts)和[存储故障](../../e2e/specs/resume-storage.spec.ts)。两套存储分别走普通接收，在接收端扣住累计确认，待写入后刷新或关闭标签页。检查旧卡不授权、新邀请能恢复、再次中断、清空聊天、房主重选原件、拒绝、从头接收、主动删除、误后退、离房、被移除及两人并发。记录发送端每片绝对位置和净视频字节，完成后对比原件与播放器文件 SHA-256。
+- 只改传输交互时，`pnpm test:e2e transfer-resume --grep 'OPFS 刷新'` 走一次真实双端直传，检查刷新、再次中断、重新邀请、触屏连点、键盘焦点和最终 SHA-256。只验证暂存丢失时，用 `--grep '邀请前暂存'`。确认从零开始、分片连续且写入了新断点后立即取消，完整重传和导出由跨页清理用例覆盖。
+- 用 `P2P_LARGE=1 pnpm test:e2e --grep @large` 只跑四条大文件，预留至少 20 GiB 磁盘。改动实盘写入、协议边界或整片校验时按需选择下方档位。只验证跨越 32 位边界可单选 `--grep '0005 8 GiB'`。默认测试和 CI 不含 GiB 级样片。
+- `pnpm test:e2e --grep 'P2P 0005' --workers=1` 复测[真实直连与分享卡](../../e2e/specs/transfer-resume.spec.ts)和[存储故障](../../e2e/specs/resume-storage.spec.ts)。两套存储分别走普通接收，在接收端扣住累计确认，待写入后刷新或关闭标签页。检查旧卡不授权、新邀请能恢复、再次中断、清空聊天、房主重选原件、拒绝、从头接收、主动删除、误后退、离房、被移除及两人并发。记录发送端每片绝对位置和净视频字节，完成后对比原件与播放器文件 SHA-256。
 - 存储测试用浏览器时钟推进 30 分钟，另开标签页争用写入锁，覆盖页面关闭后补清、过期删除失败后自动重试、真实事务中止和分段损坏。模拟续传时 OPFS 写入器无法打开，拒绝新邀请后检查原卡仍可删除暂存。检查元数据和实际文件大小。另见[身份、偏移和测速单测](../../packages/client/src/features/transfer/__tests__/resume.test.ts)。
-- [本机临时存储](../USAGE.md#查看和清理本机临时存储)用同一组 0005 测试复测，另跑 `pnpm test auth-security --grep '创建和邀请页按需'` 检查邀请页。桌面和手机宽度下先展开说明，再展开存储。检查取消不续期、快速双击不能误删、清理只处理确认时的闲置项、跨标签页中途续传、删除失败和受限存储提示。[清理故障测试](../../e2e/specs/resume-cleanup.spec.ts)检查首次枚举失败、忙锁、跨标签页关闭和删除失败后的重试。仅回收复核后仍无清单的专用文件和分段，保留使用中的文件、无关文件和偏好。[取消测试](../../e2e/specs/resume-cancel.spec.ts)阻止物理删除，刷新后再邀请也不能继续。[跨场次单测](../../packages/client/src/features/transfer/__tests__/temporaryFiles.test.ts)覆盖锁定、排队和记录替换。
-- `P2P_LARGE=1 pnpm test transfer-resume --grep 'P2P 0005 (4|8) GiB' --workers=1` 使用临时 Chromium 持久配置，预留至少 20 GiB 磁盘。4 GiB 加 1 字节的样片在 3 GiB 后停止确认并刷新。8 GiB 的样片在 5 GiB 后刷新，用来检查超过 32 位范围的续传起点。核对再次发送量等于总大小减去已提交的连续字节，重新导出并独立计算整片 SHA-256。输出含校验和建连合计时间，以及接收端抽样的 Chromium `backingStorageSize` 峰值，该值不代表进程全部内存。
+- [本机临时存储](../USAGE.md#查看和清理本机临时存储)用同一组 0005 测试复测，另跑 `pnpm test:e2e auth-security --grep '创建和邀请页按需'` 检查邀请页。桌面和手机宽度下先展开说明，再展开存储。检查取消不续期、快速双击不能误删、清理只处理确认时的闲置项、跨标签页中途续传、删除失败和受限存储提示。[清理故障测试](../../e2e/specs/resume-cleanup.spec.ts)检查首次枚举失败、忙锁、跨标签页关闭和删除失败后的重试。仅回收复核后仍无清单的专用文件和分段，保留使用中的文件、无关文件和偏好。[取消测试](../../e2e/specs/resume-cancel.spec.ts)阻止物理删除，刷新后再邀请也不能继续。[跨场次单测](../../packages/client/src/features/transfer/__tests__/temporaryFiles.test.ts)覆盖锁定、排队和记录替换。
+- `P2P_LARGE=1 pnpm test:e2e transfer-resume --grep 'P2P 0005 (4|8) GiB' --workers=1` 使用临时 Chromium 持久配置，预留至少 20 GiB 磁盘。4 GiB 加 1 字节的样片在 3 GiB 后停止确认并刷新。8 GiB 的样片在 5 GiB 后刷新，用来检查超过 32 位范围的续传起点。核对再次发送量等于总大小减去已提交的连续字节，重新导出并独立计算整片 SHA-256。输出含校验和建连合计时间，以及接收端抽样的 Chromium `backingStorageSize` 峰值，该值不代表进程全部内存。
 
 真机另测 iPhone Safari、Android Chrome，分别切换应用、锁屏、关标签、切换网络再回原场次。记录原页是否仍在、是否出现暂存、重选原件和恢复接收耗时。桌面触屏视口不覆盖手机的系统回收和站点配额。
 
@@ -99,9 +99,9 @@ pnpm test --grep 'P2P 双方没有可用候选|P2P 首轮候选|P2P 传输中' -
 在已装好项目依赖和 Chromium 的单机运行。使用现有 Playwright、内存房间服务和本地样片。每项独立分配回环 UDP 端口，不读取网卡名称，不访问生产 STUN。测试名含 `P2P`，由 [CI](../TESTING.md#github-actions) 的 `network` 分组执行。`pnpm verify edge network` 覆盖直连会话、服务端信令和原生 UDP 等短流程，加 `--slow` 可一起验证房间内的迟到映射、重试、丢包和恢复。
 
 ```sh
-pnpm test p2p-network.spec.ts
-pnpm test p2p-network.spec.ts --grep 'UDP (slow|middle|tail)'
-pnpm test p2p-network.spec.ts --repeat-each=3
+pnpm test:e2e p2p-network.spec.ts
+pnpm test:e2e p2p-network.spec.ts --grep 'UDP (slow|middle|tail)'
+pnpm test:e2e p2p-network.spec.ts --repeat-each=3
 ```
 
 [本地 STUN 和 UDP 过滤器](../../e2e/fixtures/udp-network.ts)给每端每轮的浏览器源端口返回一个独立的映射端口。旧端口保留到用例结束，跨轮的包不放行。[候选控制](../../e2e/fixtures/controlled-ice.ts)把收到的 SDP 和独立消息中的 host 指向只收不回的端口，防止同机绕过映射。ICE 校验、DTLS、SCTP、DataChannel 和文件均由 Chromium 实际处理。测试进程仅在本机模拟网络，不构建到产品或业务服务器。
@@ -149,7 +149,7 @@ pnpm test p2p-network.spec.ts --repeat-each=3
 
 ### 本地对照结果
 
-2026-12-29，基于 `114f32f31ebc` 的诊断改动，Linux、Chromium。运行 `pnpm test --grep '@ice|p2p-network\.spec' --workers=2`，18 项通过。首轮成功时两端详情都显示选中地址与端口。双向丢包和单向放行时，双方都能看到按对端类型、地址族分组的实际探测以及热点排查提示。仅单向放行时接收端观察到入站请求，两种情况下收到的应答都为零。解除限制后重新分享，接收端整片 SHA-256 均相符。实验使用本机 UDP，未连接手机或 VPN。
+2026-12-29，基于 `114f32f31ebc` 的诊断改动，Linux、Chromium。运行 `pnpm test:e2e --grep '@ice|p2p-network\.spec' --workers=2`，18 项通过。首轮成功时两端详情都显示选中地址与端口。双向丢包和单向放行时，双方都能看到按对端类型、地址族分组的实际探测以及热点排查提示。仅单向放行时接收端观察到入站请求，两种情况下收到的应答都为零。解除限制后重新分享，接收端整片 SHA-256 均相符。实验使用本机 UDP，未连接手机或 VPN。
 
 2026-12-20 将[三版实验](../research/reviews/2026-12-20-direct-ice/README.md)中迟到的映射加入房间回归。调整前，`tail` 在服务端记录的建连时间 45.023 秒时超时，未传出文件。提前启动备用连接、保留原连接后，三项都通过整片 SHA-256 校验。一次运行中，发送端 `slow` 与 `middle` 分别从**原连接创建**起 21.173 秒和 36.090 秒连通，`tail` 从**备用连接创建**起 10.032 秒连通。后两项均观察到两条路径尝试，只有预期的路径传输数据。这些时间记录 ICE 连通，研究中的首片时间还包括通道握手等开销。
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { DirectConnection } from '../DirectConnection'
 import type { TransferSocket } from '../TransferSession'

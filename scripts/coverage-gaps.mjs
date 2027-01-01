@@ -3,7 +3,7 @@ import { relative } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const help = `pnpm test:gaps [选项] [coverage-final.json ...]
-默认读取 pnpm test:coverage 生成的前后端报告，不运行测试。
+默认读取已有的前后端报告，不运行测试。也可指定 CI 的 client.json 和 server.json。
   --file 路径片段   只看匹配文件，展开每个未命中分支的行、列和类型
   --all             展开全部分支缺口
   --min-branches N  任一匹配报告的分支覆盖率低于 N% 时退出失败
@@ -101,7 +101,9 @@ function main() {
   for (const path of paths) {
     const reportTime = statSync(path, { throwIfNoEntry: false })?.mtimeMs
     if (reportTime === undefined)
-      throw Error(`找不到 ${path}，请先运行 pnpm test:coverage 或指定报告路径`)
+      throw Error(
+        `找不到 ${path}，请从 CI 的 Verify 下载覆盖率报告并指定 JSON 路径`,
+      )
     const report = JSON.parse(readFileSync(path, 'utf8'))
     if (!Object.keys(report).length) throw Error('报告没有源码记录 ' + path)
     const { matched, branches, missed, files } = gaps(report, values.file)

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Continuity, bufferedSeconds } from '../continuity'
 import type { PlaybackSnapshot } from '@local-party/shared'

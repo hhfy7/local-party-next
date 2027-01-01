@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [master, work]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 验证范围（unit 只跑单测和覆盖率，full 包含浏览器与冒烟）
+        type: choice
+        default: full
+        options: [full, unit]
   workflow_call:
 
 # Superseded PR heads can stop. Keep master, work and manual checks independent.
@@ -24,20 +30,41 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: node scripts/check-test-groups.mjs
-      - run: bash e2e/smoke/deploy-guards.sh
+      - name: Check types, test groups and deployment scripts
+        if: inputs.scope != 'unit'
+        run: |
+          pnpm lint
+          node scripts/check-test-groups.mjs
+          bash e2e/smoke/deploy-guards.sh
       - run: pnpm test:coverage
-      - run: pnpm test:install --no-shell
-      - run: test -z "$(git status --porcelain)"
-      - run: pnpm build
-      - run: SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke production
+      - name: Collect branch gaps
+        run: |
+          mkdir -p "$RUNNER_TEMP/coverage"
+          pnpm -s test:gaps --all > "$RUNNER_TEMP/coverage/gaps.txt"
+          for pkg in client server; do
+            jq -c 'with_entries(.key |= ltrimstr(env.GITHUB_WORKSPACE + "/") | .value.path = .key)' \
+              "packages/$pkg/node_modules/.cache/coverage/coverage-final.json" > "$RUNNER_TEMP/coverage/$pkg.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/coverage/
+          retention-days: 7
+      - name: Build and smoke test production
+        if: inputs.scope != 'unit'
+        run: |
+          pnpm test:install --no-shell
+          test -z "$(git status --porcelain)"
+          pnpm build
+          SMOKE_COMMIT="$(git rev-parse HEAD)" pnpm smoke production
       - name: Verify room recovery across process restarts
+        if: inputs.scope != 'unit'
         run: |
           node e2e/smoke/room-restart.mjs
           node e2e/smoke/room-restart.mjs --crash
           node e2e/smoke/room-restart.mjs --browser
       - name: Build and smoke test the exact container revision
+        if: inputs.scope != 'unit'
         run: |
           export TAG="$(git rev-parse HEAD)" GIT_COMMIT_HASH="$(git rev-parse HEAD)" GIT_HAS_CHANGES=false
           docker compose build
@@ -50,6 +77,7 @@ jobs:
           if-no-files-found: ignore
 
   e2e:
+    if: inputs.scope != 'unit'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
