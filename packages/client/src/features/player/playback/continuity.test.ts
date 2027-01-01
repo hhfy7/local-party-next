@@ -87,7 +87,8 @@ it('可播余量不足不追赶，回升有滞回，重新缓冲后要先稳定'
   vi.advanceTimersByTime(2000)
   const sample = (ahead: number) => {
     vi.mocked(video.buffered.end).mockReturnValue(video.currentTime + ahead)
-    return policy.playing(beat, 15, true)
+    video.playbackRate = policy.playing(beat, 15, true)
+    return video.playbackRate
   }
   vi.spyOn(video.buffered, 'end')
   expect(sample(4.99)).toBe(1)
@@ -102,6 +103,13 @@ it('可播余量不足不追赶，回升有滞回，重新缓冲后要先稳定'
   expect(sample(10)).toBe(1)
   vi.advanceTimersByTime(1)
   expect(sample(10)).toBe(1.04)
+})
+
+it('小抖动没有实际加速，下一次只有三秒余量时不能用维持调速的门槛', () => {
+  const { video, policy } = setup()
+  expect(policy.playing(beat, 10.07, true)).toBe(1)
+  vi.spyOn(video.buffered, 'end').mockReturnValue(13)
+  expect(policy.playing(beat, 11, true)).toBe(1)
 })
 
 it.each([1, 2])(
@@ -135,6 +143,37 @@ it.each([1, 2])(
     expect(video.currentTime).toBe(22)
   },
 )
+
+it('后台计时器没有执行，恢复后的首条新鲜观测不能把失联时间算成持续落后', () => {
+  const { policy } = setup()
+  policy.playing(beat, 18, true)
+  vi.advanceTimersByTime(10000)
+  expect(policy.detail()).toEqual({ kind: 'checking' })
+  policy.playing(beat, 28, true)
+  expect(policy.detail()).toBeUndefined()
+})
+
+it('心跳之间短暂缺数据也会打断四秒稳定期', () => {
+  const { policy } = setup()
+  for (let i = 0; i <= 5; i++) {
+    if (i) vi.advanceTimersByTime(2000)
+    policy.playing(beat, 18, true)
+  }
+  expect(policy.detail()?.kind).toBe('behind')
+  const near = () => policy.playing(beat, 11, true)
+  near()
+  vi.advanceTimersByTime(2000)
+  policy.localWaiting(true)
+  vi.advanceTimersByTime(500)
+  policy.localWaiting(false)
+  near()
+  vi.advanceTimersByTime(1500)
+  near()
+  expect(policy.detail()?.kind).toBe('behind')
+  vi.advanceTimersByTime(2500)
+  near()
+  expect(policy.detail()).toBeUndefined()
+})
 
 it('落后提示必须连续满足条件，确认恢复也要持续四秒', () => {
   const { video, policy } = setup()

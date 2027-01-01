@@ -17,6 +17,7 @@ const SAMPLE_TTL_MS = 20000
 export class PlaybackClock {
   private sample: { offset: number; rtt: number; at: number } | undefined
   private timer?: ReturnType<typeof setInterval>
+  private measure: (() => Promise<void>) | undefined
   private generation = 0
 
   private recentSample(now: number) {
@@ -29,8 +30,10 @@ export class PlaybackClock {
     this.stop()
     const { generation } = this
     const connection = socket.id
+    let pending = false
     const measure = async () => {
-      if (!socket.connected || socket.id !== connection) return
+      if (pending || !socket.connected || socket.id !== connection) return
+      pending = true
       const start = performance.now()
       try {
         const server = await socket.timeout(2000).emitWithAck('measure_latency')
@@ -49,14 +52,24 @@ export class PlaybackClock {
       } catch {
         // Without a current estimate, project from arrival only.
         if (generation === this.generation) this.sample = undefined
+      } finally {
+        pending = false
       }
     }
+    this.measure = measure
     void measure()
     this.timer = setInterval(measure, 10000)
   }
 
+  // While a same-connection probe is in flight the current offset can still
+  // distinguish an old heartbeat from genuine drift after buffering.
+  recheck() {
+    void this.measure?.()
+  }
+
   stop() {
     clearInterval(this.timer)
+    this.measure = undefined
     this.generation++
     this.sample = undefined
   }

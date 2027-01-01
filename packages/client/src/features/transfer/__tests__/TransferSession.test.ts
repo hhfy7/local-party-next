@@ -474,6 +474,122 @@ describe('TransferSession', () => {
     }
   })
 
+  it.each(['提交成功', '事务中止', '用户取消'] as const)(
+    '续传后台写入期间连续两次断线，%s时只确认已提交前缀',
+    async outcome => {
+      const { session, socket, received } = setup('receive', {
+        instanceId: 'room',
+        receiver: 'guest',
+        sender: 'host',
+        revision: 1,
+      })
+      let commit!: (bytes: number) => void
+      let abort!: (error: Error) => void
+      const first = new Promise<number>((resolve, reject) => {
+        commit = resolve
+        abort = reject
+      })
+      const append = vi
+        .fn<(chunk: ArrayBuffer) => Promise<number>>()
+        .mockReturnValueOnce(first)
+        .mockResolvedValue(0)
+      const dispose = vi.fn(async () => {})
+      const available = vi
+        .spyOn(store, 'canOpenResumeStore')
+        .mockResolvedValue(true)
+      const sink = vi.spyOn(sinks, 'resumeSink').mockResolvedValue({
+        offset: 1024,
+        append,
+        finish: vi.fn(),
+        dispose,
+      })
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+      try {
+        await session.accept(false, {
+          id: 'a'.repeat(32),
+          transferId: 'old',
+          bytes: 1024,
+          action: 'continue',
+        })
+        vi.useFakeTimers()
+        session.queue()
+        session.startReceiving()
+        const peer = Peer.last
+        const channel = peer.channel
+        peer.ondatachannel?.({ channel })
+        channel.onmessage?.({ data: 'select' })
+        const chunk = new Uint8Array(1024).fill(1).buffer
+        const next = new Uint8Array(1024).fill(2).buffer
+        channel.onmessage?.({ data: frame(1024, chunk) })
+        channel.onmessage?.({ data: frame(2048, next) })
+        hidden.mockReturnValue(true)
+        document.dispatchEvent(new Event('visibilitychange'))
+        session.interruptRoom(false)
+        await vi.advanceTimersByTimeAsync(4000)
+        session.rejoinRoom('other-host')
+        session.interruptRoom(false)
+        await vi.advanceTimersByTimeAsync(4100)
+        session.settle({ status: 'completed' })
+        expect(session.view).toMatchObject({
+          recovery: 'room',
+          phase: 'transferring',
+          bytes: 1024,
+          peerId: 'other-host',
+        })
+        expect(append).toHaveBeenCalledExactlyOnceWith(chunk)
+        expect(channel.send).toHaveBeenCalledExactlyOnceWith('ready:1024')
+        expect(dispose).not.toHaveBeenCalled()
+        hidden.mockReturnValue(false)
+        document.dispatchEvent(new Event('visibilitychange'))
+        if (outcome === '用户取消') session.requestEnd({ status: 'cancelled' })
+        if (outcome === '事务中止')
+          abort(new DOMException('事务中止', 'AbortError'))
+        else commit(1024)
+        await vi.advanceTimersByTimeAsync(300)
+        session.rejoinRoom('third-host')
+        if (outcome === '提交成功') {
+          await vi.advanceTimersByTimeAsync(4100)
+          expect(append.mock.calls).toEqual([[chunk], [next]])
+          expect(channel.send.mock.calls).toEqual([['ready:1024'], ['2048']])
+          expect(session.view).toMatchObject({
+            phase: 'transferring',
+            bytes: 2048,
+            peerId: 'third-host',
+          })
+          expect(socket.emit).not.toHaveBeenCalledWith(
+            'end_transfer',
+            't1',
+            expect.anything(),
+          )
+        } else {
+          expect(append).toHaveBeenCalledOnce()
+          expect(channel.send).toHaveBeenCalledOnce()
+          expect(session.view.bytes).toBe(1024)
+          expect(socket.emit).toHaveBeenCalledWith(
+            'end_transfer',
+            't1',
+            expect.objectContaining(
+              outcome === '用户取消'
+                ? { status: 'cancelled' }
+                : { status: 'failed', failure: 'storage' },
+            ),
+          )
+        }
+        // 即使取消回执丢失，也不能把已丢弃的暂存恢复为可续传。
+        session.settle({ status: 'failed', reason: '房间已断开' })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(dispose).toHaveBeenCalledExactlyOnceWith(outcome !== '用户取消')
+        expect(received).not.toHaveBeenCalled()
+      } finally {
+        commit(0)
+        session.settle({ status: 'cancelled' })
+        hidden.mockRestore()
+        sink.mockRestore()
+        available.mockRestore()
+      }
+    },
+  )
+
   it('接收端先看到备用通道，仍只向发送端选择的通道确认、写入并交付一次', async () => {
     const { session, peer: first, received, socket } = await startReceiver()
     for (const round of [0, 1])
@@ -1375,6 +1491,40 @@ describe('TransferSession', () => {
     })
     session.settle({ status: 'cancelled' })
   })
+  it.each([true, false])(
+    '同轮统计迟到仍按发起时间保留最近有效的探测，第二次有数据 %s',
+    async newer => {
+      vi.useFakeTimers()
+      const { session, socket, peer } = await startReceiver()
+      await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
+      const pair = (responsesReceived: number) =>
+        new Map([
+          [1, { type: 'candidate-pair', requestsSent: 3, responsesReceived }],
+        ])
+      Object.assign(peer, {
+        getStats: vi
+          .fn()
+          .mockImplementationOnce(
+            () =>
+              new Promise(resolve => setTimeout(() => resolve(pair(0)), 7000)),
+          )
+          .mockResolvedValueOnce(newer ? pair(1) : new Map())
+          .mockResolvedValue(new Map()),
+      })
+      // 5 秒发起的调用晚于 10 秒的调用返回，15 秒时浏览器已移除候选对。
+      await vi.advanceTimersByTimeAsync(15000)
+      expect(socket.emit).toHaveBeenLastCalledWith(
+        'report_ice_status',
+        't1',
+        expect.objectContaining({
+          sampleAgeMs: newer ? 5000 : 10000,
+          checks: { tested: 1, responded: newer ? 1 : 0, succeeded: 0 },
+        }),
+      )
+      expect(session.view.phase).toBe('connecting')
+      session.settle({ status: 'cancelled' })
+    },
+  )
   it('统计迟到不覆盖下一轮，也不把缺少字段算作零回应', async () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()

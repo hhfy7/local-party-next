@@ -147,6 +147,10 @@ export function condition(member: LiveMember, room: LiveRoom) {
     return '等待首帧'
   if (member.host) return stage(room)
   if (member.mode === 'following' || member.mode === 'waiting') {
+    // A native online follower can keep watching while the host buffers.
+    // The admin snapshot doesn't distinguish local buffering from a lead limit.
+    if (room.stage === 'waiting' && room.playback?.source === 'bilibili')
+      return member.mode === 'waiting' ? '等待中' : labels.following
     if (room.stage === 'waiting' || room.stage === 'reconnecting')
       return '等待房主'
     if (room.stage === 'paused') return '跟随暂停'

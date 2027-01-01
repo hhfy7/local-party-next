@@ -142,7 +142,7 @@ export class PlaybackController {
           now - this.checkedAt >= FOLLOW_REPORT_TTL_MS
         ) {
           this.checkedAt = now
-          this.clock.start(this.socket)
+          this.clock.recheck()
           if (requestId)
             void this.socket
               .timeout(5000)

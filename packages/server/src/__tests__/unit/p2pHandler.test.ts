@@ -434,6 +434,30 @@ it('只转发接收方当前轮的重启请求，忽略过期、超额与非整�
   expect(sent).not.toHaveBeenCalled()
 })
 
+it('复用上一份路径统计时保留采样时刻，非法时长不能覆盖有效报告', () => {
+  vi.useFakeTimers()
+  const { guest, sent } = negotiated()
+  const status = {
+    round: 0,
+    ice: 'checking' as const,
+    rejected: 0,
+    errors: [],
+    checks: { tested: 2, responded: 1, succeeded: 0 },
+  }
+  const sampledAt = Date.now()
+  guest('report_ice_status', 't-guest', { ...status, sampleAgeMs: 0 })
+  const current = () => activeTransfers.get('t-guest')?.receiverIce
+  expect(current()?.sampledAt).toBe(sampledAt)
+  vi.advanceTimersByTime(5000)
+  guest('report_ice_status', 't-guest', { ...status, sampleAgeMs: 5000 })
+  const valid = current()
+  expect(valid).toMatchObject({ sampledAt, at: sampledAt + 5000 })
+  for (const sampleAgeMs of [-1, 0.5, NaN, 86_400_001])
+    guest('report_ice_status', 't-guest', { ...status, sampleAgeMs })
+  expect(current()).toBe(valid)
+  expect(sent).not.toHaveBeenCalled()
+})
+
 it('分端显示最近的连通性探测与 STUN 错误，忽略第三方、错轮次和多余字段', () => {
   const { host, guest, peer, sent, room } = negotiated()
   const status = {
@@ -1335,6 +1359,101 @@ it('A3 只分享已发布目标，准备存储时已自行匹配的接收者不�
   )
   expect(reply).toHaveBeenCalledWith(
     expect.objectContaining({ success: false, code: 'invalid_media' }),
+  )
+})
+
+it('分享必须由房主发起，其他成员的请求不产生成员通知或占用接收名额', () => {
+  const { guest, host, offer, sent } = setup(['guest', 'other'])
+  const reply = vi.fn()
+  const targets = [{ id: 't-other', receiverId: 'other' }]
+  guest('send_transfer_offer', file, 1, targets, reply)
+  expect(reply).toHaveBeenCalledWith(
+    expect.objectContaining({ code: 'forbidden' }),
+  )
+  // @ts-expect-error Legacy or malformed client omitted the acknowledgement.
+  host('send_transfer_offer', file, 1, targets)
+  expect(sent).not.toHaveBeenCalled()
+  expect(activeTransfers.size).toBe(0)
+  expect(offer('other')).toEqual({ success: true })
+})
+
+it('房主身份变化后，旧直连的信令、重试和完成回执均不能修改房间', () => {
+  const { room, host, guest, sent } = negotiated()
+  const id = 't-guest'
+  room.hostId = 'other'
+  guest('request_ice_restart', id, 0)
+  host('send_transfer_description', id, {
+    round: 1,
+    type: 'offer',
+    sdp: 'stale',
+  })
+  guest('end_transfer', id, { status: 'completed' })
+  expect(sent).not.toHaveBeenCalled()
+  expect(activeTransfers.get(id)?.signals?.iceRestarts).toBe(0)
+  expect(activeTransfers.get(id)?.phase).toBe('active')
+})
+
+it('重试不能抢占首次协商，迟到或重复的 offer 不能覆盖当前轮的应答', () => {
+  const { offer, host, guest, sent } = setup()
+  const id = 't-guest'
+  offer('guest')
+  guest('accept_transfer', id)
+  sent.mockClear()
+  const first = { round: 0, type: 'offer', sdp: 'first' } as const
+  const next = { round: 1, type: 'offer', sdp: 'next' } as const
+  const answer = { round: 1, type: 'answer', sdp: 'answer' } as const
+  host('send_transfer_description', id, next)
+  host('send_transfer_description', id, first)
+  host('send_transfer_description', id, { ...first, sdp: 'duplicate' })
+  guest('send_transfer_description', id, { ...answer, round: 0 })
+  host('send_transfer_description', id, next)
+  host('send_transfer_description', id, first)
+  guest('send_transfer_description', id, answer)
+  host('send_transfer_description', id, next)
+  guest('request_ice_restart', id, 1)
+  expect(sent.mock.calls).toEqual([
+    ['guest', 'transfer_description', id, first],
+    ['host', 'transfer_description', id, { ...answer, round: 0 }],
+    ['guest', 'transfer_description', id, next],
+    ['host', 'transfer_description', id, answer],
+    ['host', 'ice_restart_requested', id, 1],
+  ])
+})
+
+it('重复、缺字段或时间矛盾的路径报告不能覆盖有效观测，不影响当前协商', () => {
+  const { guest, sent } = negotiated()
+  const id = 't-guest'
+  const attempt = { round: 0, families: [], protocols: [] }
+  const ready = { local: {}, remote: {}, round: 0, ms: 50 }
+  const trace = { attempts: [attempt], ready, firstChunkMs: 51, rejected: 1 }
+  guest('report_ice_trace', id, trace)
+  const transfer = activeTransfers.get(id)!
+  expect(transfer.receiverTrace).toEqual(trace)
+  for (const invalid of [
+    { attempts: [] },
+    { attempts: [attempt, attempt] },
+    { rejected: 1000 },
+    { ready: { ...ready, round: 1 } },
+    { ready: { ...ready, ms: -1 } },
+    { ready: { ...ready, remote: null } },
+    { attempts: [{ ...attempt, probes: [{ local: {}, requestsSent: 1 }] }] },
+  ]) {
+    guest('report_ice_trace', id, {
+      ...trace,
+      firstChunkMs: 99,
+      ...invalid,
+    } as IceTrace)
+    expect(transfer.receiverTrace).toEqual(trace)
+  }
+  guest('report_ice_trace', id, { ...trace, firstChunkMs: 49 })
+  expect(transfer.receiverTrace).not.toHaveProperty('firstChunkMs')
+  expect(transfer.receiverTrace?.ready).toEqual(ready)
+  guest('request_ice_restart', id, 0)
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    'host',
+    'ice_restart_requested',
+    id,
+    0,
   )
 })
 

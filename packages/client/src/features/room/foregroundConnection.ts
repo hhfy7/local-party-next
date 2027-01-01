@@ -19,9 +19,9 @@ export function watchForegroundConnection(
       cancel()
       return
     }
-    if (!socket.active || !navigator.onLine || Date.now() - lastWake < 1000)
-      return
-    lastWake = Date.now()
+    const now = performance.now()
+    if (!socket.active || !navigator.onLine || now - lastWake < 1000) return
+    lastWake = now
     const version = ++generation
     const connection = socket.id
     const engine = socket.io.engine
@@ -61,10 +61,12 @@ export function watchForegroundConnection(
   document.addEventListener('visibilitychange', wake)
   window.addEventListener('pageshow', restored)
   window.addEventListener('online', wake)
+  window.addEventListener('offline', cancel)
   return () => {
     cancel()
     document.removeEventListener('visibilitychange', wake)
     window.removeEventListener('pageshow', restored)
     window.removeEventListener('online', wake)
+    window.removeEventListener('offline', cancel)
   }
 }

@@ -182,6 +182,7 @@ export function PlaybackPanel({ room }: { room: LiveRoom }) {
 
 export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
   const host = room.members.find(m => m.host)
+  const continuous = room.playback?.source === 'bilibili'
   const waiting = room.members.filter(
     m =>
       m.confirmed &&
@@ -189,7 +190,7 @@ export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
       m.ready &&
       !m.issue &&
       !m.stale &&
-      (m.mode === 'following' || m.mode === 'waiting'),
+      (m.mode === 'waiting' || (!continuous && m.mode === 'following')),
   ).length
   return (
     <>
@@ -211,7 +212,7 @@ export function Guidance({ room, at }: { room: LiveRoom; at: number }) {
           tip = '请核对本地文件能否在浏览器中播放。'
         const impact =
           m.host && room.stage === 'waiting' && waiting > 0
-            ? ' · ' + waiting + ' 人等待房主'
+            ? ' · ' + waiting + (continuous ? ' 人等待中' : ' 人等待房主')
             : ''
         return (
           <div key={m.alias} className="adm-notice">

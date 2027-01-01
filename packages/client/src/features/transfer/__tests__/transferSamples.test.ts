@@ -46,6 +46,45 @@ it('双路统计独立。只按确认增量计速，各种等待互斥，发完�
   )
 })
 
+it('不足一毫秒的空采样不显示零速，只有入队时保留实际到达量', () => {
+  const receiver = {
+    activity: new TransferActivity(),
+    bytesQueued: 0,
+    bytesReceived: 0,
+    takePeakBacklog: () => 1,
+  }
+  const samples = new TransferSamples(receiver)
+  vi.advanceTimersByTime(0.25)
+  samples.sample()
+  expect(samples.details).toBeUndefined()
+  receiver.bytesQueued = 1
+  vi.advanceTimersByTime(0.25)
+  samples.sample()
+  expect(samples.details).toContain('到达 1 B · 写入 0 B')
+  expect(samples.speed).toBeUndefined()
+})
+
+it('传输降速时平滑更新，频繁切回前台后只用新的确认计算速度', () => {
+  const { source, samples } = sender()
+  const confirm = (bytes: number) => {
+    vi.advanceTimersByTime(1000)
+    source.bytesAcknowledged += bytes
+    samples.progress()
+  }
+  confirm(1000)
+  confirm(100)
+  expect(samples.speed).toBeCloseTo(685)
+  for (let i = 0; i < 5; i++) {
+    samples.sample('hidden')
+    vi.advanceTimersByTime(2000)
+    samples.sample('visible')
+  }
+  expect(samples.details?.match(/切到后台|回到前台/g)).toHaveLength(8)
+  expect(samples.speed).toBeUndefined()
+  confirm(10)
+  expect(samples.speed).toBe(10)
+})
+
 it('采样回调缺失时标为未知，丢弃旧速度，重新观测后不摊入冻结期间的字节', () => {
   const { source, samples } = sender()
   source.activity.set('read')
@@ -87,4 +126,31 @@ it('重入期间有在途确认也只记中断时长，恢复后从当前确认�
     /房间断线[\s\S]*房间重入[\s\S]*中断 4.00 秒[\s\S]*恢复确认/,
   )
   expect(samples.details).toContain('新增确认 1 MB')
+})
+
+it('直连恢复后只到达未写入不算恢复，极慢写入也与零速分开显示', () => {
+  const receiver = {
+    activity: new TransferActivity(),
+    bytesQueued: MiB,
+    bytesReceived: 0,
+    takePeakBacklog: () => MiB,
+  }
+  const samples = new TransferSamples(receiver)
+  samples.sample('recovering')
+  vi.advanceTimersByTime(3000)
+  receiver.bytesReceived = MiB
+  samples.sample('recovered')
+  expect(samples.details).toContain('中断期间新增写入 1 MB')
+  vi.advanceTimersByTime(5000)
+  receiver.bytesQueued += MiB
+  samples.progress()
+  expect(samples.details).not.toContain('恢复写入')
+  expect(samples.speed).toBeUndefined()
+  vi.advanceTimersByTime(5000)
+  receiver.bytesReceived++
+  samples.progress()
+  samples.sample()
+  expect(samples.speed).toBeCloseTo(0.1)
+  expect(samples.details).toContain('恢复写入')
+  expect(samples.details).toContain('写入 1 B（小于 1 B/s）')
 })

@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import * as motion from '@/components/ui/motion'
+import { useUpNext } from '@/features/player/useUpNext'
 import { ChatPanel } from '../ChatPanel'
+import { Recommendations } from '../Recommendation'
 
 const socket = {
   id: 'member',
@@ -205,11 +207,7 @@ it('免密邀请即使混在文字中也不会发出，其他链接的片段不�
   expect(button).toBeEnabled()
 })
 
-it('推荐只在当场识别成功和唯一匹配被采纳时回应，重复推荐与回房不重播', () => {
-  const cue = vi.spyOn(motion, 'playFeedback')
-  const rect = vi
-    .spyOn(Element.prototype, 'getBoundingClientRect')
-    .mockReturnValue(new DOMRect(0, 0, 300, 120))
+function recommendation() {
   const provider = { id: 'youtube', name: 'YouTube' } as const
   const video = {
     videoId: 'M7lc1UVf-VE',
@@ -233,6 +231,94 @@ it('推荐只在当场识别成功和唯一匹配被采纳时回应，重复推�
     ...emptyMedia(1),
     source: { ...video, provider, kind: 'online', player: 'youtube' } as const,
   }
+  const candidate = {
+    provider,
+    videoId: video.videoId,
+    parts: [video.part],
+    candidateId: 'fresh',
+  }
+  return { item, selected, candidate }
+}
+
+function HostChat() {
+  const queue = useUpNext(true, null)
+  return (
+    <Recommendations
+      host={{
+        queue,
+        active: null,
+        disabled: false,
+        open: vi.fn(),
+        close: vi.fn(),
+      }}
+    >
+      <ChatPanel />
+    </Recommendations>
+  )
+}
+
+it.each(['消息移除', '断线重入', '房主移交'])(
+  '从推荐选片，%s后迟到的识别结果不能换片',
+  async reason => {
+    const { item, candidate } = recommendation()
+    useAppStore.setState({ hostId: socket.id, messages: [item] })
+    let finish!: () => void
+    socket.emitWithAck.mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = () => resolve({ success: true, candidate })
+      }),
+    )
+    render(<HostChat />)
+    fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+    expect(socket.emitWithAck).toHaveBeenCalledWith(
+      'identify_video',
+      expect.any(String),
+    )
+    expect(screen.getByRole('article')).toHaveAttribute('aria-busy', 'true')
+    act(() => {
+      if (reason === '消息移除') useAppStore.setState({ messages: [] })
+      if (reason === '断线重入') useAppStore.setState({ requestId: 'rejoined' })
+      if (reason === '房主移交') useAppStore.setState({ hostId: 'other' })
+    })
+    await act(async () => finish())
+    expect(socket.emitWithAck).toHaveBeenCalledOnce()
+  },
+)
+
+it('推荐识别超时后解除忙碌状态，重试只提交新候选一次', async () => {
+  const { item, candidate } = recommendation()
+  useAppStore.setState({
+    hostId: socket.id,
+    media: emptyMedia(3),
+    messages: [item],
+  })
+  socket.emitWithAck
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValueOnce({ success: true, candidate })
+    .mockResolvedValueOnce({ success: true })
+  render(<HostChat />)
+  const choose = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+    })
+  await choose()
+  expect(screen.getByText('无法确认选片，请检查房间连接')).toBeVisible()
+  expect(screen.getByRole('article')).toHaveAttribute('aria-busy', 'false')
+  await choose()
+  expect(screen.queryByText('无法确认选片，请检查房间连接')).toBeNull()
+  expect(socket.emitWithAck.mock.calls).toEqual([
+    ['identify_video', expect.any(String)],
+    ['identify_video', expect.any(String)],
+    ['select_video', { candidateId: 'fresh', partId: 'p1', revision: 3 }],
+  ])
+})
+
+it('推荐只在当场识别成功和唯一匹配被采纳时回应，重复推荐与回房不重播', () => {
+  const { item, selected } = recommendation()
+  const cue = vi.spyOn(motion, 'playFeedback')
+  const rect = vi
+    .spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 300, 120))
   try {
     useAppStore.setState({
       messages: [{ ...item, state: { status: 'loading' } }],

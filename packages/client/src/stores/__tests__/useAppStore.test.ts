@@ -263,6 +263,79 @@ describe('房间 Socket 状态', () => {
     expect(useAppStore.getState().media).toEqual({ ...current, subtitle })
   })
 
+  it('连续两次断线只确认最后一次回房，保留原请求身份且忽略迟到的成功回执', async () => {
+    const roomId = 'ROOM1'
+    const seat = { ...user, roomId }
+    const session = { instanceId: 'original', resumeToken: 'in-memory' }
+    useAppStore.setState({
+      ...session,
+      roomId,
+      currentUser: seat,
+      requestId: 'joined',
+    })
+    const stop = useAppStore.getState().visitRoom(roomId)
+    await Promise.resolve()
+    saveRoomSession(roomId, {
+      instanceId: 'original',
+      resumeToken: 'other-tab',
+    })
+    const reconnect = (id: string) => {
+      socket.connected = false
+      listeners.get('disconnect')!()
+      socket.id = id
+      socket.connected = true
+      listeners.get('connect')!()
+      listeners.get('connect')!()
+      const [name, data, reply] = socket.emit.mock.lastCall!
+      expect(name).toBe('join_room')
+      expect(data).toMatchObject({
+        roomId,
+        session,
+        previousRequestId: 'joined',
+      })
+      return {
+        requestId: data.requestId,
+        ack: () =>
+          reply(null, {
+            success: true,
+            requestId: data.requestId,
+            roomId,
+            roomName: '放映',
+            instanceId: session.instanceId,
+            resumeToken: id,
+            alias: seat.alias,
+            users: [{ ...seat, id }],
+            hostId: id,
+            history: [],
+            media: emptyMedia(),
+          }),
+      }
+    }
+    const old = reconnect('second')
+    const current = reconnect('third')
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+    const confirm = vi.fn()
+    listeners.get('confirm_room')!(old.requestId, confirm)
+    listeners.get('confirm_room')!(current.requestId, confirm)
+    expect(confirm.mock.calls).toEqual([[false], [true]])
+    socket.emit.mockClear()
+    current.ack()
+    old.ack()
+    await Promise.resolve()
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'room_received',
+      current.requestId,
+      true,
+    )
+    expect(getRoomSession(roomId)?.resumeToken).toBe('third')
+    expect(useAppStore.getState()).toMatchObject({
+      currentUser: { id: 'third' },
+      requestId: current.requestId,
+      autoJoining: false,
+      autoError: null,
+    })
+    stop()
+  })
   it('重连后入房回执尚未到达，先到的成员和播放广播不能改写上次快照', () => {
     joinRoom(emptyMedia(3))
     socket.id = 'reconnected'

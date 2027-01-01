@@ -17,6 +17,9 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
   page,
   browser,
 }) => {
+  // Three independent pages, a real media retry and a dashboard refresh.
+  // Keep the joint playback assertion on its own 12-second deadline.
+  test.setTimeout(60000)
   const { roomId, url } = await new RoomHelper(page).createRoom('房主用户')
   const guest = await peerPage(browser)
   const admin = await peerPage(browser)

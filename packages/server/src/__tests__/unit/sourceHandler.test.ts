@@ -735,6 +735,28 @@ describe('在线选片权限与版本', () => {
     ).toHaveLength(1)
     expect(room.media.source?.kind).toBe('file')
   })
+  it('换片后旧地址才超时，两端收到失效回执，不给新片记平台故障', async () => {
+    const { owner, member, room, identify, fetch } = setup()
+    await owner.request('select_video', await identify())
+    const { revision } = room.media
+    const data = { revision, version: 1 }
+    const late = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(late.promise)
+    const pending = [owner, member].map(client =>
+      client.request('refresh_stream', data),
+    )
+    expect(fetch).toHaveBeenCalledTimes(3)
+    resetMedia(room, { kind: 'file', file: film })
+    late.reject(new DOMException('旧请求超时', 'TimeoutError'))
+    for (const result of await Promise.all(pending))
+      expect(result).toMatchObject({ success: false, code: 'invalid_media' })
+    expect(screening(room).events.filter(e => e.phase === 'refresh')).toEqual(
+      [],
+    )
+    expect(console.warn).not.toHaveBeenCalled()
+    expect(room.media.source).toEqual({ kind: 'file', file: film })
+  })
+
   it('两端共同换址失败只返回通用错误，下一次刷新仍能取到新地址', async () => {
     const { owner, member, identify, fetch, room, emit } = setup()
     await owner.request('select_video', await identify())
@@ -1317,6 +1339,36 @@ it('识别失败和换片失败与当前放映隔离，过时响应不产生失�
   expect(s.events.filter(e => e.kind === 'media')).toHaveLength(1)
 })
 
+it('房主网络出错后，收到首帧仍等待恢复播放，重复心跳只记一次恢复', async () => {
+  vi.useFakeTimers()
+  const { room, owner, identify } = setup()
+  await owner.request('select_video', await identify())
+  const { revision } = room.media
+  const session = screening(room)
+  const ready = { revision, duration: 21 }
+  const play = { revision, state: 'playing', timestamp: 5, rate: 1 }
+  owner.send('online_ready', ready)
+  owner.send('playback_command', { ...play, kind: 'play' })
+  owner.send('playback_command', { ...play, kind: 'waiting', state: 'waiting' })
+  owner.send('online_ready', { revision, duration: null })
+  const resumeEvents = () => session.events.filter(e => e.kind === 'resumed')
+  vi.advanceTimersByTime(9000)
+  session.tick(Date.now())
+  owner.send('online_ready', ready)
+  expect(room.media.playback?.state).toBe('waiting')
+  expect(resumeEvents()).toEqual([])
+  vi.advanceTimersByTime(1500)
+  owner.send('playback_command', { ...play, kind: 'restore' })
+  owner.send('playback_command', {
+    ...play,
+    kind: 'heartbeat',
+    afterSequence: 3,
+  })
+  expect(room.media.playback?.sequence).toBe(4)
+  expect(resumeEvents()).toMatchObject([{ member: 'A', elapsed: 10500 }])
+  expect(session.summary.together).toBeNull()
+})
+
 it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟到和原始错误', async () => {
   vi.useFakeTimers()
   const { room, owner, member, guest, identify } = setup()
@@ -1815,6 +1867,85 @@ describe('B 站合集与分 P 连播', () => {
       series: { index: 1, total: 2, startRevision: revision },
     })
     expect(room.stream?.playlist).toBeUndefined()
+  })
+  async function atEnd() {
+    const context = setup()
+    const { owner, identify, room } = context
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    owner.send('playback_command', ended(revision))
+    return { ...context, next: command(revision) }
+  }
+  it('成员和已离房连接不能停播，未知操作不能当成下一集', async () => {
+    const { owner, member, client, room, fetch, next, emit } = await atEnd()
+    fetch.mockClear()
+    emit.mockClear()
+    for (const sender of [member, client('left')])
+      expect(
+        await sender.request('series_control', { ...next, action: 'stop' }),
+      ).toMatchObject({ success: false, code: 'forbidden' })
+    expect(
+      await owner.request('series_control', { ...next, action: 'play' }),
+    ).toMatchObject({ success: false, code: 'invalid_media' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalled()
+    expect(room.stream?.playlist).toHaveLength(2)
+    expect(await owner.request('series_control', next)).toEqual({
+      success: true,
+    })
+  })
+  it('末集失败不能越界跳过，重试仍取末集，不重复加载第一集', async () => {
+    const { owner, room, fetch, next } = await atEnd()
+    fetch.mockResolvedValueOnce(
+      json({ ...view, pages: view.pages.slice(0, 1) }),
+    )
+    expect(await owner.request('series_control', next)).toMatchObject({
+      code: 'part_missing',
+      failedIndex: 1,
+    })
+    fetch.mockClear()
+    expect(
+      await owner.request('series_control', { ...next, action: 'skip' }),
+    ).toMatchObject({ success: false, code: 'part_missing' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(room.stream?.failedIndex).toBe(1)
+    expect(await owner.request('series_control', next)).toEqual({
+      success: true,
+    })
+    expect(room.media.source).toMatchObject({
+      part: { id: 'p2' },
+      series: { index: 1 },
+    })
+  })
+  it('第一次片尾请求超时不占第二次片尾的位置，也不能显示跳过或解除新请求的互斥', async () => {
+    const { owner, room, fetch, next } = await atEnd()
+    const first = Promise.withResolvers<Response>()
+    const second = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const old = owner.request('series_control', next)
+    owner.send('playback_command', {
+      ...ended(next.revision),
+      kind: 'seek',
+      state: 'playing',
+      timestamp: 4,
+    })
+    owner.send('playback_command', ended(next.revision))
+    const current = { ...next, sequence: 3 }
+    const pending = owner.request('series_control', current)
+    first.reject(new DOMException('超时', 'TimeoutError'))
+    expect(await old).toMatchObject({ success: false, code: 'invalid_media' })
+    expect(room.stream?.failedIndex).toBeUndefined()
+    expect(await owner.request('series_control', current)).toMatchObject({
+      code: 'busy',
+    })
+    second.resolve(json(view))
+    expect(await pending).toEqual({ success: true })
+    expect(room.media.source).toMatchObject({ part: { id: 'p2' } })
+    expect(room.media.revision).toBe(next.revision + 1)
   })
   it.each(['stop', 'seek'])('等待下一集时 %s 阻止旧请求换片', async action => {
     const { owner, identify, room, fetch } = setup()

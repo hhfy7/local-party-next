@@ -173,6 +173,7 @@ export class TransferSession {
     const round = ice.currentRound
     const ready = !!trace.data.ready
     trace.candidates(round, pc.localDescription?.sdp ?? '')
+    const at = performance.now()
     try {
       const stats = await pc.getStats()
       if (
@@ -183,8 +184,14 @@ export class TransferSession {
       )
         return
       const checks = trace.sample(round, stats)
-      if (checks && this.ice === ice)
-        this.lastChecks = { round, checks, at: performance.now() }
+      // Overlapping getStats calls may resolve out of order. Keep their
+      // evidence in the trace, but report the newest usable observation.
+      if (
+        checks &&
+        this.ice === ice &&
+        (this.lastChecks?.round !== round || this.lastChecks.at <= at)
+      )
+        this.lastChecks = { round, checks, at }
     } catch {
       // Some browsers do not provide WebRTC stats. Keep the ICE observations.
     }

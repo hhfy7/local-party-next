@@ -368,6 +368,102 @@ describe('接收端重读已提交的分段', () => {
     },
   )
 
+  it('慢速续传满一秒只确认对齐的前缀，尾部不足一块时合并余字节并校验整片', async () => {
+    const { bytes, file, request, unlock, erase } = await fixture(true)
+    const writes: { offset: number; data: Uint8Array }[] = []
+    const write = vi.fn(async (data: Uint8Array, offset: number) => {
+      writes.push({ offset, data: data.slice() })
+    })
+    vi.spyOn(disk, 'openDisk').mockResolvedValue({ write, close: vi.fn() })
+    vi.spyOn(store, 'rewind').mockResolvedValue(undefined)
+    const save = vi.spyOn(store, 'saveResume').mockResolvedValue(undefined)
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+    const hash = await createSHA256()
+    const sink = await resumeSink(request, file, 'new-file', hash)
+    now.mockReturnValue(999)
+    expect(await sink.append(bytes.slice(2048, 3072).buffer)).toBe(0)
+    expect(save).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    now.mockReturnValue(1000)
+    expect(await sink.append(bytes.slice(3072, 3073).buffer)).toBe(1024)
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ bytes: 3072 }),
+      { offset: 2048, size: 1024, digest: await sha256(bytes.slice(0, 3072)) },
+      undefined,
+    )
+    expect(await sink.append(bytes.slice(3073).buffer)).toBe(5)
+    expect(writes).toEqual([
+      { offset: 2048, data: bytes.slice(2048, 3072) },
+      { offset: 3072, data: bytes.slice(3072) },
+    ])
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ bytes: file.size }),
+      { offset: 3072, size: 5, digest: file.sha256 },
+      undefined,
+    )
+    expect(hash.digest()).toBe(file.sha256)
+    await sink.dispose(true)
+    expect(erase).toHaveBeenCalledOnce()
+    expect(unlock).toHaveBeenCalledOnce()
+  })
+
+  it.each(['磁盘写入', '索引事务'])(
+    '%s失败后只重开原先已确认的前缀，重传尾段得到正确整片',
+    async stage => {
+      const { bytes, file, request, unlock, erase } = await fixture(true)
+      const close = vi.fn(async () => {})
+      const write = vi.fn(async () => {})
+      const open = vi
+        .spyOn(disk, 'openDisk')
+        .mockResolvedValue({ write, close })
+      vi.spyOn(store, 'rewind').mockResolvedValue(undefined)
+      const save = vi.spyOn(store, 'saveResume').mockResolvedValue(undefined)
+      const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+      const sink = await resumeSink(
+        request,
+        file,
+        'new-file',
+        await createSHA256(),
+      )
+      const failure = new DOMException(stage, 'AbortError')
+      if (stage === '磁盘写入') write.mockRejectedValueOnce(failure)
+      else save.mockRejectedValueOnce(failure)
+      now.mockReturnValue(1000)
+      await expect(sink.append(bytes.slice(2048, 3072).buffer)).rejects.toBe(
+        failure,
+      )
+      await sink.dispose(true)
+      expect(erase).not.toHaveBeenCalled()
+      expect(close).toHaveBeenCalledBefore(unlock)
+      expect(save).toHaveBeenCalledTimes(stage === '磁盘写入' ? 0 : 1)
+      // rewind 已将断点归给新卡片，未提交的额外文件内容不能扩大重开位置。
+      const checkpoint = vi.mocked(store.rewind).mock.calls[0]![0]
+      expect(checkpoint).toMatchObject({ bytes: 2048, transferId: 'new' })
+      vi.mocked(store.findResume).mockResolvedValue(checkpoint)
+      const hash = await createSHA256()
+      const retry = await resumeSink(
+        {
+          ...request,
+          transferId: 'retry',
+          decision: { ...checkpoint, action: 'continue' },
+        },
+        file,
+        'retry-file',
+        hash,
+      )
+      expect(open).toHaveBeenLastCalledWith(
+        expect.anything(),
+        2048,
+        checkpoint.expiresAt,
+      )
+      expect(retry.offset).toBe(2048)
+      expect(await retry.append(bytes.slice(2048).buffer)).toBe(1029)
+      expect(hash.digest()).toBe(file.sha256)
+      await retry.dispose()
+      expect(unlock).toHaveBeenCalledTimes(2)
+    },
+  )
+
   it('续传写入器就绪后更新索引失败，先关闭写入器再放开锁，保留原断点', async () => {
     const { file, request, unlock, erase } = await fixture(true)
     const close = vi.fn(async () => {})

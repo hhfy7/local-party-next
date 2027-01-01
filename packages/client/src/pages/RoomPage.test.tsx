@@ -510,25 +510,60 @@ it.each(['invalid_input', 'forbidden'])(
   },
 )
 
-it('超时后核对仍未送达，只有核对成功才给出重新确认', async () => {
-  await openFilm()
-  await drop('new.mp4', '22')
-  await confirmReplacement()
-  act(() => {
-    sent('publish_file')[0]![2](new Error('timeout'))
-  })
-  fireEvent.click(button('核对房间影片'))
-  act(() => {
-    sent('request_media')[0]![2](new Error('timeout'))
-  })
-  expect(screen.queryByText('重新确认换片')).toBeNull()
-  fireEvent.click(button('核对房间影片'))
-  act(() => {
-    sent('request_media')[1]![2](null, { success: true, revision: 2 })
-  })
-  expect(button('重新确认换片')).toBeEnabled()
-  expect(sent('publish_file')).toHaveLength(1)
-})
+it.each(['超时', '房间版本超前'])(
+  '%s后仍未核对到本机原片，只有核对成功才给出重新确认',
+  async scenario => {
+    await openFilm()
+    await drop('new.mp4', '22')
+    await confirmReplacement()
+    act(() => {
+      sent('publish_file')[0]![2](new Error('timeout'))
+    })
+    fireEvent.click(button('核对房间影片'))
+    act(() => {
+      const reply = sent('request_media')[0]![2]
+      if (scenario === '超时') reply(new Error('timeout'))
+      else reply(null, { success: true, revision: 3 })
+    })
+    expect(screen.queryByText('重新确认换片')).toBeNull()
+    fireEvent.click(button('核对房间影片'))
+    act(() => {
+      sent('request_media')[1]![2](null, { success: true, revision: 2 })
+    })
+    expect(button('重新确认换片')).toBeEnabled()
+    expect(sent('publish_file')).toHaveLength(1)
+  },
+)
+
+it.each(['更换场次', '更换本人身份'])(
+  '核对中%s，即使房间版本相同也不能沿用旧片确认',
+  async change => {
+    await openFilm()
+    await drop('new.mp4', '22')
+    await confirmReplacement()
+    act(() => {
+      sent('publish_file')[0]![2](new Error('timeout'))
+    })
+    fireEvent.click(button('核对房间影片'))
+    const reply = sent('request_media')[0]![2]
+    act(() => {
+      useAppStore.setState(
+        change === '更换场次'
+          ? { instanceId: 'second' }
+          : { currentUser: { ...host, clientId: 'other' } },
+      )
+      reply(null, { success: true, revision: 2 })
+    })
+    expect(screen.queryByText('重新确认换片')).toBeNull()
+    expect(screen.queryByText('核对房间影片')).toBeNull()
+    expect(sent('publish_file')).toHaveLength(1)
+    const video = document.querySelector('video')
+    if (change === '更换场次') {
+      expect(video).toBeNull()
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:movie.mp4')
+    } else expect(video).toHaveAttribute('src', 'blob:movie.mp4')
+  },
+)
 
 it('换片超时后核对被拒绝，保留原片并结束本次选择，不能继续重发', async () => {
   await openFilm()

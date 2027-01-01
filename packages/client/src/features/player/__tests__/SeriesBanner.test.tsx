@@ -10,11 +10,12 @@ import { SeriesBanner } from '../SeriesBanner'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   useAppStore.setState(useAppStore.getInitialState(), true)
   vi.useRealTimers()
 })
 
-function finish(kind: 'ended' | 'heartbeat' | 'restore') {
+function finish(kind: 'ended' | 'heartbeat' | 'restore', deferred = false) {
   vi.useFakeTimers()
   let reject!: (reply: Failure) => void
   const first = new Promise<Failure>(resolve => {
@@ -85,11 +86,13 @@ function finish(kind: 'ended' | 'heartbeat' | 'restore') {
   act(() => {
     vi.advanceTimersByTime(0)
   })
-  expect(emit).toHaveBeenCalledExactlyOnceWith('series_control', {
-    action: 'advance',
-    revision: 1,
-    sequence: 4,
-  })
+  if (deferred) expect(emit).not.toHaveBeenCalled()
+  else
+    expect(emit).toHaveBeenCalledExactlyOnceWith('series_control', {
+      action: 'advance',
+      revision: 1,
+      sequence: 4,
+    })
   const confirmEnd = (sequence = 5) =>
     act(() =>
       useAppStore.setState(({ media }) => ({
@@ -99,12 +102,63 @@ function finish(kind: 'ended' | 'heartbeat' | 'restore') {
         },
       })),
     )
-  const reply = (code: Failure['code'] = 'invalid_media') =>
+  const reply = (
+    code: Failure['code'] = 'invalid_media',
+    failedIndex?: number,
+  ) =>
     act(async () => {
-      reject({ success: false, code, error: '连播请求失败' })
+      reject({
+        success: false,
+        code,
+        error: '连播请求失败',
+        ...(failedIndex !== undefined && { failedIndex }),
+      })
     })
   return { emit, confirmEnd, reply }
 }
+
+it('锁屏中播完不取下一集，解锁不擅自播放，房主明确继续才使用最新片尾序号', () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  const { emit, confirmEnd } = finish('heartbeat', true)
+  expect(screen.getByText('已暂停连播')).toBeVisible()
+  confirmEnd()
+  hidden.mockReturnValue(false)
+  document.dispatchEvent(new Event('visibilitychange'))
+  act(() => {
+    vi.advanceTimersByTime(30000)
+  })
+  expect(emit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '继续连播' }))
+  expect(emit).toHaveBeenCalledExactlyOnceWith('series_control', {
+    revision: 1,
+    action: 'advance',
+    sequence: 5,
+  })
+  expect(screen.queryByRole('button', { name: '继续连播' })).toBeNull()
+})
+
+it.each([1, 2])(
+  '第 %i 号索引取址失败，只有后续还有剧集时才能跳过',
+  async failedIndex => {
+    const { emit, reply } = finish('ended')
+    await reply('source_unavailable', failedIndex)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '第 ' + (failedIndex + 1) + ' 集',
+    )
+    if (failedIndex === 2)
+      expect(screen.queryByRole('button', { name: '跳过' })).toBeNull()
+    const name = failedIndex === 1 ? '跳过' : '重试'
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name }))
+    })
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(emit).toHaveBeenLastCalledWith('series_control', {
+      action: failedIndex === 1 ? 'skip' : 'advance',
+      revision: 1,
+      sequence: 4,
+    })
+  },
+)
 
 it.each(['heartbeat', 'restore'] as const)(
   '片尾 %s 和 ended 先后确认，只在前一条已失效时消费同一片尾的新序号',
@@ -168,4 +222,74 @@ it('复核中的片尾遇到停止连播，迟到的拒绝不能重新显示下�
   })
   expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   expect(screen.queryByText(/原任务已失效/)).toBeNull()
+})
+
+it('片尾取址未回时拖回正片又播完，新片尾能推进，旧失败不影响这次操作', async () => {
+  const { emit, reply } = finish('ended')
+  let complete!: () => void
+  emit.mockReturnValueOnce(
+    new Promise(resolve => {
+      complete = () =>
+        resolve({
+          success: false,
+          code: 'source_unavailable',
+          error: '新请求失败',
+        })
+    }),
+  )
+  function position(ended: boolean) {
+    act(() =>
+      useAppStore.setState(({ media }) => ({
+        media: {
+          ...media,
+          playback: {
+            ...media.playback!,
+            sequence: ended ? 6 : 5,
+            kind: ended ? 'ended' : 'seek',
+            state: ended ? 'ended' : 'playing',
+            timestamp: ended ? 30 : 25,
+            lastSeek: { sequence: 5, timestamp: 25 },
+          },
+        },
+      })),
+    )
+  }
+  position(false)
+  position(true)
+  act(() => {
+    vi.advanceTimersByTime(0)
+  })
+  expect(emit).toHaveBeenLastCalledWith('series_control', {
+    action: 'advance',
+    revision: 1,
+    sequence: 6,
+  })
+  await reply('source_unavailable')
+  expect(screen.queryByText(/连播请求失败/)).toBeNull()
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  await act(async () => complete())
+  expect(screen.getByText(/新请求失败/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
+})
+
+it('手动重试后立即停止连播，旧重试超时不能重新显示失败或跳过按钮', async () => {
+  const { emit, reply } = finish('ended')
+  await reply('source_unavailable')
+  let timeout!: () => void
+  emit.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      timeout = () => reject(new Error('timeout'))
+    }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  fireEvent.click(screen.getByRole('button', { name: '停止连播' }))
+  await act(async () => timeout())
+  expect(emit.mock.calls.map(([, data]) => data.action)).toEqual([
+    'advance',
+    'advance',
+    'stop',
+  ])
+  expect(screen.queryByText(/请检查房间连接/)).toBeNull()
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '跳过' })).toBeNull()
 })

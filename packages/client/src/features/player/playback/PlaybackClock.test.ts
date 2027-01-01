@@ -74,6 +74,19 @@ describe('P1-10 播放采样时钟', () => {
     await vi.advanceTimersByTimeAsync(150)
     expect(command()).not.toHaveProperty('capturedAt')
   })
+  it('上下行不对称时按中点估算，本机系统时间跳变不改变媒体投影', async () => {
+    // 上行 450 ms，下行 50 ms。估算比服务器实际时间快 200 ms。
+    probe(500, 10450)
+    await vi.advanceTimersByTimeAsync(500)
+    const received = performance.now()
+    const latest = { ...snapshot, sampledAt: 10500 }
+    expect(command().capturedAt).toBe(10700)
+    vi.setSystemTime(Date.now() - 60000)
+    vi.advanceTimersByTime(300)
+    expect(command().capturedAt).toBe(11000)
+    expect(clock.timely(latest, received)).toBe(true)
+    expect(clock.target(latest, received, 30)).toBeCloseTo(3)
+  })
   it('P1-10 下一次探测仍在路上时，过期时钟不补偿上行和下行', async () => {
     const socket = probe(10)
     socket.emitWithAck.mockImplementation(
@@ -87,6 +100,30 @@ describe('P1-10 播放采样时钟', () => {
     )
     await vi.advanceTimersByTimeAsync(480)
     expect(command().capturedAt).toBe(30250)
+  })
+  it('自动校时和主动核对重叠时只用一个请求，切换连接后旧超时不清新样本', async () => {
+    const old = probe(0)
+    await vi.advanceTimersByTimeAsync(9900)
+    let expire!: () => void
+    old.emitWithAck.mockImplementationOnce(
+      () =>
+        new Promise<number>((_, reject) => {
+          expire = () => reject(new Error('timeout'))
+        }),
+    )
+    clock.recheck()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(old.emitWithAck).toHaveBeenCalledTimes(2)
+    expect(command().capturedAt).toBe(20000)
+    const current = probe(20, 30000)
+    expect(command()).not.toHaveProperty('capturedAt')
+    await vi.advanceTimersByTimeAsync(20)
+    expire()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(command().capturedAt).toBe(30010)
+    clock.stop()
+    clock.recheck()
+    expect(current.emitWithAck).toHaveBeenCalledOnce()
   })
   it('抖动时保留更短的近时采样，过期后换用新值，探测超时撤销估计', async () => {
     const socket = probe(10, 10000)
@@ -112,7 +149,7 @@ it.each([1, 2])(
     probe(0)
     await vi.advanceTimersByTimeAsync(0)
     const at = performance.now()
-    for (const age of [0, 999, 1000, 1001, 1500, 1501, 1800, -101]) {
+    for (const age of [-101, -100, -99, 0, 999, 1000, 1001, 1500, 1501, 1800]) {
       const s = { ...snapshot, rate, sampledAt: 10000 - age }
       expect(clock.timely(s, at)).toBe(age >= -100 && age <= 1000)
     }

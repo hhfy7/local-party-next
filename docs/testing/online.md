@@ -12,8 +12,16 @@
 
 ### 离线网络专项
 
+[弱网分项复测](../research/playback/2026-12-31-bilibili/weak-network.md)列出单端缺数据、心跳延迟叠加限速的两种恢复顺序、重复断线、写入中止和直连统计乱序的输入和判据。快速重跑可用下列命令。两组都使用模拟网络，不依赖外站。
+
+```bash
+pnpm --filter @local-party/client exec vitest run continuity.test.ts PlaybackClock.test.ts PlaybackController.test.ts TransferSession.test.ts transferSamples.test.ts useAppStore.test.ts Details.test.tsx ChatPanel.test.tsx SeriesBanner.test.tsx foregroundConnection.test.ts resume.test.ts resumeDisk.worker.test.ts RoomPage.test.tsx
+pnpm --filter @local-party/server exec vitest run syncHandler.test.ts sourceHandler.test.ts p2pHandler.test.ts adminLogin.test.ts
+```
+
 - `pnpm verify edge bilibili` 跑播放器和时钟、[连续观看策略](../../packages/client/src/features/player/playback/continuity.test.ts)、成员面板、片源、历史、同步处理和房间媒体单测，再跑较快的换址浏览器用例。用可控时钟模拟五分钟内的双向追平，覆盖 5 秒预缓冲目标、6 秒超时、短停累计领先上限、过时观测、状态清理和显式跳转。无需实际等五分钟。
-- `pnpm verify edge bilibili --slow` 追加首个请求挂起和[晚播十秒的双端浏览器回归](../../e2e/specs/online-video.continuity.spec.ts)。后者实际等待播放和提示出现，核对逐帧媒体时间、成员自动定位次数、房主提示、各自暂停的位置以及明确跳转。保留在在线分组和完整验收，不加到 `@quick` 或 `@release`。
+- `pnpm verify edge bilibili --slow` 追加首个请求挂起和[晚播十秒的双端浏览器回归](../../e2e/specs/online-video.continuity.spec.ts)。后者实际等待播放和提示出现，核对逐帧媒体时间、起播偏差超过 250 ms 时的首次定位、持续观看期间零自动定位、房主提示、各自暂停的位置以及明确跳转。保留在在线分组和完整验收，不加到 `@quick` 或 `@release`。
+- [本机限速实验](../research/playback/2026-12-31-bilibili/weak-network.md#只让成员的媒体供给变慢)用本地 MP4 和真实 HTTP 响应测缓存耗尽、慢端恢复与房主播放。需要 FFmpeg，单独运行。
 - [公网限速和心跳延迟复测](../research/playback/2026-12-31-bilibili/implementation.md)须单独运行。下载量、第三方地址的有效性和实际网络会影响测量，日常回归不访问 B 站。
 - `pnpm verify bilibili` 单独跑片源、历史、原生播放控制器单测及不涉及 YouTube 的在线点播浏览器回归。用例放在常规测试目录，`pnpm verify` 和 CI 已经分别通过单测和非 P2P 浏览器测试执行，无需重复调用专项命令。
 - `pnpm test online-video --grep '哔哩哔哩网络|出错端刷新|双端首播失败|单片首帧连续' --repeat-each=3` 在独立房间重复三轮首个请求挂起、成员晚播、单端手动重试、双端一次或连续两次 403。服务端拦截平台接口，浏览器拦截封面、媒体请求，未匹配的外部 HTTP 请求会被阻止。日常验证不调用真实平台。

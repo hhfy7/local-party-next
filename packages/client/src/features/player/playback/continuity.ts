@@ -7,11 +7,14 @@ import {
 import { correctionRate } from './syncPolicy'
 
 // Remaining wall seconds in this contiguous range, never across a hole.
-export function bufferedSeconds(video: HTMLVideoElement) {
-  const { buffered, currentTime, playbackRate } = video
+export function bufferedSeconds(
+  video: HTMLVideoElement,
+  rate = video.playbackRate,
+) {
+  const { buffered, currentTime } = video
   for (let i = 0; i < buffered.length; i++) {
     if (buffered.start(i) <= currentTime && currentTime < buffered.end(i))
-      return (buffered.end(i) - currentTime) / playbackRate
+      return (buffered.end(i) - currentTime) / rate
   }
   return 0
 }
@@ -55,6 +58,7 @@ export class Continuity {
   localWaiting(waiting: boolean) {
     if (waiting) {
       this.accelerating = false
+      this.closeSince = undefined
       this.recoveredAt = undefined
     } else if (this.localWait) this.recoveredAt = performance.now()
     this.localWait = waiting
@@ -145,6 +149,8 @@ export class Continuity {
     // A healthy start can correct small drift immediately. Only an actual
     // host stall needs the extra settling interval before adjusting again.
     if (this.stalledAt !== undefined) this.playingSince = now
+    // A background tab can receive a fresh sample before its next timer tick.
+    if (this.uncertain) this.resetLag()
     this.healthy()
     this.roomPaused = false
     this.stalledAt = undefined
@@ -171,10 +177,20 @@ export class Continuity {
       this.accelerating = false
       return rate
     }
-    const ahead = bufferedSeconds(video)
-    if (gap <= 0 || ahead < 2) this.accelerating = false
-    else if (ahead >= 5) this.accelerating = true
-    if (gap > 0 && !this.accelerating) return rate
-    return correctionRate(gap, rate, starting || video.playbackRate !== rate)
+    // The element still has the old rate when the host changes speed.
+    const sameRate = last?.rate === rate
+    const next = correctionRate(
+      gap,
+      rate,
+      starting || (sameRate && video.playbackRate !== rate),
+    )
+    // A startup seek can supersede the previously requested rate.
+    const continuing =
+      sameRate && this.accelerating && video.playbackRate > rate
+    this.accelerating =
+      next > rate &&
+      bufferedSeconds(video, continuing ? video.playbackRate : rate) >=
+        (continuing ? 2 : 5)
+    return next > rate && !this.accelerating ? rate : next
   }
 }

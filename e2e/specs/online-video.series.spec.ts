@@ -120,6 +120,8 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
   page,
   browser,
 }) => {
+  // Two devices decode three episodes. Keep each playback assertion at 5 s.
+  test.setTimeout(60000)
   await page.setViewportSize({ width: 834, height: 1194 })
   const guest = await peerPage(browser, {
     viewport: { width: 390, height: 740 },

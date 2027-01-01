@@ -69,10 +69,11 @@ async function withServer(
 ) {
   const journal = await openJournal(':memory:')
   const app = express()
-  app.use(
-    '/api/admin',
-    adminRouter({} as Parameters<typeof adminRouter>[0], journal, config),
-  )
+  const io = {
+    to: () => ({ emit: vi.fn() }),
+    in: () => ({ socketsLeave: vi.fn() }),
+  } as unknown as Parameters<typeof adminRouter>[0]
+  app.use('/api/admin', adminRouter(io, journal, config))
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   try {
@@ -284,6 +285,11 @@ it('历史接口只接受安全的分页范围和已知查询模式', async () =
       'eventOffset=-4',
       'eventOffset=9007199254740992',
       'summaryOnly=true',
+      'query=' + '字'.repeat(65),
+      'query=one&query=two',
+      'sessionId=invalid',
+      'from=1.5',
+      'from=5&to=5',
       'from=5&to=2',
       'selected=invalid',
       'problem=bogus',
@@ -293,5 +299,67 @@ it('历史接口只接受安全的分页范围和已知查询模式', async () =
     expect(
       await (await query('eventOffset=200&taskOffset=50&summaryOnly=1')).json(),
     ).toMatchObject({ rows: [], selected: null, tasks: [], events: [] })
+  })
+})
+
+it('管理接口拒绝无效关房请求，不写意图，合法操作仍能关房并按原编号查证', async () => {
+  vi.useRealTimers()
+  await withServer(hash, async (base, journal) => {
+    const headers = await loginAdmin(base)
+    const host = buildMockUser()
+    const room = roomStore.createRoom(
+      buildMockRoom({
+        instanceId: 'a'.repeat(20),
+        writer: journal,
+        hostId: host.id,
+        users: [host],
+      }),
+    )
+    try {
+      const live = await fetch(base + '/api/admin/live', { headers })
+      const { sessionId, impact } = ((await live.json()) as Dashboard).rooms[0]!
+      const operation = 'b'.repeat(32)
+      const close = (extra: object) =>
+        fetch(base + '/api/admin/close', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId,
+            impact,
+            operation,
+            reason: 'support',
+            ...extra,
+          }),
+        })
+      const lookup = (id: string) =>
+        fetch(base + '/api/admin/operations/' + id, { headers })
+      for (const invalid of [
+        { sessionId: 'bad' },
+        { operation: 'not-an-operation' },
+        { reason: 'unrecognized' },
+        { impact: [] },
+        { impact: 'x'.repeat(513) },
+      ]) {
+        expect((await close(invalid)).status, JSON.stringify(invalid)).toBe(400)
+        expect(roomStore.getRoom(room.id)).toBe(room)
+      }
+      expect((await lookup('bad')).status).toBe(400)
+      expect((await lookup(operation)).status).toBe(404)
+      const result = await close({})
+      expect(result.status).toBe(200)
+      expect(await result.json()).toMatchObject({
+        sessionId,
+        operation,
+        result: 'closed',
+      })
+      expect(roomStore.getRoom(room.id)).toBeUndefined()
+      expect(await (await lookup(operation)).json()).toMatchObject({
+        sessionId,
+        operation,
+        result: 'closed',
+      })
+    } finally {
+      roomStore.deleteRoom(room.id)
+    }
   })
 })

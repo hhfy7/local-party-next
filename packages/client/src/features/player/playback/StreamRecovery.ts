@@ -29,7 +29,8 @@ export class StreamRecovery {
   private disposed = false
   private loading: ReturnType<typeof setTimeout> | undefined
   private readySocket: string | undefined
-  private sample: { time: number; buffered: number; at: number } | undefined
+  private sample:
+    { time: number; buffered: number; ahead: number; at: number } | undefined
   private cause: StreamError | undefined
 
   constructor(
@@ -114,13 +115,17 @@ export class StreamRecovery {
     let buffered = 0
     for (let i = 0; i < ranges.length; i++)
       buffered += ranges.end(i) - ranges.start(i)
+    // Eviction behind the playhead can outweigh new data at the stall.
+    // Compare media seconds independent of any rate correction.
+    const ahead = bufferedSeconds(video, 1)
     const now = performance.now()
     if (
       !this.sample ||
       time !== this.sample.time ||
-      buffered > this.sample.buffered
+      buffered > this.sample.buffered ||
+      ahead > this.sample.ahead
     )
-      this.sample = { time, buffered, at: now }
+      this.sample = { time, buffered, ahead, at: now }
     return now - this.sample.at >= NO_PROGRESS_MS
   }
 

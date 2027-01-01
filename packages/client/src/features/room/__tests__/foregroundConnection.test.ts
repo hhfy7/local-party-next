@@ -189,3 +189,55 @@ it('移除监听后探活才超时，不得再重置连接', () => {
   expect(socket.disconnect).not.toHaveBeenCalled()
   expect(socket.connect).not.toHaveBeenCalled()
 })
+
+it('一秒内断网又联网，旧探活超时不能踢掉同一连接，新网络仍需探活', () => {
+  const { socket, stop } = setup(true)
+  try {
+    visible()
+    const previous = socket.emit.mock.calls[0]![1]
+    vi.advanceTimersByTime(200)
+    window.dispatchEvent(new Event('offline'))
+    vi.advanceTimersByTime(200)
+    online()
+    previous(new Error('old timeout'))
+    expect(socket.disconnect).not.toHaveBeenCalled()
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+    socket.emit.mock.calls[1]![1](new Error('current timeout'))
+    expect(socket.connect).toHaveBeenCalledOnce()
+  } finally {
+    stop()
+  }
+})
+
+it('握手中短暂切网，新的网络有完整的 1.5 秒握手时间', () => {
+  const { socket, stop } = setup(false, 'opening')
+  try {
+    visible()
+    vi.advanceTimersByTime(400)
+    window.dispatchEvent(new Event('offline'))
+    vi.advanceTimersByTime(200)
+    online()
+    vi.advanceTimersByTime(1499)
+    expect(socket.disconnect).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(socket.connect).toHaveBeenCalledOnce()
+  } finally {
+    stop()
+  }
+})
+
+it('用户回拨系统时间后仍按实际经过的一秒合并唤醒', () => {
+  const { socket, stop } = setup(true)
+  try {
+    visible()
+    vi.setSystemTime(Date.now() - 60_000)
+    vi.advanceTimersByTime(999)
+    online()
+    expect(socket.emit).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    online()
+    expect(socket.emit).toHaveBeenCalledTimes(2)
+  } finally {
+    stop()
+  }
+})

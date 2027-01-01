@@ -44,6 +44,10 @@ self.onmessage = async ({ data }: MessageEvent<DiskCommand>) => {
   } catch (error) {
     access?.close()
     access = undefined
-    self.postMessage(error instanceof Error ? error.name : 'UnknownError')
+    self.postMessage(
+      error instanceof DOMException || error instanceof Error
+        ? error.name
+        : 'UnknownError',
+    )
   }
 }

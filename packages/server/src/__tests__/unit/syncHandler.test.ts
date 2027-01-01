@@ -1238,37 +1238,192 @@ it('错误采样时间、序号、越权及旧版本播放请求不写快照、�
   expect(room.media.playback).toMatchObject({ sequence: 1, timestamp: 4 })
 })
 
+function playingOnline() {
+  const fixture = setupRoom()
+  const { room, guest, owner, notify } = fixture
+  resetMedia(room, {
+    kind: 'online',
+    player: 'native',
+    videoId: 'BV1B7411m7LV',
+    provider: { id: 'bilibili', name: '哔哩哔哩' },
+    title: '测试片',
+    part: { id: '1', label: '正片', durationSeconds: 60 },
+    stream: { version: 1, url: 'test' },
+  })
+  const { revision } = room.media
+  guest.playbackStatus = 'ready'
+  owner.playback_command({
+    revision,
+    kind: 'play',
+    state: 'playing',
+    rate: 1,
+    timestamp: 20,
+  })
+  notify.mockClear()
+  return { ...fixture, revision }
+}
+
+it.each([1, 2])('%s 倍速上行超窗不更新房间时钟，边界内按采集时间补偿', rate => {
+  const { owner, revision, room, notify } = playingOnline()
+  const base = { revision, state: 'playing', rate, timestamp: 20 } as const
+  owner.playback_command({ ...base, kind: 'rate' })
+  const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+  try {
+    const beat = (age: number) =>
+      owner.playback_command({
+        ...base,
+        kind: 'heartbeat',
+        capturedAt: 10000 - age,
+        afterSequence: room.media.playback!.sequence,
+      })
+    const before = room.media.playback
+    notify.mockClear()
+    for (const age of [-101, 1001, 1500, 1501, 1800]) beat(age)
+    expect(room.media.playback).toBe(before)
+    expect(notify).not.toHaveBeenCalled()
+    for (const age of [-100, 0, 999, 1000]) {
+      beat(age)
+      expect(room.media.playback?.timestamp).toBeCloseTo(
+        20 + (Math.max(age, 0) * rate) / 1000,
+      )
+    }
+    expect(notify).toHaveBeenCalledTimes(4)
+  } finally {
+    now.mockRestore()
+  }
+})
+
+it('拖动前的上报即使只差一个序号也丢弃，拖动后允许落后一个心跳', () => {
+  const { owner, member, revision, room, guest, notify } = playingOnline()
+  const command = {
+    revision,
+    state: 'playing',
+    rate: 1,
+    timestamp: 38,
+  } as const
+  owner.playback_command({ ...command, kind: 'seek' })
+  const report = {
+    revision,
+    status: 'following',
+    detail: { kind: 'behind', seconds: 8 },
+  } as const
+  notify.mockClear()
+  member.update_follow_state({ ...report, sequence: 1 })
+  expect(notify).not.toHaveBeenCalled()
+  owner.playback_command({ ...command, kind: 'heartbeat', afterSequence: 2 })
+  const before = room.media.playback
+  notify.mockClear()
+  member.update_follow_state({ ...report, sequence: 2 })
+  expect(guest.followDetail).toEqual(report.detail)
+  expect(notify).toHaveBeenCalledOnce()
+  expect(room.media.playback).toBe(before)
+})
+
+it('房间观测满六秒拒绝追赶续报，接收待确认状态，最新心跳后才能恢复', () => {
+  const { owner, member, revision, guest, notify } = playingOnline()
+  const report = {
+    revision,
+    status: 'following',
+    sequence: 1,
+    detail: { kind: 'behind', seconds: 8 },
+  } as const
+  vi.advanceTimersByTime(5999)
+  member.update_follow_state(report)
+  expect(guest.followDetail).toEqual(report.detail)
+  vi.advanceTimersByTime(1)
+  member.update_follow_state({
+    ...report,
+    detail: { kind: 'behind', seconds: 10 },
+  })
+  expect(notify).toHaveBeenCalledOnce()
+  member.update_follow_state({ ...report, detail: { kind: 'checking' } })
+  expect(guest.followDetail).toEqual({ kind: 'checking' })
+  owner.playback_command({
+    revision,
+    kind: 'heartbeat',
+    afterSequence: 1,
+    timestamp: 26,
+    rate: 1,
+    state: 'playing',
+  })
+  member.update_follow_state({ ...report, sequence: 2 })
+  expect(guest.followDetail).toEqual(report.detail)
+})
+
+it.each(['waiting', 'paused'] as const)(
+  '成员从 %s 恢复跟随，管理页必须等新观测，不能复用旧位置',
+  status => {
+    const { member, room, guest, revision, owner } = playingOnline()
+    const session = screening(room)
+    const position = () =>
+      session.live(false).members.find(m => !m.host)?.sample
+    const sample = (seq: number, sequence: number, value: number) =>
+      session.report(guest, {
+        seq,
+        sessionId: session.id,
+        revision,
+        kind: 'player',
+        playing: true,
+        issue: null,
+        sample: { position: value, sequence, offset: -1 },
+      })
+    member.update_follow_state({ revision, status: 'following' })
+    sample(1, 1, 15)
+    expect(position()).toMatchObject({ position: 15 })
+    member.update_follow_state({ revision, status })
+    member.update_follow_state({ revision, status: 'following' })
+    expect(position()).toBeUndefined()
+    sample(2, 1, 20)
+    expect(position()).toMatchObject({ position: 20 })
+    owner.playback_command({
+      revision,
+      kind: 'seek',
+      state: 'playing',
+      rate: 1,
+      timestamp: 40,
+    })
+    expect(position()).toBeUndefined()
+    sample(3, 1, 25)
+    expect(position()).toBeUndefined()
+    sample(4, 2, 40)
+    expect(position()).toMatchObject({ position: 40, sequence: 2 })
+  },
+)
+
+it('成员等待与跟随的详情不可混用，广播只保留合法档位', () => {
+  const { revision, member, guest, notify } = playingOnline()
+  const base = { revision, sequence: 1, status: 'following' } as const
+  member.update_follow_state({ ...base, detail: { kind: 'buffering' } })
+  member.update_follow_state({
+    ...base,
+    status: 'waiting',
+    detail: { kind: 'checking' },
+  })
+  for (const seconds of [0, 3, 8.5, 3602, NaN])
+    member.update_follow_state({ ...base, detail: { kind: 'behind', seconds } })
+  expect(notify).not.toHaveBeenCalled()
+  const detail = { kind: 'behind', seconds: 3600, timestamp: 1.23 } as const
+  member.update_follow_state({ ...base, detail })
+  expect(guest.followDetail).toEqual({ kind: 'behind', seconds: 3600 })
+  member.update_follow_state({
+    ...base,
+    status: 'waiting',
+    detail: { kind: 'waitingForHost' },
+  })
+  expect(guest.followDetail).toEqual({ kind: 'waitingForHost' })
+  expect(notify).toHaveBeenCalledTimes(2)
+})
+
 it('持续落后只接受本人同片的有效观测，续报不刷屏，过期显示待确认', () => {
   vi.useFakeTimers()
   try {
-    const { room, guest, owner, member, notify } = setupRoom()
-    owner.publish_file(initial, vi.fn())
-    const revision = room.media.revision
-    room.media.source = {
-      kind: 'online',
-      player: 'native',
-      videoId: 'BV1B7411m7LV',
-      provider: { id: 'bilibili', name: '哔哩哔哩' },
-      title: '测试片',
-      part: { id: '1', label: '正片', durationSeconds: 60 },
-      stream: { version: 1, url: 'test' },
-    }
-    guest.matchedRevision = revision
-    guest.playbackStatus = 'ready'
-    owner.playback_command({
-      revision,
-      kind: 'play',
-      state: 'playing',
-      rate: 1,
-      timestamp: 20,
-    })
+    const { room, guest, owner, member, notify, revision } = playingOnline()
     const report = {
       revision,
       status: 'following',
       sequence: 1,
       detail: { kind: 'behind', seconds: 10 },
     } as const
-    notify.mockClear()
     member.update_follow_state({ ...report, revision: 0 })
     member.update_follow_state({ ...report, sequence: 2 })
     member.update_follow_state({

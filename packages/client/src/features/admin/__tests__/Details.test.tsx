@@ -1,9 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { LiveMember, LiveRoom } from '@local-party/shared/admin'
 import AdminPage from '../AdminPage'
-import { PlatformSummary } from '../PlaybackQuality'
+import {
+  Guidance,
+  PlatformSummary,
+  PlaybackHistory,
+  PlaybackPanel,
+} from '../PlaybackQuality'
 import { TransferEvidence } from '../TransferEvidence'
 import { HistoryDetails, RoomDetails } from '../Details'
 import { attention, condition, presence, readiness, stage } from '../labels'
@@ -91,6 +96,120 @@ function openAdmin(fetch: typeof globalThis.fetch, search: string) {
     </MemoryRouter>,
   )
 }
+
+it('平台统计区分手动重试、自动恢复和反复失败，等待新地址出帧不计入待重试', () => {
+  const retry: LiveMember = {
+    ...guest,
+    ready: false,
+    issue: 'playError',
+    recovery: 'retry',
+  }
+  const decoding: LiveMember = { ...retry, alias: 'C', recovery: 'decoding' }
+  const current: LiveRoom = {
+    ...room,
+    playback: { source: 'bilibili', estimated: false },
+    members: [host, retry, decoding],
+  }
+  const { container } = render(
+    <PlatformSummary
+      rooms={[current]}
+      platform={{
+        ...platform,
+        affectedMembers: 3,
+        repeatedMembers: 2,
+        recoveries: 4,
+        automaticRecoveries: 3,
+        meanRecoveryMs: 1250,
+        requests: [{ phase: 'refresh', total: 0, failed: 0, affected: 0 }],
+      }}
+    />,
+  )
+  expect(screen.getByText(/1 人待重试/)).toBeVisible()
+  expect(screen.getByText(/2 人反复加载失败/)).toBeVisible()
+  expect(container).toHaveTextContent('暂无样本')
+  expect(container).toHaveTextContent(
+    '首帧恢复 4 次（自动 3 次） · 上报后平均用时 1.3 秒',
+  )
+})
+
+it('换片超时仍展示原片进度、预估时长和取址耗时，重试成功后清除失败提示', () => {
+  const current: LiveRoom = {
+    ...room,
+    playback: {
+      source: 'bilibili',
+      part: 2,
+      position: 15,
+      duration: 60,
+      rate: 1.5,
+      estimated: true,
+      identifyMs: 23,
+      resolveMs: 1200,
+    },
+  }
+  const { container, rerender } = render(
+    <PlaybackPanel
+      room={{
+        ...current,
+        attempt: {
+          source: 'bilibili',
+          phase: 'resolve',
+          at: 1000,
+          elapsed: 12000,
+          result: 'timeout',
+        },
+      }}
+    />,
+  )
+  expect(container).toHaveTextContent('00:15 / 约 01:00')
+  expect(screen.getByRole('progressbar')).toHaveAttribute('value', '25')
+  expect(container).toHaveTextContent('成功 · 1.2 秒')
+  expect(container).toHaveTextContent('取址失败 · 平台请求超时')
+  expect(container).toHaveTextContent('当前影片未更换')
+  rerender(<PlaybackPanel room={current} />)
+  expect(container).not.toHaveTextContent('平台请求超时')
+})
+
+it('历史分开显示取址、首帧恢复和已确认缓冲，缺报不补算恢复', () => {
+  const { container } = render(
+    <PlaybackHistory
+      summary={{
+        selections: 4,
+        recentSources: ['file', 'bilibili'],
+        requests: [{ phase: 'refresh', total: 4, failed: 1 }],
+        loadFailures: 3,
+        loadRecovered: 2,
+        automaticRecoveries: 1,
+        manualRetries: 2,
+        meanRecoveryMs: 2500,
+        affected: 2,
+        buffering: 3,
+        bufferRecovered: 1,
+        bufferMs: 63000,
+      }}
+    />,
+  )
+  expect(container).toHaveTextContent('换址 4 次 · 成功 3 次 · 失败 1 次')
+  expect(container).toHaveTextContent('首帧恢复 2 次（自动 1 次）')
+  expect(container).toHaveTextContent('上报后平均用时 2.5 秒 · 手动重试 2 次')
+  expect(container).toHaveTextContent(
+    '缓冲 3 次 · 已恢复 1 次 · 已确认的成员缓冲时间合计 1 分 3 秒',
+  )
+})
+
+it('哔哩哔哩房主缓冲时，仍在跟随的成员不计入等待人数', () => {
+  const held: LiveMember = { ...guest, alias: 'C', mode: 'waiting' }
+  const waiting: LiveRoom = {
+    ...room,
+    stage: 'waiting',
+    online: 3,
+    playback: { source: 'bilibili', estimated: false },
+    members: [{ ...host, issue: 'buffering', playing: false }, guest, held],
+  }
+  const { container } = render(<Guidance room={waiting} at={5000} />)
+  expect(container).toHaveTextContent('1 人等待中')
+  expect(condition(guest, waiting)).toBe('跟随房主')
+  expect(condition(held, waiting)).toBe('等待中')
+})
 
 it('关房确认期间失去写入能力或刷新失败，保留房间但禁止提交，恢复后重新检查', async () => {
   const fetch = vi
@@ -299,6 +418,62 @@ function openConfirmation() {
     update: (current: LiveRoom) => rerender(view(current)),
   }
 }
+
+it('关房确认中浏览器后退到成员和任务相同的另一场，必须重新选择原因', async () => {
+  const other = {
+    ...room,
+    sessionId: 'b'.repeat(20),
+    code: 'FGHIJ',
+    name: '另一个放映室',
+  }
+  const fetch = vi.fn(async () =>
+    Response.json({ ...board, rooms: [room, other] }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const router = createMemoryRouter(
+    [{ path: '/admin', element: <AdminPage /> }],
+    {
+      initialEntries: [other, room].map(r => '/admin?selected=' + r.sessionId),
+    },
+  )
+  render(<RouterProvider router={router} />)
+  fireEvent.click(await screen.findByRole('button', { name: '强制关房' }))
+  fireEvent.click(screen.getByRole('button', { name: '关房原因 请选择原因' }))
+  fireEvent.click(screen.getByRole('option', { name: '应成员请求' }))
+  expect(screen.getByRole('button', { name: '确认关闭' })).toBeEnabled()
+  await act(async () => {
+    await router.navigate(-1)
+  })
+  expect(screen.getByRole('heading', { name: other.name })).toBeVisible()
+  expect(screen.queryByRole('button', { name: '确认关闭' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '强制关房' }))
+  expect(screen.getByRole('button', { name: '确认关闭' })).toBeDisabled()
+  expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('关房请求未返回时重复点击和取消都不发起第二笔关房，成功回执只跳一次历史', async () => {
+  const { confirm, fetch, done, refresh } = openConfirmation()
+  let complete!: (reply: Response) => void
+  fetch.mockReturnValueOnce(
+    new Promise(resolve => {
+      complete = resolve
+    }),
+  )
+  fireEvent.click(confirm)
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(screen.getByRole('button', { name: '正在关闭…' })).toBeDisabled()
+  expect(fetch).toHaveBeenCalledOnce()
+  expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toMatchObject({
+    sessionId: room.sessionId,
+    impact: room.impact,
+  })
+  await act(async () => complete(Response.json({ result: 'closed' })))
+  expect(done).toHaveBeenCalledExactlyOnceWith(room.sessionId)
+  expect(refresh).not.toHaveBeenCalled()
+  expect(fetch).toHaveBeenCalledOnce()
+})
 
 it('管理员确认期间更换了成员，即使人数不变也不能提交原确认', () => {
   const { confirm, fetch, update } = openConfirmation()

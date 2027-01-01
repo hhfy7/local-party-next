@@ -65,7 +65,7 @@ export function SeriesBanner({
   const [failedIndex, setFailedIndex] = useState<number>()
   const [busy, setBusy] = useState(false)
   const [deferred, setDeferred] = useState(false)
-  const pending = useRef(false)
+  const pending = useRef<symbol | null>(null)
   const automatic = useRef(false)
   const { index, total, nextTitle } = series
   const [nearEnd, setNearEnd] = useState(false)
@@ -107,15 +107,20 @@ export function SeriesBanner({
       return
     if (action !== 'stop') {
       if (pending.current || media.playback.state !== 'ended') return
-      pending.current = true
-      setBusy(true)
       setDeferred(false)
     }
+    // Stop supersedes an in-flight advance, including a manual retry.
+    const ticket = Symbol()
+    pending.current = ticket
+    setBusy(true)
     if (!fromEnd) automatic.current = false
     setError('')
     const current = () => {
       const room = useAppStore.getState()
       return (
+        pending.current === ticket &&
+        room.connected &&
+        room.socket === socket &&
         room.requestId === initial.requestId &&
         room.hostId === hostId &&
         room.media.revision === revision &&
@@ -149,8 +154,8 @@ export function SeriesBanner({
       setError('请检查房间连接')
       setFailedIndex(undefined)
     } finally {
-      if (action !== 'stop') {
-        pending.current = false
+      if (pending.current === ticket) {
+        pending.current = null
         setBusy(false)
       }
     }
@@ -169,6 +174,10 @@ export function SeriesBanner({
     }, 0)
     return () => {
       automatic.current = false
+      pending.current = null
+      setBusy(false)
+      setError('')
+      setDeferred(false)
       clearTimeout(timer)
     }
   }, [ended, host, nextTitle, connected, revision])
