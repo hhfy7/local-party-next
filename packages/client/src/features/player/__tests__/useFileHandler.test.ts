@@ -568,6 +568,43 @@ describe('选片与恢复上次视频', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('取消换片再检查另一部，旧候选迟到的字节进度和错误不能覆盖新候选', async () => {
+    const socket = recoverHost()
+    const { result, unmount } = await withCache()
+    const first = deferred<FileIdentity>()
+    const second = deferred<FileIdentity>()
+    vi.mocked(readVideoIdentity)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    const choose = async (name: string) => {
+      await act(() => result.current.setVideoFile(new File(['abcd'], name)))
+      act(() => result.current.pending!.confirm())
+      return vi.mocked(readVideoIdentity).mock.lastCall!
+    }
+    const [, previous, oldProgress] = await choose('旧.mp4')
+    act(() => {
+      result.current.notice!.dismiss()
+    })
+    expect(previous.aborted).toBe(true)
+    const [, current, progress] = await choose('新.mp4')
+    await act(async () => {
+      progress!(1)
+      oldProgress!(4)
+      first.reject(Error('旧任务被取消'))
+    })
+    expect(result.current.notice?.checkedBytes).toBe(1)
+    expect(result.current.notice?.attempt).toMatchObject({
+      stage: 'checking',
+      candidate: { file: { name: '新.mp4' } },
+    })
+    expect(toast.error).not.toHaveBeenCalled()
+    unmount()
+    expect(current.aborted).toBe(true)
+    second.resolve({ fileSize: 4, fileHash: 'new', fileName: '新.mp4' })
+    await second.promise
+    expect(socket.emit).not.toHaveBeenCalled()
+  })
+
   it('当前文件验证失败后不能提供分享身份，重新选择同片可恢复', async () => {
     const { result } = renderHook(() => useFileHandler())
     const file = new File(['data'], 'video.mp4')

@@ -419,11 +419,49 @@ describe('媒体协议服务端权限', () => {
     expect(room.messages).toMatchObject([{ type: 'system', kind: 'playback' }])
   })
 
+  it('本地房主解码失败前结清缺报，暂停等待期间成员不缺报，重新就绪后单独等待心跳', () => {
+    const { owner, member, room } = setupRoom()
+    owner.publish_file(initial, vi.fn())
+    const { revision } = room.media
+    const ready = {
+      revision,
+      matched: true,
+      status: 'ready',
+      duration: 300,
+    } as const
+    for (const client of [owner, member]) client.report_file_match(ready)
+    owner.playback_command({
+      revision,
+      timestamp: 4,
+      rate: 1,
+      state: 'playing',
+      kind: 'play',
+    })
+    member.update_follow_state({ revision, status: 'following' })
+    const session = screening(room)
+    vi.advanceTimersByTime(8000)
+    owner.report_file_match({ revision, matched: true, status: 'failed' })
+    vi.advanceTimersByTime(95_000)
+    session.tick(Date.now())
+    expect(session.events.filter(e => e.kind === 'missing')).toMatchObject([
+      { member: 'A', outcome: 'started' },
+      { member: 'A', outcome: 'unknown' },
+    ])
+    expect(session.live(false).missing).toBe(false)
+    owner.report_file_match(ready)
+    vi.advanceTimersByTime(7999)
+    expect(session.live(false).missing).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(session.live(false).members.map(m => m.stale)).toEqual([true, false])
+  })
+
   it('只有当前版本的房主可以更新字幕，更新不算换片，拒绝请求不留消息或广播', () => {
     const { owner, member, room, notify } = setupRoom()
     owner.publish_file(initial, vi.fn())
     const { revision } = room.media
-    const chunk = Buffer.from('WEBVTT\n\n00:01.000 --> 00:03.000\n你好')
+    const chunk = Buffer.from(
+      'WEBVTT - 双语字幕\r\n\r\nNOTE 第一幕\r\n\r\ncue-1\r\n00:01.000 --> 00:03.000 align:start\r\n你好\r\nHello',
+    )
     const subtitle = {
       name: '中文字幕.vtt',
       chunk,
@@ -482,6 +520,31 @@ describe('媒体协议服务端权限', () => {
     ],
     ['误传其他格式', gzipSync('00:01.000 --> 00:03.000\n字幕')],
     ['缺少时间轴', gzipSync('WEBVTT\n\n只有正文')],
+    ['头部错误', gzipSync('WEBVTTX\n\n00:01.000 --> 00:03.000\n字幕')],
+    ['只有注释', gzipSync('WEBVTT\n\nNOTE 第一幕\n旁白待补')],
+    ['秒数越界', gzipSync('WEBVTT\n\n00:60.000 --> 01:02.000\n字幕')],
+    [
+      '注释中的箭头',
+      gzipSync('WEBVTT\n\nNOTE\n00:01.000 --> 00:03.000\n未发布'),
+    ],
+    [
+      '有一条时间倒序',
+      gzipSync(
+        'WEBVTT\n\n00:01.000 --> 00:03.000\n字幕\n\n00:05.000 --> 00:04.000\n尾句',
+      ),
+    ],
+    [
+      '尾句缺少对白',
+      gzipSync(
+        'WEBVTT\n\n00:01.000 --> 00:03.000\n字幕\n\n00:05.000 --> 00:06.000\n',
+      ),
+    ],
+    [
+      '缺少分隔空行',
+      gzipSync(
+        'WEBVTT\n\n00:01.000 --> 00:03.000\n字幕\n00:05.000 --> 00:06.000\n尾句',
+      ),
+    ],
   ] as const)('压缩字幕%s，旧字幕仍可下载，修正后只广播一次', (_, invalid) => {
     const { owner, member, room, notify } = setupRoom()
     owner.publish_file(initial, vi.fn())
@@ -1072,6 +1135,41 @@ describe('聊天推荐', () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(fetch).toHaveBeenCalledOnce()
       expect(notify).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['ready', 'failed'] as const)(
+    '清聊时详情查询还在途，同片再推荐复用查询，结果为 %s 也只能更新新卡',
+    async status => {
+      const { member, owner, room, notify } = setupRoom()
+      const pending = Promise.withResolvers<Response>()
+      const fetch = vi.fn().mockReturnValueOnce(pending.promise)
+      vi.stubGlobal('fetch', fetch)
+      member.send_message(
+        { id: 'old', content: '之前', recommendation: url },
+        vi.fn(),
+      )
+      const old = itemAt(room.messages, 0)
+      expect(fetch).toHaveBeenCalledOnce()
+      owner.clear_chat_history()
+      member.send_message(
+        { id: 'new', content: '之后', recommendation: url, appTitle: true },
+        vi.fn(),
+      )
+      const current = itemAt(room.messages, 0)
+      expect(current.id).not.toBe(old.id)
+      notify.mockClear()
+      if (status === 'ready') pending.resolve(view())
+      else pending.reject(new Error('upstream unavailable'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(room.messages).toMatchObject([
+        { id: current.id, content: '之后', appTitle: true, state: { status } },
+      ])
+      expect(notify).toHaveBeenCalledExactlyOnceWith(
+        'receive_message',
+        room.messages[0],
+      )
     },
   )
 

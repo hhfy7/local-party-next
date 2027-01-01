@@ -4,7 +4,7 @@ import { downloadSubtitle, uploadSubtitle } from './subtitleTransfer'
 import { MAX_SUBTITLE_BYTES, type Subtitle } from '@local-party/shared'
 import { useAppStore } from '@/stores/useAppStore'
 import { readSubtitle, subtitleFormat } from './subtitle'
-import { SubtitleError } from './SubtitleError'
+import { SubtitleError } from '@local-party/shared/subtitle'
 import {
   matchesRoomVideo,
   type PlaybackIdentity,

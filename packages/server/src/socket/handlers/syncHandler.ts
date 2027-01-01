@@ -1,7 +1,11 @@
 import { saveRoom } from '../../state/recovery'
 import { screening } from '../../sessions/screening'
 import { appendSubtitle } from '../../state/subtitle'
-import { publishMemberStatus, setFollowDetail } from '../memberStatus'
+import {
+  applyDeviceReport,
+  publishMemberStatus,
+  setFollowDetail,
+} from '../memberStatus'
 import { publicUser } from '../../state/publicUser'
 import type { Server, Socket } from 'socket.io'
 import type {
@@ -13,12 +17,7 @@ import type {
 import { invalidateTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
-import {
-  recordPlayback,
-  updateDevice,
-  resetMedia,
-  snapshotMedia,
-} from '../../state/media'
+import { recordPlayback, resetMedia, snapshotMedia } from '../../state/media'
 import { log, roomFields, logRejections } from '../../logger'
 import {
   SUBTITLE_CHUNK_BYTES,
@@ -154,11 +153,7 @@ export function registerSyncHandlers(
       )
         return
     }
-    const before = user.playbackStatus
-    const frozen = updateDevice(room, user, data)
-    if (before !== user.playbackStatus) screening(room).media(user, false)
-    if (frozen) io.to(room.id).emit('playback_updated', frozen)
-    publishMemberStatus(io, room, user)
+    applyDeviceReport(io, room, user, data)
   })
 
   socket.on('update_follow_state', data => {

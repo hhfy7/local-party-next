@@ -50,6 +50,51 @@ afterEach(() => {
 })
 
 describe('YouTube 房间控制', () => {
+  it.each([0, NaN, Infinity])(
+    '已就绪的播放器重连时片长暂为 %s，恢复有效时长后只补报一次',
+    duration => {
+      const { sync, player, socket } = setup(true)
+      player.state = 1
+      sync.sample()
+      expect(socket.emit).toHaveBeenCalledWith('online_ready', {
+        revision: 1,
+        duration: 100,
+      })
+      useAppStore.setState({ connected: false })
+      socket.emit.mockClear()
+      player.duration = duration
+      useAppStore.setState({ connected: true })
+      player.state = 1
+      sync.sample()
+      const reports = () =>
+        socket.emit.mock.calls.filter(([name]) => name === 'online_ready')
+      expect(reports()).toEqual([])
+      player.duration = 98
+      sync.sample()
+      sync.sample()
+      expect(reports()).toEqual([
+        ['online_ready', { revision: 1, duration: 98 }],
+      ])
+    },
+  )
+
+  it.each([
+    { time: NaN, rate: 1 },
+    { time: -1, rate: 1 },
+    { time: 0, rate: 0 },
+    { time: 1, rate: Infinity },
+  ])('忽略无效时钟采样 %o，恢复后发出第一条有效开播', sample => {
+    const { sync, player, commands, socket } = setup(true)
+    Object.assign(player, sample, { state: 1 })
+    sync.sample()
+    expect(socket.emit).not.toHaveBeenCalled()
+    Object.assign(player, { time: 2, rate: 1.5 })
+    sync.sample()
+    expect(commands()).toEqual([
+      expect.objectContaining({ kind: 'play', timestamp: 2, rate: 1.5 }),
+    ])
+  })
+
   it('房主重连后重定位到冻结画面，不能用断线期间的本机位置开播', () => {
     const { sync, player, update, commands } = setup(true)
     player.state = 1

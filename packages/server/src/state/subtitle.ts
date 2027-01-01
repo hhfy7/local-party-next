@@ -5,6 +5,7 @@ import {
   SUBTITLE_CHUNK_BYTES,
   type SubtitleUpload,
 } from '@local-party/shared'
+import { timedCues } from '@local-party/shared/subtitle'
 import type { RoomMember, RoomState } from './RoomState'
 
 // One unfinished upload per host connection. A replacement becomes public
@@ -64,11 +65,7 @@ export function appendSubtitle(
       ? gunzipSync(upload.bytes, { maxOutputLength: MAX_SUBTITLE_BYTES })
       : upload.bytes
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    if (
-      !text.startsWith('WEBVTT') ||
-      !/\d{2}:\d{2}[.:]\d{3}\s+-->\s+/.test(text)
-    )
-      return
+    if (timedCues(text, 'vtt').count === 0) return
   } catch {
     return
   }

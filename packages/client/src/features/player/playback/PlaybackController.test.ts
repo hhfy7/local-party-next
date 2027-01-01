@@ -82,6 +82,7 @@ function setup(
   host = false,
   source?: OnlineVideo,
   initial = snapshot(0, 'restore', 0, true),
+  hold = false,
 ) {
   const socket = {
     id: 'self',
@@ -115,7 +116,7 @@ function setup(
     manual,
     streamStatus,
   )
-  controller.start()
+  controller.start(hold)
   const update = (playback: PlaybackSnapshot) =>
     useAppStore.setState(state => ({
       media: { ...state.media, playback },
@@ -134,6 +135,118 @@ afterEach(() => {
 })
 
 describe('播放快照和媒体控制', () => {
+  it.each(['本地跟随', '本地临时暂停', '在线连续观看'])(
+    '回前台只对需要重定位的成员追赶，%s',
+    mode => {
+      const visible = vi.spyOn(document, 'visibilityState', 'get')
+      const { video, update, socket } = setup(
+        false,
+        mode === '在线连续观看' ? online : undefined,
+      )
+      update({ ...snapshot(1, 'play', 10, false), rate: 2 })
+      if (mode === '本地临时暂停') video.pause()
+      visible.mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(3000)
+      expect(video.currentTime).toBe(10)
+      visible.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(video.currentTime).toBe(mode === '本地跟随' ? 16 : 10)
+      expect(video.paused).toBe(mode === '本地临时暂停')
+      expect(socket.emit).not.toHaveBeenCalledWith(
+        'playback_command',
+        expect.anything(),
+      )
+    },
+  )
+
+  it('连播换集沿用临时暂停，元数据迟到仍按新跳转定位，手动追赶才能开播', () => {
+    const first = snapshot(2, 'heartbeat', 8, false)
+    const { video, controller, update, manual } = setup(
+      false,
+      online,
+      first,
+      true,
+    )
+    expect(video.paused).toBe(true)
+    expect(video.play).not.toHaveBeenCalled()
+    expect(manual).toHaveBeenLastCalledWith('paused')
+    video.readyState = 0
+    video.duration = NaN
+    update(snapshot(3, 'seek', 41, false))
+    expect(video.currentTime).toBe(8)
+    video.readyState = 2
+    video.duration = 120
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video).toMatchObject({ paused: true, currentTime: 41 })
+    video.readyState = 0
+    video.duration = NaN
+    controller.resync()
+    expect(video.play).toHaveBeenCalledOnce()
+    update(snapshot(4, 'seek', 52, false))
+    video.readyState = 4
+    video.duration = 120
+    video.dispatchEvent(new Event('playing'))
+    expect(video).toMatchObject({ paused: false, currentTime: 52 })
+    expect(manual).toHaveBeenLastCalledWith('following')
+  })
+
+  it.each(['断线', '换片', '销毁', '换址中'])(
+    '旧的追赶操作在%s时不重启播放器或上报状态',
+    reason => {
+      const { video, controller, socket, update } = setup(
+        false,
+        reason === '换址中' ? online : undefined,
+      )
+      update(snapshot(1, 'play', 10, false))
+      video.pause()
+      if (reason === '断线') useAppStore.setState({ connected: false })
+      if (reason === '销毁') controller.dispose()
+      if (reason === '换片')
+        useAppStore.setState(state => ({
+          media: { ...state.media, source: { kind: 'file', file: other } },
+        }))
+      if (reason === '换址中') {
+        socket.emitWithAck.mockImplementationOnce(() => new Promise(() => {}))
+        video.dispatchEvent(new Event('error'))
+      }
+      socket.emit.mockClear()
+      video.play.mockClear()
+      controller.resync()
+      expect(video.paused).toBe(true)
+      expect(video.play).not.toHaveBeenCalled()
+      expect(socket.emit).not.toHaveBeenCalled()
+    },
+  )
+
+  it('房主暂停和跳转后数据已到时，迟到的 waiting 不能把全房带回缓冲', async () => {
+    const { video, socket } = setup(true)
+    const waiting = () =>
+      socket.emit.mock.calls.filter(
+        ([name, event]) =>
+          name === 'playback_command' && event.state === 'waiting',
+      )
+    video.dispatchEvent(new Event('waiting'))
+    await video.play()
+    video.seeking = true
+    video.dispatchEvent(new Event('waiting'))
+    vi.advanceTimersByTime(1999)
+    video.readyState = 3
+    video.seeking = false
+    vi.advanceTimersByTime(1)
+    video.dispatchEvent(new Event('waiting'))
+    expect(waiting()).toEqual([])
+    video.readyState = 2
+    video.dispatchEvent(new Event('waiting'))
+    expect(waiting()).toHaveLength(1)
+    video.ended = true
+    socket.emit.mockClear()
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      'playback_command',
+      expect.anything(),
+    )
+  })
   it('成员加载匹配视频并跟随离散命令，不向房间发送播放控制', () => {
     const { video, update, socket } = setup()
     update(snapshot(1, 'play', 12, false))

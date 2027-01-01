@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { emptyMedia } from '@local-party/shared'
+import { emptyMedia, type User } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { StageFrame } from '../StageFrame'
 import { VideoActions } from '../VideoActions'
@@ -24,6 +24,16 @@ const guest = {
   clientId: '2',
 }
 const file = new File(['video'], '影片.mp4')
+const playing = {
+  revision: 1,
+  sequence: 1,
+  kind: 'play',
+  state: 'playing',
+  timestamp: 1,
+  rate: 1,
+  sampledAt: 1,
+  lastSeek: null,
+} as const
 function setup() {
   useAppStore.setState({
     currentUser: host,
@@ -119,16 +129,7 @@ it('片名下区分就绪、共同播放和临时暂停，断线清除旧状态�
     useAppStore.setState(({ media }) => ({
       media: {
         ...media,
-        playback: {
-          revision: 1,
-          sequence: 1,
-          kind: 'play',
-          state: 'playing',
-          timestamp: 1,
-          rate: 1,
-          sampledAt: 1,
-          lastSeek: null,
-        },
+        playback: playing,
       },
     })),
   )
@@ -153,6 +154,77 @@ it('片名下区分就绪、共同播放和临时暂停，断线清除旧状态�
   expect(screen.queryByText('等小林点播放')).toBeNull()
   expect(screen.getByText('重连中')).toBeVisible()
 })
+it('成员追赶进度只对自己显示，暂停、卡顿和恢复跟随时不沿用落后提示', () => {
+  setup()
+  const ready = { matchedRevision: 1, playbackStatus: 'ready' as const }
+  const owner = { ...host, ...ready }
+  const member: User = { ...guest, ...ready, followState: 'following' }
+  const update = (extra: Partial<User>, asHost = false) => {
+    const peer = { ...member, ...extra }
+    const currentUser = asHost ? owner : peer
+    act(() =>
+      useAppStore.setState(({ media }) => ({
+        currentUser,
+        users: [owner, peer],
+        socket: { id: currentUser.id, connected: true } as AppState['socket'],
+        media: { ...media, playback: playing },
+      })),
+    )
+  }
+  const delayed = { followDetail: { kind: 'behind', seconds: 7 } } as const
+  update(delayed, true)
+  expect(screen.getByText('成员 · 追赶中')).toBeVisible()
+  expect(screen.queryByText(/7 秒/)).toBeNull()
+  update(delayed)
+  expect(screen.getByText('约慢 7 秒 · 追赶中')).toBeVisible()
+  update({ ...delayed, followState: 'paused' })
+  expect(screen.queryByText(/追赶中/)).toBeNull()
+  expect(screen.getByText('仅自己暂停')).toBeVisible()
+  update({ followState: 'waiting', followDetail: { kind: 'buffering' } })
+  expect(screen.getByText('本机缓冲中')).toBeVisible()
+  update({ followState: 'unsupportedRate' })
+  expect(screen.getByText('本机倍速受限')).toBeVisible()
+  update({ playbackStatus: 'loading' })
+  expect(screen.getByText('本机加载中')).toBeVisible()
+  update({ playbackStatus: 'failed' })
+  expect(screen.getByText('本机加载异常')).toBeVisible()
+  update({})
+  expect(screen.getByText('跟随房主')).toBeVisible()
+  act(() => useAppStore.setState({ hostId: null }))
+  expect(screen.getByText('等待房主回房')).toBeVisible()
+})
+
+it('播放授权优先于解除静音，音量为零或本机暂停时不能误开声音', () => {
+  const { props, rerender } = setup()
+  const video = document.createElement('video')
+  video.muted = true
+  const playback = { videoRef: { current: video }, triggerResync: vi.fn() }
+  const show = (followState: 'following' | 'paused' | 'blocked') =>
+    rerender(
+      <VideoActions {...props} playback={{ ...playback, followState }} />,
+    )
+  const sound = () => screen.queryByRole('button', { name: '开启声音' })
+  show('blocked')
+  fireEvent.click(screen.getByRole('button', { name: '点一下继续播放' }))
+  expect(playback.triggerResync).toHaveBeenCalledOnce()
+  act(() => useAppStore.setState({ currentUser: guest }))
+  expect(sound()).toBeNull()
+  show('paused')
+  expect(sound()).toBeNull()
+  video.volume = 0
+  fireEvent.volumeChange(video)
+  show('following')
+  expect(sound()).toBeNull()
+  video.volume = 0.4
+  fireEvent.volumeChange(video)
+  fireEvent.click(screen.getByRole('button', { name: '开启声音' }))
+  expect(video.muted).toBe(false)
+  expect(video.volume).toBe(0.4)
+  fireEvent.volumeChange(video)
+  expect(sound()).toBeNull()
+  expect(playback.triggerResync).toHaveBeenCalledOnce()
+})
+
 it('A3 已匹配成员暂停或解码失败不重复邀请，验证前不能分享或加字幕', () => {
   const { props, rerender } = setup()
   const share = () =>

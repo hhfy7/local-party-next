@@ -1,4 +1,4 @@
-import { SubtitleError } from './SubtitleError'
+import { SubtitleError } from '@local-party/shared/subtitle'
 
 // ASS v4+ stores dialogue and styles in comma-separated fields. Text is always
 // the final dialogue field and may itself contain commas.

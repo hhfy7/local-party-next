@@ -82,7 +82,9 @@ it.each([undefined, 1])(
       matches: query === '(pointer: coarse)',
     }))
     mount(true, false, aspectRatio)
-    await act(async () => {})
+    await act(async () => {
+      await Promise.resolve()
+    })
     act(() => frame(0).ready())
     expect(frame(0).options.playerVars.fs).toBe(1)
     expect(screen.queryByRole('button', { name: '全屏' })).toBeNull()
@@ -95,7 +97,9 @@ it('触屏上看横片时接入鼠标不重建 YouTube 播放器', async () => {
     matches: query === '(pointer: ' + pointer + ')',
   }))
   mount(true, false, 1.6)
-  await act(async () => {})
+  await act(async () => {
+    await Promise.resolve()
+  })
   expect(frame(0).options.playerVars.fs).toBe(0)
   pointer = 'fine'
   await act(async () => frame(0).ready())
@@ -106,7 +110,9 @@ it('触屏上看横片时接入鼠标不重建 YouTube 播放器', async () => {
 
 it('同片移交重建 YouTube 播放器时沿用静音，主动重新选片时不沿用', async () => {
   const { rerender, element } = mount(true)
-  await act(async () => {})
+  await act(async () => {
+    await Promise.resolve()
+  })
   act(() => frame(0).ready())
   frame(0).mute()
   async function next(revision: number, hostId: string) {
@@ -234,7 +240,9 @@ it('慢连接可以主动重试，等待时仍能就绪，旧计时器不打断�
 
 it('YouTube 的房间缓冲在成员的官方画面下提示等待房主，开播后撤下', async () => {
   const { update } = mount(false, true)
-  await act(async () => {})
+  await act(async () => {
+    await Promise.resolve()
+  })
   act(() => frame(0).ready())
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '播放并追赶' }))
@@ -326,4 +334,55 @@ it('成员端失败只撤销本端就绪，重试后旧播放器事件不起作�
   unmount()
   expect(disconnect).toHaveBeenCalled()
   expect(frame(1).destroy).toHaveBeenCalledOnce()
+})
+
+it('脚本尚未返回时离开，旧房间不创建播放器也不上报失败', async () => {
+  const { unmount, socket } = mount(true)
+  unmount()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(frames).toHaveLength(0)
+  expect(socket.emit).not.toHaveBeenCalled()
+  expect(disconnect).toHaveBeenCalled()
+})
+
+it.each([
+  [2, '编号无效'],
+  [5, '当前浏览器无法播放'],
+  [100, '移除或设为私密'],
+  [153, '本站来源'],
+  [999, '检查网络或视频权限'],
+] as const)(
+  '平台错误 %i 提示具体原因，断网时不冒用旧连接撤销就绪',
+  async (data, hint) => {
+    const { socket } = mount(true)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const player = frame(0)
+    act(() => useAppStore.setState({ connected: false }))
+    act(() => player.options.events.onError({ data }))
+    expect(screen.getByRole('alert')).toHaveTextContent(hint)
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/watch?v=' + id,
+    )
+    expect(player.destroy).toHaveBeenCalledOnce()
+    expect(socket.emit).not.toHaveBeenCalled()
+  },
+)
+
+it('晚到的就绪、自动播放拦截和排队中的状态事件不会重新启动已卸载的播放器', async () => {
+  const { socket, unmount } = mount(false, true)
+  await act(async () => {
+    await Promise.resolve()
+  })
+  const player = frame(0)
+  player.options.events.onStateChange()
+  unmount()
+  player.ready()
+  player.options.events.onAutoplayBlocked()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(player.playVideo).not.toHaveBeenCalled()
+  expect(player.destroy).toHaveBeenCalledOnce()
+  expect(socket.emit).not.toHaveBeenCalled()
 })

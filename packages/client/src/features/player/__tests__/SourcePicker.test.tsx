@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { useSourcePicker } from '../useSourcePicker'
 import { useUpNext } from '../useUpNext'
 import { SourcePicker } from '../SourcePicker'
+import { InitialSelection } from '../InitialSelection'
 
 const emitWithAck = vi.fn()
 const link = 'https://www.bilibili.com/video/BV1PnnK61E6r'
@@ -28,7 +29,7 @@ const candidate = {
     ],
   },
 }
-const part = candidate.candidate.parts[0]
+const part = candidate.candidate.parts[0]!
 const first = { videoId: 'BV1PnnK61E6r', cid: 101, title: '预览影片', part }
 const second = { videoId: 'BV1PnnK61E6s', cid: 201, title: '续集', part }
 function series(candidateId: string, episodes = [first, second]) {
@@ -75,6 +76,102 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
   emitWithAck.mockReset()
+})
+
+function startOnline(preview = true) {
+  const summary = { ...first, multiple: true, multiPart: true }
+  const start = {
+    candidate: {
+      kind: 'online' as const,
+      url: link,
+      ...(preview && { summary }),
+    },
+    requestId: 'joined',
+    revision: 1,
+  }
+  useAppStore.setState({ quickStart: start })
+  const chooseAgain = vi.fn()
+  render(
+    <InitialSelection
+      start={start}
+      openFile={vi.fn()}
+      chooseAgain={chooseAgain}
+    />,
+  )
+  return chooseAgain
+}
+
+it('首页快捷建房断线后只在手动重试时重新识别，旧候选迟到不能覆盖新合集的起点', async () => {
+  let old!: (value: unknown) => void
+  emitWithAck
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        old = resolve
+      }),
+    )
+    .mockResolvedValueOnce(series('new', [second, first]))
+    .mockResolvedValueOnce({ success: true })
+  startOnline()
+  await settle()
+  expect(screen.getByText(first.title)).toBeVisible()
+  expect(emitWithAck).toHaveBeenCalledExactlyOnceWith(
+    'identify_video',
+    link + '/',
+  )
+  act(() => useAppStore.setState({ connected: false }))
+  const retry = screen.getByRole('button', { name: '重试' })
+  expect(retry).toBeDisabled()
+  act(() => useAppStore.setState({ connected: true, requestId: 'new-join' }))
+  await settle()
+  expect(screen.getByRole('alert')).toHaveTextContent('连接已恢复')
+  expect(emitWithAck).toHaveBeenCalledOnce()
+  fireEvent.click(retry)
+  await settle()
+  await act(async () => old(series('old')))
+  expect(emitWithAck.mock.calls.slice(1)).toEqual([
+    ['identify_video', link + '/'],
+    [
+      'select_video',
+      { candidateId: 'new', partId: 'p1', episodeIndex: 1, revision: 1 },
+    ],
+  ])
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('首页无预览时在原房逐次重试，识别失败不发布，选片被拒绝后可以重新选片', async () => {
+  emitWithAck
+    .mockRejectedValueOnce(Error('timeout'))
+    .mockResolvedValueOnce({ success: false, error: '无法识别影片' })
+    .mockResolvedValueOnce(candidate)
+    .mockResolvedValueOnce({ success: false, error: '候选已过期' })
+  const chooseAgain = startOnline(false)
+  expect(screen.getByText(link)).toBeVisible()
+  for (const [index, message] of ['加载超时', '无法识别影片'].entries()) {
+    await settle()
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(emitWithAck).toHaveBeenCalledTimes(index + 1)
+    expect(emitWithAck).toHaveBeenLastCalledWith('identify_video', link + '/')
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  }
+  await settle()
+  expect(emitWithAck).toHaveBeenCalledTimes(4)
+  expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+    candidateId: 'review',
+    partId: 'p1',
+    revision: 1,
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent('候选已过期')
+  fireEvent.click(screen.getByRole('button', { name: '重新选片' }))
+  expect(useAppStore.getState().quickStart).toBeNull()
+  expect(chooseAgain).toHaveBeenCalledOnce()
+})
+
+it('首页确认和实际发出请求之间已有新片，不能凭最初的授权覆盖它', async () => {
+  startOnline()
+  act(() => useAppStore.setState({ media: emptyMedia(2) }))
+  await settle()
+  expect(emitWithAck).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent('房间已变化')
 })
 
 it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆盖哔哩哔哩预览', async () => {
@@ -654,3 +751,127 @@ it.each([
     })
   },
 )
+
+it.each([
+  { button: '换片', confirm: '确认换片', index: 1, continuous: false },
+  { button: '从第 2 集连播', confirm: '确认连播', index: 1, continuous: true },
+  { button: '从头连播', confirm: '确认连播', index: 0, continuous: true },
+])(
+  '聊天推荐「$button」必须二次确认，取消和中文输入不误发，确认一次只提交一个起点',
+  async ({ button, confirm, index, continuous }) => {
+    publishLocalFile()
+    const third = {
+      ...second,
+      videoId: 'BV1PnnK61E6t',
+      cid: 301,
+      title: '结局',
+    }
+    const middle = { ...second, part: { ...part, id: 'p3' } }
+    let accept!: () => void
+    emitWithAck
+      .mockResolvedValueOnce(series('chat', [first, middle, third]))
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            accept = () => resolve({ success: true })
+          }),
+      )
+    const close = vi.fn()
+    render(
+      <SourcePicker
+        revision={2}
+        initialLink={link}
+        chatSummary={() => null}
+        onClose={close}
+      />,
+    )
+    await settle()
+    const control = (name: string | RegExp) =>
+      screen.getByRole('button', { name })
+    fireEvent.click(screen.getByRole('option', { name: /续集/ }))
+    fireEvent.click(control(button))
+    expect(control('取消')).toHaveFocus()
+    expect(screen.getByText(/清除原字幕并结束当前分享/)).toBeVisible()
+    fireEvent.keyDown(control('取消'), { key: 'Escape', isComposing: true })
+    expect(control(confirm)).toBeEnabled()
+    fireEvent.keyDown(control('取消'), { key: 'Escape' })
+    expect(control(button)).toHaveFocus()
+    expect(emitWithAck).toHaveBeenCalledOnce()
+    fireEvent.click(control(button))
+    fireEvent.click(control(confirm))
+    expect(control('取消')).toBeDisabled()
+    fireEvent.keyDown(control('正在确认…'), { key: 'Escape' })
+    fireEvent.click(control('正在确认…'))
+    expect(emitWithAck).toHaveBeenCalledTimes(2)
+    expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+      revision: 2,
+      candidateId: 'chat',
+      partId: index === 0 ? 'p1' : 'p3',
+      episodeIndex: index,
+      ...(continuous && { continuous: true }),
+    })
+    expect(close).not.toHaveBeenCalled()
+    await act(async () => accept())
+    expect(close).toHaveBeenCalledOnce()
+  },
+)
+
+it('长分 P 列表按数字精确筛选，清空或退出恢复焦点，未确认不换片', async () => {
+  const parts = Array.from({ length: 15 }, (_, i) => ({
+    ...part,
+    id: 'p' + (i + 1),
+    label: 'P' + (i + 1) + ' · ' + (i === 5 ? '12 月回顾' : '片段' + (i + 1)),
+  }))
+  emitWithAck
+    .mockResolvedValueOnce({
+      ...candidate,
+      candidate: { ...candidate.candidate, parts, partLabel: '分 P' },
+    })
+    .mockResolvedValueOnce({ success: true })
+  const close = vi.fn()
+  render(
+    <SourcePicker
+      revision={1}
+      initialLink={link}
+      onPick={vi.fn()}
+      onClose={close}
+    />,
+  )
+  await settle()
+  const trigger = screen.getByRole('button', { name: /^选择分 P / })
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  const input = screen.getByRole('searchbox', { name: '筛选分 P' })
+  expect(input).not.toHaveFocus()
+  fireEvent.change(input, { target: { value: '找不到' } })
+  expect(screen.queryAllByRole('option')).toHaveLength(0)
+  fireEvent.keyDown(input, { key: 'Enter' })
+  fireEvent.click(screen.getByRole('button', { name: '清空筛选' }))
+  expect(input).toHaveFocus()
+  fireEvent.change(input, { target: { value: '片段1' } })
+  fireEvent.keyDown(input, { key: 'ArrowUp' })
+  expect(document.activeElement).toHaveTextContent('片段15')
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+  expect(document.activeElement).toHaveTextContent(/^P1片段1$/)
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(input).toHaveValue('')
+  expect(screen.getAllByRole('option')).toHaveLength(15)
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(trigger).toHaveFocus()
+  expect(close).not.toHaveBeenCalled()
+  fireEvent.keyDown(trigger, { key: 'ArrowUp' })
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'P 12' } })
+  expect(screen.getByRole('option')).toHaveTextContent('片段12')
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(trigger).toHaveTextContent('P12 · 片段12')
+  expect(emitWithAck).toHaveBeenCalledOnce()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+  })
+  expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
+    revision: 1,
+    candidateId: 'review',
+    partId: 'p12',
+  })
+  expect(close).toHaveBeenCalledOnce()
+})

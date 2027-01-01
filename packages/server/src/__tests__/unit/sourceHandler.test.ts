@@ -16,6 +16,8 @@ import { registerSourceHandlers } from '../../socket/handlers/sourceHandler'
 import { registerSyncHandlers } from '../../socket/handlers/syncHandler'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { resetMedia } from '../../state/media'
+import { capture, restoreRoom } from '../../state/recovery'
+import { promoteHost } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
 import { itemAt, buildMockRoom, buildMockUser } from '../utils/testUtils'
 
@@ -102,7 +104,7 @@ function setup() {
       revision: room.media.revision,
     }
   }
-  return { room, host, guest, owner, member, fetch, emit, identify, client }
+  return { room, host, guest, owner, member, fetch, emit, identify, client, io }
 }
 
 afterEach(() => {
@@ -624,7 +626,28 @@ describe('在线选片权限与版本', () => {
     )
     expect(room.media.source?.kind).toBe('file')
   })
-  it.each([429, 503, 'invalid JSON', 'timeout'])(
+  it('同一分 P 号对应不同 CID 时不签发歧义候选，重试后只播放明确选中的一集', async () => {
+    const { owner, room, fetch, identify, emit } = setup()
+    const before = structuredClone(room.media)
+    fetch.mockResolvedValueOnce(
+      json({ ...view, pages: [view.pages[0], { ...view.pages[1], page: 1 }] }),
+    )
+    const ambiguous = await owner.request('identify_video', link)
+    expect(ambiguous).toMatchObject({
+      success: false,
+      code: 'source_unavailable',
+    })
+    expect(ambiguous).not.toHaveProperty('candidate')
+    expect(room.media).toEqual(before)
+    expect(emit).not.toHaveBeenCalled()
+    expect(await owner.request('select_video', await identify())).toEqual({
+      success: true,
+    })
+    expect(fetch.mock.lastCall?.[0]).toContain('&cid=456&')
+    expect(room.media.source).toMatchObject({ part: { id: 'p2' } })
+  })
+
+  it.each([429, 503, 'invalid JSON', 'timeout', '平台业务错误'])(
     '哔哩哔哩网络：识别、取址、换址遇到 %s，原片不变且可重试',
     async fault => {
       const { owner, room, fetch, identify } = setup()
@@ -633,6 +656,14 @@ describe('在线选片权限与版本', () => {
       const fail = () => {
         if (fault === 'timeout')
           fetch.mockRejectedValueOnce(new DOMException('test', 'TimeoutError'))
+        else if (fault === '平台业务错误')
+          fetch.mockResolvedValueOnce(
+            Response.json({
+              code: -404,
+              message: '暂不可用',
+              data: { ...view, ...stream },
+            }),
+          )
         else
           fetch.mockResolvedValueOnce(
             typeof fault === 'number'
@@ -784,6 +815,41 @@ describe('在线选片权限与版本', () => {
     })
     expect(emit).not.toHaveBeenCalled()
   })
+  it('重启不访问上游，首批并发换址按原 CID 获取地址，分 P 换序不串片', async () => {
+    const { room, owner, member, host, guest, fetch, identify } = setup()
+    await owner.request('select_video', await identify())
+    const snapshot = capture(room)
+    const summary = { ...screening(room).summary }
+    const { revision } = room.media
+    fetch.mockClear()
+    const restored = restoreRoom({ snapshot, summary }, room.writer)
+    expect(restored.media.source).toMatchObject({
+      stream: { url: '', version: 1 },
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    roomStore.addMember(restored, host)
+    roomStore.addMember(restored, guest)
+    const swapped = view.pages
+      .slice()
+      .reverse()
+      .map((part, i) => ({ ...part, page: i + 1 }))
+    fetch.mockResolvedValueOnce(json({ ...view, pages: swapped }))
+    const request = { revision, version: 1 }
+    const replies = await Promise.all([
+      owner.request('refresh_stream', request),
+      member.request('refresh_stream', request),
+    ])
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const playback = new URL(itemAt(fetch.mock.calls, 1)[0])
+    expect(playback.searchParams.get('cid')).toBe('456')
+    expect(replies[0]).toMatchObject({
+      success: true,
+      stream: { url: stream.durl[0]!.url, version: 2 },
+    })
+    expect(replies[1]).toEqual(replies[0])
+    expect(restored.media.playback?.state).toBe('paused')
+  })
+
   it('同一影片的换址额度由全房共享，耗尽后仍可复用已刷新的地址', async () => {
     vi.useFakeTimers()
     const { owner, member, identify, fetch, room } = setup()
@@ -905,6 +971,8 @@ describe('YouTube 官方播放器', () => {
     { status: { ...item.status, madeForKids: undefined } },
     { snippet: { ...item.snippet, liveBroadcastContent: 'live' } },
     { snippet: { ...item.snippet, liveBroadcastContent: 'upcoming' } },
+    { snippet: { ...item.snippet, title: '   ' } },
+    { contentDetails: { duration: '1:30' } },
     { contentDetails: { duration: 'PT0S' } },
     {
       contentDetails: {
@@ -1072,6 +1140,37 @@ describe('YouTube 官方播放器', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
     },
   )
+  it('平台暂时离线后同一链接可重试，拒绝非布尔值和不支持的连播，保留手动选择', async () => {
+    const { room, owner, fetch } = setup()
+    vi.stubEnv('YOUTUBE_API_KEY', 'fixture')
+    fetch.mockResolvedValueOnce(new Response('private', { status: 503 }))
+    expect(await owner.request('identify_video', url)).toMatchObject({
+      code: 'source_unavailable',
+      error: expect.stringContaining('稍后重试'),
+    })
+    fetch.mockResolvedValueOnce(Response.json({ items: [item] }))
+    const result = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      url,
+    )
+    if (!result.success) throw Error(result.error)
+    const choice = {
+      candidateId: result.candidate.candidateId,
+      partId: 'main',
+      revision: room.media.revision,
+    }
+    for (const continuous of ['false', true]) {
+      expect(
+        await owner.request('select_video', { ...choice, continuous }),
+      ).toMatchObject({ success: false, code: 'part_missing' })
+      expect(room.media.source).toEqual({ kind: 'file', file: film })
+    }
+    expect(
+      await owner.request('select_video', { ...choice, continuous: false }),
+    ).toEqual({ success: true })
+    expect(room.media.source).toMatchObject({ player: 'youtube', videoId })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
   it('只由服务端查询元数据，不发布密钥、视频流或外部字幕，仍由房主控制', async () => {
     const { owner, member, fetch, emit, room } = setup()
     const secret = 'fixture-credential'
@@ -1373,30 +1472,44 @@ it('房主网络出错后，收到首帧仍等待恢复播放，重复心跳只�
   expect(session.summary.together).toBeNull()
 })
 
-it('房主首帧后一直没有新心跳，缺报从首帧起算，迟到的恢复不能算连续播放', async () => {
-  vi.useFakeTimers()
-  const { room, owner, identify } = setup()
-  await owner.request('select_video', await identify())
-  const { revision } = room.media
-  const session = screening(room)
-  const play = { revision, state: 'playing', timestamp: 5, rate: 1 }
-  owner.send('online_ready', { revision, duration: 21 })
-  owner.send('playback_command', { ...play, kind: 'play' })
-  owner.send('online_ready', { revision, duration: null })
-  vi.advanceTimersByTime(9000)
-  owner.send('online_ready', { revision, duration: 21 })
-  const gaps = () =>
-    session.events.filter(e => e.kind === 'missing').map(e => e.outcome)
-  vi.advanceTimersByTime(7999)
-  session.tick(Date.now())
-  expect(gaps()).toEqual([])
-  vi.advanceTimersByTime(1)
-  session.tick(Date.now())
-  expect(gaps()).toEqual(['started'])
-  owner.send('playback_command', { ...play, kind: 'restore' })
-  expect(gaps()).toEqual(['started', 'recovered'])
-  expect(session.events.some(e => e.kind === 'resumed')).toBe(false)
-})
+it.each([false, true])(
+  '房主首帧后一直没有新心跳，缺报从首帧起算，故障中收到等待命令 %s',
+  async waiting => {
+    vi.useFakeTimers()
+    const { room, owner, identify } = setup()
+    await owner.request('select_video', await identify())
+    const { revision } = room.media
+    const session = screening(room)
+    const play = { revision, state: 'playing', timestamp: 5, rate: 1 }
+    owner.send('online_ready', { revision, duration: 21 })
+    owner.send('playback_command', { ...play, kind: 'play' })
+    owner.send('online_ready', { revision, duration: null })
+    if (waiting) {
+      owner.send('playback_command', {
+        ...play,
+        kind: 'waiting',
+        state: 'waiting',
+      })
+      expect(room.media.playback?.sequence).toBe(3)
+    }
+    vi.advanceTimersByTime(9000)
+    owner.send('online_ready', { revision, duration: 21 })
+    const gaps = () =>
+      session.events.filter(e => e.kind === 'missing').map(e => e.outcome)
+    vi.advanceTimersByTime(7999)
+    session.tick(Date.now())
+    expect(gaps()).toEqual([])
+    expect(session.live(false).missing).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(session.live(false).missing).toBe(true)
+    session.tick(Date.now())
+    expect(gaps()).toEqual(['started'])
+    owner.send('playback_command', { ...play, kind: 'restore' })
+    expect(gaps()).toEqual(['started', 'recovered'])
+    expect(session.live(false).missing).toBe(false)
+    expect(session.events.some(e => e.kind === 'resumed')).toBe(false)
+  },
+)
 
 it('成员解码故障、换址、首帧、恢复跟随分别计时，拒绝迟到和原始错误', async () => {
   vi.useFakeTimers()
@@ -1569,6 +1682,56 @@ describe('B 站合集与分 P 连播', () => {
     sequence: 1,
     action: 'advance',
   })
+  it('没有 page 的单 P 目录沿用 arc 时长，保留有效封面并丢弃过长封面，选集仍按 CID 核实', async () => {
+    const { owner, fetch, room } = setup()
+    const compact = episodes.map(({ bvid, cid, title }, i) => ({
+      bvid,
+      cid,
+      title,
+      arc: {
+        duration: 45 + i,
+        pic:
+          'http://i0.hdslb.com/' +
+          (i === 1 ? 'x'.repeat(512) : 'cover') +
+          '.jpg',
+      },
+    }))
+    fetch.mockResolvedValueOnce(
+      json({
+        ...view,
+        ugc_season: { ...season, sections: [{ episodes: compact }] },
+      }),
+    )
+    const result = await owner.request<{ candidate: VideoCandidate }>(
+      'identify_video',
+      link,
+    )
+    if (!result.success) throw Error(result.error)
+    const list = result.candidate.collection!
+    expect(list.index).toBe(1)
+    expect(list.episodes[0]).toMatchObject({
+      part: { id: 'p1', durationSeconds: 45 },
+      coverUrl: 'https://i0.hdslb.com/cover.jpg',
+    })
+    expect(list.episodes[1]).not.toHaveProperty('coverUrl')
+    fetch.mockResolvedValueOnce(
+      json({
+        ...view,
+        bvid: episodes[0]!.bvid,
+        pages: [{ ...view.pages[0], cid: 200 }],
+      }),
+    )
+    expect(
+      await owner.request('select_video', {
+        candidateId: result.candidate.candidateId,
+        episodeIndex: 0,
+        partId: 'p1',
+        revision: room.media.revision,
+      }),
+    ).toEqual({ success: true })
+    expect(fetch.mock.lastCall?.[0]).toContain('&cid=200&')
+    expect(room.media.source).toMatchObject({ videoId: episodes[0]?.bvid })
+  })
   it('合集其他集只有 P1，不能沿用原视频的 P2，重选后仍可从原集连播', async () => {
     const { owner, fetch, room } = setup()
     fetch.mockResolvedValueOnce(json({ ...view, ugc_season: season }))
@@ -1654,6 +1817,10 @@ describe('B 站合集与分 P 连播', () => {
   })
   it.each([
     ['集数不足', { ...season, ep_count: 5 }],
+    [
+      '章节中缺少分集列表',
+      { ...season, sections: [season.sections[0], {}, season.sections[1]] },
+    ],
     [
       '分集与分 P 的 CID 不一致',
       {
@@ -2009,6 +2176,58 @@ describe('B 站合集与分 P 连播', () => {
     expect(room.media.revision).toBe(revision)
     expect(room.media.source).toMatchObject({ part: { id: 'p1' } })
   })
+  it('接任房主保留当前片、位置与倍速，旧房主的下一集和换址结果都不能覆盖新版本', async () => {
+    const { owner, member, guest, host, identify, room, fetch, io } = setup()
+    await owner.request('select_video', {
+      ...(await identify()),
+      partId: 'p1',
+      continuous: true,
+    })
+    const { revision } = room.media
+    member.send('online_ready', { revision, duration: 45 })
+    owner.send('playback_command', ended(revision))
+    const next = Promise.withResolvers<Response>()
+    const address = Promise.withResolvers<Response>()
+    fetch.mockReturnValueOnce(next.promise).mockReturnValueOnce(address.promise)
+    const advance = owner.request('series_control', command(revision))
+    const refresh = owner.request('refresh_stream', { revision, version: 1 })
+    expect(room.stream?.pending).toBeDefined()
+    const original = structuredClone(room.media.source)
+    await promoteHost(io, room, guest)
+    expect(room.stream?.pending).toBeUndefined()
+    expect(room.stream?.playlist).toBeUndefined()
+    expect(room.media.source).not.toHaveProperty('series')
+    expect(room.media.playback).toMatchObject({
+      state: 'paused',
+      rate: 1.25,
+      timestamp: 45,
+      revision: revision + 1,
+      sequence: 0,
+    })
+    expect(room.hostId).toBe(guest.id)
+    expect([guest.matchedRevision, host.matchedRevision]).toEqual([
+      revision + 1,
+      revision + 1,
+    ])
+    next.resolve(json(view))
+    address.resolve(
+      json({
+        ...stream,
+        durl: [{ url: 'https://test.bilivideo.com/late.mp4' }],
+      }),
+    )
+    for (const result of await Promise.all([advance, refresh]))
+      expect(result).toMatchObject({ success: false, code: 'invalid_media' })
+    if (original?.kind !== 'online') throw new Error('缺少连播片源')
+    delete original.series
+    expect(room.media.source).toEqual(original)
+    expect(
+      await member.request('refresh_stream', {
+        revision: revision + 1,
+        version: 1,
+      }),
+    ).toMatchObject({ success: true, stream: { version: 2 } })
+  })
   it.each(['停止连播', '换成本地文件'])(
     '下一集仍在加载时%s，可立即手动选片，旧响应不能抢占或解锁新请求',
     async action => {
@@ -2099,6 +2318,31 @@ describe('B 站合集与分 P 连播', () => {
 })
 
 describe('房主私下粘贴短链', () => {
+  it.each([429, 503])(
+    '短链返回 %i 时回报暂不可用，重试重新展开，不能缓存失败',
+    async status => {
+      const { owner, fetch, room } = setup()
+      const input = 'https://b23.tv/fakeCode'
+      fetch.mockResolvedValueOnce(new Response(null, { status }))
+      expect(await owner.request('identify_video', input)).toMatchObject({
+        success: false,
+        code: 'source_unavailable',
+      })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(room.media.source).toEqual({ kind: 'file', file: film })
+      fetch.mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: link } }),
+      )
+      expect(await owner.request('identify_video', input)).toMatchObject({
+        success: true,
+        candidate: { videoId: id },
+      })
+      expect(fetch.mock.calls.map(([url]) => url).slice(0, 2)).toEqual([
+        input,
+        input,
+      ])
+    },
+  )
   it.each(['b23.tv', 'bili2233.cn'])(
     '只向 %s 发一次 HEAD，按目标分 P 提交，短码缓存不代替新候选',
     async host => {
@@ -2180,4 +2424,74 @@ describe('房主私下粘贴短链', () => {
     expect(fetch).toHaveBeenCalledOnce()
     expect(room.media.source).toMatchObject({ kind: 'file' })
   })
+})
+
+it.each([
+  { role: '房主', at: 8_000, checkFirst: false },
+  { role: '房主', at: 8_000, checkFirst: true },
+  { role: '成员', at: 90_000, checkFirst: false },
+  { role: '成员', at: 90_000, checkFirst: true },
+])(
+  '$role 反馈到期的同时解码失败，定时检查先到 $checkFirst，缺报以恢复未知结束',
+  async ({ role, at, checkFirst }) => {
+    vi.useFakeTimers()
+    const { room, owner, member, identify } = setup()
+    await owner.request('select_video', await identify())
+    const { revision } = room.media
+    const session = screening(room)
+    for (const client of [owner, member])
+      client.send('online_ready', { revision, duration: 21 })
+    owner.send('playback_command', {
+      revision,
+      state: 'playing',
+      timestamp: 2,
+      kind: 'play',
+      rate: 1,
+    })
+    member.send('update_follow_state', { revision, status: 'following' })
+    const target = role === '房主' ? owner : member
+    const alias = role === '房主' ? 'A' : 'B'
+    vi.advanceTimersByTime(at)
+    expect(
+      session.live(false).members.find(m => m.alias === alias)?.stale,
+    ).toBe(true)
+    if (checkFirst) session.tick(Date.now())
+    target.send('online_ready', { revision, duration: null })
+    session.tick(Date.now())
+    expect(
+      session.events
+        .filter(e => e.member === alias && e.kind === 'missing')
+        .map(e => e.outcome),
+    ).toEqual(['started', 'unknown'])
+    expect(
+      session.live(false).members.find(m => m.alias === alias),
+    ).toMatchObject({ stale: false, issue: 'playError' })
+  },
+)
+
+it('房主播放中解码失败触发自动等待，等待期间不把成员误报为缺报，恢复后给足新的反馈窗口', async () => {
+  vi.useFakeTimers()
+  const { room, owner, member, identify } = setup()
+  await owner.request('select_video', await identify())
+  const { revision } = room.media
+  const session = screening(room)
+  const ready = { revision, duration: 21 }
+  for (const client of [owner, member]) client.send('online_ready', ready)
+  const play = { revision, state: 'playing', timestamp: 2, rate: 1 }
+  owner.send('playback_command', { ...play, kind: 'play' })
+  member.send('update_follow_state', { revision, status: 'following' })
+  vi.advanceTimersByTime(2000)
+  owner.send('online_ready', { revision, duration: null })
+  expect(room.media.playback?.state).toBe('waiting')
+  const guest = () => session.live(false).members.find(m => m.alias === 'B')!
+  vi.advanceTimersByTime(100_000)
+  session.tick(Date.now())
+  expect(guest().stale).toBe(false)
+  expect(session.events.some(e => e.kind === 'missing')).toBe(false)
+  owner.send('online_ready', ready)
+  owner.send('playback_command', { ...play, kind: 'restore' })
+  vi.advanceTimersByTime(89_999)
+  expect(guest().stale).toBe(false)
+  vi.advanceTimersByTime(1)
+  expect(guest().stale).toBe(true)
 })

@@ -7,7 +7,7 @@ import {
   type SubtitleUpload,
 } from '@local-party/shared'
 import type { AppState } from '@/stores/useAppStore'
-import { SubtitleError } from './SubtitleError'
+import { SubtitleError } from '@local-party/shared/subtitle'
 
 type Connection = NonNullable<AppState['socket']>
 

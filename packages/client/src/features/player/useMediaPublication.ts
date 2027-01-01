@@ -175,7 +175,9 @@ export function useMediaPublication(
         const identity = await readVideoIdentity(
           candidate.file,
           controller.signal,
-          setVerifiedBytes,
+          bytes => {
+            if (active.current === checking) setVerifiedBytes(bytes)
+          },
         )
         if (active.current !== checking) return
         if (sameFile(identity, roomFile(useAppStore.getState().media))) {

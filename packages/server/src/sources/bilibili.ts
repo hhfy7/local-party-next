@@ -205,7 +205,9 @@ async function loadVideo(
         !Number.isFinite(p.duration) ||
         p.duration <= 0 ||
         typeof p.part !== 'string',
-    )
+    ) ||
+    // The client selects parts by page number, not by CID.
+    new Set(pages.map(p => p.page)).size !== pages.length
   )
     throw new Error('Invalid video metadata')
   const selected = pages.find(p =>

@@ -107,12 +107,39 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
   }
 })
 
+// Both pages run on this machine. Schedule each pair against one wall clock
+// so that transport and locator resolution do not add to every 500 ms period.
+async function readFrame(at: number) {
+  const delay = at - Date.now()
+  if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+  const [v, extra] = document.querySelectorAll('video')
+  if (!v || extra) throw new Error('采样时页面应只有一个播放器')
+  return {
+    at: Date.now(),
+    time: v.currentTime,
+    rate: v.playbackRate,
+    readyState: v.readyState,
+    paused: v.paused,
+    seeking: v.seeking,
+    seeks: v.dataset.seeks,
+    firstSeekAt: Number(v.dataset.firstSeekAt ?? 0),
+    waitingAt: Number(v.dataset.waitingAt ?? 0),
+  }
+}
+
+async function readPair(a: RoomHelper, b: RoomHelper, at = 0) {
+  const [host, guest] = await Promise.all([
+    a.page.evaluate(readFrame, at),
+    b.page.evaluate(readFrame, at),
+  ])
+  return { host, guest, drift: Math.abs(host.time - guest.time) }
+}
+
 test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更新成员的暂停画面', async ({
   browser,
 }) => {
   test.setTimeout(60_000)
-  const host = new RoomHelper(await browser.newPage())
-  const guest = new RoomHelper(await browser.newPage())
+  const [host, guest] = await RoomHelper.openPair(browser)
   try {
     const { url } = await host.createRoom('房主用户')
     await host.injectVideoFile(file)
@@ -121,30 +148,12 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
     const hv = host.page.locator('video'),
       gv = guest.page.locator('video')
     const maxDrift = 0.25
-    const readFrame = (v: HTMLVideoElement) => ({
-      at: Date.now(),
-      time: v.currentTime,
-      rate: v.playbackRate,
-      readyState: v.readyState,
-      paused: v.paused,
-      seeking: v.seeking,
-      seeks: v.dataset.seeks,
-      firstSeekAt: Number(v.dataset.firstSeekAt ?? 0),
-      waitingAt: Number(v.dataset.waitingAt ?? 0),
-    })
-    const readPair = async () => {
-      const [host, guest] = await Promise.all([
-        hv.evaluate(readFrame),
-        gv.evaluate(readFrame),
-      ])
-      return { host, guest, drift: Math.abs(host.time - guest.time) }
-    }
     const expectAligned = (timeout = 5000) =>
       expect
         .poll(
           async () => {
-            const { host, guest, drift } = await readPair()
-            const playing = [host, guest].every(
+            const { host: a, guest: b, drift } = await readPair(host, guest)
+            const playing = [a, b].every(
               v => !v.paused && !v.seeking && v.readyState >= 3,
             )
             return playing ? drift : Infinity
@@ -188,10 +197,10 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
           v.dataset.firstSeekAt ??= String(Date.now())
         }
       })
-      const samples = []
+      const samples: Awaited<ReturnType<typeof readPair>>[] = []
+      const start = Date.now()
       for (let i = 0; i < (rate === 1.75 ? 20 : 5); i++) {
-        await host.page.waitForTimeout(500)
-        const pair = await readPair()
+        const pair = await readPair(host, guest, start + (i + 1) * 500)
         const { waitingAt } = pair.host
         if (waitingAt) {
           await writeFile(
@@ -223,11 +232,20 @@ test('1.75倍速稳定跟随十秒、无周期性硬 seek，房主跳转只更�
       if (p95 === undefined) throw new Error('缺少漂移采样')
       console.log(`rate ${rate}: drift p95 ${Math.round(p95 * 1000)}ms`)
       const seeks = await gv.getAttribute('data-seeks')
-      if (p95 > maxDrift || seeks !== '0')
+      // As in the sync benchmark, matching two frozen clocks is not a pass.
+      const advancing = (['host', 'guest'] as const).every(side => {
+        const first = samples[0]![side]
+        const last = samples[samples.length - 1]![side]
+        return (
+          last.time - first.time > ((last.at - first.at) / 1000) * rate * 0.5
+        )
+      })
+      if (!advancing || p95 > maxDrift || seeks !== '0')
         await writeFile(
           test.info().outputPath('playback-drift.json'),
-          JSON.stringify({ rate, p95, seeks, samples }, null, 2),
+          JSON.stringify({ rate, p95, seeks, advancing, samples }, null, 2),
         )
+      expect(advancing, '两端媒体时钟都应随播放推进').toBe(true)
       expect(p95).toBeLessThanOrEqual(maxDrift)
       expect(seeks).toBe('0')
       await hv.evaluate((v: HTMLVideoElement) => v.pause())
@@ -398,13 +416,10 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
   try {
     const { url } = await host.createRoom('甲')
     await host.injectVideoFile(file)
-    for (const [peer, name] of [
-      [first, '乙'],
-      [next, '丙'],
-    ] as const) {
-      await peer.joinRoom(url, name, true)
-      await peer.injectVideoFile(file)
-    }
+    // Joining order determines succession. File matching is independent.
+    await first.joinRoom(url, '乙', true)
+    await next.joinRoom(url, '丙', true)
+    await Promise.all([first.injectVideoFile(file), next.injectVideoFile(file)])
     await expect(host.page.getByText('3/3 可播放')).toBeVisible()
     await host.page.locator('video').evaluate((v: HTMLVideoElement) => v.play())
     const firstVideo = first.page.locator('video')
@@ -412,15 +427,17 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
     const pause = first.page.getByRole('button', { name: '暂停', exact: true })
     await pause.click()
     const card = host.page.getByRole('article', { name: '乙' })
-    for (const peer of peers) {
-      await expect(
-        peer.page.getByRole('article', { name: '甲' }),
-      ).toContainText('播放中')
-      await expect(
-        peer.page.getByRole('article', { name: '乙' }),
-      ).toContainText('临时暂停')
-      await expect(peer.page.getByRole('log')).not.toContainText('暂停了视频')
-    }
+    await Promise.all(
+      peers.map(async peer => {
+        await expect(
+          peer.page.getByRole('article', { name: '甲' }),
+        ).toContainText('播放中')
+        await expect(
+          peer.page.getByRole('article', { name: '乙' }),
+        ).toContainText('临时暂停')
+        await expect(peer.page.getByRole('log')).not.toContainText('暂停了视频')
+      }),
+    )
     const frozen = await firstVideo.evaluate(
       (v: HTMLVideoElement) => v.currentTime,
     )
@@ -430,19 +447,29 @@ test('P1-08 成员本地暂停仍匹配，解码异常后移交给下一位可�
       .toBeGreaterThan(frozen + 1)
     await expect(firstVideo).toHaveJSProperty('currentTime', frozen)
     await first.page.getByRole('button', { name: '播放', exact: true }).click()
-    for (const peer of peers)
-      await expect(
-        peer.page.getByRole('article', { name: '乙' }),
-      ).toContainText('跟随房主')
-    await expect
-      .poll(async () => {
-        const [a, b] = await Promise.all([
-          hv.evaluate((v: HTMLVideoElement) => v.currentTime),
-          firstVideo.evaluate((v: HTMLVideoElement) => v.currentTime),
-        ])
-        return Math.abs(a - b)
-      })
-      .toBeLessThan(0.25)
+    await Promise.all(
+      peers.map(peer =>
+        expect(peer.page.getByRole('article', { name: '乙' })).toContainText(
+          '跟随房主',
+        ),
+      ),
+    )
+    const samples: Awaited<ReturnType<typeof readPair>>[] = []
+    try {
+      await expect
+        .poll(async () => {
+          const pair = await readPair(host, first)
+          samples.push(pair)
+          return pair.guest.paused || pair.guest.seeking ? Infinity : pair.drift
+        })
+        .toBeLessThan(0.25)
+    } catch (error) {
+      await writeFile(
+        test.info().outputPath('resync-drift.json'),
+        JSON.stringify({ frozen, samples }, null, 2),
+      )
+      throw error
+    }
     await pause.click()
     await expect(card).toContainText('临时暂停')
     await expect(host.page.getByText('3/3 可播放')).toBeVisible()

@@ -20,6 +20,10 @@ type Sample = { state: number; time: number; rate: number; at: number }
 type BufferStart = Sample & { restoring: boolean }
 export type PlayerStatus = FollowState | 'permission'
 
+function knownDuration(duration: number) {
+  return Number.isFinite(duration) && duration > 0
+}
+
 function jumped(previous: Sample, next: Sample, bufferingSince?: number) {
   if (previous.state === PAUSED && next.state === PAUSED)
     return Math.abs(next.time - previous.time) > 0.05
@@ -194,7 +198,10 @@ export class YouTubePlayback {
       this.host = host
       if (this.ready) {
         const duration = this.player.getDuration()
-        if (duration > 0)
+        // The new seat starts in loading. An incomplete iframe must report
+        // again on the first playable sample with a real duration.
+        this.ready = knownDuration(duration)
+        if (this.ready)
           socket.emit('online_ready', { revision: snapshot.revision, duration })
       }
       this.published = undefined
@@ -430,7 +437,13 @@ export class YouTubePlayback {
       this.observe(snapshot, state)
       return
     }
-    if (!Number.isFinite(time) || !(rate > 0)) return
+    if (
+      !Number.isFinite(time) ||
+      time < 0 ||
+      !Number.isFinite(rate) ||
+      rate <= 0
+    )
+      return
     const url = p.getVideoUrl()
     if (
       url &&
@@ -444,12 +457,7 @@ export class YouTubePlayback {
     this.waiting = false
     this.previous = current
     const duration = p.getDuration()
-    if (
-      !this.ready &&
-      state === PLAYING &&
-      Number.isFinite(duration) &&
-      duration > 0
-    ) {
+    if (!this.ready && state === PLAYING && knownDuration(duration)) {
       this.ready = true
       room.socket.emit('online_ready', {
         revision: snapshot.revision,

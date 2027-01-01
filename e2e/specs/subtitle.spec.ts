@@ -230,7 +230,11 @@ Dialogue: 0,0:00:05.12,0:00:09.50,Default,,0,0,0,,{\an8}你好, 世界\NHello, w
       mimeType: 'text/plain',
       buffer: Buffer.from('[Events]\n'),
     })
-    await expect(page.getByText('无法同步字幕，请检查文件和连接')).toBeVisible()
+    await expect(page.getByText('字幕没有可用的对白')).toBeVisible()
+    await expect(page.locator('video track')).toHaveAttribute(
+      'label',
+      '双语.ASS',
+    )
     await expect(guest.locator('video track')).toHaveAttribute(
       'label',
       '双语.ASS',

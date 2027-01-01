@@ -1,5 +1,5 @@
 import { saveRoom } from '../../state/recovery'
-import { publishMemberStatus } from '../memberStatus'
+import { applyDeviceReport } from '../memberStatus'
 import { publicUser } from '../../state/publicUser'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
@@ -26,7 +26,7 @@ import {
   type RoomMember,
   type RoomState,
 } from '../../state/RoomState'
-import { resetMedia, snapshotMedia, updateDevice } from '../../state/media'
+import { resetMedia, snapshotMedia } from '../../state/media'
 import { invalidateTransfers } from '../../state/transferState'
 
 const stale: Failure = {
@@ -379,18 +379,14 @@ export function registerSourceHandlers(
     const { revision, duration } = data
     if (duration !== null && (!Number.isFinite(duration) || duration <= 0))
       return
-    const previous = user.playbackStatus
-    const frozen = updateDevice(
+    applyDeviceReport(
+      io,
       room,
       user,
       duration === null
         ? { matched: true, revision, status: 'failed' }
         : { matched: true, revision, status: 'ready', duration },
     )
-    if (previous !== user.playbackStatus)
-      screening(room).playback.onlineReady(user)
-    if (frozen) io.to(room.id).emit('playback_updated', frozen)
-    publishMemberStatus(io, room, user)
   })
 
   socket.on('refresh_stream', async (data, reply) => {

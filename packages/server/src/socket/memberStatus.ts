@@ -1,6 +1,7 @@
 import type { Server } from 'socket.io'
 import type {
   ClientToServerEvents,
+  FileMatch,
   ServerToClientEvents,
   User,
 } from '@local-party/shared'
@@ -12,11 +13,34 @@ import {
 } from '@local-party/shared'
 import { publicUser } from '../state/publicUser'
 import { roomStore } from '../state/roomStore'
+import { updateDevice } from '../state/media'
+import { screening } from '../sessions/screening'
 import { rateLimit } from './rateLimit'
 
 const statusWait = rateLimit<RoomState>(5, 1000)
 type Delivery = { revision: number; last?: User; timer?: NodeJS.Timeout }
 const deliveries = new WeakMap<RoomMember, Delivery>()
+
+// Both sources can freeze the host clock. Account for the previous device
+// state first, then broadcast the resulting clock and public status.
+export function applyDeviceReport(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  room: RoomState,
+  user: RoomMember,
+  report: FileMatch,
+) {
+  const next = report.matched ? report.status : undefined
+  const changed = user.playbackStatus !== next
+  const session = screening(room)
+  if (changed) session.playback.beforeDeviceChange(user, next)
+  const frozen = updateDevice(room, user, report)
+  if (changed) {
+    if (room.media.source?.kind === 'online') session.playback.onlineReady(user)
+    else session.media(user, false)
+  }
+  if (frozen) io.to(room.id).emit('playback_updated', frozen)
+  publishMemberStatus(io, room, user)
+}
 
 // Only throttle public snapshots. Playback safety and host selection depend on
 // the latest device report even when a burst of updates is still in flight.

@@ -127,10 +127,8 @@ test.describe('手机房主拖动进度条', () => {
       await picture.tap()
       await expect(controls).toHaveCSS('opacity', '0')
       await expect(other).toHaveJSProperty('paused', false)
-      await picture.tap()
-      await expect(controls).toHaveCSS('opacity', '1')
-      await expect(video).toHaveJSProperty('paused', false)
-      expect(pauses).toBe(0)
+      // The desktop guest's controls can go idle while the host is tapping.
+      await guest.locator('.player-picture').hover()
       await guest.getByRole('button', { name: '暂停', exact: true }).click()
       await expect(guest.getByText(/临时暂停 · 点击播放/)).toBeVisible()
       const time = () => other.evaluate((v: HTMLVideoElement) => v.currentTime)
@@ -144,20 +142,29 @@ test.describe('手机房主拖动进度条', () => {
       })
       let from = 0.05
       const targets = [0.31, 0.78, 0.35, 0.68, 0.41]
+      await picture.tap()
+      await expect(controls).toHaveCSS('opacity', '1')
+      await expect(video).toHaveJSProperty('paused', false)
+      expect(pauses).toBe(0)
       for (const [index, to] of targets.entries()) {
         const held = await time()
         await drag(page, from, to, async () => {
-          expect(await time()).toBe(held)
-          await expect(messages).toHaveCount(index)
+          const [preview] = await Promise.all([
+            time(),
+            expect(messages).toHaveCount(index),
+            expect(video).toHaveAttribute('data-seeks', String(index)),
+          ])
+          expect(preview).toBe(held)
           expect(commands).toBe(index)
-          await expect(video).toHaveAttribute('data-seeks', String(index))
         })
         await expect.poll(time).toBeCloseTo(to * duration, 1)
-        await expect(other).toHaveJSProperty('paused', true)
-        await expect(video).toHaveJSProperty('paused', false)
-        await expect(messages).toHaveCount(index + 1)
+        await Promise.all([
+          expect(other).toHaveJSProperty('paused', true),
+          expect(video).toHaveJSProperty('paused', false),
+          expect(messages).toHaveCount(index + 1),
+          expect(video).toHaveAttribute('data-seeks', String(index + 1)),
+        ])
         expect(commands).toBe(index + 1)
-        await expect(video).toHaveAttribute('data-seeks', String(index + 1))
         from = to
       }
       await page.getByRole('button', { name: '暂停', exact: true }).tap()

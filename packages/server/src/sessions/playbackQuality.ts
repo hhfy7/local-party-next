@@ -48,9 +48,13 @@ export class PlaybackQuality {
   ) {}
 
   private hostExpired(now: number, playback = this.room.media.playback) {
+    // A decoded frame starts a new wait for a heartbeat without advancing
+    // the room clock. The dashboard and the periodic check use the same window.
+    const expected = this.playingSince ?? this.waitingAt
     return (
       !!playback &&
       (playback.state === 'playing' || playback.state === 'waiting') &&
+      (expected === undefined || now - expected >= hostTimeout) &&
       now - playback.sampledAt >= hostTimeout
     )
   }
@@ -89,6 +93,27 @@ export class PlaybackQuality {
     this.waitingAt = undefined
     this.playingSince = undefined
   }
+  beforeDeviceChange(user: User, next: User['playbackStatus']) {
+    const now = Date.now()
+    if (next === 'failed') {
+      // A decoder failure can freeze playback without a host command. Settle
+      // overdue feedback before losing the old clock and readiness flags.
+      this.tick(now)
+      if (user.id === this.room.hostId) {
+        this.playingSince = undefined
+        this.waitingAt = undefined
+      }
+    } else if (
+      next === 'ready' &&
+      user.id === this.room.hostId &&
+      (user.playbackStatus === 'failed' || this.waitingAt === undefined) &&
+      this.room.media.playback?.state === 'waiting'
+    ) {
+      // The first frame starts a new wait for a heartbeat. Members only
+      // need to report again once the host actually resumes playback.
+      this.waitingAt = now
+    }
+  }
   onlineReady(user: User) {
     const media = this.room.media.source
     if (media?.kind !== 'online') return
@@ -100,16 +125,6 @@ export class PlaybackQuality {
       this.event('missing', user.clientId, ready ? 'recovered' : 'unknown')
     const now = Date.now()
     const recovered = ready && prev?.issue === 'playError'
-    // Decoder failures suspend heartbeats. After the first frame, wait for a
-    // new command without treating the outage as buffering or a new clock.
-    if (
-      recovered &&
-      user.id === this.room.hostId &&
-      this.room.media.playback?.state === 'waiting'
-    ) {
-      this.playingSince = undefined
-      this.waitingAt = now
-    }
     const result =
       recovered && source === 'bilibili' && prev.recovery === 'decoding'
         ? prev.manual
@@ -354,6 +369,14 @@ export class PlaybackQuality {
       return
     }
   }
+  private memberExpired(user: User, at: number | undefined, now: number) {
+    return (
+      this.playingSince !== undefined &&
+      canPlay(user, this.room.media) &&
+      user.followState !== 'paused' &&
+      now - Math.max(this.playingSince, at ?? 0) >= memberTimeout
+    )
+  }
   // A late sample must not turn an unobserved interval into a recovery.
   private expire(
     user: User,
@@ -363,20 +386,12 @@ export class PlaybackQuality {
   ) {
     if (f.stale || user.playbackStatus === 'failed') return
     if (user.id === this.room.hostId) {
-      const expected = this.playingSince ?? this.waitingAt
       if (
-        expected === undefined ||
-        now - expected < hostTimeout ||
+        (this.playingSince === undefined && this.waitingAt === undefined) ||
         !this.hostExpired(now, playback)
       )
         return
-    } else if (
-      this.playingSince === undefined ||
-      !canPlay(user, this.room.media) ||
-      user.followState === 'paused' ||
-      now - Math.max(this.playingSince, f.at ?? 0) < memberTimeout
-    )
-      return
+    } else if (!this.memberExpired(user, f.at, now)) return
 
     if (f.issue) this.event(f.issue, user.clientId, 'unknown')
     f.issue = undefined
@@ -388,7 +403,7 @@ export class PlaybackQuality {
   tick(now: number) {
     const room = this.room
     for (const user of room.users) {
-      // A failed online source suspends heartbeats until the next decoded frame.
+      // A failed decoder suspends heartbeats until the next decoded frame.
       if (user.playbackStatus === 'failed') continue
       const f = this.feedback.get(user.id) ?? { playing: false }
       if (
@@ -413,11 +428,17 @@ export class PlaybackQuality {
       const f = this.feedback.get(user.id)
       const host = room.hostId === user.id
       const ready = canPlay(user, room.media)
+      // A read can precede the next sweep. Do not append timeline events here.
+      const stale =
+        !!f?.stale ||
+        (host
+          ? user.playbackStatus !== 'failed' && this.hostExpired(now)
+          : this.memberExpired(user, f?.at, now))
       return {
         ...(f?.sample &&
           ready &&
           user.followState === 'following' &&
-          !f.stale &&
+          !stale &&
           this.hostPlaying(now) &&
           f.at !== undefined &&
           now - f.at < memberTimeout && { sample: f.sample }),
@@ -426,7 +447,8 @@ export class PlaybackQuality {
         name: user.username,
         host,
         ready,
-        ...(f?.issueSince !== undefined && { issueSince: f.issueSince }),
+        ...(!stale &&
+          f?.issueSince !== undefined && { issueSince: f.issueSince }),
         ...(f?.recovery !== undefined && { recovery: f.recovery }),
         ...(f?.error !== undefined && { error: f.error }),
         mode: host
@@ -436,10 +458,8 @@ export class PlaybackQuality {
             : ('unmatched' as const),
         playing: f?.playing ?? false,
         ...(f?.at !== undefined && { feedback: f.at }),
-        ...(f?.issue !== undefined && { issue: f.issue }),
-        stale:
-          !!f?.stale ||
-          (host && user.playbackStatus !== 'failed' && this.hostExpired(now)),
+        ...(!stale && f?.issue !== undefined && { issue: f.issue }),
+        stale,
       }
     })
   }
