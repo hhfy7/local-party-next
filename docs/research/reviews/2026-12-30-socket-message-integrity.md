@@ -80,6 +80,6 @@ pnpm test auth-security.spec.ts mobile-layout.spec.ts p2p.spec.ts mobile-safe-ar
 统一代理变量后，复跑 395 条服务端单测、生产构建和场次记录联动测试，均通过。浏览器经同一个测试代理复查管理接口登录与退出、管理员关房、移除后同网新成员受限和原成员恢复，3 个用例通过。实际 Nginx 的来源头和应用端看到的代理 IP 仍须在部署时核对。
 
 ```sh
-node e2e/smoke/session-records.mjs
+node e2e/smoke/session-records.mts
 pnpm test admin.spec.ts kick-ban.spec.ts --grep '管理接口独立鉴权|管理员确认关房|同一网络的新成员' --timeout=90000 --output=test-results/proxy-e2e
 ```

@@ -71,7 +71,7 @@ pnpm test syncHandler.test.ts sourceHandler.test.ts p2pHandler.test.ts adminLogi
 
 [服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts) 覆盖输入、权限、过期候选、换片、并发刷新去重、请求与成员统计、首帧恢复到实际跟随的耗时。[播放器单测](../../packages/client/src/features/player/playback/__tests__/PlaybackController.test.ts) 验证换址期间的原生事件隔离、恢复、移交和旧请求失效。[快照测试](../../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖重连、字幕更新和同一影片新版本的地址选择。[选片回归](../../e2e/specs/online-video.picker.spec.ts)从正常选片入口操作。
 
-Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mjs)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。[双端用例](../../e2e/specs/online-video.admin.spec.ts)还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。
+Playwright 的测试服务预加载[平台响应样本](../../e2e/fixtures/bilibili.mts)，浏览器以工程 MP4 模拟 CDN 的 206 和 403，不依赖平台在线。[双端用例](../../e2e/specs/online-video.admin.spec.ts)还会从管理页核对单端换址恢复与首次共同开播的时间线，并检查管理响应不含片名、候选封面、视频 ID 和播放地址。取消自动识别后的预览只留下识别结果，不显示放映进度。
 
 `pnpm test:e2e online-video --grep 看板区分` 单独复测来源筛选、成员加载失败与手动重试、换片失败保留原进度、窄屏展示和关房后可按昵称查询且不含媒体标识的历史。
 
@@ -108,7 +108,7 @@ B 站连播用 `pnpm test:e2e online-video --grep 连播` 从粘贴入口验证�
 
 ### 哔哩哔哩真实平台验收
 
-仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `node e2e/smoke/bilibili.mjs`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴选片」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mjs https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
+仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `node e2e/smoke/bilibili.mts`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴选片」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mts https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
 
 ### 实测记录
 
@@ -189,11 +189,11 @@ B 站连播用 `pnpm test:e2e online-video --grep 连播` 从粘贴入口验证�
 
 ## YouTube 点播
 
-`pnpm test:e2e --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mjs)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。
+`pnpm test:e2e --grep YouTube` 在独立房间服务和 Chromium 上运行[浏览器回归](../../e2e/specs/online-video.embed.spec.ts)。测试服务使用[Data API 样本](../../e2e/fixtures/youtube.mts)，测试页面用[播放器替身](../../e2e/fixtures/youtube-player.js)在 iframe 内实际播放工程 MP4，保留真实计时、解码和 Socket 通信。覆盖密钥无效、配额耗尽或限流时只提示房主、哔哩哔哩双端继续同步且可换片，以及封面预览、首次跟随、前后跳转、成员临时暂停、跳转纠正与恢复跟随、倍速、移交、晚加入、脚本和播放器错误、重试、切回本地或哔哩哔哩。
 
 [控制器单测](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayback.test.ts)覆盖缓冲、过期会话、授权和重连。暂停时同一次采样读到跳转和变速，只发一条带新倍速的跳转。成员因倍速不支持而停下后，即使漏收调速通知，也能从下一条带可用倍速的心跳或跳转恢复。
 
-[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../../e2e/smoke/production.mjs)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
+[服务端单测](../../packages/server/src/__tests__/unit/sourceHandler.test.ts)检查平台返回值、权限、未配置密钥时零外部请求和分平台限流。[本地生产冒烟](../../e2e/smoke/production.mts)在无密钥环境验证提示，检查浏览器没有加载 YouTube 资源。
 
 [播放器回归](../../packages/client/src/features/player/youtube/__tests__/YouTubePlayer.test.tsx)模拟第 95 秒才就绪，验证保留原 iframe、恢复播放、手动重试和清理旧事件。
 

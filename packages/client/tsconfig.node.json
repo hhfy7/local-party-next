@@ -1,7 +1,6 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "allowJs": true,
     "types": ["node"],
     "composite": true,
     "noEmit": false,
@@ -9,9 +8,5 @@
     "outDir": "./node_modules/.cache/vite-types",
     "lib": ["ES2024"]
   },
-  "include": [
-    "vite.config.ts",
-    "vitest.config.ts",
-    "scripts/build-info-utils.js"
-  ]
+  "include": ["vite.config.ts", "vitest.config.ts", "scripts/**/*.mts"]
 }

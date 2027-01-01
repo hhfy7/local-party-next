@@ -31,7 +31,7 @@
 | 一条规则 | `pnpm test roomRequests.test.ts -t '重复提交'` | 指定文件最快。`-t` 用正则匹配标题，省略它跑整个文件 |
 | 快速检查多项业务规则 | `pnpm test --logic` | 客户端 Node 用例和服务端内存逻辑，约 [10–13 秒](PERFORMANCE.md#单测选取与耗时)。不含页面、真实 HTTP 和 SQLite |
 | 交付前检查 | `pnpm verify` | `pnpm lint` 后按当前改动选测。已单独验证相关用例时只补 `pnpm lint` |
-| 只改文档 | `node scripts/check-doc-links.mjs` | 检查链接和锚点，另核实示例是否能选中预期场景 |
+| 只改文档 | `node scripts/check-doc-links.mts` | 检查链接和锚点，另核实示例是否能选中预期场景 |
 | 断线后是否只恢复一个席位 | `pnpm test:e2e room-session.spec.ts --grep '@quick P1-04'` | 明确指定 Playwright 场景，启动服务与 Chromium。加 `--list` 只看清单 |
 | 全部单测或[分支缺口](#列出漏测分支) | Actions → Verify → `unit` | CI 用 `pnpm test:coverage` 跑全部单测并生成报告。`pnpm test:unit` 是不采集覆盖率的完整套件，无需再跑一次 |
 | 大规模重构等需提前完整验收的改动 | Actions → Verify → `full` | 包含单测、七组浏览器回归、构建、重启和冒烟。已有同一提交的完整验证时直接看结果 |
@@ -39,7 +39,7 @@
 ### 怎样按改动选测
 
 1. **找改动。** 默认比较 `HEAD`、暂存区和工作区，另计未被忽略的新文件。删除保留旧路径，改名同时检查新旧路径。`--since <ref>` 再计入该版本与 `HEAD` 的共同祖先到 `HEAD` 之间的差异。命令使用本地 Git 引用，比较远端前先更新引用。测试始终运行磁盘上的当前版本。
-2. **找用例。** [选择脚本](../scripts/test-selection.mjs)从 Vitest 发现的文件中选取改过的测试、同名测试、直接和间接依赖变更源码的测试，再补上 Socket 两端和 Worker 等关系，按文件去重。共享代码同时查前后端。手动指定模块、测试文件或 `--logic` 会替代 Git 选测。
+2. **找用例。** [选择脚本](../scripts/test-selection.mts)从 Vitest 发现的文件中选取改过的测试、同名测试、直接和间接依赖变更源码的测试，再补上 Socket 两端和 Worker 等关系，按文件去重。共享代码同时查前后端。手动指定模块、测试文件或 `--logic` 会替代 Git 选测。
 3. **看遗漏。** 静态分析可追踪导入、转导出和固定路径的动态导入。纯类型变动由类型检查兜底。运行时拼接的路径、跨端事件、样式和环境变化需要对照下表。没有改动或没有关联用例时会说明原因，不能据此判断业务通过。改了公共配置或测试环境时优先在 CI 验证。
 4. **核对结果。** `--list` 和 `--json` 直接读测试文件中的标题和行号。参数化用例显示一条模板，用固定文字搜索，实际数量看运行结果。例如下表的弱网标题展开为两档倍速、两种恢复顺序，共四条。运行时标题全未匹配会返回失败。
 
@@ -80,9 +80,9 @@
 
 ### 单测范围
 
-客户端用例放在[所属模块的 `__tests__` 目录](decisions/README.md#客户端测试与样式目录)，例如 [PlaybackClock.test.ts](../packages/client/src/features/player/playback/__tests__/PlaybackClock.test.ts)。用 `describe` 和 `it` 写清触发条件与应有结果，清单直接读取标题。普通用例无需另写映射。新增跨端事件或 Worker 时，用 `--list` 核对两端，确有漏选再补[跨模块关系](../scripts/test-selection.mjs)和[选测用例](../scripts/test-selection.test.mjs)。迁移后运行 `pnpm --dir packages/client exec vitest list --filesOnly` 核对发现的文件，按文件名选跑的命令保持不变。
+客户端用例放在[所属模块的 `__tests__` 目录](decisions/README.md#客户端测试与样式目录)，例如 [PlaybackClock.test.ts](../packages/client/src/features/player/playback/__tests__/PlaybackClock.test.ts)。用 `describe` 和 `it` 写清触发条件与应有结果，清单直接读取标题。普通用例无需另写映射。新增跨端事件或 Worker 时，用 `--list` 核对两端，确有漏选再补[跨模块关系](../scripts/test-selection.mts)和[选测用例](../scripts/test-selection.test.mts)。迁移后运行 `pnpm --dir packages/client exec vitest list --filesOnly` 核对发现的文件，按文件名选跑的命令保持不变。
 
-纯逻辑优先用 Node。客户端在文件首行加 `// @vitest-environment node` 即可进入 `--logic` 组。服务端默认都是 Node，只把无需数据库、HTTP 或独立线程的快速文件加入[选择脚本](../scripts/test-selection.mjs)的 `logic`。依赖页面、FileReader 或存储事件的测试用 jsdom。用可控时钟、受控回执和小分片验证超时、乱序与边界。涉及[异步媒体事件](research/reviews/2026-12-29-unit-tests.md#媒体事件与假时钟)时，给事件队列执行机会，再检查用户看到的按钮和数值。真实解码、浏览器存储、跨页锁和 WebRTC 互通按[场景验收](#场景验收)另测。
+纯逻辑优先用 Node。客户端在文件首行加 `// @vitest-environment node` 即可进入 `--logic` 组。服务端默认都是 Node，只把无需数据库、HTTP 或独立线程的快速文件加入[选择脚本](../scripts/test-selection.mts)的 `logic`。依赖页面、FileReader 或存储事件的测试用 jsdom。用可控时钟、受控回执和小分片验证超时、乱序与边界。涉及[异步媒体事件](research/reviews/2026-12-29-unit-tests.md#媒体事件与假时钟)时，给事件队列执行机会，再检查用户看到的按钮和数值。真实解码、浏览器存储、跨页锁和 WebRTC 互通按[场景验收](#场景验收)另测。
 
 | 从哪里找相近的单测 | 适合在这里验证 |
 | --- | --- |
@@ -101,7 +101,7 @@
 
 新增状态时，先检查已经打开的面板和等待确认的请求。逐项改变[选片授权](../packages/client/src/features/player/__tests__/localMedia.test.ts)，旧选择应无法发布。[分享名单](../packages/client/src/features/transfer/SharePicker.tsx)中失去资格再恢复的人不应自动勾选，其他合格成员仍保留勾选。
 
-`pnpm lint` 能检查类型和[关键事件的发送位置](../scripts/check-doc-links.mjs)，无法证明每次发送都有权限。单独验证行为可运行 `pnpm test localMedia.test.ts ShareCard.test.tsx RoomPage.test.tsx`。
+`pnpm lint` 能检查类型和[关键事件的发送位置](../scripts/check-doc-links.mts)，无法证明每次发送都有权限。单独验证行为可运行 `pnpm test localMedia.test.ts ShareCard.test.tsx RoomPage.test.tsx`。
 
 ### 列出漏测分支
 
@@ -146,7 +146,7 @@ packages/client/src/features/transfer/indexedSink.ts:52:3  if 成立
 | 原有 5 项 | 0 次 | 1 次 | 列出第 52 行的「if 成立」 |
 | 加上新用例，共 6 项 | 1 次 | 1 次 | 两侧都已命中，第 52 行消失 |
 
-Vitest 用 V8 记录执行情况并映射回源码。[查询脚本](../scripts/coverage-gaps.mjs)把 JSON 中同一编号的 `branchMap`（类型和位置）与 `b`（执行次数）配对。上表的两次计数分别是 `[0, 1]` 和 `[1, 1]`。只有正数算命中。没有显式 `else` 时，缺少的另一侧也可以标在 `if` 所在行。「逻辑表达式第 2 项」表示从未执行到该项。例如 `a && b` 中，若 `a` 一直为假，就不会求值 `b`。
+Vitest 用 V8 记录执行情况并映射回源码。[查询脚本](../scripts/coverage-gaps.mts)把 JSON 中同一编号的 `branchMap`（类型和位置）与 `b`（执行次数）配对。上表的两次计数分别是 `[0, 1]` 和 `[1, 1]`。只有正数算命中。没有显式 `else` 时，缺少的另一侧也可以标在 `if` 所在行。「逻辑表达式第 2 项」表示从未执行到该项。例如 `a && b` 中，若 `a` 一直为假，就不会求值 `b`。
 
 #### 只重测一个文件
 
@@ -198,7 +198,7 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 | 完整验收 | [GitHub Actions 的 Verify](#github-actions) | 浏览器分七组并行执行，各组内部串行。另有单测覆盖率、构建和冒烟等检查 |
 | 串行全量清单（CI） | `pnpm verify full --list` | 查看静态检查、全部单测、串行执行全部默认浏览器用例、生产构建和冒烟。通常只需复现 CI 失败的用例 |
 
-**长耗时和大文件分开选。** `pnpm verify edge resume --slow` 追加真实中断续传。其他组的 `--slow` 覆盖实际超时、网络恢复或排队，具体看[分组定义](../scripts/verification.mjs)。`pnpm verify full --large` 另加四条 GiB 级用例，预留至少 20 GiB 磁盘。`edge`、`edge resume`、`edge storage` 也支持 `--large`，与 `--slow` 独立。
+**长耗时和大文件分开选。** `pnpm verify edge resume --slow` 追加真实中断续传。其他组的 `--slow` 覆盖实际超时、网络恢复或排队，具体看[分组定义](../scripts/verification.mts)。`pnpm verify full --large` 另加四条 GiB 级用例，预留至少 20 GiB 磁盘。`edge`、`edge resume`、`edge storage` 也支持 `--large`，与 `--slow` 独立。
 
 `pnpm verify full` 的串行计划与 [CI 的 full](#github-actions) 范围不同，前者不含覆盖率采集、容器冒烟、GiB 级样片、性能压测或真实在线平台。
 
@@ -364,13 +364,13 @@ Playwright 用专用口令和内存库，不读取部署代理设置。下面的
 
 - [管理页](../e2e/specs/admin.spec.ts)验证管理入口、登录后直达本场、实时和历史昵称查询、未登录拒绝、写操作来源、登录和退出、无观影连接、刷新和窄屏返回、断网禁用关房、关房响应丢失后只读查询、两端退出、其他标签页的回房入口清理与旧邀请失效。四个浏览器上下文先入房播放，模拟单个解码器等待，再打开管理页查异常与恢复。另以 132 MiB 影片在两人接收、一人排队时关房，核对四端退出、三笔取消和排队成员未被递补。
 - 运行 `pnpm test:e2e --grep 'P2P 复制任务编号' --workers=1`。通过受控 UDP 完成传输，核对分享卡、实时检索、复制诊断、关房与历史复查的编号和原始地址。用[历史查询单测](../packages/server/src/__tests__/unit/history.test.ts)复查旧 12 位编号和长场次中超出首页的分享。
-- [生产构建联动测试](../e2e/smoke/session-records.mjs)可单独运行 `node e2e/smoke/session-records.mjs`。查询最近五笔以外的任务，核对默认排序和失败原文。通过真实 Socket 建房和加入，验证重复入房确认与未确认退场，模拟配额不足与迟到的取消，重复提交关房，对照两端回执、实时页、历史与日志，核对场次及任务编号、失败原文、房号、昵称和凭据隔离。
-- 执行[双端复测](../e2e/smoke/room-restart.mjs) `node e2e/smoke/room-restart.mjs` 检查正常停服、观众先回、凭据轮换、快照覆盖和备份隔离。加 `--size` 连续写入 1440 次并比较库大小，加 `--crash` 模拟进程被杀，加 `--browser` 用两页真实播放本地样片，等两端都完成跳转且进度向前推进再重启，检查重连暂停、倍速、位置及再次跟播。
-- [生产恢复探针](../e2e/smoke/database.mjs)在关房意图提交后直接结束子进程。重开原库后核对实际结束时间未知、操作未确认，再备份、恢复到新文件并重复核对。单独执行用 `pnpm build && node e2e/smoke/database.mjs`。
+- [生产构建联动测试](../e2e/smoke/session-records.mts)可单独运行 `node e2e/smoke/session-records.mts`。查询最近五笔以外的任务，核对默认排序和失败原文。通过真实 Socket 建房和加入，验证重复入房确认与未确认退场，模拟配额不足与迟到的取消，重复提交关房，对照两端回执、实时页、历史与日志，核对场次及任务编号、失败原文、房号、昵称和凭据隔离。
+- 执行[双端复测](../e2e/smoke/room-restart.mts) `node e2e/smoke/room-restart.mts` 检查正常停服、观众先回、凭据轮换、快照覆盖和备份隔离。加 `--size` 连续写入 1440 次并比较库大小，加 `--crash` 模拟进程被杀，加 `--browser` 用两页真实播放本地样片，等两端都完成跳转且进度向前推进再重启，检查重连暂停、倍速、位置及再次跟播。
+- [生产恢复探针](../e2e/smoke/database.mts)在关房意图提交后直接结束子进程。重开原库后核对实际结束时间未知、操作未确认，再备份、恢复到新文件并重复核对。单独执行用 `pnpm build && node e2e/smoke/database.mts`。
 
 ### 本地后台调试
 
-在有图形桌面的开发机上执行 `pnpm dev:admin`。[启动脚本](../scripts/dev-admin.mjs) 用随机口令和内存 SQLite 启动真实后端，前端从 5174 起选择空闲端口，两端只监听 `127.0.0.1`。脚本通过[浏览器测试共用的登录流程](../e2e/fixtures/auth-helper.ts)提交口令。临时口令不会写入文件或输出到终端。普通开发和生产服务的登录规则不变。
+在有图形桌面的开发机上执行 `pnpm dev:admin`。[启动脚本](../scripts/dev-admin.mts) 用随机口令和内存 SQLite 启动真实后端，前端从 5174 起选择空闲端口，两端只监听 `127.0.0.1`。脚本通过[浏览器测试共用的登录流程](../e2e/fixtures/auth-helper.ts)提交口令。临时口令不会写入文件或输出到终端。普通开发和生产服务的登录规则不变。
 
 1. 保持日常 `pnpm dev` 运行，另开终端执行 `pnpm dev:admin`。等待独立 Chromium 显示实时看板。用另一个浏览器打开终端中的管理地址，应仍需登录。
 2. 从终端中的观影入口创建房间。确认调试看板能看到新房间，日常开发服务不受影响。修改前端样式，确认页面热更新且房间保留。
@@ -400,13 +400,13 @@ Playwright 用专用口令和内存库，不读取部署代理设置。下面的
 - **重复采样。** `PERF_REPEATS=5 PERF_OUTPUT=report.json pnpm perf room`。其他场景的筛选和计时见[复测方法](PERFORMANCE.md#2026-12-12-工程复测方法)。
 - **组合压力。** 需 FFmpeg（libx264）。`PERF_COMBINED_OUTPUT=combined.json pnpm perf combined` 生成 1080p 和 4K H.264 样片，在播放、聊天和真实直传同时进行时测量。加 `PERF_STRESS_ALL=1` 追加 4K、516 MiB、CPU 降速和 HTTP 网络限制同时生效的场景。
 - **只改变一个条件。** `PERF_TRANSFER_MATRIX=normal,network pnpm perf combined` 用同一档 1080p、132 MiB 样片对照常规环境和 HTTP 网络受限环境。把 `network` 换成 `cpu` 测 CPU 降速，换成 `dual` 测两人同时接收。设置此参数后只跑所选场景。
-- **解读结果。** 对照[组合探针](../e2e/benchmarks/combined-load.mjs)中的聊天延迟、帧间隔、丢帧、传输吞吐和暂存释放。失败先看 `failure` 与 `progress`。这里没有单独对 WebRTC 的 UDP 流量限速，不能据此判断公网带宽。见[组合负载实测](PERFORMANCE.md#实测组合负载生产构建完整-datachannel)。
+- **解读结果。** 对照[组合探针](../e2e/benchmarks/combined-load.mts)中的聊天延迟、帧间隔、丢帧、传输吞吐和暂存释放。失败先看 `failure` 与 `progress`。这里没有单独对 WebRTC 的 UDP 流量限速，不能据此判断公网带宽。见[组合负载实测](PERFORMANCE.md#实测组合负载生产构建完整-datachannel)。
 
 #### 多人播放偏差
 
 以下是[多人端到端回归](../e2e/specs/multiplayer.spec.ts)的同步判据。运行 `pnpm test:e2e multiplayer.spec.ts` 检查轮询与 WebSocket 实际数据、四方误选与重连、三方本地暂停及解码故障后接任。服务端和浏览器统一使用“可播放”汇总。
 
-- 四档倍速都等两端播放、就绪、定位结束且偏差不超过 250 ms 后开始采样。同机两页按同一起点每 500 ms 采一次，1.75× 取 20 点，其他各取 5 点。直接比较两端实际播放位置，另存各自的采样时间。按[同步基准](../e2e/benchmarks/sync.mjs)检查两端的媒体时钟都在推进，避免两端同时卡住却显示零偏差。时钟推进不足、偏差 P95 超过 250 ms、出现额外定位或定位计数丢失时，检查该用例 `test-results` 里的 `playback-drift.json`。
+- 四档倍速都等两端播放、就绪、定位结束且偏差不超过 250 ms 后开始采样。同机两页按同一起点每 500 ms 采一次，1.75× 取 20 点，其他各取 5 点。直接比较两端实际播放位置，另存各自的采样时间。按[同步基准](../e2e/benchmarks/sync.mts)检查两端的媒体时钟都在推进，避免两端同时卡住却显示零偏差。时钟推进不足、偏差 P95 超过 250 ms、出现额外定位或定位计数丢失时，检查该用例 `test-results` 里的 `playback-drift.json`。
 - 三人场景中，成员临时暂停时只停本机，恢复时须实际播放、结束定位并追到与房主相差不足 250 ms。失败时查看 `resync-drift.json` 中的暂停位置及两端采样，再核对页面上的跟随状态和解码异常后的房主移交。
 - 房主播放中触发 `waiting` 且未定位、就绪度低于 3 时，将中断前的样本、两端状态、首次等待和成员首次定位时间写入 `buffering-*.json`。中断前偏差超限或成员提前定位仍报错。只有两端在 12 秒内恢复播放并回到 250 ms 内，才从第 2 秒重新采完整一轮。同档重采时再次缓冲即失败。详见[同步复测](PERFORMANCE.md#两人开播和跟随)。
 
@@ -415,17 +415,17 @@ Playwright 用专用口令和内存库，不读取部署代理设置。下面的
 `pnpm smoke --list` 只列任务。生产冒烟先运行 `pnpm build`，容器冒烟需本机已有相应镜像，省略标签时使用 `local`。
 
 - `pnpm smoke production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。从带场次的邀请页读取 PWA 清单，检查启动地址指向首页、独立窗口模式和三张图标的实际尺寸。[安卓安装与重新启动](research/reviews/2026-12-21-android-pwa.md#安卓真机待验)需另测。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
-- **静态资源压缩。** [生产冒烟](../e2e/smoke/production.mjs) 请求 gzip，按解压后的字节数判断。入口引用的 JS 和 CSS 达到 1,024 字节时应返回 gzip，更小的预加载脚本允许直接传输。[HTTP 测试](../packages/server/src/__tests__/unit/app.test.ts) 用含中文的 1,023 和 1,024 字节样本核对分界，另查只接受原文时的响应。
+- **静态资源压缩。** [生产冒烟](../e2e/smoke/production.mts) 请求 gzip，按解压后的字节数判断。入口引用的 JS 和 CSS 达到 1,024 字节时应返回 gzip，更小的预加载脚本允许直接传输。[HTTP 测试](../packages/server/src/__tests__/unit/app.test.ts) 用含中文的 1,023 和 1,024 字节样本核对分界，另查只接受原文时的响应。
 - `TAG=local docker compose build && pnpm smoke container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
-- 容器测试用一次性口令验证登录，检查邀请封面可读，重建容器再查原卷恢复的房间峰值和在线人数，结束时清理该卷。另启无网络、根目录只读的测试容器，在限额 2 MiB 的临时文件系统内验证 SQLite 空间不足的分类、自动恢复和补写顺序。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
+- 容器测试用一次性口令验证登录，检查邀请封面可读，重建容器再查原卷恢复的房间峰值和在线人数，结束时清理该卷。另启无网络、根目录只读的测试容器，在限额 2 MiB 的临时文件系统内验证 SQLite 空间不足的分类、自动恢复和补写顺序。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mts)。
 - 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试。质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。
 
 ### 部署与页面更新
 
-- [页面更新](../e2e/smoke/client-update.mjs) 随生产和容器冒烟执行。在 320px 视口模拟旧入口脚本，验证稍后提醒、真实断线重连、昵称保留、手动刷新更新，以及已移除的房间分包返回 404 后刷新恢复。[状态单测](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖同版、离房和回滚。
-- [生产慢加载](../e2e/smoke/delayed-offer.mjs) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke production`。
+- [页面更新](../e2e/smoke/client-update.mts) 随生产和容器冒烟执行。在 320px 视口模拟旧入口脚本，验证稍后提醒、真实断线重连、昵称保留、手动刷新更新，以及已移除的房间分包返回 404 后刷新恢复。[状态单测](../packages/client/src/stores/__tests__/useAppStore.test.ts) 覆盖同版、离房和回滚。
+- [生产慢加载](../e2e/smoke/delayed-offer.mts) 阻塞房间分包，观察邀请和清聊，再释放页面并拒绝。纳入本地 `pnpm smoke production`。
 - 隔离发布检查用 [`bash e2e/smoke/deploy-guards.sh`](../e2e/smoke/deploy-guards.sh)，它使用本地 Git 克隆和 Docker 命令替身，验证拉取失败、本地改动、提交不符、手动快进、指定版本与本地领先等情形。模拟时钟测试截止前一秒、到期先快照、并发推送沿用截止时间、抢先建房、旧服务、构建和保存失败。手动强制用例显式指定 `ALLOW_ACTIVE_ROOMS=1`。安装了 `flock` 时也会验证旧任务持锁期间有新提交到达的情况。隔离检查不会切换真实服务。
-- 用 `pnpm test:e2e room-maintenance` 验证[手机房间和首页接收公告、刷新、加入和取消](../e2e/specs/room-maintenance.spec.ts)。[倒计时单测](../packages/client/src/components/ui/__tests__/MaintenanceNotice.test.tsx)模拟后台唤醒和最后十秒。构建后用 `node e2e/smoke/room-restart.mjs --browser` 验证双端播放中收到通知，到期排空、保存、重启，回房暂停并由房主继续播放。
+- 用 `pnpm test:e2e room-maintenance` 验证[手机房间和首页接收公告、刷新、加入和取消](../e2e/specs/room-maintenance.spec.ts)。[倒计时单测](../packages/client/src/components/ui/__tests__/MaintenanceNotice.test.tsx)模拟后台唤醒和最后十秒。构建后用 `node e2e/smoke/room-restart.mts --browser` 验证双端播放中收到通知，到期排空、保存、重启，回房暂停并由房主继续播放。
 
 ### GitHub Actions
 
@@ -446,17 +446,19 @@ Playwright 用专用口令和内存库，不读取部署代理设置。下面的
 
 - **发布失败。** [Deploy](../.github/workflows/deploy.yml) 校验生产构建提交号及干净工作区。用 `pnpm verify release --list` 核对清单，浏览器失败查 `playwright-results-release`。触屏拖动要核对媒体事件、房主指令、成员暂停画面和聊天。桌面双端拖动模拟四倍 CPU 降速，单独允许 60 秒建房并完成断言。
 - **完整验证失败。** [Verify](../.github/workflows/verify.yml) 的 `verify` 任务覆盖静态检查、分组、部署保护、带覆盖率的单测、生产和容器冒烟、重启恢复。浏览器按[耗时](PERFORMANCE.md#流水线分组与耗时)分组，单组失败其余继续，按任务名保留现场。从失败的任务名取得组名，例如 `resume`，用 `pnpm verify ci resume` 单独复跑。默认 CI 不跑压力测试、GiB 样片或真实平台。
-- **增删浏览器用例。** 直传标题保留 `P2P`，`p2p.spec.ts` 用 `@ice` 或 `@files` 区分场景。核对[分组规则](../scripts/verification.mjs)后运行 [`node scripts/check-test-groups.mjs`](../scripts/check-test-groups.mjs)，对照 Playwright 实际清单检查遗漏和重复。
+- **增删浏览器用例。** 直传标题保留 `P2P`，`p2p.spec.ts` 用 `@ice` 或 `@files` 区分场景。核对[分组规则](../scripts/verification.mts)后运行 [`node scripts/check-test-groups.mts`](../scripts/check-test-groups.mts)，对照 Playwright 实际清单检查遗漏和重复。
 
 ### 静态检查与格式化
 
 类型错误见[编译选项](../tsconfig.json)。协议字段缺值时省略该字段，内部状态需要显式清空时才把 `undefined` 纳入类型。
 
+`pnpm typecheck` 检查 [scripts](../scripts/tsconfig.json)、[e2e](../e2e/tsconfig.json)、[服务端](../packages/server/tsconfig.json)、[客户端脚本](../packages/client/tsconfig.node.json)和[共享源码](../packages/shared/tsconfig.json)中的 `.mts` 文件。`pnpm lint` 同时运行类型检查和 Oxlint。用 Node.js 24 直接运行独立脚本，本地导入写明扩展名，类型用 `import type`。开发后台仍需通过 `pnpm dev:admin` 加载服务端源码。
+
 React 事件回调可以异步执行，仍需在回调内处理失败。检查规则见 [Oxlint](../.oxlintrc.json)。运行 `pnpm format` 会按 [Prettier 配置](../.prettierrc)整理整个仓库，包括 Tailwind 类名。
 
-单独验证[协议检查器](../scripts/contracts.mjs)和文档锚点检查时，运行 `node --test scripts/check-contracts.test.mjs`。
+用 `node --test scripts/*.test.mts` 复测全部脚本单测。`pnpm lint` 会运行[口令工具](../scripts/admin-key.test.mts)、[协议和文档检查](../scripts/check-contracts.test.mts)、[验证命令和覆盖率查询](../scripts/verification.test.mts)、[单测选择](../scripts/test-selection.test.mts)的测试。单机诊断的配置加载也在此检查，测试不访问外部 STUN 服务。
 
-运行 `node --test scripts/lsp.test.mjs` 复测 [TypeScript 查询脚本](../scripts/lsp.mjs)。测试在临时工作区验证不同包名和嵌套源码目录的自动加载，再用项目源码对照声明和使用处的跨包引用、调用方、同名符号及输出截断。调整包结构、路径别名或升级 TypeScript 后可复跑。查询只读已保存的文件，用法见 `node scripts/lsp.mjs --help`。[漏报复现与查询边界](research/reviews/2026-12-20-lsp.md)
+运行 `node --test scripts/lsp.test.mts` 复测 [TypeScript 查询脚本](../scripts/lsp.mts)。测试在临时工作区验证不同包名和嵌套源码目录的自动加载，再用项目源码对照声明和使用处的跨包引用、调用方、同名符号及输出截断。调整包结构、路径别名或升级 TypeScript 后可复跑。查询只读已保存的文件，用法见 `node scripts/lsp.mts --help`。[漏报复现与查询边界](research/reviews/2026-12-20-lsp.md)
 
 ### 依赖维护
 

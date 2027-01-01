@@ -9,6 +9,7 @@
   },
   "exports": {
     ".": "./src/types.ts",
+    "./stun": "./src/stun.mts",
     "./subtitle": "./src/subtitle.ts",
     "./videoLinks": "./src/videoLinks.ts",
     "./admin": "./src/admin.ts"

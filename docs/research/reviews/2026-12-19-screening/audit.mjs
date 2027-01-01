@@ -3,7 +3,7 @@ import { chromium, expect } from '@playwright/test'
 import {
   startProductionServer,
   root,
-} from '../../../../e2e/fixtures/production-server.mjs'
+} from '../../../../e2e/fixtures/production-server.mts'
 import { mkdir } from 'node:fs/promises'
 const dir = process.env.SCREENING_SHOTS
 const hasTouch = process.env.SCREENING_TOUCH === '1'

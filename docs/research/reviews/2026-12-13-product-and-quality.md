@@ -41,7 +41,7 @@
 - [聊天框](../../../packages/client/src/features/chat/ChatPanel.tsx)上限为 [200 个字符](../../../packages/shared/src/types.ts)，[选片链接](../../../packages/shared/src/videoLinks.ts)上限为 2048。哔哩哔哩详情页路径和分 P 还由[服务端](../../../packages/server/src/sources/bilibili.ts)检查。展示入口前需确认链接完整，长链接仍走直接粘贴。复用[现有选片组件](../../../packages/client/src/features/player/SourcePicker.tsx)，并防止消息过期后返回的结果生效。见[上一轮交互草案](2026-12-12-project-review/02-product.md)。
 - [手动选片](../../../packages/client/src/features/player/useFileHandler.ts)已经能缓存获准访问的文件句柄。[接收结果](../../../packages/client/src/features/transfer/FileReceiver.ts)只带文件、身份和释放方法，接收路径还会清除旧句柄。建议只扩展成功保存到设备的情形。暂不做断点续传、自动连播或视频中继，分别需要解决跨会话残片清理、房主授权及带宽和隐私成本。
 
-评估时分开看同片、直传和在线三条路径。后台[首次共同开播](../../../packages/server/src/sessions/playbackQuality.ts)只需房主与至少一位成员实际跟随，不能代表七人都已跟上。比较多人开场用[开场探针](../../../e2e/benchmarks/opening.mjs)的连续播放口径，并逐端核对。无需采集聊天正文、片名或私人链接。
+评估时分开看同片、直传和在线三条路径。后台[首次共同开播](../../../packages/server/src/sessions/playbackQuality.ts)只需房主与至少一位成员实际跟随，不能代表七人都已跟上。比较多人开场用[开场探针](../../../e2e/benchmarks/opening.mts)的连续播放口径，并逐端核对。无需采集聊天正文、片名或私人链接。
 
 ## 基线复现记录
 
@@ -115,7 +115,7 @@
 
 **保留的做法**
 
-- [严格类型检查](../../../tsconfig.json)、[共享事件声明](../../../packages/shared/src/types.ts)、服务端状态和 Socket 处理分层。检查器比对 25 个客户端发出和 18 个服务端发出的静态事件名、发送、监听与协议文档。[反例测试](../../../scripts/check-contracts.test.mjs)会验证漏项能否被发现。
+- [严格类型检查](../../../tsconfig.json)、[共享事件声明](../../../packages/shared/src/types.ts)、服务端状态和 Socket 处理分层。检查器比对 25 个客户端发出和 18 个服务端发出的静态事件名、发送、监听与协议文档。[反例测试](../../../scripts/check-contracts.test.mts)会验证漏项能否被发现。
 - [CI](../../../.github/workflows/deploy.yml)将常规检查和真实 P2P 分机执行，自动部署要求两组通过。生产构建有提交标识，失败能保留浏览器轨迹。测试包含字幕内容、第二端进度、导出文件摘要等可观察结果。
 
 **优先补的两处**
@@ -132,6 +132,6 @@
 - **18/20** 同时改动 Markdown，**15/20** 更新了[历史索引](../../history/README.md)。选片缓存和设备写入的两项改动随后集中补齐了规则与回归入口。
 - **19/20** 同时改动测试或冒烟文件。余下一项涉及配置加载。修改文件的次数不能证明断言充分，也不能判断每篇文档的质量。
 - **有效记录的例子**　[选片历史](../../history/2026-12-12-video-sources.md)保留了放弃手动识别、取消成员独立观看的原因。[手机接收问题](../../history/2026-12-11-room-transfer.md)明确区分现场描述和已复现条件，避免把桌面测试误当成真机验收。
-- **实际发现的偏差**　项目指南还在用“主动脱离”，通信协议的“接受后”容易让人把排队计入建连超时。在临时副本里仅把协议中的 45 秒改为 9 秒，[文档检查器](../../../scripts/check-doc-links.mjs)仍返回成功。它能查路径、锚点和事件名，不能证明数值、权限或状态含义正确。本轮已澄清[成员暂停](../../architecture/playback.md#同步和临时暂停)、[计时起点](../../COMMUNICATION_PROTOCOL.md#webrtc-文件)及[本地验证范围](../../TESTING.md#选择验证范围)。
+- **实际发现的偏差**　项目指南还在用“主动脱离”，通信协议的“接受后”容易让人把排队计入建连超时。在临时副本里仅把协议中的 45 秒改为 9 秒，[文档检查器](../../../scripts/check-doc-links.mts)仍返回成功。它能查路径、锚点和事件名，不能证明数值、权限或状态含义正确。本轮已澄清[成员暂停](../../architecture/playback.md#同步和临时暂停)、[计时起点](../../COMMUNICATION_PROTOCOL.md#webrtc-文件)及[本地验证范围](../../TESTING.md#选择验证范围)。
 
 后续按[一次改动该留什么](../../AGENTS.md#一次改动该留什么)交付。每次核对变更是否让用户、运维或下一位维护者需要改变做法。需要时就地更新说明，链接能检出错误的回归测试，写明仍缺的证据。已有结论被推翻时保留原因和替代链接。日常重构无需为增加记录数量而新建文件。

@@ -6,7 +6,7 @@
 
 ## 房间快照占用
 
-2026-12-20，Linux、Node 24.24.0、临时 SQLite 文件。构建后执行 `node e2e/smoke/room-restart.mjs --size`。用[双端重启测试](../e2e/smoke/room-restart.mjs)产生一个双人房间，在同一场次上递增进度并通过生产存储线程连续提交 1440 次，相当于每 5 秒保存、连续播放两小时的定期写入次数。前后关闭连接后测量 SQLite 主文件，均为 57344 字节。快照表只有一行。提交 `9da6676` 的加密载荷为 1107 字节，移除快照内重复的场次摘要后用相同方法复测为 873 字节，主文件大小不变。
+2026-12-20，Linux、Node 24.24.0、临时 SQLite 文件。构建后执行 `node e2e/smoke/room-restart.mts --size`。用[双端重启测试](../e2e/smoke/room-restart.mts)产生一个双人房间，在同一场次上递增进度并通过生产存储线程连续提交 1440 次，相当于每 5 秒保存、连续播放两小时的定期写入次数。前后关闭连接后测量 SQLite 主文件，均为 57344 字节。快照表只有一行。提交 `9da6676` 的加密载荷为 1107 字节，移除快照内重复的场次摘要后用相同方法复测为 873 字节，主文件大小不变。
 
 本次只模拟写入次数，未等待两小时，未计文件系统实际写入量、临时日志与其他业务事件。覆盖保存限制每场的行数，载荷大小仍受成员数量等因素影响，历史记录另按[保留期](DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复)清理。
 
@@ -105,9 +105,9 @@ pnpm perf room
 
 对照构建放在普通目录。若目录路径中含 `.cache` 等隐藏目录，首页和静态资源仍可用，但[房间和管理页的入口回退](../packages/server/src/application.ts)可能返回 404。复测邀请或刷新前，用新上下文打开房间地址核对。
 
-[首屏与开播](../e2e/benchmarks/screening.mjs)在 1440 × 900 和 390 × 844 下各建七个独立上下文，测量入口、入房和首帧，默认不开 CPU 节流。加 `PERF_REDUCED_MOTION=1` 对照减少动效，计时口径见[动效实现](#动效实现)。
+[首屏与开播](../e2e/benchmarks/screening.mts)在 1440 × 900 和 390 × 844 下各建七个独立上下文，测量入口、入房和首帧，默认不开 CPU 节流。加 `PERF_REDUCED_MOTION=1` 对照减少动效，计时口径见[动效实现](#动效实现)。
 
-[房间探针](../e2e/benchmarks/room-performance.mjs)默认开启 4 倍 CPU 降速，可用 `PERF_CPU_RATE=1` 关闭。它在 1440 × 900 页面正常发送 100 条消息后测量以下项目。
+[房间探针](../e2e/benchmarks/room-performance.mts)默认开启 4 倍 CPU 降速，可用 `PERF_CPU_RATE=1` 关闭。它在 1440 × 900 页面按[聊天限额](USAGE.md#聊天与待播)每发满 15 条等待 10 秒，备齐 100 条消息后再开始测量以下项目。
 
 - 消息节点与输入实例数、输入 10 字时格式化调用数、主线程脚本/任务时间和长任务数；
 - 原小 MP4、128/132/256/512 MiB 的本地元数据、首个已解码画面及完整验证时间；
@@ -149,9 +149,9 @@ PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/combined.json" pnpm perf combined
 PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/matrix.json" pnpm perf combined
 ```
 
-- [同步](../e2e/benchmarks/sync.mjs)从双端第 2 秒暂停开始，按 WebSocket 消息方向注入正常、房主上行 150 ms、成员下行 150 ms、各方向 75 ms、抖动后恢复五种条件。1× 和 2× 各跑，房主上行 2× 默认十场。成员开播即开始记录，每约 400 ms 一次，共 16 点，预先固定第 5–16 点为稳态。每个时间点的 timeline 记录发令后的经过时间、房主进度和成员进度，单位均为毫秒。任一媒体时钟在采样期间推进不足期望值的一半时保留原数据并报错。另记开播时差、额外定位次数和跳到 5 秒后连续两次偏差不超过 250 ms 所需时间。2 秒内未观察到收敛记 null。none 去掉房主采样，rtt 替换为最近往返时间的一半，measured 保留真实上报。不能从往返时间精确反推单程。
-- [开场](../e2e/benchmarks/opening.mjs)分别测试两端各开同片、真实 DataChannel 传片和受控哔哩哔哩点播，均使用同一工程 MP4。每条路径测试首次进入和成员刷新。entryMs 从访客导航计至聊天框出现，continuousMs 从聊天框出现计至愿意跟随的两端连续播放五秒。播放、缓冲、暂停和定位事件决定连续区间。同步记录两端媒体时钟的实际推进，5 秒内任一端少于 4.75 秒会报错。另记失败、手动开播、发起传输次数、退出和房间是否重建。可设 `PERF_OPENING_ROUTE=local`、`transfer` 或 `online` 单独复测。失败样本记录两端可播状态、传输阶段、媒体事件与 readyState。
-- [组合](../e2e/benchmarks/combined-load.mjs)默认跑 1080p/132 MiB、4K/516 MiB 和 4K/132 MiB 受限组，`PERF_STRESS_ALL=1` 追加 4K/516 MiB 受限组。独立矩阵的 normal、cpu、network、dual 均为 1080p/132 MiB。可用逗号组合，1 表示全部。dual 为两位接收者同时接收，吞吐为合计。点击接受前开始计时并启动 420 秒完成断言，最后一位接收者显示完成时计时结束。聊天与界面操作并行，仍须全部通过。失败时 JSON 保留约每 30 秒采集的接收进度。产品无进展判定仍为 60 秒。存储只统计完整交付后 OPFS 的文件字节，JS heap 仅是采样值。
+- [同步](../e2e/benchmarks/sync.mts)从双端第 2 秒暂停开始，按 WebSocket 消息方向注入正常、房主上行 150 ms、成员下行 150 ms、各方向 75 ms、抖动后恢复五种条件。1× 和 2× 各跑，房主上行 2× 默认十场。成员开播即开始记录，每约 400 ms 一次，共 16 点，预先固定第 5–16 点为稳态。每个时间点的 timeline 记录发令后的经过时间、房主进度和成员进度，单位均为毫秒。任一媒体时钟在采样期间推进不足期望值的一半时保留原数据并报错。另记开播时差、额外定位次数和跳到 5 秒后连续两次偏差不超过 250 ms 所需时间。2 秒内未观察到收敛记 null。none 去掉房主采样，rtt 替换为最近往返时间的一半，measured 保留真实上报。不能从往返时间精确反推单程。
+- [开场](../e2e/benchmarks/opening.mts)分别测试两端各开同片、真实 DataChannel 传片和受控哔哩哔哩点播，均使用同一工程 MP4。每条路径测试首次进入和成员刷新。entryMs 从访客导航计至聊天框出现，continuousMs 从聊天框出现计至愿意跟随的两端连续播放五秒。播放、缓冲、暂停和定位事件决定连续区间。同步记录两端媒体时钟的实际推进，5 秒内任一端少于 4.75 秒会报错。另记失败、手动开播、发起传输次数、退出和房间是否重建。可设 `PERF_OPENING_ROUTE=local`、`transfer` 或 `online` 单独复测。失败样本记录两端可播状态、传输阶段、媒体事件与 readyState。
+- [组合](../e2e/benchmarks/combined-load.mts)默认跑 1080p/132 MiB、4K/516 MiB 和 4K/132 MiB 受限组，`PERF_STRESS_ALL=1` 追加 4K/516 MiB 受限组。独立矩阵的 normal、cpu、network、dual 均为 1080p/132 MiB。可用逗号组合，1 表示全部。dual 为两位接收者同时接收，吞吐为合计。点击接受前开始计时并启动 420 秒完成断言，最后一位接收者显示完成时计时结束。聊天与界面操作并行，仍须全部通过。失败时 JSON 保留约每 30 秒采集的接收进度。产品无进展判定仍为 60 秒。存储只统计完整交付后 OPFS 的文件字节，JS heap 仅是采样值。
 - [Worker](../packages/client/src/features/player/videoIdentity.worker.ts)对照在独立源码副本更改 chunkSize 时保持通知字节间隔不变，再单独调通知间隔。直传确认对照只改 [FileReceiver](../packages/client/src/features/transfer/FileReceiver.ts) 的 ACK_BYTES，重新构建，窗口、发送队列及计时上限不变。实验配置不进入产品开关。
 
 重做同机旧版对照时，先在单独目录安装当时的锁文件、构建原应用，再复用本次探针。下面的命令只向新建的临时目录写入旧版文件，不切换工作区分支。以[工程执行稿](research/reviews/2026-12-12-project-review/01-engineering.md)首次入库时的代码为重构前基线，需要包含当时记录的 Git 历史。Linux 可将临时目录建在相应的系统临时路径下。
@@ -161,18 +161,18 @@ BASELINE=5320eda628e0bbe9bf5d03007cd159284d348b49
 git cat-file -e "$BASELINE^{commit}"
 mkdir "$WORK/before"
 git archive "$BASELINE" | tar -x -C "$WORK/before"
-cp e2e/benchmarks/{sync,room-performance,opening,combined-load}.mjs "$WORK/before/e2e/benchmarks/"
-cp e2e/fixtures/rtc-browser.ts "$WORK/before/e2e/fixtures/"
+cp e2e/benchmarks/{sync,room-performance,opening,combined-load}.mts "$WORK/before/e2e/benchmarks/"
+cp e2e/fixtures/{rtc-browser.ts,bilibili.mts,production-server.mts} "$WORK/before/e2e/fixtures/"
 (
   cd "$WORK/before"
   pnpm install --frozen-lockfile
   GIT_COMMIT_HASH="$BASELINE" GIT_HAS_CHANGES=false pnpm build
-  SYNC_OUTPUT="$WORK/before-sync.json" node e2e/benchmarks/sync.mjs
-  PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-room.json" node e2e/benchmarks/room-performance.mjs
-  PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-reduce.json" node e2e/benchmarks/room-performance.mjs
-  PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/before-opening.json" node e2e/benchmarks/opening.mjs
-  PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/before-combined.json" node e2e/benchmarks/combined-load.mjs
-  PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/before-matrix.json" node e2e/benchmarks/combined-load.mjs
+  SYNC_OUTPUT="$WORK/before-sync.json" node e2e/benchmarks/sync.mts
+  PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-room.json" node e2e/benchmarks/room-performance.mts
+  PERF_REDUCED_MOTION=1 PERF_REPEATS=5 PERF_OUTPUT="$WORK/before-reduce.json" node e2e/benchmarks/room-performance.mts
+  PERF_REPEATS=3 PERF_OPENING_OUTPUT="$WORK/before-opening.json" node e2e/benchmarks/opening.mts
+  PERF_STRESS_ALL=1 PERF_COMBINED_OUTPUT="$WORK/before-combined.json" node e2e/benchmarks/combined-load.mts
+  PERF_TRANSFER_MATRIX=cpu,network,dual PERF_COMBINED_OUTPUT="$WORK/before-matrix.json" node e2e/benchmarks/combined-load.mts
 )
 ```
 
@@ -367,7 +367,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 2026-12-21 · Linux、4 核、Chromium 160.0.8195.19，生产构建。基线 `f162558`。新版非晴海场景进入候场后才加载同伴绘制（现已替换为[船灯](../packages/client/src/features/room/company/boats.ts)），新增独立模块 9.44 kB，gzip 后 4.90 kB。天气模块仍为 3.95 kB gzip。山林预绘明暗窗格，四景与天气共用一个画布，重绘间隔至少 32 毫秒。浏览器每帧最多处理一个指针位置。静置 16 秒停绘，关闭动效时只更新人数对应的静帧。静置、唤醒和开播卸载由[浏览器测试](../e2e/specs/screening-entry.spec.ts)检查。
 
-运行 `pnpm build` 后执行 `node e2e/benchmarks/lobby.mjs`。可用 `PERF_CLIENT_DIST` 选择另一份生产构建，用 `PERF_SHOTS` 指定截图目录。用[七个独立会话](../e2e/benchmarks/lobby.mjs)确认满房，六位访客开启减少动效。房主在每种窗口逐一切换五景，等 950 毫秒，截图后连续发送 2.2 秒模拟鼠标移动。每列为五景各自的动画帧回调间隔 P95，单位毫秒。最后一列合计超过 50 毫秒的次数与总间隔数。
+运行 `pnpm build` 后执行 `node e2e/benchmarks/lobby.mts`。可用 `PERF_CLIENT_DIST` 选择另一份生产构建，用 `PERF_SHOTS` 指定截图目录。用[七个独立会话](../e2e/benchmarks/lobby.mts)确认满房，六位访客开启减少动效。房主在每种窗口逐一切换五景，等 950 毫秒，截图后连续发送 2.2 秒模拟鼠标移动。每列为五景各自的动画帧回调间隔 P95，单位毫秒。最后一列合计超过 50 毫秒的次数与总间隔数。
 
 | 视口与构建 | 山林 | 海岸 | 沙丘 | 星蚀 | 晴海 | 超过 50 毫秒 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -380,7 +380,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 另在七人海岸候场核对实际停绘。房主切换到海岸后记录这张画布的 `clearRect` 调用，前两秒 51 次，静置 16 秒进入休息状态后两秒 0 次，鼠标移回后首秒 30 次。该检查与其他浏览器回归同时运行，用于确认停止与恢复。
 
-冷启动另用[入房与开播脚本](../e2e/benchmarks/screening.mjs)，晴海单人建房，选择同一份本地 MP4。初测三轮，桌面候场后半秒的最大间隔中位数从 44 升至 94 毫秒。随后关闭其他回归，按旧、新、新、旧的顺序分别运行 `PERF_REPEATS=4 node e2e/benchmarks/screening.mjs`。两版每种尺寸各八轮，以下为中位数，单位毫秒。入房从提交计至看见候场，揭幕从确认打开文件计至画面就绪。
+冷启动另用[入房与开播脚本](../e2e/benchmarks/screening.mts)，晴海单人建房，选择同一份本地 MP4。初测三轮，桌面候场后半秒的最大间隔中位数从 44 升至 94 毫秒。随后关闭其他回归，按旧、新、新、旧的顺序分别运行 `PERF_REPEATS=4 node e2e/benchmarks/screening.mts`。两版每种尺寸各八轮，以下为中位数，单位毫秒。入房从提交计至看见候场，揭幕从确认打开文件计至画面就绪。
 
 | 窗口与构建 | FCP | LCP | 入房 | 提交至候场后半秒最大间隔 | 仅候场后半秒最大间隔 | 解码 | 揭幕开始 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -430,7 +430,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 场景交互的 P95 持平，桌面仍有个别长帧。这些样本只反映浏览器调度，无法推算低端真机的合成、解码和耗电。
 
-用[入口探针](../e2e/benchmarks/screening.mjs)先按旧、新、新、旧分批启动浏览器，每批每尺寸三个独立页面。确认本地文件至开始揭幕的中位数，电脑 134.3 → 197.0 毫秒，手机视口 113.3 → 135.2 毫秒。为减少不同批次机器负载的影响，另在同一浏览器进程开两个本机服务，按旧、新、新、旧逐页切换服务，重复四次。下表为第二组每版每尺寸八轮的中位数（毫秒），揭幕取首次观测到 `data-frame-ready=true`，不包含整段幕布动画。
+用[入口探针](../e2e/benchmarks/screening.mts)先按旧、新、新、旧分批启动浏览器，每批每尺寸三个独立页面。确认本地文件至开始揭幕的中位数，电脑 134.3 → 197.0 毫秒，手机视口 113.3 → 135.2 毫秒。为减少不同批次机器负载的影响，另在同一浏览器进程开两个本机服务，按旧、新、新、旧逐页切换服务，重复四次。下表为第二组每版每尺寸八轮的中位数（毫秒），揭幕取首次观测到 `data-frame-ready=true`，不包含整段幕布动画。
 
 | 视口 | FCP | LCP | 提交至候场 | 入房最大帧间隔 | 候场后半秒最大帧间隔 | 确认至解码 | 确认至开始揭幕 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -441,7 +441,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 ### 提案 0011 生产对照
 
-2026-12-20，Linux、Xeon Platinum 8573C、4 核配额、Node 24.24.0、Chromium 160.0.8195.19。同机本地服务，使用同一份服务端和项目的 `small-video.mp4`。基线为 `9c8f592` 的生产客户端。先在该提交构建并把 `packages/client/dist` 复制到独立目录，再在新版构建，用 `PERF_CLIENT_DIST` 指向副本跑对照。下表为[入口探针](../e2e/benchmarks/screening.mjs)独立浏览器上下文的中位数，单位毫秒，无 CPU 或网络降速。
+2026-12-20，Linux、Xeon Platinum 8573C、4 核配额、Node 24.24.0、Chromium 160.0.8195.19。同机本地服务，使用同一份服务端和项目的 `small-video.mp4`。基线为 `9c8f592` 的生产客户端。先在该提交构建并把 `packages/client/dist` 复制到独立目录，再在新版构建，用 `PERF_CLIENT_DIST` 指向副本跑对照。下表为[入口探针](../e2e/benchmarks/screening.mts)独立浏览器上下文的中位数，单位毫秒，无 CPU 或网络降速。
 
 | 窗口与构建 | 轮数 | FCP | LCP | 入房 | 全程最大间隔 | 候场最大间隔 | 解码 | 揭幕开始 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -479,7 +479,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 #### 两人开播和跟随
 
-按[开场探针](../e2e/benchmarks/opening.mjs)用同一份 987,616 B 的小片，每条路径三轮，每轮首次进入和成员刷新各测一次。下表从成员聊天框出现算到两端开始连续播放，取三轮中位数，单位毫秒。计时包含选片、匹配或分享及房主开播。两端都继续播放五秒后再验证同步暂停。
+按[开场探针](../e2e/benchmarks/opening.mts)用同一份 987,616 B 的小片，每条路径三轮，每轮首次进入和成员刷新各测一次。下表从成员聊天框出现算到两端开始连续播放，取三轮中位数，单位毫秒。计时包含选片、匹配或分享及房主开播。两端都继续播放五秒后再验证同步暂停。
 
 | 观看方式 | 首次进入 | 成员刷新 |
 | --- | ---: | ---: |
@@ -507,7 +507,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 #### 播放、聊天和直传同时进行
 
-沿用[组合探针](../e2e/benchmarks/combined-load.mjs)和下节的 12 秒 H.264 测试片生成方式。房主 1440 × 900，接收端 390 × 844。房主循环播放并发十条聊天，两次换主题、收起和展开侧栏。下列历史数据从点接受前计时，包含建连和校验。旧探针等聊天与界面操作完成才开始检查接收结果，可能高估快传耗时，并将完成断言的截止时间推迟。聊天从填入文字计至接收端可见，每场十条的 P95 是最慢一条。帧间隔取房主页面的动画帧回调，视频丢帧另读播放器计数。
+沿用[组合探针](../e2e/benchmarks/combined-load.mts)和下节的 12 秒 H.264 测试片生成方式。房主 1440 × 900，接收端 390 × 844。房主循环播放并发十条聊天，两次换主题、收起和展开侧栏。下列历史数据从点接受前计时，包含建连和校验。旧探针等聊天与界面操作完成才开始检查接收结果，可能高估快传耗时，并将完成断言的截止时间推迟。聊天从填入文字计至接收端可见，每场十条的 P95 是最慢一条。帧间隔取房主页面的动画帧回调，视频丢帧另读播放器计数。
 
 未节流时，1080p / 132 MiB 和 4K / 516 MiB 分别用时 6.523 秒、24.362 秒，聊天 P95 为 228、213 ms，帧间隔 P95 / P99 分别为 17 / 50、17 / 33 ms。两组均校验通过，换片后暂存归零。
 
@@ -543,7 +543,7 @@ Linux、4 核、Chromium 160.0.8195.19，1280 × 800，设备像素比 1。分�
 
 ## 管理诊断开销复测
 
-2026-12-12，使用[组合探针](../e2e/benchmarks/combined-load.mjs)在同一主机分别测试启用管理诊断前的版本和首次启用后的版本。运行环境与上节相同，均从成员手机布局展开影片邀请。改动后生产服务使用独立的磁盘 SQLite 文件。两端均未打开管理页。每组单次运行，箭头左侧为改动前，右侧为改动后。三组都通过完整性检查、OPFS 容量与释放检查，无页面异常。
+2026-12-12，使用[组合探针](../e2e/benchmarks/combined-load.mts)在同一主机分别测试启用管理诊断前的版本和首次启用后的版本。运行环境与上节相同，均从成员手机布局展开影片邀请。改动后生产服务使用独立的磁盘 SQLite 文件。两端均未打开管理页。每组单次运行，箭头左侧为改动前，右侧为改动后。三组都通过完整性检查、OPFS 容量与释放检查，无页面异常。
 
 | 场景              |         上行事件数 / 字节 | 其中诊断条数 / 字节 | 开始跟随后偏差 P95（ms） |       房主掉帧 / 总帧 |   成员掉帧 / 总帧 | 吞吐（MiB/s） |
 | ----------------- | ------------------------: | ------------------: | -----------------------: | --------------------: | ----------------: | ------------: |

@@ -103,8 +103,8 @@ git ls-files packages | grep -E '/src/.*\.(tsx?|mts)$' | grep -vE '(__tests__|\.
 rg -n -F 's.connected && s.currentUser?.id === s.socket?.id' packages/client/src -g '!*.test.*'
 rg -o '\.joinRoom\(' e2e/specs | wc -l
 rg -o '\.joinRoom\(.+, true\)' e2e/specs | wc -l
-node scripts/lsp.mjs callers packages/server/src/sessions/transferQuality.ts TransferQuality.rebind
-node scripts/lsp.mjs refs packages/shared/src/admin.ts LiveTask.percent
+node scripts/lsp.mts callers packages/server/src/sessions/transferQuality.ts TransferQuality.rebind
+node scripts/lsp.mts refs packages/shared/src/admin.ts LiveTask.percent
 pnpm --filter @local-party/server exec vitest run p2pHandler.test.ts admin.test.ts
 pnpm --filter @local-party/client exec vitest run ShareCard.test.tsx ResumeActions.test.tsx FileSender.test.ts TransferSession.test.ts
 ```

@@ -1,6 +1,6 @@
 // Production client + public video, two isolated contexts. No CDN URLs in output.
 import { chromium } from '@playwright/test'
-import { startProductionServer } from '../../../../e2e/fixtures/production-server.mjs'
+import { startProductionServer } from '../../../../e2e/fixtures/production-server.mts'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const [mode, kb = '130', seconds = '70', pre = '0'] = process.argv.slice(2)

@@ -3,7 +3,7 @@ import { build, preview } from 'vite'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 const { startProductionServer } = await import(
-  resolve(process.argv[2], 'e2e/fixtures/production-server.mjs')
+  resolve(process.argv[2], 'e2e/fixtures/production-server.mts')
 )
 const app = await startProductionServer()
 await build({ logLevel: 'error' })

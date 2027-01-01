@@ -86,7 +86,7 @@ lab=docs/research/playback/2026-12-31-bilibili
 node --test "$lab/continuity.test.mjs"
 (cd packages/server && node --import tsx "../../$lab/clock-check.mjs")
 pnpm build
-node --import ./e2e/fixtures/bilibili.mjs "$lab/checkpoint.mjs"
+node --import ./e2e/fixtures/bilibili.mts "$lab/checkpoint.mjs"
 
 # 下面两条各自独立运行，基线预期红灯
 (cd packages/server && node --import tsx "../../$lab/clock-check.mjs" --accept)

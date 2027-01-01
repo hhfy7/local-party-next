@@ -61,7 +61,7 @@ node --test "$lab/continuity.test.mjs"
 (cd packages/server && node --import tsx "../../$lab/clock-check.mjs" --accept)
 (cd packages/server && node --import tsx "../../$lab/clock-check.mjs" --accept-buffer)
 pnpm verify edge bilibili --slow
-node scripts/check-test-groups.mjs
+node scripts/check-test-groups.mts
 pnpm test:unit
 pnpm lint
 pnpm build

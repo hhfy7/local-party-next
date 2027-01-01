@@ -21,7 +21,7 @@
 
 本次从远端 `work` 建立 `research/youtube-douyin-sources`。拉取时 `work` 与 `feature/bilibili-video-source` 指向同一提交。早期的[哔哩哔哩调研](../bilibili/README.md)使用占位文件，当前已经有真实入口和[生产构建复测](../../../TESTING.md)。后者记录了 1080p 和 720p 两个样本的双端解码、跳到未缓冲位置、收到新 206 并恢复播放。早期[同一地址一端 206、另一端 403](../bilibili/logs/retained.jsonl)也说明，解析成功无法保证全房就绪。
 
-**本轮基准实测**使用[生产房间脚本](../../../../e2e/smoke/bilibili.mjs)从实际选片入口播放 `BV1B7411m7LV` 第 1 P。两端均解码为 1920 × 1080。暂停时都只缓冲到 19.77 秒。房主点击进度条 82% 处，双方都收到新的 `206 bytes 100761600-125096321/125096322`，定位后恢复播放。[两路采样](logs/bilibili-2026-12-12.log)分别为 485.145 和 485.130 秒，帧数与音频解码计数均增长。采样并非严格同时，不能用差值推算长期同步精度。
+**本轮基准实测**使用[生产房间脚本](../../../../e2e/smoke/bilibili.mts)从实际选片入口播放 `BV1B7411m7LV` 第 1 P。两端均解码为 1920 × 1080。暂停时都只缓冲到 19.77 秒。房主点击进度条 82% 处，双方都收到新的 `206 bytes 100761600-125096321/125096322`，定位后恢复播放。[两路采样](logs/bilibili-2026-12-12.log)分别为 485.145 和 485.130 秒，帧数与音频解码计数均增长。采样并非严格同时，不能用差值推算长期同步精度。
 
 本轮直接调用 [`parseVideoLink`](../../../../packages/shared/src/videoLinks.ts)。哔哩哔哩详情页保留 `p=1`、去掉测试分享参数。YouTube 的 `watch`、`youtu.be`、`shorts` 和抖音的 `/video/`、`v.douyin.com`、开放平台播放页六种输入均返回 `unsupported_source`。[服务端注册表](../../../../packages/server/src/sources/registry.ts)也只配置了哔哩哔哩。
 
@@ -143,9 +143,9 @@ Linux、Node 24.22.3、Playwright 1.65.1、Chromium 156.0.8078.79。同一云环
 LAB=docs/research/multi-video-sources/youtube-douyin
 node --use-env-proxy "$LAB/probe.mjs" > /tmp/online-embed.jsonl
 pnpm build
-node --use-env-proxy e2e/smoke/bilibili.mjs
+node --use-env-proxy e2e/smoke/bilibili.mts
 ```
 
 - [探针](probe.mjs)只检查 YouTube 脚本与播放器初始化，不自动播放 YouTube。对抖音先查元数据，再用独立页面执行点击。界面结构、网络、视频状态和编解码器均会影响复测。检查 `incomplete`、`network`、`events`、`parent` 和 `diagnostic`，不能用退出码或 HTTP 200 代替播放证据。取消旧请求可能产生 `ERR_ABORTED`，需结合后续 206、缓冲段、时间和解码计数判断。
-- [基准脚本](../../../../e2e/smoke/bilibili.mjs)从生产构建的双端房间操作真实视频。[本轮脱敏记录](logs/bilibili-2026-12-12.log)仅保留 HTTP 区间和媒体采样。两类测试使用同一环境。抖音测试没有房间、没有给 B 下发指令，也没有将框内地址复制到自有播放器。本轮没有测试跨公网、七人真机或长时间连续播放。
+- [基准脚本](../../../../e2e/smoke/bilibili.mts)从生产构建的双端房间操作真实视频。[本轮脱敏记录](logs/bilibili-2026-12-12.log)仅保留 HTTP 区间和媒体采样。两类测试使用同一环境。抖音测试没有房间、没有给 B 下发指令，也没有将框内地址复制到自有播放器。本轮没有测试跨公网、七人真机或长时间连续播放。
 - 仓库基线的 `pnpm verify` 通过，含 205 个单元测试、44 个常规浏览器测试、构建、生产冒烟和 15 个 P2P 测试。常规在线选片测试使用受控的哔哩哔哩响应和本地测试视频。其结果不代表 YouTube 或抖音已经接入。

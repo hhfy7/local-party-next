@@ -45,14 +45,14 @@ chmod 600 .env
 
 ### 本地开发登录
 
-在仓库根目录准备好 [`.env`](#宿主机配置)，用 Node.js 24 在私密终端运行 `node scripts/admin-key.mjs generate`。无需自拟密码。
+在仓库根目录准备好 [`.env`](#宿主机配置)，用 Node.js 24 在私密终端运行 `node scripts/admin-key.mts generate`。无需自拟密码。
 
 - `lp_` 开头的口令只显示一次，存入浏览器密码管理器，登录时使用。
 - 将 `LP_ADMIN_HASH=...` 整行替换到 `.env`，不要写入明文。开发时保留 `LP_TRUSTED_PROXY=`。
 
-运行 `node --env-file=.env scripts/admin-key.mjs verify`，按提示粘贴口令，输入不回显。验证通过后重启 `pnpm dev`，打开 [本地管理页](http://localhost:5173/admin)。端口以终端显示的 Local 地址为准。
+运行 `node --env-file=.env scripts/admin-key.mts verify`，按提示粘贴口令，输入不回显。验证通过后重启 `pnpm dev`，打开 [本地管理页](http://localhost:5173/admin)。端口以终端显示的 Local 地址为准。
 
-遗失口令时重新生成并替换哈希。已有 24–256 字符的随机口令可用 [`node scripts/admin-key.mjs hash`](../scripts/admin-key.mjs) 生成校验值。直接注入环境变量时用 `node scripts/admin-key.mjs verify` 校验。
+遗失口令时重新生成并替换哈希。已有 24–256 字符的随机口令可用 [`node scripts/admin-key.mts hash`](../scripts/admin-key.mts) 生成校验值。直接注入环境变量时用 `node scripts/admin-key.mts verify` 校验。
 
 ### 登录和反向代理
 
@@ -87,7 +87,7 @@ chmod 600 .env
    docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' local-party
    ```
 
-3. **检查并应用。** 运行 `node --env-file=.env scripts/admin-key.mjs verify` 和 `docker compose config --quiet`。首次上线或升级到统一变量的版本时，按[部署流程](#从推送到上线)发布新镜像。已运行新版、仅改配置时，确认房间空闲后用当前镜像重建。重建会断开连接并注销管理会话，单独执行 `docker compose restart` 不会读取新配置。
+3. **检查并应用。** 运行 `node --env-file=.env scripts/admin-key.mts verify` 和 `docker compose config --quiet`。首次上线或升级到统一变量的版本时，按[部署流程](#从推送到上线)发布新镜像。已运行新版、仅改配置时，确认房间空闲后用当前镜像重建。重建会断开连接并注销管理会话，单独执行 `docker compose restart` 不会读取新配置。
 
    ```bash
    image=$(docker inspect --format '{{.Config.Image}}' local-party)
@@ -123,13 +123,13 @@ Node.js 24 自带 `node:sqlite`。单个后端进程用独立 Worker 独占数�
 
 若还有待恢复的快照，密钥缺失、错误或快照校验失败会中止启动，回滚本次数据库事务，日志记录 `room_snapshot`。请保留原数据目录，尽快核对卷挂载并放回匹配的密钥，再重启服务。此操作不会延长原有的 5 分钟有效期。启动时先排除过期、已结束和有未决关房记录的快照。仅当没有待恢复快照且密钥文件不存在时，才会生成新密钥。
 
-升级或迁移前确认房间空闲，记录镜像标签并停服。[备份脚本](../scripts/backup-admin.mjs)使用 SQLite 备份 API，从备份副本移除快照表，检查结构版本、完整性和外键，拒绝覆盖已有备份。下面的 Compose 示例先从停稳的容器导出整个目录，再用 Node.js 24 校验。直接启动时传入实际库文件和新备份路径即可。
+升级或迁移前确认房间空闲，记录镜像标签并停服。[备份脚本](../scripts/backup-admin.mts)使用 SQLite 备份 API，从备份副本移除快照表，检查结构版本、完整性和外键，拒绝覆盖已有备份。下面的 Compose 示例先从停稳的容器导出整个目录，再用 Node.js 24 校验。直接启动时传入实际库文件和新备份路径即可。
 
 ```bash
 archive=$(mktemp -d)
 docker compose stop local-party
 docker cp local-party:/app/data "$archive/source"
-node scripts/backup-admin.mjs "$archive/source/local-party.sqlite" "$archive/backup.sqlite"
+node scripts/backup-admin.mts "$archive/source/local-party.sqlite" "$archive/backup.sqlite"
 docker compose start local-party
 ```
 

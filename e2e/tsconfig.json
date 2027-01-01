@@ -4,5 +4,10 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["./**/*.ts", "../playwright.config.ts"]
+  "include": [
+    "./**/*.ts",
+    "./**/*.mts",
+    "../playwright.config.ts",
+    "../packages/client/src/types/vite-env.d.ts"
+  ]
 }

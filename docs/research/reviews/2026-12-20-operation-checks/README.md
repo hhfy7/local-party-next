@@ -51,7 +51,7 @@ type Cases = Record<Field | 'role', Change>
 
 ## 实验三 跨文件只检查能观察的事实
 
-[现有脚本](../../../../scripts/check-doc-links.mjs)已经用[语法树](../../../../scripts/contracts.mjs)核对协议声明、发送、监听、文档中的事件名。对客户端每个发送调用记录事件名和文件路径，得到 48 处调用、34 个事件名。四个事件分布在多个文件中，分别是 `end_transfer`、`online_ready`、`playback_command`、`update_follow_state`。例如两套播放器都能发播放命令。
+[现有脚本](../../../../scripts/check-doc-links.mts)已经用[语法树](../../../../scripts/contracts.mts)核对协议声明、发送、监听、文档中的事件名。对客户端每个发送调用记录事件名和文件路径，得到 48 处调用、34 个事件名。四个事件分布在多个文件中，分别是 `end_transfer`、`online_ready`、`playback_command`、`update_follow_state`。例如两套播放器都能发播放命令。
 
 原型只对 `send_transfer_offer`、`publish_file`、`select_video` 试验单文件发送约束。把已有的发送事件集合改为按事件记录文件集合。第二个文件直接发送邀请时，原脚本和客户端类型检查均通过，原型列出冲突的两个路径。测试还验证了同文件多次调用、未限制的事件、已失效的规则。
 
@@ -64,8 +64,8 @@ type Cases = Record<Field | 'role', Change>
 3. 至少举一个允许、一个拒绝和一个恢复后的例子。判断拒绝时同时看界面提示、发出的消息和房间是否改变。删掉新增判断再跑，确认失败原因与预期一致。
 
 ```sh
-node scripts/lsp.mjs callers packages/client/src/features/player/localMedia.ts canPublish
-node scripts/lsp.mjs callers packages/client/src/features/transfer/shareEligibility.ts shareEligibility
+node scripts/lsp.mts callers packages/client/src/features/player/localMedia.ts canPublish
+node scripts/lsp.mts callers packages/client/src/features/transfer/shareEligibility.ts shareEligibility
 rg -n 'send_transfer_offer' packages/server/src
 ```
 
@@ -109,6 +109,6 @@ pnpm lint
 pnpm --filter @local-party/client exec vitest run localMedia.test.ts RoomPage.test.tsx
 ```
 
-实测补丁应用后静态检查通过，脚本测试 14 条、上述客户端测试 68 条通过。按上文单独删字段、删比较或新增资格结果可复测失败分支，每次还原后再试下一项。复测第二发送点时，在另一客户端源码文件添加直接调用 `socket.emit('send_transfer_offer', ...args)`，执行 `node scripts/check-doc-links.mjs`。单独运行脚本只检查结构。
+实测补丁应用后静态检查通过，脚本测试 14 条、上述客户端测试 68 条通过。按上文单独删字段、删比较或新增资格结果可复测失败分支，每次还原后再试下一项。复测第二发送点时，在另一客户端源码文件添加直接调用 `socket.emit('send_transfer_offer', ...args)`，执行 `node scripts/check-doc-links.mts`。单独运行脚本只检查结构。
 
-[根命令](../../../../package.json)中的 `pnpm lint` 会跑脚本测试、协议和文档检查、类型检查、代码检查及 Shell 语法检查。它没有运行上述客户端行为测试。[完整验证和 quick](../../../../scripts/verification.mjs)均包含静态检查和单测。上述实验未执行端到端浏览器或真实跨网测试。
+[根命令](../../../../package.json)中的 `pnpm lint` 会跑脚本测试、协议和文档检查、类型检查、代码检查及 Shell 语法检查。它没有运行上述客户端行为测试。[完整验证和 quick](../../../../scripts/verification.mts)均包含静态检查和单测。上述实验未执行端到端浏览器或真实跨网测试。

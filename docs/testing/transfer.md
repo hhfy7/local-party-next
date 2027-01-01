@@ -23,7 +23,7 @@ pnpm test:e2e p2p.spec.ts --grep '双方没有可用候选|首轮候选|P2P 传�
 ```
 
 1. 第一条用两个独立的 Chromium 上下文，经过真实房间邀请、协商、文件传输和 SHA-256 比对。两端共享本机网络。若失败，先做[同页直连对照](../TESTING.md#p2p-快速检查)。
-2. [单机诊断](../../e2e/smoke/diagnose-p2p.mjs)使用项目的 Chromium，对[应用使用的每个 STUN 地址](../../packages/client/src/features/transfer/rtcConfig.ts)分别收集最多 30 秒。只连配置中的 STUN 服务，不建房、不读视频、不打印 IP。换到手机热点再跑一次，比较两份输出。`host=1` 表示观察到本机候选，`srflx=1` 表示发现了映射地址。701 表示浏览器报告该 STUN 地址不可达，单个服务报错不会中止应用直连。未发现映射仍可能通过局域网或公网 IPv6 直连，找到映射也不保证双方能互通。这个检查依赖外部网络，不计入 CI。
+2. [单机诊断](../../e2e/smoke/diagnose-p2p.mts)使用项目的 Chromium，按[应用配置](../../packages/client/src/features/transfer/rtcConfig.ts)对[每个 STUN 地址](../../packages/shared/src/stun.mts)分别收集最多 30 秒。只连配置中的 STUN 服务，不建房、不读视频、不打印 IP。换到手机热点再跑一次，比较两份输出。`host=1` 表示观察到本机候选，`srflx=1` 表示发现了映射地址。701 表示浏览器报告该 STUN 地址不可达，单个服务报错不会中止应用直连。未发现映射仍可能通过局域网或公网 IPv6 直连，找到映射也不保证双方能互通。这个检查依赖外部网络，不计入 CI。
 3. [直连与恢复回归](../../e2e/specs/p2p.spec.ts)在真实 Chromium 上分别验证以下情况。其他停滞与恢复见[计时和采样单测](../../packages/client/src/features/transfer/__tests__/TransferSession.test.ts)。
    - 首轮丢弃双方独立的候选消息，复查同一分享第二轮实际连通。另一次对整笔分享的两条连接禁用所有可用路径，核对 15 秒提示、两次重试、45 秒超时、双方失败卡及重新分享成功。
    - 传输 8 MiB 影片时暂缓写入确认，在接收端注入 ICE 失败通知，检查重新协商、原通道完成传输和整片校验。故障通知由测试模拟，没有切换物理网卡。

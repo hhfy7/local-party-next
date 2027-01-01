@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 tag="${1:-local}"
 password=$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")
-LP_ADMIN_HASH=$(printf '%s' "$password" | node scripts/admin-key.mjs hash)
+LP_ADMIN_HASH=$(printf '%s' "$password" | node scripts/admin-key.mts hash)
 export LP_ADMIN_HASH
-printf '%s' "$password" | node scripts/admin-key.mjs verify
+printf '%s' "$password" | node scripts/admin-key.mts verify
 volume=$(docker volume create)
 id=
 cleanup() {
@@ -54,7 +54,7 @@ for (const action of ['drain', 'resume']) {
 }
 JS
 
-SMOKE_ADMIN_PASSWORD="$password" SMOKE_BASE_URL="$base/local-party/" node e2e/smoke/production.mjs
+SMOKE_ADMIN_PASSWORD="$password" SMOKE_BASE_URL="$base/local-party/" node e2e/smoke/production.mts
 
 # Recreate the container, verify the screening created by the browser survived.
 docker stop "$id" >/dev/null

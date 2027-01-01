@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const { chromium } = createRequire(resolve('package.json'))('@playwright/test')
 const { startProductionServer } = await import(
-  pathToFileURL(resolve('e2e/fixtures/production-server.mjs'))
+  pathToFileURL(resolve('e2e/fixtures/production-server.mts'))
 )
 const app = await startProductionServer()
 const browser = await chromium.launch({

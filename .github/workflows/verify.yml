@@ -34,7 +34,7 @@ jobs:
         if: inputs.scope != 'unit'
         run: |
           pnpm lint
-          node scripts/check-test-groups.mjs
+          node scripts/check-test-groups.mts
           bash e2e/smoke/deploy-guards.sh
       - run: pnpm test:coverage
       - name: Collect branch gaps
@@ -60,9 +60,9 @@ jobs:
       - name: Verify room recovery across process restarts
         if: inputs.scope != 'unit'
         run: |
-          node e2e/smoke/room-restart.mjs
-          node e2e/smoke/room-restart.mjs --crash
-          node e2e/smoke/room-restart.mjs --browser
+          node e2e/smoke/room-restart.mts
+          node e2e/smoke/room-restart.mts --crash
+          node e2e/smoke/room-restart.mts --browser
       - name: Build and smoke test the exact container revision
         if: inputs.scope != 'unit'
         run: |

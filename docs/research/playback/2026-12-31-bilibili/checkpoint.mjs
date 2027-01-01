@@ -3,12 +3,12 @@
 // Never queue real user controls this way in a room.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
-import { startProductionServer } from '../../../../e2e/fixtures/production-server.mjs'
+import { startProductionServer } from '../../../../e2e/fixtures/production-server.mts'
 import { peerPage, serveVideo, link } from '../../../../e2e/fixtures/online.ts'
 
-if (!process.execArgv.includes('./e2e/fixtures/bilibili.mjs'))
+if (!process.execArgv.includes('./e2e/fixtures/bilibili.mts'))
   throw Error(
-    'Preload the offline Bilibili fixture with --import ./e2e/fixtures/bilibili.mjs',
+    'Preload the offline Bilibili fixture with --import ./e2e/fixtures/bilibili.mts',
   )
 const browser = await chromium.launch({
   channel: 'chromium',

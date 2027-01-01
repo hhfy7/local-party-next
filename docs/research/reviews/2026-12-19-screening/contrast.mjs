@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test'
 import {
   root,
   startProductionServer,
-} from '../../../../e2e/fixtures/production-server.mjs'
+} from '../../../../e2e/fixtures/production-server.mts'
 
 const sizes = [
   '1920x1080',

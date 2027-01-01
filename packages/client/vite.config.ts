@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
-import { getBuildInfo } from './scripts/build-info-utils.js'
+import { getBuildInfo } from './scripts/build-info-utils.mts'
 
 const buildInfo = getBuildInfo()
 

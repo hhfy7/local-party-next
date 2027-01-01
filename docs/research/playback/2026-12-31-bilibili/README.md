@@ -126,8 +126,8 @@
 
 ```bash
 pnpm build
-node --use-env-proxy e2e/smoke/bilibili.mjs
-node --use-env-proxy e2e/smoke/bilibili.mjs https://b23.tv/Y6Launv
+node --use-env-proxy e2e/smoke/bilibili.mts
+node --use-env-proxy e2e/smoke/bilibili.mts https://b23.tv/Y6Launv
 
 probe=docs/research/playback/2026-12-31-bilibili/probe.mjs
 for mode in base delay guard; do
@@ -143,7 +143,7 @@ done
 - `host` / `member` 从取片前只给指定页面的 `*.bilivideo.com` 与 `*.akamaized.net` 设置下载上限。检查浏览器确认命中规则的 `limited` 记录。上限不能代表实收吞吐量。`free` 另从点击起截掉发给成员的播放态心跳，保留开播与其他控制消息，只用来观察不持续追赶的代价。该对照须核实房主期间没有等待或换片，否则连恢复信号也可能被截掉。
 - 末行 `RESULT` 给出浏览器和两端原始数据。[存档](runs.jsonl)每行一次，另标记 `run` 及服务器 `media.issue` 的异常类型。时间为同机 Unix 毫秒，减去 `start` 对齐点击时刻。`samples` 依次为时刻、事件、播放秒数、当前连续缓冲余量、就绪度、暂停中、定位中、倍速、累计新帧回调次数、浏览器累计丢帧数。每 500 ms 取样，事件发生时加采。`ready` 是看到双端就绪后的首次读数。
 - `messages` 依次为代理交付时刻、类型、状态、媒体秒数、序号、代理排队毫秒数或 `dropped`。过滤延时消息时末列另附排队时间。`gaps` 记录两次相邻视频帧回调相隔至少 500 ms 的起止时刻和对应媒体时间。末尾还没恢复的停顿须另看 `previous` 到 `end`。回调间隔会受主线程负载影响，不能直接等同于网络中断。程序定位本身也会触发 [waiting](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/waiting_event)，要同时看 [readyState](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/readyState)、定位标记、剩余数据和事件顺序。
-- [常规离线回归](../../../testing/online.md#离线网络专项)使用平台响应替身和工程 MP4。[现有同步基准](../../../../e2e/benchmarks/sync.mjs)使用本地文件，覆盖约百毫秒级消息延迟，没有覆盖本次迟到的量级和单端 CDN 限速。[真实冒烟](../../../../e2e/smoke/bilibili.mjs)测试起播、暂停和跳转到未缓冲处后的音视频推进，没有检查整段连续性。
+- [常规离线回归](../../../testing/online.md#离线网络专项)使用平台响应替身和工程 MP4。[现有同步基准](../../../../e2e/benchmarks/sync.mts)使用本地文件，覆盖约百毫秒级消息延迟，没有覆盖本次迟到的量级和单端 CDN 限速。[真实冒烟](../../../../e2e/smoke/bilibili.mts)测试起播、暂停和跳转到未缓冲处后的音视频推进，没有检查整段连续性。
 
 本次通过的既有回归共 288 个单测和 2 个浏览器用例。
 

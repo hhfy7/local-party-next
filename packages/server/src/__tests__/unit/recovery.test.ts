@@ -315,7 +315,7 @@ it('备份有正在放映的房间时只导出历史，原库仍能恢复房间'
   run({ kind: 'stop' })
   const backup = file + '.backup'
   execFileSync(process.execPath, [
-    join(__dirname, '../../../../../scripts/backup-admin.mjs'),
+    join(__dirname, '../../../../../scripts/backup-admin.mts'),
     file,
     backup,
   ])

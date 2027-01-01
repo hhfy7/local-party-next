@@ -5,10 +5,11 @@
 - 改动可能导致已保存的数据丢失时，先说明影响并取得确认。
 - 视频内容不得经过业务服务器。本地文件由浏览器点对点直传。
 - 业务诊断默认不脱敏。日志、管理后台、查询和内部留档统一遵循[诊断信息与编号](docs/decisions/README.md#诊断信息与编号)。
+- 长期维护的 Node.js 独立脚本统一使用 `.mts`，纳入 `pnpm typecheck` 和 `pnpm lint`。临时或一次性脚本按实际需要选择语言，也可以使用 JavaScript。
 
 ## 搜索代码
 
-查 TypeScript 定义、引用和调用方时优先用项目的 LSP 脚本，见 `node scripts/lsp.mjs --help`。查文本、配置和 Socket 事件名用 `rg`。
+查 TypeScript 定义、引用和调用方时优先用项目的 LSP 脚本，见 `node scripts/lsp.mts --help`。查文本、配置和 Socket 事件名用 `rg`。
 
 ## 项目资料
 
