@@ -147,6 +147,51 @@ test('P2P 分享面板保留仍合格的勾选，资格恢复不重选，断线�
   }
 })
 
+test('房主原页重连保留本地待播，移交后不转给新房主，归还也不恢复旧列表', async ({
+  page,
+  browser,
+}) => {
+  const host = new RoomHelper(page)
+  const peer = await RoomHelper.open(browser)
+  const disconnect = await prepareDisconnect(page)
+  const queue = button(page, /^待播 /)
+  const panel = page.getByRole('dialog', { name: '待播列表' })
+  try {
+    const { url } = await host.createRoom('甲')
+    await peer.joinRoom(url, '乙', true)
+    await page.locator('#hidden-file-input').setInputFiles(original)
+    await button(page, '加入待播').click()
+    await queue.click()
+    await expect(panel).toContainText('small-video.mp4')
+
+    await disconnect()
+    const offline = peer.page.getByText(/房主暂时离线/)
+    await expect(offline).toBeVisible()
+    await expect(panel).toBeHidden()
+    await page.unroute(connection)
+    await expect(offline).toBeHidden({ timeout: 16000 })
+    await queue.click()
+    await expect(panel).toContainText('small-video.mp4')
+    await button(page, '关闭').click()
+
+    await button(page, '移交房主给乙').click()
+    await button(page, '确认移交').click()
+    const giveBack = button(peer.page, '移交房主给甲')
+    await expect(giveBack).toBeEnabled()
+    await expect(button(peer.page, /^待播 /)).toHaveCount(0)
+    await giveBack.click()
+    await button(peer.page, '确认移交').click()
+    await expect(button(page, '移交房主给乙')).toBeEnabled()
+    await expect(queue).toHaveCount(0)
+    await page.locator('#hidden-file-input').setInputFiles(replacement)
+    await button(page, '加入待播').click()
+    await button(page, '待播 1').click()
+    await expect(panel.getByRole('listitem')).toHaveText([/portrait\.mp4/])
+  } finally {
+    await peer.page.close()
+  }
+})
+
 for (const sent of [false, true]) {
   const stage = sent ? '发布成功但通知未到' : '写入送达前'
   test(`本地换片在${stage}断线，回房按实际片源继续`, async ({

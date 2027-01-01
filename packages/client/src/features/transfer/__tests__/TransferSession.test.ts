@@ -390,10 +390,35 @@ describe('TransferSession', () => {
     },
   )
 
+  it('缺少本场分享身份时不能按旧断点打开存储或发出接受通知', async () => {
+    const { session, socket } = setup('receive')
+    session.view.file.size = MEMORY_TRANSFER_LIMIT + 1
+    const open = vi.spyOn(FileReceiver, 'open')
+    try {
+      await session.accept(false, {
+        id: 'a'.repeat(32),
+        transferId: 'old',
+        bytes: 2048,
+        action: 'continue',
+      })
+      expect(session.view).toMatchObject({
+        phase: 'invited',
+        reason: expect.stringContaining('请房主重新邀请'),
+        bytes: 0,
+      })
+      expect(open).not.toHaveBeenCalled()
+      expect(socket.emit).not.toHaveBeenCalled()
+    } finally {
+      open.mockRestore()
+      session.settle({ status: 'cancelled' })
+    }
+  })
+
   it.each([
     ['QuotaExceededError', '暂存空间不足'],
     ['NotReadableError', '无法读取本机暂存'],
     ['索引不可用', '请重新选择接收方式'],
+    ['另一页面正在使用这份暂存', '另一页面正在使用这份暂存'],
   ])(
     '继续接收时遇到%s，不擅自从头写入，恢复后用原邀请重试',
     async (error, reason) => {
@@ -419,6 +444,8 @@ describe('TransferSession', () => {
         dispose: vi.fn(async () => {}),
       })
       if (error === '索引不可用') available.mockResolvedValueOnce(false)
+      else if (error === '另一页面正在使用这份暂存')
+        sink.mockRejectedValueOnce(new sinks.ResumeUnavailable(error))
       else sink.mockRejectedValueOnce(new DOMException('busy', error))
       try {
         await session.accept(false, decision)
@@ -1863,6 +1890,55 @@ describe('TransferSession', () => {
       details: expect.stringContaining('发送端 · 传输 · 已确认 2 /'),
     })
   })
+  it.each(['read', 'send'] as const)(
+    '首片发生 %s 错误时只请求一次失败结算，迟到的完成通知不能判为成功',
+    async failure => {
+      const { session, socket, end } = setup('send')
+      session.queue()
+      await session.startSending()
+      const { channel } = Peer.last
+      const read = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer')
+      read.mockImplementationOnce(function (this: FileReader) {
+        if (failure === 'read') {
+          this.dispatchEvent(new ProgressEvent('error'))
+          return
+        }
+        channel.send.mockImplementationOnce(() => {
+          throw new DOMException('closed', 'InvalidStateError')
+        })
+        Object.defineProperty(this, 'result', {
+          value: Uint8Array.of(49, 50, 51).buffer,
+        })
+        this.dispatchEvent(new ProgressEvent('load'))
+      })
+      try {
+        selectSender(channel)
+        expect(channel.send).toHaveBeenCalledTimes(failure === 'read' ? 0 : 1)
+        expect(
+          socket.emit.mock.calls.filter(([name]) => name === 'end_transfer'),
+        ).toEqual([
+          [
+            'end_transfer',
+            't1',
+            expect.objectContaining({
+              status: 'failed',
+              step: 'transferring',
+              failure,
+              details: expect.stringContaining('已确认 0 / 3 B'),
+            }),
+          ],
+        ])
+        session.settle({ status: 'completed' })
+        expect(end).not.toHaveBeenCalled()
+      } finally {
+        read.mockRestore()
+        session.settle({ status: 'failed', reason: '传输失败' })
+      }
+      expect(session.view.phase).toBe('failed')
+      expect(end).toHaveBeenCalledOnce()
+    },
+  )
+
   it('发送端的文件读取慢于进度期限，不再向已超时的通道发送数据', async () => {
     vi.useFakeTimers()
     const { session, socket } = setup('send')
@@ -1947,6 +2023,29 @@ describe('TransferSession', () => {
       session.settle({ status: 'failed', reason: '进度无效' })
     },
   )
+  it('收到非二进制分片后立即停止写入，后续完整数据和完成通知不能交付影片', async () => {
+    const { session, socket, received, peer, end } = await startReceiver()
+    selectReceiver(peer)
+    const message = peer.channel.onmessage!
+    message({ data: '123' })
+    message({ data: Uint8Array.of(49, 50, 51).buffer })
+    expect(socket.emit).toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({
+        status: 'failed',
+        failure: 'protocol',
+        step: 'transferring',
+      }),
+    )
+    session.settle({ status: 'completed' })
+    expect(end).not.toHaveBeenCalled()
+    session.settle({ status: 'failed', reason: '无效分片' })
+    expect(peer.channel.send).not.toHaveBeenCalled()
+    expect(received).not.toHaveBeenCalled()
+    expect(end).toHaveBeenCalledOnce()
+  })
+
   it('接收满额后只确认一次，并传出文件给播放器', async () => {
     const { session, socket, received, end, peer } = await startReceiver()
     selectReceiver(peer)

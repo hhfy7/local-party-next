@@ -441,6 +441,37 @@ describe('房间 Socket 状态', () => {
     listeners.get('chat_cleared')?.()
     expect(useAppStore.getState().messages).toEqual([])
   })
+  it('握手失败保留席位和凭据，自动重连期间不重复连接，停止后可手动重试', () => {
+    listeners.get('connect')!()
+    joinRoom()
+    const { connect, requestId } = useAppStore.getState()
+    socket.emit.mockClear()
+    socket.connected = false
+    try {
+      listeners.get('connect_error')!(new Error('握手失败'))
+      expect(useAppStore.getState()).toMatchObject({
+        currentUser: user,
+        requestId,
+        connected: false,
+        connectionError: true,
+      })
+      connect()
+      expect(socket.connect).not.toHaveBeenCalled()
+      socket.active = false
+      connect()
+      expect(socket.connect).toHaveBeenCalledOnce()
+      expect(socket.emit).not.toHaveBeenCalled()
+      expect(getRoomSession('room')?.resumeToken).toBe('private-token')
+    } finally {
+      socket.active = true
+      socket.connected = true
+    }
+    listeners.get('connect')!()
+    expect(useAppStore.getState()).toMatchObject({
+      connected: true,
+      connectionError: false,
+    })
+  })
   it('普通断线保留当前房间，主动离房后清空状态', () => {
     joinRoom()
     listeners.get('disconnect')?.()

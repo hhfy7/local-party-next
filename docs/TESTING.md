@@ -251,6 +251,8 @@ Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配�
 
 运行 `pnpm test:e2e --grep '首片发布晚到|待播|P1-07 目标文件' --workers=1` 可集中复测选片和恢复入口。[手机回归](../e2e/specs/mobile-layout.spec.ts)先拦住首片发布，打开换片面板并输入后再放行，核对输入和焦点。[待播回归](../e2e/specs/online-video.picker.spec.ts)覆盖推荐和加入待播不申请房主候选、双端分享与字幕保留、置顶和分集重识别、片尾稍后再说、本地换片及在线失败保留列表。[直传回归](../e2e/specs/p2p.spec.ts)在指定文件写入后切断完成确认，重连后从卡片打开已校验的文件，检查双方恢复可播放。
 
+用 `pnpm test:e2e room-recovery.spec.ts --grep '原页重连保留本地待播'` 单独复测[双端待播与移交](../e2e/specs/room-recovery.spec.ts)。房主打开待播列表后断线，确认面板应关闭。原页回房后还能看到原文件。移交时新房主看不到这份列表，归还后原房主再添加一部，应只看到新文件。[待播单测](../packages/client/src/features/player/__tests__/UpNext.test.tsx)另测识别途中重新入房，旧响应不能触发换片或关闭重开的列表。
+
 用 `pnpm test:e2e --grep '长分 P|合集连播从|管理页窄屏筛选|管理员确认关房' --workers=1` 复测选择控件。[选集与倍速](../e2e/specs/online-video.series.spec.ts)覆盖 164 个分 P 的当前项定位、键盘选择、筛选后切换屏幕尺寸、清空与取消、从指定 P 连播、平板全屏以及片尾打开倍速菜单时继续切集。[管理页](../e2e/specs/admin.spec.ts)覆盖即时筛选、提交和重置查询、关房前必选原因与 Esc 只收起当前菜单。
 
 ### 播放与字幕
@@ -352,7 +354,7 @@ P2P_ALL_INTERFACES=1 pnpm test:e2e --grep 'P2P 协商 16384 B' --workers=1 --tim
 - [历史查询](../packages/server/src/__tests__/unit/history.test.ts)核对长场次跨页无重漏、全场统计、筛选与同毫秒排序。[管理快照](../packages/client/src/features/admin/__tests__/useAdminSnapshot.test.ts)验证本地日期边界、自动刷新、待确认操作、清理过期记录、隐藏标签和迟到响应。窄屏翻页用浏览器注入分页响应，检查页码、滚动位置与播放概况。
 - [故障补写](../packages/server/src/__tests__/unit/journal.test.ts)用临时 SQLite 和可恢复写入错误复核同步投递失败、回执乱序、在途请求满额、Worker 退出、队满终态、补写再失败及在探测和多批提交中的并发停服。
 - [服务端](../packages/server/src/__tests__/unit/admin.test.ts)覆盖独占、版本 1 和 2 原地升级保留旧事件与任务、版本不匹配、倍速与反馈过期时的房主进度、模拟时间清理、同号新场、同数量换人或重试、两笔传输加一笔排队时并发关房、停服后按编号查中断任务、写入失败及恢复。播放器和接收端分别用受控时钟验证缓冲、纠偏、补报和写入停滞的边界。
-- [存储单测](../packages/server/src/__tests__/unit/recovery.test.ts)覆盖关房、权限、过期、原密钥恢复、历史统计保留和空房跳过重复保存。
+- [存储单测](../packages/server/src/__tests__/unit/recovery.test.ts)覆盖关房、权限、过期、原密钥恢复、历史统计保留和空房跳过重复保存。首次入房确认前重启，未决凭据只能恢复空席。用临时 SQLite 库单独延长索引中的期限，核对启动仍拒绝已过期的快照，并回滚同一事务对其他场次的清理。
 
 #### 双端行为与服务重启
 

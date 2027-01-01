@@ -224,6 +224,63 @@ it('确认时交出房主权限，文件预读完成也不能打开', async () =
   expect(openFile).not.toHaveBeenCalled()
 })
 
+it.each(['已是当前影片', '尚未发布'])(
+  '待播本地文件%s，只有确认同片时才立即移除队首',
+  async status => {
+    const file = new File(['A'], '原件.mp4')
+    const same = status === '已是当前影片'
+    openFile.mockResolvedValueOnce(same ? 'same' : undefined)
+    render(<HostQueue file={file} more={[movie]} />)
+    fireEvent.click(screen.getByText('加入待播'))
+    fireEvent.click(screen.getByLabelText('待播 2'))
+    await act(async () => {
+      fireEvent.click(screen.getByText('确认换片'))
+    })
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(
+      file,
+      undefined,
+      expect.objectContaining({ requestId: 'joined', revision: 1 }),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByLabelText(same ? '待播 1' : '待播 2')).toHaveAttribute(
+      'title',
+      expect.stringContaining(same ? '下一部 · 短片' : '下一部 · 原件.mp4'),
+    )
+  },
+)
+
+it('房主重新入房时撤销正在识别的待播确认，保留队首，旧结果不能触发换片', async () => {
+  let resolve!: (reply: unknown) => void
+  const pending = new Promise(done => {
+    resolve = done
+  })
+  const emitWithAck = vi.fn().mockReturnValueOnce(pending)
+  Object.assign(useAppStore.getState().socket!, {
+    timeout: vi.fn().mockReturnThis(),
+    emitWithAck,
+  })
+  render(<HostQueue file={new File(['A'], '原件.mp4')} more={[movie]} />)
+  fireEvent.click(screen.getByText('加入待播'))
+  fireEvent.click(screen.getByLabelText('待播 2'))
+  fireEvent.click(screen.getByLabelText('置顶 短片'))
+  fireEvent.click(screen.getByText('确认换片'))
+  expect(screen.getByLabelText('移除 短片')).toBeDisabled()
+  expect(screen.getByLabelText('置顶 原件.mp4')).toBeDisabled()
+  act(() => useAppStore.setState({ requestId: 'rejoined' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByLabelText('待播 2'))
+  await act(async () => {
+    resolve({ success: true, candidate: { ...preview, candidateId: 'old' } })
+    await pending
+  })
+  expect(emitWithAck.mock.calls.map(([event]) => event)).toEqual([
+    'identify_video',
+  ])
+  expect(screen.getByText('确认换片')).toHaveAttribute('title', '短片')
+  expect(screen.getByLabelText('移除 短片')).toBeEnabled()
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+})
+
 it('仅在没有可继续的连播、没有其他输入时，片尾询问一次', () => {
   render(<HostQueue file={new File(['A'], '下部.mp4')} />)
   fireEvent.click(screen.getByText('加入待播'))

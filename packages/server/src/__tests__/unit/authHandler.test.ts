@@ -164,6 +164,18 @@ describe('首页回房资格', () => {
     return { ...setup, probe }
   }
 
+  it('缺少场次或凭据过长只返回暂不可用，不把仍可恢复的放映报为结束', () => {
+    const { host, created, probe } = probeFixture()
+    host.leave(created.requestId, 'back')
+    const check = (changes: Partial<RoomSession>) =>
+      probe(host.user.clientId, { ...created, ...changes })
+    expect(check({ instanceId: '' })).toEqual({ status: 'unavailable' })
+    expect(check({ resumeToken: 'a'.repeat(129) })).toEqual({
+      status: 'unavailable',
+    })
+    expect(check({})).toEqual({ status: 'available', remainingMs: 300000 })
+  })
+
   it('多次核对不续期，房主保护结束后还有四分钟，到第五分钟整失效', () => {
     const { host, created, probe } = probeFixture()
     host.leave(created.requestId, 'back')
@@ -257,6 +269,45 @@ describe('首页回房资格', () => {
     expect(probe(guest.user.clientId, joined)).toEqual({
       status: 'unavailable',
     })
+  })
+
+  it('移除时目标连接已经消失，不追加禁入记录，原成员仍能恢复', async () => {
+    const { io, host, guest, room, probe } = probeFixture()
+    const joined = success(guest.join(room.id, { password: '1234' }))
+    io.sockets.sockets.delete(guest.socket.id)
+    expect(await host.kick(guest.socket.id)).toMatchObject({
+      success: false,
+      code: 'member_missing',
+    })
+    expect(room.bannedUsers).toEqual([])
+    expect(guest.socket.disconnect).not.toHaveBeenCalled()
+    guest.disconnect()
+    expect(probe(guest.user.clientId, joined).status).toBe('available')
+    const next = browser(io, 'next')
+    success(next.join(room.id, { ...guest.user, session: joined }))
+    expect(room.users.map(user => user.id)).toEqual(['host', 'next'])
+  })
+
+  it('回房确认前被移除，迟到的回执不能恢复新旧凭据或再次占座', async () => {
+    const { io, host, guest, room, probe } = probeFixture()
+    const first = success(guest.join(room.id, { password: '1234' }))
+    guest.disconnect()
+    const next = browser(io, 'next')
+    const pending = success(
+      next.join(room.id, { ...guest.user, session: first }, false),
+    )
+    success(await host.kick(next.socket.id))
+    next.handler('room_received')(pending.requestId, true)
+    vi.advanceTimersByTime(10_000)
+    const { clientId } = guest.user
+    expect(probe(clientId, first).status).toBe('unavailable')
+    expect(probe(clientId, pending).status).toBe('unavailable')
+    expect(room.resumeTokens.has(clientId)).toBe(false)
+    expect(room.interruptedReceipts?.has(clientId)).not.toBe(true)
+    expect(room.users.map(user => user.id)).toEqual(['host'])
+    expect(
+      next.socket.emit.mock.calls.filter(([event]) => event === 'kicked'),
+    ).toEqual([['kicked', expect.any(String), 'removed']])
   })
 
   it('最终回执丢失的凭据可恢复空席，恢复成功后旧凭据不再有效', () => {

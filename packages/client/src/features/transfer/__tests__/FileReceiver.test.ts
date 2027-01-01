@@ -247,6 +247,57 @@ it('A4 仅回报实际写入，累计字节与 150 ms 两条触发路径不重�
   await receiver.dispose()
 })
 
+it('取消发生在两次进度确认之间，先前排定的回报不能继续发送', async () => {
+  vi.useFakeTimers()
+  const life = new AbortController()
+  const receiver = await FileReceiver.open(
+    { ...large, size: 3 },
+    id,
+    undefined,
+    life.signal,
+  )
+  const send = vi.fn()
+  await receiver.append(new ArrayBuffer(1))
+  receiver.acknowledge(send)
+  await receiver.append(new ArrayBuffer(1))
+  receiver.acknowledge(send)
+  vi.advanceTimersByTime(149)
+  life.abort()
+  vi.advanceTimersByTime(1)
+  expect(send).toHaveBeenCalledExactlyOnceWith(1)
+  await receiver.dispose()
+})
+
+it('目标文件校验失败时撤销写入，不提交覆盖或回读原文件', async () => {
+  const abort = vi.fn(async () => {})
+  const close = vi.fn()
+  const getFile = vi.fn()
+  const handle = {
+    createWritable: async () => ({
+      write: vi.fn(),
+      truncate: vi.fn(),
+      abort,
+      close,
+    }),
+    getFile,
+  } as unknown as FileSystemFileHandle
+  const receiver = await FileReceiver.open(
+    { ...large, size: 2, sha256: await sha256('12') },
+    id,
+    handle,
+  )
+  await expect(
+    receiver.append(Uint8Array.of(49, 51).buffer),
+  ).rejects.toMatchObject({
+    category: 'integrity',
+  })
+  await receiver.dispose()
+  expect(abort).toHaveBeenCalledOnce()
+  expect(close).not.toHaveBeenCalled()
+  expect(getFile).not.toHaveBeenCalled()
+  expect(receiver.deviceResult).toBeUndefined()
+})
+
 it('A4 非二进制、空片和超窗分片不进入写入队列', async () => {
   const receiver = await FileReceiver.open(
     { ...large, size: RECEIVE_WINDOW + 1 },

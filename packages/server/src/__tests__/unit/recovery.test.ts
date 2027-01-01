@@ -80,6 +80,44 @@ it.each(['missing', 'wrong', 'truncated'])(
   },
 )
 
+it('索引期限被延长也不能恢复已到期的快照，启动失败回滚其他场次的清理', () => {
+  const { file, run, saved, summary } = fixture()
+  const other = { ...summary, sessionId: 'other', roomCode: 'OTHER' }
+  run({ kind: 'create', change: { session: other } })
+  run({
+    kind: 'checkpoint',
+    rooms: [{ ...saved, instanceId: other.sessionId, id: other.roomCode }],
+  })
+  run({ kind: 'stop' })
+  vi.advanceTimersByTime(saved.expires - Date.now())
+  const db = new DatabaseSync(file)
+  try {
+    db.prepare('UPDATE room_snapshots SET expires=? WHERE sessionId=?').run(
+      saved.expires + 60_000,
+      saved.instanceId,
+    )
+  } finally {
+    db.close()
+  }
+  const restart = database(file)
+  try {
+    expect(() => restart({ kind: 'start' })).toThrow('Invalid room snapshot')
+  } finally {
+    restart({ kind: 'stop' })
+  }
+  const check = new DatabaseSync(file, { readOnly: true })
+  try {
+    expect(check.prepare('SELECT sessionId FROM room_snapshots').all()).toEqual(
+      expect.arrayContaining([
+        { sessionId: saved.instanceId },
+        { sessionId: other.sessionId },
+      ]),
+    )
+  } finally {
+    check.close()
+  }
+})
+
 it('恢复后首个事件保留快照之后已提交的场次统计', async () => {
   const { file, run, summary, saved } = fixture()
   const stats = { peak: 3, together: Date.now(), gap: 1 }
@@ -369,6 +407,39 @@ it('未知的关房结果禁止重启后恢复', () => {
   const next = database(file)
   expect(next({ kind: 'start' })).toEqual([])
   next({ kind: 'stop' })
+})
+
+it('首次入房尚未确认就重启，未决凭据只能恢复空席，不能替换已在线的成员', () => {
+  const clientId = 'guest'
+  const credential = { token: 'pending', requestId: 'first' }
+  const room = buildMockRoom({
+    password: '1234',
+    resumeTokens: new Map([[clientId, credential]]),
+    pendingCredentials: new Map([[clientId, undefined]]),
+  })
+  const restored = restoreRoom(
+    { snapshot: capture(room), summary: screening(room).summary },
+    room.writer,
+  )
+  const join = (previousRequestId: string) =>
+    authorizeJoin(
+      restored,
+      {
+        clientId,
+        username: '访客',
+        roomId: room.id,
+        requestId: 'retry',
+        previousRequestId,
+        session: { instanceId: room.instanceId, resumeToken: credential.token },
+      },
+      '',
+      Date.now(),
+    )
+  expect(join('other')).toMatchObject({ code: 'identity_conflict' })
+  expect(join('first')).toBeUndefined()
+  roomStore.addMember(restored, buildMockUser({ clientId }))
+  expect(join('first')).toMatchObject({ code: 'identity_conflict' })
+  expect(room.resumeTokens.get(clientId)).toEqual(credential)
 })
 
 it('服务重启后已播完的影片保留片尾和结束状态，推进播放序号', () => {
