@@ -227,8 +227,9 @@ export const useP2PManager = (
       peerId,
     ) => {
       const session = sessions.get(id)
-      if (session && !session.awaitingLocalCommit)
-        return session.rejoinRoom(peerId)
+      session?.rejoinRoom(peerId)
+      // Rejoining may have synchronously expired a suspended local session.
+      if (session && sessions.has(id) && !session.awaitingLocalCommit) return
       // The file channel may have closed while signaling was offline. Keep
       // an explicit cancellation distinct from losing the original stream.
       const view = viewStore.getState().views.find(item => item.id === id)

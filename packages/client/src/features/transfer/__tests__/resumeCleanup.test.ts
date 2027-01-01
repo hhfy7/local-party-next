@@ -118,3 +118,73 @@ it('OPFS 暂时不可访问时仍回收孤立的 IndexedDB 分块，并重查磁
     vi.unstubAllGlobals()
   }
 })
+
+it('页面反复回前台只排一次复查，卸载后迟到的扫描结果不会再设定时器', async () => {
+  let finish!: (records: store.ResumeRecord[]) => void
+  vi.mocked(store.listResumes).mockImplementation(
+    () =>
+      new Promise(resolve => {
+        finish = resolve
+      }),
+  )
+  stop = startResumeCleanup()
+  window.dispatchEvent(new Event('pageshow'))
+  document.dispatchEvent(new Event('visibilitychange'))
+  store.notifyResume()
+  expect(store.listResumes).toHaveBeenCalledOnce()
+  finish([saved])
+  await vi.advanceTimersByTimeAsync(0)
+  expect(store.listResumes).toHaveBeenCalledTimes(2)
+  stop?.()
+  stop = undefined
+  finish([saved])
+  store.notifyResume()
+  window.dispatchEvent(new Event('pageshow'))
+  await vi.advanceTimersByTimeAsync(store.RESUME_TTL + 1)
+  expect(store.listResumes).toHaveBeenCalledTimes(2)
+  expect(store.eraseResume).not.toHaveBeenCalled()
+})
+
+it('孤立文件首次拿不到锁，重查时逐项处理，单项删除失败只重试残留文件', async () => {
+  const orphan = 'b'.repeat(32)
+  const removable = 'c'.repeat(32)
+  const files = new Set([saved.id, orphan, removable])
+  const remove = vi.fn(async (name: string) => {
+    files.delete(name.slice(7))
+  })
+  remove.mockRejectedValueOnce(Error('busy'))
+  vi.spyOn(store, 'diskDirectory').mockResolvedValue({
+    values: () => [
+      ...Array.from(files, id => ({ kind: 'file', name: 'resume-' + id })),
+      { kind: 'file', name: 'resume-bad' },
+      { kind: 'directory', name: 'resume-' + 'f'.repeat(32) },
+    ],
+    removeEntry: remove,
+  } as unknown as FileSystemDirectoryHandle)
+  let held = true
+  vi.stubGlobal('navigator', {
+    storage: { getDirectory: vi.fn() },
+    locks: {
+      request: async (
+        _: string,
+        _options: unknown,
+        action: (lock: object | null) => Promise<boolean>,
+      ) => action(held ? null : {}),
+    },
+  })
+  try {
+    stop = startResumeCleanup()
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(remove).not.toHaveBeenCalled()
+    held = false
+    await vi.advanceTimersByTimeAsync(1)
+    expect(files).toEqual(new Set([saved.id, orphan]))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(files).toEqual(new Set([saved.id]))
+    expect(remove.mock.calls.map(([name]) => name)).toEqual(
+      [orphan, removable, orphan].map(id => 'resume-' + id),
+    )
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

@@ -1,21 +1,32 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FileSender } from '../FileSender'
 import { RECEIVE_WINDOW } from '../FileReceiver'
+import { HEADER_BYTES, payload } from '../resumeProtocol'
 
-function makeSender(size: number, maxMessageSize: number | undefined) {
+function makeSender(
+  size: number | Uint8Array<ArrayBuffer>,
+  maxMessageSize: number | undefined,
+  offset?: number,
+) {
   const channel = {
     send: vi.fn(),
     bufferedAmount: 0,
     onbufferedamountlow: null as (() => void) | null,
   }
   const onError = vi.fn()
+  const submitted = vi.fn()
   const sender = new FileSender(
-    new File([new Uint8Array(size)], 'movie.mp4'),
+    new File(
+      [typeof size === 'number' ? new Uint8Array(size) : size],
+      'movie.mp4',
+    ),
     channel as unknown as RTCDataChannel,
     maxMessageSize,
     onError,
+    submitted,
+    offset,
   )
-  return { sender, channel, onError }
+  return { sender, channel, onError, submitted }
 }
 
 describe('FileSender', () => {
@@ -85,6 +96,7 @@ describe('FileSender', () => {
     sender.start()
     await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
     expect(sender.allQueued).toBe(false)
+    expect(sender.firstChunk).toBeUndefined()
     expect(cancelled.channel.send).not.toHaveBeenCalled()
   })
   it('发送量受接收确认窗口限制，收到写入确认后才继续', async () => {
@@ -149,7 +161,69 @@ it('通道拒绝长度时从相同偏移缩小重读，最后一字节只发一�
   sender.start()
   await vi.waitFor(() => expect(sender.allQueued).toBe(true))
   expect(failed).not.toHaveBeenCalled()
+  expect(sender.firstChunk).toBe(8192)
   expect(Uint8Array.from(accepted)).toEqual(source)
+})
+
+it.each([0, 3])(
+  '续传从 %i 开始时把偏移头计入协商上限，读取中重复唤醒不会重复投递',
+  async offset => {
+    const original = Uint8Array.from([1, 2, 3, 4, 5, 6, 7])
+    const { channel, onError, submitted, sender } = makeSender(
+      original,
+      HEADER_BYTES + 2,
+      offset,
+    )
+    sender.start()
+    channel.onbufferedamountlow?.()
+    channel.onbufferedamountlow?.()
+    await vi.waitFor(() => expect(sender.allQueued).toBe(true))
+    let cursor = offset
+    for (const [packet] of channel.send.mock.calls) {
+      expect(packet.byteLength).toBeLessThanOrEqual(HEADER_BYTES + 2)
+      const bytes = new Uint8Array(payload(packet, cursor)!)
+      expect(bytes).toEqual(original.slice(cursor, cursor + 2))
+      cursor += bytes.length
+    }
+    expect(cursor).toBe(original.length)
+    expect(submitted).toHaveBeenCalledOnce()
+    expect(sender.bytesAcknowledged).toBe(offset)
+    expect(onError).not.toHaveBeenCalled()
+    sender.stop()
+  },
+)
+
+it('通道刚好只能容纳偏移头时立即报错，不能发送空帧', () => {
+  const { channel, onError, sender } = makeSender(3, HEADER_BYTES, 0)
+  sender.start()
+  expect(onError).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('分片过小'),
+    'send',
+  )
+  expect(channel.send).not.toHaveBeenCalled()
+  expect(sender.bytesQueued).toBe(0)
+  sender.stop()
+})
+
+it('原文件读取途中失效，按读取失败终止，不能发数据或上报进度', () => {
+  const { sender, channel, onError } = makeSender(20, 10)
+  const read = vi
+    .spyOn(FileReader.prototype, 'readAsArrayBuffer')
+    .mockImplementationOnce(function (this: FileReader) {
+      this.dispatchEvent(new ProgressEvent('error'))
+    })
+  try {
+    sender.start()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('读取'),
+      'read',
+    )
+    expect(sender.bytesQueued).toBe(0)
+    expect(channel.send).not.toHaveBeenCalled()
+  } finally {
+    read.mockRestore()
+    sender.stop()
+  }
 })
 
 it('窗口满且队列积压时只记双满，队列排空后只记等确认，暂停时停止计时', async () => {

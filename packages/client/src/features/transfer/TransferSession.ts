@@ -4,6 +4,7 @@ import { report } from '@/features/room/diagnostics'
 import type { Socket } from 'socket.io-client'
 import {
   ICE_LAN_HINT,
+  startDeadline,
   STUN_SERVERS,
   TRANSFER_OFFER_TIMEOUT,
   TRANSFER_REJOIN_MS,
@@ -90,8 +91,9 @@ export class TransferSession {
   }
 
   private sender?: FileSender
-  private timer?: ReturnType<typeof setTimeout>
-  private roomTimer: ReturnType<typeof setTimeout> | undefined
+  private deadline: ReturnType<typeof startDeadline> | undefined
+  private roomTimer: ReturnType<typeof startDeadline> | undefined
+  private awaitingTimer?: ReturnType<typeof setTimeout>
   private disconnected = false
   private discardPartial = false
   private readonly receiveLife = new AbortController()
@@ -310,6 +312,13 @@ export class TransferSession {
     )
   }
 
+  // A channel event or a file operation can finish ahead of a delayed timer.
+  // Check both windows before sending bytes, renewing progress or committing.
+  private canProgress = () =>
+    !this.stopped &&
+    !this.roomTimer?.expireIfDue() &&
+    !this.deadline?.expireIfDue()
+
   constructor(
     private socket: TransferSocket,
     public view: TransferView,
@@ -329,7 +338,7 @@ export class TransferSession {
     chooseDestination = false,
     decision?: ResumeRequest['decision'],
   ) {
-    if (this.view.phase !== 'invited' || this.stopped) return
+    if (this.view.phase !== 'invited' || !this.canProgress()) return
     this.update({
       phase: 'preparing',
       staged: decision?.action === 'continue' ? decision.bytes : undefined,
@@ -348,7 +357,7 @@ export class TransferSession {
             suggestedName: this.view.file.name,
           })
         } catch (error) {
-          if (!this.stopped) {
+          if (this.canProgress()) {
             const name =
               error instanceof DOMException || error instanceof Error
                 ? error.name
@@ -364,7 +373,7 @@ export class TransferSession {
           return
         }
       }
-      if (this.stopped) return
+      if (!this.canProgress()) return
       const receiver = await FileReceiver.open(
         this.view.file,
         createRandomId(),
@@ -376,7 +385,7 @@ export class TransferSession {
           ...(decision && {
             decision,
             onVerified: (percent: number) => {
-              if (!this.stopped && this.view.phase === 'preparing')
+              if (this.view.phase === 'preparing' && this.canProgress())
                 this.update({
                   reason: '正在校验已接收的部分 · ' + percent + '%',
                 })
@@ -384,7 +393,7 @@ export class TransferSession {
           }),
         },
       )
-      if (this.stopped) {
+      if (!this.canProgress()) {
         await receiver.dispose(!this.discardPartial)
         return
       }
@@ -396,7 +405,7 @@ export class TransferSession {
       this.lastWritten = receiver.bytesReceived
       this.socket.emit('accept_transfer', this.view.id)
     } catch (error) {
-      if (this.stopped) return
+      if (!this.canProgress()) return
       if (decision?.action === 'continue' && error instanceof ReceiveError) {
         this.update({
           phase: 'invited',
@@ -441,7 +450,9 @@ export class TransferSession {
         : this.view.phase !== 'waiting')
     )
       return
-    clearTimeout(this.timer)
+    if (this.deadline?.expireIfDue()) return
+    this.deadline?.cancel()
+    this.deadline = undefined
     this.update({
       phase: 'queued',
       staged: this.receiver?.initialOffset || undefined,
@@ -479,6 +490,7 @@ export class TransferSession {
       this.view.id,
       this.view.direction === 'send',
       {
+        canSelect: this.canProgress,
         onStunError: ({ errorCode: code, url, errorText }) => {
           if (
             this.stopped ||
@@ -539,8 +551,11 @@ export class TransferSession {
     this.mark('readyAt')
     if (!this.sendSource) return this.fail('无法读取视频文件')
     channel.onmessage = ({ data }) => {
-      if (this.stopped) return
-      const bytes = typeof data === 'string' ? Number(data) : NaN
+      if (!this.canProgress()) return
+      const bytes =
+        typeof data === 'string' && /^[1-9]\d{0,9}$/.test(data)
+          ? Number(data)
+          : NaN
       if (
         !Number.isSafeInteger(bytes) ||
         bytes <= this.view.bytes ||
@@ -569,7 +584,7 @@ export class TransferSession {
     )
     this.startSamples(this.sender)
     this.sender.setPaused(!!this.view.recovery)
-    this.sender.start()
+    this.sender.start(this.canProgress)
   }
 
   private receiveOn(channel: RTCDataChannel) {
@@ -580,7 +595,7 @@ export class TransferSession {
     }
     this.startSamples(receiver)
     channel.onmessage = event => {
-      if (this.stopped) return
+      if (!this.canProgress()) return
       const first = receiver.bytesQueued === (receiver.initialOffset ?? 0)
       const data =
         receiver.initialOffset === undefined
@@ -590,6 +605,7 @@ export class TransferSession {
       receiver.enqueue(
         data,
         () => {
+          if (!this.canProgress()) return
           this.ice?.close()
           this.samples?.progress()
           this.update({
@@ -614,7 +630,7 @@ export class TransferSession {
             if (!this.roomTimer) this.requestEnd({ status: 'completed' })
           } else {
             receiver.acknowledge(bytes => {
-              if (this.stopped || receiver.allQueued) return
+              if (!this.canProgress() || receiver.allQueued) return
               try {
                 channel.send(String(bytes))
                 this.update({ bytes })
@@ -625,6 +641,7 @@ export class TransferSession {
           }
         },
         (reason, kind) => this.fail(reason, kind ?? 'protocol'),
+        this.canProgress,
       )
       if (first && receiver.bytesQueued > 0) {
         this.trace?.firstChunk()
@@ -684,9 +701,9 @@ export class TransferSession {
     this.connection?.suspend()
     this.update({ recovery: 'room' })
     // The server holds the slot for five seconds. Allow for notification latency.
-    this.roomTimer = setTimeout(() => {
+    this.roomTimer = startDeadline(TRANSFER_REJOIN_MS + 3_000, () => {
       this.fail('未能及时恢复房间连接，请重新分享', 'disconnected')
-    }, TRANSFER_REJOIN_MS + 3_000)
+    })
   }
 
   // A writer close cannot be aborted. The network session can already be
@@ -697,12 +714,13 @@ export class TransferSession {
 
   rejoinRoom(peerId: string) {
     if (this.stopped || !this.roomTimer || !this.socket.connected) return
+    if (this.roomTimer.expireIfDue()) return
     if (this.disconnected && this.rebind && !this.rebind()) {
       this.disconnected = false
       this.requestEnd({ status: 'cancelled' })
       return
     }
-    clearTimeout(this.roomTimer)
+    this.roomTimer.cancel()
     this.roomTimer = undefined
     this.disconnected = false
     this.update({ peerId, recovery: undefined })
@@ -712,15 +730,17 @@ export class TransferSession {
   }
 
   private stopRecovery() {
-    clearTimeout(this.roomTimer)
+    this.roomTimer?.cancel()
     this.roomTimer = undefined
     if (this.view.phase === 'connecting') this.closePeer()
     else this.ice?.close()
   }
 
   private startTimer(ms: number, message: string) {
-    clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.fail(message, 'timeout', !!this.pc), ms)
+    this.deadline?.cancel()
+    this.deadline = startDeadline(ms, () =>
+      this.fail(message, 'timeout', !!this.pc),
+    )
   }
 
   private watchProgress() {
@@ -880,7 +900,7 @@ export class TransferSession {
       void this.receiver.dispose().catch(() => {}) // finish() reports any failed cleanup
     this.stopRecovery()
     this.update({ phase: 'settling' })
-    clearTimeout(this.timer)
+    this.deadline?.cancel()
     this.sender?.stop()
     if (this.socket.connected && !this.disconnected) {
       const verified = result.status === 'completed' && !!this.receivedFile
@@ -891,15 +911,15 @@ export class TransferSession {
           reason: '未收到房间的结束确认，请重新分享',
         })
       // A verified temporary file has no other owner until the player takes it.
-      const deadline = performance.now() + STAGING_TIMEOUT
-      this.timer = setTimeout(() => {
-        if (!verified || this.receivedFile?.savedToDevice) return timeout()
-        this.update({ phase: 'awaiting' })
-        this.timer = setTimeout(
-          timeout,
-          Math.max(0, deadline - performance.now()),
-        )
-      }, CONFIRMATION_TIMEOUT)
+      const staged = verified && !this.receivedFile?.savedToDevice
+      this.deadline = startDeadline(
+        staged ? STAGING_TIMEOUT : CONFIRMATION_TIMEOUT,
+        timeout,
+      )
+      if (staged)
+        this.awaitingTimer = setTimeout(() => {
+          if (!this.deadline?.expireIfDue()) this.update({ phase: 'awaiting' })
+        }, CONFIRMATION_TIMEOUT)
       this.socket.emit('end_transfer', this.view.id, result)
     } else {
       this.settle(
@@ -914,12 +934,19 @@ export class TransferSession {
     if (this.finalized) return
     if (
       result.status === 'completed' &&
+      this.stopped &&
+      this.deadline?.expireIfDue()
+    )
+      return
+    if (
+      result.status === 'completed' &&
       (this.view.direction === 'receive'
         ? !this.receivedFile
         : !this.sender?.allQueued)
     )
       return
     this.finalized = true
+    this.deadline?.cancel()
     if (
       this.trace &&
       (result.status === 'completed' || result.status === 'failed')
@@ -935,7 +962,7 @@ export class TransferSession {
     }
     this.stopRecovery()
     this.stopReceiving(result)
-    clearTimeout(this.timer)
+    clearTimeout(this.awaitingTimer)
     this.sender?.stop()
     this.closePeer()
     // close() cannot be cancelled once started. A disconnect is not evidence

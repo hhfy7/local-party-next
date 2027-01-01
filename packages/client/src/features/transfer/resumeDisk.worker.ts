@@ -27,7 +27,8 @@ self.onmessage = async ({ data }: MessageEvent<DiskCommand>) => {
       // Acquiring a sync handle can itself outlast a checkpoint.
       if (data.expiresAt !== undefined && Date.now() >= data.expiresAt)
         throw new DOMException('Checkpoint expired', 'TimeoutError')
-      if (data.offset === 0) access.write(new Uint8Array(1), { at: 0 })
+      if (data.offset === 0 && access.write(new Uint8Array(1), { at: 0 }) !== 1)
+        throw new DOMException('Short write', 'QuotaExceededError')
       access.truncate(data.offset)
       access.flush()
     } else if ('write' in data) {

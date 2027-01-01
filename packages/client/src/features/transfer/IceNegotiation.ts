@@ -220,10 +220,12 @@ export class IceNegotiation {
       this.socket.emit('request_ice_restart', this.id, this.round)
       return
     }
-    this.round++
+    const round = ++this.round
     this.pending = []
     void this.sendDescription('offer', reason).catch(() => {
-      if (this.available) this.onFailure('无法重新协商直连，请重新分享')
+      // A recheck can supersede a pending browser operation on the same peer.
+      if (this.available && this.round === round)
+        this.onFailure('无法重新协商直连，请重新分享')
     })
     // Never refresh the session's overall connect or no-progress deadline.
     if (this.round < MAX_ICE_RESTARTS) {

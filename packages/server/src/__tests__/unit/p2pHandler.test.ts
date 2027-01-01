@@ -116,8 +116,7 @@ function setup(guests = ['guest'], size = file.size) {
 }
 afterEach(() => {
   for (const transfer of activeTransfers.values()) {
-    clearTimeout(transfer.invitationTimer)
-    clearTimeout(transfer.waiting?.timer)
+    transfer.deadline?.cancel()
   }
   activeTransfers.clear()
   roomStore.deleteRoom('room')
@@ -871,6 +870,46 @@ it('两端先后断线共用一个期限，只有一方重入不能恢复或延�
   )
 })
 
+it.each(['原页重入', '最后一片确认'])(
+  '房间已断线五秒，超时回调仍在排队时收到%s也要结算为断线',
+  event => {
+    vi.useFakeTimers()
+    const { room, io, leave, guest, sent } = negotiated()
+    room.resumeTokens.set('client-host', {
+      requestId: 'owner',
+      token: 'token2',
+    })
+    leave(event === '原页重入' ? 'guest' : 'host')
+    sent.mockClear()
+    const now = performance.now() + TRANSFER_REJOIN_MS
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now)
+    try {
+      if (event === '原页重入') {
+        const user = buildMockUser({
+          id: 'new',
+          roomId: 'room',
+          clientId: 'client-guest',
+        })
+        roomStore.addMember(room, user)
+        rejoinTransfers(io, room, user, 'previous')
+      } else guest('end_transfer', 't-guest', { status: 'completed' })
+    } finally {
+      clock.mockRestore()
+    }
+    expect(room.messages[0]).toMatchObject({
+      state: { status: 'failed', failure: 'disconnected' },
+    })
+    expect(activeTransfers.size).toBe(0)
+    vi.advanceTimersByTime(TRANSFER_REJOIN_MS)
+    expect(
+      sent.mock.calls.filter(([, name]) => name === 'transfer_ended'),
+    ).toHaveLength(2)
+    expect(
+      sent.mock.calls.some(([, name]) => name === 'transfer_rejoined'),
+    ).toBe(false)
+  },
+)
+
 it.each(['换页', '超时'])('接收方断线后%s不能接管旧传输', kind => {
   vi.useFakeTimers()
   const { room, io, leave, sent } = negotiated()
@@ -1283,6 +1322,30 @@ it('SDP 和 ICE 只在获得槽位的双方间转发，SDP 还须匹配收发方
     't-c',
     request,
   )
+})
+
+it('接受与邀请超时同时到达，先处理接受也不能启动传输或占用名额', () => {
+  vi.useFakeTimers()
+  const { offer, guest, sent, room } = setup()
+  offer('guest')
+  const now = performance.now() + 120_000
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now)
+  try {
+    guest('accept_transfer', 't-guest')
+  } finally {
+    clock.mockRestore()
+  }
+  expect(room.messages[0]).toMatchObject({
+    state: { status: 'failed', failure: 'timeout' },
+  })
+  expect(activeTransfers.size).toBe(0)
+  expect(
+    sent.mock.calls.some(([, event]) => event === 'transfer_accepted'),
+  ).toBe(false)
+  vi.advanceTimersByTime(120_000)
+  expect(
+    sent.mock.calls.filter(([, event]) => event === 'transfer_ended'),
+  ).toHaveLength(2)
 })
 
 it('P1-03 页面一直没加载时，服务端在 120 秒撤销邀请，迟到接受不能排队', () => {

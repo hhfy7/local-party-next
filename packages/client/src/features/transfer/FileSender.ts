@@ -60,20 +60,19 @@ export class FileSender {
     return this.offset
   }
 
-  start() {
+  start(canSend?: () => boolean) {
     if (this.chunkSize <= this.header) {
       this.onError('文件通道可用分片过小，请重新分享', 'send')
       return
     }
     this.reader.onerror = () => this.onError('无法读取视频文件', 'read')
     this.reader.onload = () => {
-      if (this.stopped || this.paused) return
+      if (this.stopped || this.paused || canSend?.() === false) return
       const chunk = this.reader.result
       if (!(chunk instanceof ArrayBuffer)) {
         this.onError('无法读取视频分片', 'read')
         return
       }
-      this.firstChunk ??= chunk.byteLength
       try {
         this.channel.send(this.header ? frame(this.offset, chunk) : chunk)
       } catch (error) {
@@ -90,7 +89,10 @@ export class FileSender {
         )
         return
       }
-      if (this.offset === (this.initialOffset ?? 0)) this.onFirstSend?.()
+      if (this.firstChunk === undefined) {
+        this.firstChunk = chunk.byteLength
+        this.onFirstSend?.()
+      }
       this.offset += chunk.byteLength
       this.readNext()
     }

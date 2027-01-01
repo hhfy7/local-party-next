@@ -249,3 +249,37 @@ it('优先写入 ClipboardItem 失败时记录写入方式和异常类型', asyn
     vi.unstubAllGlobals()
   }
 })
+
+it('免密链接到期但后台定时器尚未运行时阻止复制，普通链接不受此期限影响', async () => {
+  vi.useFakeTimers()
+  try {
+    emitWithAck
+      .mockResolvedValueOnce({ success: true, token: 'temporary' })
+      .mockResolvedValueOnce({ success: true })
+    copy.mockRejectedValue(Error('denied'))
+    render(<RoomInviteButton roomId="ab123" />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'))
+    })
+    const manual = screen.getByRole('textbox')
+    const now = Date.now()
+    vi.setSystemTime(now + 179999)
+    expect(fireEvent.copy(manual)).toBe(true)
+    vi.setSystemTime(now + 180000)
+    expect(fireEvent.copy(manual)).toBe(false)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('已过期')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'))
+    })
+    const permanent = screen.getByRole('textbox')
+    expect(permanent).toHaveValue(
+      window.location.origin + '/local-party/room/ab123?session=sid',
+    )
+    vi.setSystemTime(now + 360001)
+    expect(fireEvent.copy(permanent)).toBe(true)
+    expect(emitWithAck).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})

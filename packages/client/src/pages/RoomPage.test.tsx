@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { emptyMedia, type ShareMessage, type User } from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { verifyVideoFrame } from '@/features/player/verifyVideoFrame'
+import { saveNickname } from '@/utils/storage'
 import { RoomPage } from './RoomPage'
 
 const host = {
@@ -402,6 +403,73 @@ it('未收到广播或回执时先核对，回房仍是原片可放弃，不自�
     'src',
     'blob:movie.mp4',
   )
+})
+
+it('核对中断线，新连接尚未入房不能重发，重新确认后只用新入房请求发布一次', async () => {
+  await openFilm()
+  await drop('new.mp4', '22')
+  await confirmReplacement()
+  await act(() => sent('publish_file')[0]![2](new Error('timeout')))
+  fireEvent.click(button('核对房间影片'))
+  const reply = sent('request_media')[0]![2]
+  const returned = { ...host, id: 'new-host-socket' }
+  act(() => {
+    useAppStore.setState({ connected: false })
+    useAppStore.getState().socket!.id = returned.id
+    useAppStore.setState({ connected: true })
+    reply(null, { success: true, revision: 2 })
+  })
+  expect(screen.queryByText('重新确认换片')).toBeNull()
+  expect(sent('publish_file')).toHaveLength(1)
+  act(() =>
+    useAppStore.setState({
+      currentUser: returned,
+      requestId: 'returned',
+      users: [returned, member],
+      hostId: returned.id,
+    }),
+  )
+  fireEvent.click(button('重新确认换片'))
+  expect(button('确认更换')).toBeEnabled()
+  expect(sent('publish_file')).toHaveLength(1)
+  await confirmReplacement()
+  const attempts = sent('publish_file')
+  expect(attempts.map(([, data]) => data.requestId)).toEqual([
+    'entered',
+    'returned',
+  ])
+  expect(attempts[1]![1].file).toEqual(attempts[0]![1].file)
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+  act(() => {
+    useAppStore.setState({
+      media: {
+        ...emptyMedia(3),
+        source: { kind: 'file', file: attempts[1]![1].file },
+      },
+    })
+  })
+  expect(document.querySelector('video')).toHaveAttribute('src', 'blob:new.mp4')
+})
+
+it('候选首帧验证失败保留原片和发布入口，重新选择成功后才发送', async () => {
+  await openFilm()
+  vi.mocked(verifyVideoFrame).mockRejectedValueOnce(Error('decode'))
+  await drop('bad.mp4', '22')
+  await confirmReplacement()
+  expect(toast.error).toHaveBeenCalledWith('新影片无法播放，已保留原片')
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
+  await drop('good.mp4', '333')
+  await confirmReplacement()
+  expect(sent('publish_file').map(([, data]) => data.file.fileName)).toEqual([
+    'good.mp4',
+  ])
 })
 
 it('回执成功但本机未见广播，主动核对只读当前片，迟到回执无效', async () => {
@@ -1333,4 +1401,131 @@ it('首页确认的原片在发布前重新入房，必须手动重试才可使�
       expect.any(Function),
     ],
   ])
+})
+
+function renderGate() {
+  const requestRoom = vi.fn()
+  const release = vi.fn()
+  useAppStore.setState({
+    connect: vi.fn(),
+    visitRoom: vi.fn(() => release),
+    requestRoom,
+    autoJoining: true,
+  })
+  function Target() {
+    const { pathname, search, hash } = useLocation()
+    return <output>{pathname + search + hash}</output>
+  }
+  render(
+    <MemoryRouter initialEntries={['/room/ABCDE#token=old']}>
+      <Routes>
+        <Route path="/room/NEXT1" element={<Target />} />
+        <Route path="/room/:roomId" element={<RoomPage />} />
+        <Route path="/" element={<p>首页</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  return { requestRoom, release }
+}
+
+it('自动回房未完成时可返回首页并结束本次访问，之后的旧错误不触发建房', async () => {
+  const { requestRoom, release } = renderGate()
+  expect(screen.getByText('正在进入房间…')).toBeVisible()
+  fireEvent.click(button('返回首页'))
+  expect(await screen.findByText('首页')).toBeVisible()
+  expect(release).toHaveBeenCalledOnce()
+  act(() =>
+    useAppStore.setState({
+      autoError: { success: false, code: 'room_missing', error: '旧场已结束' },
+    }),
+  )
+  expect(screen.queryByText('立即新建房间')).toBeNull()
+  expect(requestRoom).not.toHaveBeenCalled()
+})
+
+it('失效邀请新建房间时保留昵称，失败可重试，成功后只使用新房号与场次', async () => {
+  saveNickname('小林')
+  onTestFinished(() => localStorage.removeItem('lp_username'))
+  const { requestRoom } = renderGate()
+  act(() =>
+    useAppStore.setState({
+      autoJoining: false,
+      autoError: { success: false, code: 'room_missing', error: '旧场已结束' },
+    }),
+  )
+  requestRoom.mockResolvedValueOnce({
+    success: false,
+    code: 'timeout',
+    error: '建房超时',
+  })
+  const create = button('立即新建房间')
+  await act(async () => {
+    fireEvent.click(create)
+  })
+  expect(toast.error).toHaveBeenCalledWith('建房超时')
+  expect(create).toBeEnabled()
+  expect(requestRoom).toHaveBeenCalledExactlyOnceWith({
+    kind: 'create',
+    input: { username: '小林', roomName: '小林的房间' },
+  })
+  let complete!: (result: unknown) => void
+  requestRoom.mockReturnValueOnce(
+    new Promise(resolve => {
+      complete = resolve
+    }),
+  )
+  fireEvent.click(create)
+  expect(create).toBeDisabled()
+  expect(button('回到首页')).toBeDisabled()
+  fireEvent.click(create)
+  await act(async () =>
+    complete({ success: true, roomId: 'NEXT1', instanceId: 'new-session' }),
+  )
+  expect(screen.getByText('/room/NEXT1?session=new-session')).toBeVisible()
+  expect(requestRoom).toHaveBeenCalledTimes(2)
+})
+
+it('成员只在本人在线且房主未确认回房时看到保留位置，移除时带真实原因返回首页', async () => {
+  enter(member)
+  const pending = { ...host, awaitingReceipt: true as const }
+  act(() =>
+    useAppStore.setState({
+      users: [pending, member],
+      media: {
+        ...media,
+        playback: {
+          revision: 2,
+          sequence: 1,
+          state: 'paused',
+          kind: 'pause',
+          timestamp: 65,
+          rate: 1,
+          sampledAt: 10,
+          lastSeek: null,
+        },
+      },
+    }),
+  )
+  expect(screen.getByText(/已暂停在 01:05/)).toBeVisible()
+  act(() => useAppStore.setState({ connected: false }))
+  expect(screen.queryByText(/房主暂时离线/)).toBeNull()
+  act(() => useAppStore.setState({ connected: true, users: [host, member] }))
+  expect(screen.queryByText(/房主暂时离线/)).toBeNull()
+  act(() => useAppStore.setState({ kicked: '您已被房主移出房间' }))
+  expect(await screen.findByText('首页')).toBeVisible()
+  expect(toast.error).toHaveBeenCalledWith(
+    '您已被房主移出房间',
+    expect.anything(),
+  )
+})
+
+it('已打开的影片不会被空文件替换，也不会向其他成员发出换片通知', async () => {
+  await openFilm()
+  await drop('empty.mp4', '')
+  expect(toast.error).toHaveBeenCalledWith('请选择非空视频文件')
+  expect(sent('publish_file')).toHaveLength(0)
+  expect(document.querySelector('video')).toHaveAttribute(
+    'src',
+    'blob:movie.mp4',
+  )
 })

@@ -11,49 +11,8 @@ import {
   type TransferSocket,
   type TransferView,
 } from '../TransferSession'
+import { Channel, Peer } from './mockData'
 
-class Channel {
-  readyState = 'open'
-  binaryType = 'arraybuffer'
-  onopen: (() => void) | null = null
-  onclose: (() => void) | null = null
-  onmessage: ((event: { data: ArrayBuffer | string }) => void) | null = null
-  send = vi.fn()
-  close = vi.fn()
-  bufferedAmount = 0
-}
-class Peer {
-  static last: Peer
-  constructor() {
-    Peer.last = this
-  }
-  remoteDescription: RTCSessionDescriptionInit | null = null
-  localDescription: RTCSessionDescriptionInit | null = null
-  connectionState: RTCPeerConnectionState = 'connecting'
-  iceConnectionState: RTCIceConnectionState = 'checking'
-  signalingState = 'stable'
-  oniceconnectionstatechange: (() => void) | null = null
-  iceGatheringState: RTCIceGatheringState = 'complete'
-  onicecandidateerror:
-    | ((event: { errorCode: number; errorText: string; url: string }) => void)
-    | null = null
-  onconnectionstatechange: (() => void) | null = null
-  channel = new Channel()
-  onicecandidate:
-    ((event: { candidate: RTCIceCandidateInit | null }) => void) | null = null
-  ondatachannel: ((event: { channel: Channel }) => void) | null = null
-  createDataChannel = vi.fn(() => this.channel)
-  createOffer = vi.fn(async () => ({ type: 'offer', sdp: 'offer' }))
-  createAnswer = vi.fn(async () => ({ type: 'answer', sdp: 'answer' }))
-  async setLocalDescription(value: RTCSessionDescriptionInit) {
-    this.localDescription = value
-  }
-  async setRemoteDescription(value: RTCSessionDescriptionInit) {
-    this.remoteDescription = value
-  }
-  addIceCandidate = vi.fn()
-  close = vi.fn()
-}
 function setup(direction: 'send' | 'receive', scope?: ResumeScope) {
   const socket = { connected: true, emit: vi.fn() }
   const file = new File(['123'], 'film.mp4')
@@ -113,6 +72,72 @@ const candidate = {
 }
 
 describe('TransferSession', () => {
+  it('在排队通知到达前已满两分钟，迟到的排队与开始通知都不能重启邀请', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('send')
+    session.waitForAcceptance()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(120_000)
+    try {
+      session.queue()
+      await session.startSending()
+      expect(session.view.phase).toBe('settling')
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({ failure: 'timeout', step: 'invited' }),
+      )
+    } finally {
+      clock.mockRestore()
+      session.settle({ status: 'failed', reason: '邀请过期' })
+    }
+  })
+
+  it('校验途中邀请到期，停止读取旧断点，不再显示后续校验进度或接受邀请', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('receive', {
+      instanceId: 'room',
+      receiver: 'guest',
+      sender: 'host',
+      revision: 1,
+    })
+    const clock = vi.spyOn(performance, 'now')
+    let progress: string | undefined
+    let interrupted = false
+    const gate = vi
+      .spyOn(FileReceiver, 'open')
+      .mockImplementation(async (_info, _id, _dest, signal, resume) => {
+        resume!.onVerified!(30)
+        progress = session.view.reason
+        clock.mockReturnValue(120_000)
+        resume!.onVerified!(60)
+        resume!.onVerified!(90)
+        interrupted = !!signal?.aborted
+        throw new sinks.ResumeUnavailable('读取中断')
+      })
+    try {
+      session.waitForAcceptance()
+      await session.accept(false, {
+        id: 'a'.repeat(32),
+        transferId: 'old',
+        bytes: 2048,
+        action: 'continue',
+      })
+      expect(progress).toContain('30%')
+      expect(interrupted).toBe(true)
+      expect(session.view.phase).toBe('settling')
+      expect(session.view.reason).toBe(progress)
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({ failure: 'timeout', step: 'preparing' }),
+      )
+    } finally {
+      gate.mockRestore()
+      clock.mockRestore()
+      session.settle({ status: 'failed', reason: '邀请过期' })
+    }
+  })
+
   it.each([true, false])(
     '续传接受前复核到期状态，不将待核验量上报为已接收，过期 %s',
     async expired => {
@@ -326,6 +351,23 @@ describe('TransferSession', () => {
       expect.objectContaining({ failure: 'timeout' }),
     )
     expect(last.close).toHaveBeenCalledOnce()
+    session.settle({ status: 'cancelled' })
+  })
+
+  it('旧通道打开时重叠期已满，清理回调尚未执行也只允许选择备用通道', async () => {
+    const { session, first, last } = await raceSender()
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockReturnValue(performance.now() + 8000)
+    try {
+      first.channel.onopen?.()
+    } finally {
+      clock.mockRestore()
+    }
+    expect(first.channel.send).not.toHaveBeenCalled()
+    expect(first.close).toHaveBeenCalledOnce()
+    selectSender(last.channel)
+    expect(session.view.phase).toBe('transferring')
     session.settle({ status: 'cancelled' })
   })
 
@@ -591,6 +633,7 @@ describe('TransferSession', () => {
   )
 
   it('接收端先看到备用通道，仍只向发送端选择的通道确认、写入并交付一次', async () => {
+    vi.useFakeTimers()
     const { session, peer: first, received, socket } = await startReceiver()
     for (const round of [0, 1])
       await session.applyDescription({ round, type: 'offer', sdp: 'old' })
@@ -609,6 +652,9 @@ describe('TransferSession', () => {
     first.ondatachannel?.({ channel: first.channel })
     const late = last.channel.onmessage
     expect(session.view.phase).toBe('connecting')
+    // 发送方已在重叠期内选定原通道，选择消息仍在路上。
+    vi.advanceTimersByTime(8000)
+    expect(first.close).not.toHaveBeenCalled()
     first.channel.onmessage?.({ data: 'select' })
     late?.({ data: 'select' })
     expect(first.channel.send).toHaveBeenCalledExactlyOnceWith('ready')
@@ -689,6 +735,36 @@ describe('TransferSession', () => {
     session.settle({ status: 'cancelled' })
   })
 
+  it.each(['建连', '传输'])(
+    '%s等待超时后数据先于定时器到达，不能刷新期限或继续写入',
+    async stage => {
+      vi.useFakeTimers()
+      const { session, peer, socket, received } = await startReceiver()
+      if (stage === '传输') selectReceiver(peer)
+      else peer.ondatachannel?.({ channel: peer.channel })
+      const duration = stage === '传输' ? 60000 : 45000
+      const clock = vi
+        .spyOn(performance, 'now')
+        .mockReturnValue(performance.now() + duration)
+      try {
+        peer.channel.onmessage?.({
+          data: stage === '传输' ? Uint8Array.of(49, 50, 51).buffer : 'select',
+        })
+        await vi.advanceTimersByTimeAsync(0)
+      } finally {
+        clock.mockRestore()
+      }
+      expect(socket.emit).toHaveBeenCalledWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({ failure: 'timeout' }),
+      )
+      expect(peer.channel.send).not.toHaveBeenCalled()
+      session.settle({ status: 'failed', reason: '超时' })
+      expect(received).not.toHaveBeenCalled()
+      expect(session.view.bytes).toBe(0)
+    },
+  )
   it('中途断线只重启选定通道，不切换写入路径', async () => {
     vi.useFakeTimers()
     const { session } = setup('send')
@@ -881,6 +957,50 @@ describe('TransferSession', () => {
     },
   )
 
+  it.each([7999, 8000])(
+    '对端先断、本端后断，%i ms 重入先于积压的超时回调时仍按首次中断计时',
+    async elapsed => {
+      vi.useFakeTimers()
+      const { session, socket, peer, end } = await startReceiver()
+      selectReceiver(peer)
+      peer.iceConnectionState = 'connected'
+      const start = performance.now()
+      session.interruptRoom(false)
+      vi.advanceTimersByTime(3000)
+      socket.connected = false
+      session.interruptRoom(true)
+      socket.emit.mockClear()
+      socket.connected = true
+      const clock = vi
+        .spyOn(performance, 'now')
+        .mockReturnValue(start + elapsed)
+      try {
+        session.rejoinRoom('new-peer')
+      } finally {
+        clock.mockRestore()
+      }
+      if (elapsed < 8000) {
+        expect(session.view).toMatchObject({
+          phase: 'transferring',
+          peerId: 'new-peer',
+        })
+        vi.advanceTimersByTime(8000)
+        expect(end).not.toHaveBeenCalled()
+        session.settle({ status: 'cancelled' })
+      } else {
+        expect(session.view).toMatchObject({
+          phase: 'failed',
+          reason: expect.stringContaining('恢复房间'),
+        })
+        expect(session.view.peerId).not.toBe('new-peer')
+        vi.advanceTimersByTime(8000)
+        session.rejoinRoom('late')
+        expect(socket.emit).not.toHaveBeenCalled()
+      }
+      expect(peer.close).toHaveBeenCalledOnce()
+      expect(end).toHaveBeenCalledOnce()
+    },
+  )
   it('房间中断时只等服务端确认重入，超时后清理且不重放断线事件', async () => {
     vi.useFakeTimers()
     const { session, socket, peer, end } = await startReceiver()
@@ -1743,27 +1863,90 @@ describe('TransferSession', () => {
       details: expect.stringContaining('发送端 · 传输 · 已确认 2 /'),
     })
   })
-  it('发送端拒绝二进制进度，失败结算期间再收到有效 ACK 也不更新进度', async () => {
+  it('发送端的文件读取慢于进度期限，不再向已超时的通道发送数据', async () => {
+    vi.useFakeTimers()
+    const { session, socket } = setup('send')
+    session.queue()
+    await session.startSending()
+    const { channel } = Peer.last
+    let complete!: () => void
+    const read = vi
+      .spyOn(FileReader.prototype, 'readAsArrayBuffer')
+      .mockImplementation(function (this: FileReader) {
+        complete = () => {
+          Object.defineProperty(this, 'result', {
+            value: Uint8Array.of(49, 50, 51).buffer,
+          })
+          this.dispatchEvent(new ProgressEvent('load'))
+        }
+      })
+    const now = vi.spyOn(performance, 'now')
+    try {
+      selectSender(channel)
+      expect(read).toHaveBeenCalledOnce()
+      now.mockReturnValue(performance.now() + 60000)
+      complete()
+    } finally {
+      read.mockRestore()
+      now.mockRestore()
+    }
+    expect(channel.send).not.toHaveBeenCalled()
+    expect(socket.emit).toHaveBeenCalledWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({ failure: 'timeout' }),
+    )
+    session.settle({ status: 'failed', reason: '超时' })
+  })
+  it('发送端收到满 60 秒的写入确认，超时回调尚未执行也不能续期', async () => {
+    vi.useFakeTimers()
     const { session, socket } = setup('send')
     session.queue()
     await session.startSending()
     const { channel } = Peer.last
     selectSender(channel)
     await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
-    socket.emit.mockClear()
-    channel.onmessage?.({ data: Uint8Array.of(49).buffer })
-    channel.onmessage?.({ data: '1' })
-    expect(session.view).toMatchObject({ bytes: 0, phase: 'settling' })
-    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockReturnValue(performance.now() + 60000)
+    try {
+      channel.onmessage?.({ data: '1' })
+    } finally {
+      clock.mockRestore()
+    }
+    expect(session.view.bytes).toBe(0)
+    expect(socket.emit).toHaveBeenCalledWith(
       'end_transfer',
       't1',
-      expect.objectContaining({
-        status: 'failed',
-        reason: expect.stringContaining('进度无效'),
-      }),
+      expect.objectContaining({ failure: 'timeout', checkpoint: 'ack' }),
     )
-    session.settle({ status: 'failed', reason: '进度无效' })
+    session.settle({ status: 'failed', reason: '超时' })
   })
+
+  it.each([Uint8Array.of(49).buffer, '0x1', '1e0', ' 1 '])(
+    '发送端拒绝非十进制进度 %j，结算期间再收到有效 ACK 也不更新进度',
+    async data => {
+      const { session, socket } = setup('send')
+      session.queue()
+      await session.startSending()
+      const { channel } = Peer.last
+      selectSender(channel)
+      await vi.waitFor(() => expect(channel.send).toHaveBeenCalledOnce())
+      socket.emit.mockClear()
+      channel.onmessage?.({ data })
+      channel.onmessage?.({ data: '1' })
+      expect(session.view).toMatchObject({ bytes: 0, phase: 'settling' })
+      expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+        'end_transfer',
+        't1',
+        expect.objectContaining({
+          status: 'failed',
+          reason: expect.stringContaining('进度无效'),
+        }),
+      )
+      session.settle({ status: 'failed', reason: '进度无效' })
+    },
+  )
   it('接收满额后只确认一次，并传出文件给播放器', async () => {
     const { session, socket, received, end, peer } = await startReceiver()
     selectReceiver(peer)
@@ -1809,6 +1992,29 @@ describe('TransferSession', () => {
     },
   )
 
+  it.each([0, 8000])(
+    '后台冻结前已等 %i ms，满 30 秒时回执抢先于清理回调也不能交付暂存',
+    async waited => {
+      vi.useFakeTimers()
+      const { session, peer, received, end } = await startReceiver()
+      selectReceiver(peer)
+      peer.channel.onmessage?.({ data: Uint8Array.of(49, 50, 51).buffer })
+      await vi.advanceTimersByTimeAsync(0)
+      const start = performance.now()
+      vi.advanceTimersByTime(waited)
+      expect(session.view.phase).toBe(waited ? 'awaiting' : 'settling')
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(start + 30_000)
+      try {
+        session.settle({ status: 'completed' })
+      } finally {
+        clock.mockRestore()
+      }
+      vi.advanceTimersByTime(30000)
+      expect(received).not.toHaveBeenCalled()
+      expect(session.view.phase).toBe('discarded')
+      expect(end).toHaveBeenCalledOnce()
+    },
+  )
   it('房主断线时最后分片仍到达，重入后只确认一次，房间确认前不交付', async () => {
     vi.useFakeTimers()
     const { session, socket, peer, received, end } = await startReceiver()
@@ -1893,6 +2099,35 @@ describe('P1-07 目标文件提交与房间确认', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
+  it.each(['关闭选择窗口', '存储拒绝创建'])(
+    '%s 时邀请已经到期，不重新显示可以接受的邀请',
+    async action => {
+      vi.useFakeTimers()
+      const { session, socket } = setup('receive')
+      session.waitForAcceptance()
+      const clock = vi.spyOn(performance, 'now')
+      function denied() {
+        clock.mockReturnValue(120_000)
+        throw new DOMException('denied', 'NotAllowedError')
+      }
+      vi.stubGlobal('showSaveFilePicker', async () => {
+        if (action === '关闭选择窗口') return denied()
+        return { createWritable: denied }
+      })
+      try {
+        await session.accept(true)
+        expect(session.view.phase).toBe('settling')
+        expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+          'end_transfer',
+          't1',
+          expect.objectContaining({ failure: 'timeout', step: 'preparing' }),
+        )
+      } finally {
+        clock.mockRestore()
+        session.settle({ status: 'failed', reason: '邀请过期' })
+      }
+    },
+  )
   it.each(['AbortError', 'NotAllowedError', '无法创建文件'])(
     '选择保存位置遇到 %s 后保留邀请，可改用普通接收且不重复接受',
     async name => {
@@ -1990,6 +2225,68 @@ describe('P1-07 目标文件提交与房间确认', () => {
       expect(end).toHaveBeenCalledOnce()
     },
   )
+  it.each(['中途写入', '最后一次写入', '文件关闭'])(
+    '%s满 60 秒才返回且计时器未调度，不能续期或报完成，只保留已提交的设备文件',
+    async stage => {
+      vi.useFakeTimers()
+      let resume!: () => void
+      const gate = new Promise<void>(resolve => {
+        resume = resolve
+      })
+      const write = vi.fn(async (chunk: ArrayBuffer) => {
+        if (chunk.byteLength > 1 && stage !== '文件关闭') await gate
+      })
+      const close = vi.fn(async () => {
+        if (stage === '文件关闭') await gate
+      })
+      const abort = vi.fn(async () => {})
+      vi.stubGlobal('showSaveFilePicker', async () => ({
+        getFile: async () => new File(['123'], 'chosen.mp4'),
+        createWritable: async () => ({
+          write,
+          truncate: vi.fn(),
+          close,
+          abort,
+        }),
+      }))
+      const { session, socket, peer, received, end } = await startReceiver(true)
+      selectReceiver(peer)
+      const data =
+        stage === '中途写入' ? Uint8Array.of(49, 50) : Uint8Array.of(49, 50, 51)
+      peer.channel.onmessage?.({ data: data.buffer })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(write).toHaveBeenCalledTimes(2)
+      expect(close).toHaveBeenCalledTimes(stage === '文件关闭' ? 1 : 0)
+      const clock = vi
+        .spyOn(performance, 'now')
+        .mockReturnValue(performance.now() + 60000)
+      try {
+        resume()
+        await vi.advanceTimersByTimeAsync(0)
+      } finally {
+        clock.mockRestore()
+      }
+      const results = socket.emit.mock.calls.filter(
+        ([name]) => name === 'end_transfer',
+      )
+      expect(results).toEqual([
+        [
+          'end_transfer',
+          't1',
+          expect.objectContaining({ status: 'failed', failure: 'timeout' }),
+        ],
+      ])
+      expect(peer.channel.send).not.toHaveBeenCalled()
+      session.settle(results[0]![2])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(received).not.toHaveBeenCalled()
+      expect(end).toHaveBeenCalledOnce()
+      expect(close).toHaveBeenCalledTimes(stage === '文件关闭' ? 1 : 0)
+      expect(abort).toHaveBeenCalledTimes(stage === '文件关闭' ? 0 : 1)
+      expect(session.view.phase).toBe(stage === '文件关闭' ? 'saved' : 'failed')
+    },
+  )
+
   it('目标文件关闭后回读字节不足，房间确认失败时不能提示本机已保存', async () => {
     const close = vi.fn()
     vi.stubGlobal('showSaveFilePicker', async () => ({
@@ -2027,7 +2324,7 @@ describe('P1-07 目标文件提交与房间确认', () => {
     expect(session.view.reason).toContain('写入不完整')
     expect(received).not.toHaveBeenCalled()
   })
-  it.each(['写入时', '关闭过程中', '关闭后', '超时', '已确认'])(
+  it.each(['写入时', '关闭过程中', '关闭后', '超时', '超时回调延迟', '已确认'])(
     '%s 只结算一次，不要覆盖已保存文件',
     async stage => {
       const { session, socket, received, end } = setup('receive')
@@ -2065,7 +2362,16 @@ describe('P1-07 目标文件提交与房间确认', () => {
         await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
       else await vi.waitFor(() => expect(session.view.phase).toBe('settling'))
       if (stage === '超时') vi.advanceTimersByTime(8_000)
-      else if (stage === '已确认') session.settle({ status: 'completed' })
+      else if (stage === '超时回调延迟') {
+        const clock = vi
+          .spyOn(performance, 'now')
+          .mockReturnValue(performance.now() + 8_000)
+        try {
+          session.settle({ status: 'completed' })
+        } finally {
+          clock.mockRestore()
+        }
+      } else if (stage === '已确认') session.settle({ status: 'completed' })
       else {
         socket.connected = false
         session.settle({ status: 'failed', reason: '断线，请重试' })

@@ -8,6 +8,7 @@ import { screening } from '../sessions/screening'
 import {
   ICE_LAN_HINT,
   isMatched,
+  startDeadline,
   MAX_PARALLEL_TRANSFERS,
   TRANSFER_OFFER_TIMEOUT,
   TRANSFER_REJOIN_MS,
@@ -38,12 +39,11 @@ interface Transfer extends TransferEvidence {
   receiverId: string
   phase: 'invited' | 'queued' | 'active'
   waiting?: {
-    timer: ReturnType<typeof setTimeout>
     senderId?: Rejoining
     receiverId?: Rejoining
   }
   queueOrder?: number
-  invitationTimer?: ReturnType<typeof setTimeout>
+  deadline?: ReturnType<typeof startDeadline>
 }
 export const activeTransfers = new Map<string, Transfer>()
 let queueSequence = 0
@@ -95,21 +95,21 @@ export function inviteTransfer(
   screening(room).transfers.invite(transfer, sender, receiver, size)
   log('transfer.offered', transferContext(transfer))
   activeTransfers.set(transfer.id, transfer)
-  transfer.invitationTimer = setTimeout(() => {
+  transfer.deadline = startDeadline(TRANSFER_OFFER_TIMEOUT, () => {
     finishTransfer(
       io,
       transfer,
       { status: 'failed', reason: '分享邀请已超时', failure: 'timeout' },
       'invitation_timeout',
     )
-  }, TRANSFER_OFFER_TIMEOUT)
+  })
 }
 
 export function enqueueTransfer(io: RoomServer, transfer: Transfer) {
   const room = roomStore.getRoom(transfer.roomId)
   if (room) screening(room).transfers.step(transfer.id, 'queued')
-  clearTimeout(transfer.invitationTimer)
-  delete transfer.invitationTimer
+  transfer.deadline?.cancel()
+  delete transfer.deadline
   transfer.phase = 'queued'
   transfer.queueOrder = ++queueSequence
   log('transfer.queued', transferContext(transfer))
@@ -172,8 +172,7 @@ function finishTask(
   result: TransferResult | { status: 'interrupted' },
   trigger: Trigger | 'shutdown',
 ) {
-  clearTimeout(transfer.invitationTimer)
-  clearTimeout(transfer.waiting?.timer)
+  transfer.deadline?.cancel()
   activeTransfers.delete(transfer.id)
   const room = roomStore.getRoom(transfer.roomId)
   const side =
@@ -376,12 +375,10 @@ export function endTransferOnLeave(
     // Only a negotiated peer can survive a transport break. A single grace
     // period also bounds the slot when both sockets disappear together.
     if (reconnect && transfer.signals?.answeredRound !== undefined) {
-      transfer.waiting ??= {
-        timer: setTimeout(
-          () => lostPeer(io, transfer, !!transfer.waiting?.senderId),
-          TRANSFER_REJOIN_MS,
-        ),
-      }
+      transfer.waiting ??= {}
+      transfer.deadline ??= startDeadline(TRANSFER_REJOIN_MS, () =>
+        lostPeer(io, transfer, !!transfer.waiting?.senderId),
+      )
       transfer.waiting[sender ? 'senderId' : 'receiverId'] = reconnect
       io.to(sender ? transfer.receiverId : transfer.senderId).emit(
         'transfer_interrupted',
@@ -407,6 +404,7 @@ export function rejoinTransfers(
       waiting.senderId?.clientId === user.clientId ? 'senderId' : 'receiverId'
     const original = waiting[key]
     if (original?.clientId !== user.clientId) continue
+    if (transfer.deadline?.expireIfDue()) continue
     if (
       previousRequestId !== original.requestId ||
       room.media.revision !== transfer.revision ||
@@ -419,7 +417,8 @@ export function rejoinTransfers(
     delete waiting[key]
     screening(room).transfers.rebind(transfer.id, user.id, key)
     if (waiting.senderId || waiting.receiverId) continue
-    clearTimeout(waiting.timer)
+    transfer.deadline?.cancel()
+    delete transfer.deadline
     delete transfer.waiting
     log('transfer.rejoined', transferContext(transfer))
     io.to(transfer.receiverId).emit(

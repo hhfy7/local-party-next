@@ -133,6 +133,79 @@ describe('本机临时存储', () => {
     expect(removeEntry).toHaveBeenCalledExactlyOnceWith(files[4]!.name)
   })
 
+  it('占用快照缺一项时拒绝统计，不能把正在写入或排队的文件列为可清理', async () => {
+    vi.spyOn(navigator.locks, 'query')
+      .mockResolvedValueOnce({ held: [] })
+      .mockResolvedValueOnce({ pending: [] })
+    for (let index = 0; index < 2; index++)
+      await expect(inspectTemporaryStorage()).rejects.toThrow(
+        '无法确认暂存占用状态',
+      )
+    expect(store.listResumes).not.toHaveBeenCalled()
+  })
+
+  it('目录含断点时只统计一次，清单暂不可读或确认前恢复归属都不允许当作孤立文件删除', async () => {
+    const disk = { ...idle, disk: true }
+    const file = {
+      kind: 'file',
+      name: 'resume-' + idle.id,
+      getFile: vi.fn().mockResolvedValue({ size: 1200, lastModified: 4 }),
+      isSameEntry: vi.fn().mockResolvedValue(true),
+    }
+    const removeEntry = vi.fn()
+    const directory = {
+      getFileHandle: vi.fn().mockResolvedValue(file),
+      values: () => [
+        file,
+        { kind: 'directory', name: 'd'.repeat(32) },
+        { kind: 'file', name: 'unrelated' },
+      ],
+      removeEntry,
+    }
+    Object.assign(navigator, {
+      storage: {
+        getDirectory: async () => ({
+          getDirectoryHandle: async () => directory,
+        }),
+      },
+    })
+    vi.mocked(store.listResumes)
+      .mockRejectedValueOnce(Error('busy'))
+      .mockResolvedValueOnce([disk])
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([disk])
+    const unknown = await inspectTemporaryStorage()
+    expect(unknown).toMatchObject({
+      incomplete: true,
+      reclaimable: 0,
+      candidates: [],
+    })
+    await clearTemporaryStorage(unknown)
+    expect(store.notifyRemoved).not.toHaveBeenCalled()
+    const listed = await inspectTemporaryStorage()
+    expect(listed).toMatchObject({
+      total: 1200,
+      reclaimable: 1200,
+      incomplete: false,
+      candidates: [{ record: disk }],
+    })
+    const orphan = await inspectTemporaryStorage()
+    expect(orphan.reclaimable).toBe(1200)
+    const lock = vi.spyOn(navigator.locks, 'request')
+    expect(await clearTemporaryStorage(orphan)).toEqual({
+      removed: 0,
+      skipped: 1,
+      failed: 0,
+    })
+    expect(lock).toHaveBeenCalledWith(
+      store.orphanLock,
+      { ifAvailable: true },
+      expect.any(Function),
+    )
+    expect(removeEntry).not.toHaveBeenCalled()
+    expect(store.eraseResume).not.toHaveBeenCalled()
+  })
+
   it('按实际分段大小统计，确认时再次核对，无法读出的部分明确标注', async () => {
     vi.mocked(store.blocks)
       .mockResolvedValueOnce([new Blob(['123']), new Blob(['45'])])

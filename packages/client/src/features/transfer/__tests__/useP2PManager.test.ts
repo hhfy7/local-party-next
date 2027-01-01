@@ -202,32 +202,40 @@ it('P1-03 同次渲染里先换片再邀请，只取消旧版并保留刚到的�
   hook.unmount()
 })
 
-it('两分钟无人接受时邀请失效，迟到的接受、排队和建连事件不能恢复它', async () => {
-  vi.useFakeTimers()
-  const hook = mount()
-  const { actions, viewStore } = hook.result.current
-  event('receive_message', message)
-  event('receive_transfer_offer', 't1', file, 3)
-  vi.advanceTimersByTime(119_999)
-  expect(viewStore.getState().views[0]?.phase).toBe('invited')
-  expect(socket.emit).not.toHaveBeenCalled()
-  vi.advanceTimersByTime(1)
-  await actions.acceptTransfer('t1')
-  event('transfer_queued', 't1')
-  event('transfer_accepted', 't1')
-  expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
-    'end_transfer',
-    't1',
-    expect.objectContaining({ status: 'failed', reason: '分享邀请已超时' }),
-  )
-  const failed = { status: 'failed' as const, reason: '邀请过期' }
-  event('transfer_ended', 't1', failed)
-  expect(actions.hasActive()).toBe(false)
-  expect(viewStore.getState().views[0]?.phase).toBe('failed')
-  event('receive_message', { ...message, state: failed })
-  expect(viewStore.getState().views).toEqual([])
-  hook.unmount()
-})
+it.each(['超时回调先到', '接受先到'])(
+  '两分钟无人接受时邀请失效，%s也不能恢复它',
+  async order => {
+    vi.useFakeTimers()
+    const hook = mount()
+    const { actions, viewStore } = hook.result.current
+    event('receive_message', message)
+    event('receive_transfer_offer', 't1', file, 3)
+    vi.advanceTimersByTime(119_999)
+    expect(viewStore.getState().views[0]?.phase).toBe('invited')
+    expect(socket.emit).not.toHaveBeenCalled()
+    if (order === '超时回调先到') vi.advanceTimersByTime(1)
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(120_000)
+    try {
+      await actions.acceptTransfer('t1')
+    } finally {
+      clock.mockRestore()
+    }
+    event('transfer_queued', 't1')
+    event('transfer_accepted', 't1')
+    expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+      'end_transfer',
+      't1',
+      expect.objectContaining({ status: 'failed', reason: '分享邀请已超时' }),
+    )
+    const failed = { status: 'failed' as const, reason: '邀请过期' }
+    event('transfer_ended', 't1', failed)
+    expect(actions.hasActive()).toBe(false)
+    expect(viewStore.getState().views[0]?.phase).toBe('failed')
+    event('receive_message', { ...message, state: failed })
+    expect(viewStore.getState().views).toEqual([])
+    hook.unmount()
+  },
+)
 
 function fakePeer() {
   class Channel {
@@ -324,6 +332,41 @@ it.each(['通道关闭', '主动取消'])(
     hook.unmount()
   },
 )
+
+it('重入通知到达时本机已超时但回调尚未执行，仍要通知房间释放槽位', async () => {
+  vi.useFakeTimers()
+  const { peer, channel } = fakePeer()
+  const hook = mount()
+  const { actions } = hook.result.current
+  event('receive_message', message)
+  event('receive_transfer_offer', 't1', file, 3)
+  await actions.acceptTransfer('t1')
+  event('transfer_queued', 't1')
+  event('transfer_accepted', 't1')
+  peer.ondatachannel?.({ channel })
+  channel.onmessage?.({ data: 'select' })
+  socket.emit.mockClear()
+  act(() => {
+    for (const fn of listeners.get('disconnect') ?? []) fn()
+  })
+  const clock = vi
+    .spyOn(performance, 'now')
+    .mockReturnValue(performance.now() + 8000)
+  try {
+    event('transfer_rejoined', 't1', 'new-host')
+  } finally {
+    clock.mockRestore()
+  }
+  vi.advanceTimersByTime(9000)
+  expect(actions.hasActive()).toBe(false)
+  expect(peer.close).toHaveBeenCalledOnce()
+  expect(socket.emit).toHaveBeenCalledExactlyOnceWith(
+    'end_transfer',
+    't1',
+    expect.objectContaining({ status: 'failed', failure: 'disconnected' }),
+  )
+  hook.unmount()
+})
 
 it.each(['原成员', '其他成员', '同号新场次'])(
   '收尾时连接断开，重入身份为%s，只有原成员在原场次可以接管文件',

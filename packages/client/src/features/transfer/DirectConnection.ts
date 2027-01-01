@@ -1,6 +1,7 @@
 import {
   ICE_OVERLAP_MS,
   MAX_ICE_RESTARTS,
+  startDeadline,
   type TransferDescription,
   type TransferIceCandidate,
 } from '@local-party/shared'
@@ -16,6 +17,7 @@ interface Path {
 }
 
 interface Callbacks {
+  canSelect: () => boolean
   onSelected: () => void
   onReady: (channel: RTCDataChannel, offset?: number) => void
   fileSize: number
@@ -30,7 +32,7 @@ interface Callbacks {
 export class DirectConnection {
   private current: Path
   private previous: Path | undefined
-  private expiry: ReturnType<typeof setTimeout> | undefined
+  private expiry: ReturnType<typeof startDeadline> | undefined
   private selected = false
   private raced = false
   private retiredRejections = 0
@@ -72,6 +74,7 @@ export class DirectConnection {
   }
 
   private live(path: Path) {
+    this.expiry?.expireIfDue()
     return !this.closed && (this.current === path || this.previous === path)
   }
 
@@ -116,7 +119,8 @@ export class DirectConnection {
       this.failed(path, '文件传输中断，请重新分享')
     if (this.sender) {
       channel.onopen = () => {
-        if (!this.live(path) || this.selected) return
+        if (!this.live(path) || this.selected || !this.callbacks.canSelect())
+          return
         try {
           channel.send('select')
           this.select(path)
@@ -127,7 +131,7 @@ export class DirectConnection {
       }
     }
     channel.onmessage = ({ data }) => {
-      if (!this.live(path)) return
+      if (!this.live(path) || !this.callbacks.canSelect()) return
       const offset = this.sender
         ? this.callbacks.fileSize > MEMORY_TRANSFER_LIMIT
           ? readOffset(data, this.callbacks.fileSize)
@@ -162,7 +166,8 @@ export class DirectConnection {
   }
 
   private keep(path: Path) {
-    clearTimeout(this.expiry)
+    this.expiry?.cancel()
+    this.expiry = undefined
     const loser = path === this.previous ? this.current : this.previous
     this.current = path
     this.previous = undefined
@@ -202,12 +207,12 @@ export class DirectConnection {
     this.previous = this.current
     this.current = next
     this.callbacks.onRecovery(true)
-    this.expiry = setTimeout(() => {
+    this.expiry = startDeadline(ICE_OVERLAP_MS, () => {
       // Only the sender decides at the boundary. A selection already sent
       // over an open channel may still be in flight to the receiver.
       if (!this.sender && this.previous?.channel?.readyState === 'open') return
       this.keep(this.current)
-    }, ICE_OVERLAP_MS)
+    })
     if (this.sender)
       void next.ice
         .sendDescription('offer', 'recheck')

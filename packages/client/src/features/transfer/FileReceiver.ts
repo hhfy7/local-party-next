@@ -312,6 +312,7 @@ export class FileReceiver {
     onVerifying: () => void,
     onWritten: (video?: ReceivedVideo) => void,
     onFailure: (reason: string, category?: ReceiveError['category']) => void,
+    canProgress?: () => boolean,
   ) {
     if (!(chunk instanceof ArrayBuffer || chunk instanceof Blob))
       return onFailure('收到非二进制分片，请重新分享')
@@ -328,9 +329,9 @@ export class FileReceiver {
       try {
         if (this.signal?.aborted) return
         const data = chunk instanceof Blob ? await chunk.arrayBuffer() : chunk
-        this.signal?.throwIfAborted()
+        if (this.signal?.aborted || canProgress?.() === false) return
         const video = await this.append(data, onVerifying)
-        if (!this.signal?.aborted) onWritten(video)
+        if (!this.signal?.aborted && canProgress?.() !== false) onWritten(video)
         else if (video) await video.release()
       } catch (error) {
         if (!this.signal?.aborted)
@@ -403,6 +404,9 @@ export class FileReceiver {
     if (this.processed !== this.info.size) return
     clearTimeout(this.progressTimer)
     onVerifying?.()
+    // The verification callback can expire the session. Do not start an
+    // irreversible device close after the final write ran out of time.
+    this.signal?.throwIfAborted()
     const sha256 = this.hash.digest()
     if (sha256 !== this.info.sha256)
       throw new ReceiveError('视频校验失败，请重新分享', 'integrity')

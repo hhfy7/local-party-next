@@ -346,6 +346,38 @@ it('清聊仅由房主确认发出，等待房间广播才清空历史并保留�
   expect(screen.queryByRole('button', { name: '清空聊天记录' })).toBeNull()
 })
 
+it.each([
+  ['清空聊天记录', '确定'],
+  ['移除成员 来宾', '确认移除'],
+  ['移交房主给来宾', '确认移交'],
+])('连续移交与归还后不能沿用「%s」的确认', (open, confirm) => {
+  panel()
+  fireEvent.click(screen.getByRole('button', { name: open }))
+  expect(screen.getByRole('button', { name: confirm })).toBeEnabled()
+  act(() => {
+    useAppStore.setState({ hostId: guest.id })
+    useAppStore.setState({ hostId: me.id })
+  })
+  expect(screen.queryByRole('button', { name: confirm })).toBeNull()
+  expect(screen.getByRole('button', { name: open })).toBeEnabled()
+  expect(socket.emit).not.toHaveBeenCalled()
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+})
+
+it('清空聊天前断开连接，不能用新连接确认上一场的清聊', () => {
+  panel()
+  const trigger = screen.getByRole('button', { name: '清空聊天记录' })
+  fireEvent.click(trigger)
+  expect(screen.getByRole('dialog')).toBeVisible()
+  act(() => useAppStore.setState({ connected: false }))
+  expect(trigger).toBeDisabled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  act(() => useAppStore.setState({ connected: true, requestId: 'rejoin' }))
+  expect(trigger).toBeEnabled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(socket.emit).not.toHaveBeenCalled()
+})
+
 it('移除只针对当前目标，必须确认，拒绝时仍保留成员', async () => {
   socket.emitWithAck.mockResolvedValueOnce({
     success: false,
@@ -834,4 +866,97 @@ it('输入法组合中按回车或 Esc 不提交也不关闭改名，超时保�
   fireEvent.keyDown(input, { key: 'Escape' })
   expect(input).not.toBeInTheDocument()
   expect(useAppStore.getState().currentUser?.username).toBe(me.username)
+})
+
+it('只允许从聊天底部明确上拉放大，翻历史、横滑、多指和取消都保持原布局', () => {
+  const { draft, write } = panel()
+  write('没发完')
+  const log = screen.getByRole('log')
+  const toggle = screen.getByRole('button', { name: '放大聊天区' })
+  Object.defineProperty(toggle, 'offsetWidth', { value: 50 })
+  Object.defineProperties(log, {
+    scrollHeight: { value: 500 },
+    clientHeight: { value: 200 },
+  })
+  const swipe = (target: HTMLElement, dy: number, dx = 0, cancel = false) => {
+    fireEvent.touchStart(target, { touches: [{ clientX: 100, clientY: 150 }] })
+    const point = { clientX: 100 + dx, clientY: 150 + dy }
+    fireEvent.touchMove(target, { touches: [point] })
+    if (cancel) fireEvent.touchCancel(target)
+    fireEvent.touchEnd(target, { touches: [], changedTouches: [point] })
+  }
+  log.scrollTop = 290
+  swipe(log, -70)
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  log.scrollTop = 300
+  swipe(log, -70, 80)
+  swipe(log, -35)
+  swipe(log, -80, 0, true)
+  swipe(draft, -80)
+  fireEvent.touchStart(log, {
+    touches: [
+      { clientY: 100, clientX: 0 },
+      { clientY: 110, clientX: 0 },
+    ],
+  })
+  fireEvent.touchEnd(log, {
+    touches: [],
+    changedTouches: [{ clientY: 0, clientX: 0 }],
+  })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  swipe(log, -36)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  swipe(log, 60)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  swipe(toggle, 36)
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(draft).toHaveValue('没发完')
+})
+
+it('移交前目标必须已入房可播，播放中变为缓冲就禁用，恢复后只提交核对过的身份和版本', async () => {
+  const ready: User = { ...peer, followState: 'following' }
+  useAppStore.setState({
+    media: playingMedia,
+    users: [host, { ...ready, awaitingReceipt: true }],
+  })
+  render(<RoomPanel open queued={2} tab="users" onTabChange={vi.fn()} />)
+  const transfer = screen.getByRole('button', { name: '移交房主给来宾' })
+  expect(transfer).toBeDisabled()
+  act(() => useAppStore.setState({ users: [host, ready] }))
+  fireEvent.click(transfer)
+  const confirm = screen.getByRole('button', { name: '确认移交' })
+  expect(screen.getByText(/暂停在当前进度/)).toBeVisible()
+  expect(screen.getByText(/2 项待播将清空/)).toBeVisible()
+  act(() => useAppStore.setState({ users: [host, peer] }))
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+  act(() => useAppStore.setState({ media: fileMedia }))
+  expect(screen.getByText(/影片会停在.*05/)).toBeVisible()
+  expect(confirm).toBeEnabled()
+  socket.emitWithAck.mockResolvedValueOnce({ success: true })
+  await act(async () => {
+    fireEvent.click(confirm)
+  })
+  expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith('transfer_host', {
+    instanceId: 'one',
+    revision: 1,
+    targetUserId: peer.id,
+    targetClientId: peer.clientId,
+    targetName: peer.username,
+  })
+  expect(useAppStore.getState().hostId).toBe(me.id)
+})
+
+it('移除成员收到成功回执时不提前改写成员列表，等待离开广播', async () => {
+  socket.emitWithAck.mockResolvedValueOnce({ success: true })
+  panel()
+  fireEvent.click(screen.getByRole('button', { name: '移除成员 来宾' }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '确认移除' }))
+  })
+  expect(toast.success).toHaveBeenCalledWith('已移除')
+  expect(screen.getByRole('article', { name: guest.username })).toBeVisible()
+  act(() => useAppStore.setState({ users: [me] }))
+  expect(screen.queryByRole('article', { name: guest.username })).toBeNull()
 })

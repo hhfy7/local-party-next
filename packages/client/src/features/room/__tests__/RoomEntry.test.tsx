@@ -769,3 +769,81 @@ it('失效邀请的快捷建房也遵守暂停，仍可返回首页，恢复接�
   click('立即新建房间')
   expect(create).toHaveBeenCalledOnce()
 })
+
+it('手动粘贴时输入法的 Escape 只取消组字，普通 Escape 撤销草稿，成功粘贴只采用规范链接', async () => {
+  clipboard().mockRejectedValue(Error('denied'))
+  const start = quickHome()
+  pasteButton()
+  const field = await screen.findByLabelText('粘贴视频链接')
+  fireEvent.compositionStart(field)
+  change('粘贴视频链接', video)
+  fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+  expect(field).toHaveValue(video)
+  expect(screen.queryByText('创建并放入影片')).toBeNull()
+  fireEvent.compositionEnd(field)
+  expect(screen.getByText('创建并放入影片')).toBeVisible()
+  fireEvent.keyDown(field, { key: 'Escape' })
+  expect(screen.queryByLabelText('粘贴视频链接')).toBeNull()
+  expect(screen.getByText('创建并进入')).toBeVisible()
+  pasteButton()
+  const retry = await screen.findByLabelText('粘贴视频链接')
+  expect(paste('还有一段文字', retry)).toBe(true)
+  expect(paste('分享 ' + video + '&share=private', retry)).toBe(false)
+  expect(screen.queryByLabelText('粘贴视频链接')).toBeNull()
+  const reply = { success: true, roomId: 'ROOM1' }
+  requestRoom.mockResolvedValueOnce(reply)
+  click('创建并放入影片')
+  expect(await screen.findByText('/room/ROOM1')).toBeVisible()
+  expect(start).toHaveBeenCalledExactlyOnceWith(
+    { kind: 'online', url: video },
+    reply,
+  )
+})
+
+it.each(['平台拒绝', '连接中断'])(
+  '首页预览%s时保留手动输入的分 P，建房数据不包含私下选片',
+  async reason => {
+    const emitWithAck = vi.fn()
+    if (reason === '平台拒绝')
+      emitWithAck.mockResolvedValueOnce({ success: false, error: '不可用' })
+    else emitWithAck.mockRejectedValueOnce(Error('offline'))
+    const previewSocket = {
+      connected: true,
+      timeout: vi.fn().mockReturnThis(),
+      emitWithAck,
+    }
+    useAppStore.setState({
+      socket: previewSocket as unknown as AppState['socket'],
+    })
+    clipboard().mockRejectedValue(Error('denied'))
+    const start = quickHome()
+    pasteButton()
+    const input = await screen.findByLabelText('粘贴视频链接')
+    vi.useFakeTimers()
+    try {
+      change('粘贴视频链接', video)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      expect(emitWithAck).toHaveBeenCalledExactlyOnceWith(
+        'preview_video',
+        video,
+      )
+      expect(input).toHaveValue(video)
+      const reply = { success: true, roomId: 'ROOM1' }
+      requestRoom.mockResolvedValueOnce(reply)
+      await act(async () => {
+        click('创建并放入影片')
+      })
+      expect(JSON.stringify(requestRoom.mock.calls)).not.toContain(
+        'BV1PnnK61E6r',
+      )
+      expect(start).toHaveBeenCalledExactlyOnceWith(
+        { kind: 'online', url: video },
+        reply,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)

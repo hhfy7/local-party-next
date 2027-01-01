@@ -447,3 +447,199 @@ it('失败推荐断线禁重试，重新入房后只重试原消息，收到新�
   act(() => useAppStore.setState({ messages: [item] }))
   expect(screen.getByRole('button', { name: '放入房间' })).toBeEnabled()
 })
+
+it('外部封面只在可见的聊天卡片请求，关闭并重开后重新检查可见性，图片不带房间来源', () => {
+  const { item, selected } = recommendation()
+  const coverUrl = 'https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg'
+  const video = { ...selected.source, coverUrl }
+  const observers = new Map<Element, (ratio: number) => void>()
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        private callback: (
+          entries: { isIntersecting: boolean; intersectionRatio: number }[],
+        ) => void,
+      ) {}
+      observe(node: Element) {
+        observers.set(node, ratio =>
+          this.callback([{ isIntersecting: true, intersectionRatio: ratio }]),
+        )
+      }
+      disconnect = vi.fn()
+    },
+  )
+  useAppStore.setState({
+    messages: [
+      { ...item, content: '值得一看', state: { status: 'ready', video } },
+    ],
+  })
+  const chat = (
+    <Recommendations host={null}>
+      <ChatPanel />
+    </Recommendations>
+  )
+  const view = render(chat)
+  const card = screen.getByRole('article', { name: '影片推荐' })
+  const toggle = () => screen.getByRole('button', { name: '关闭聊天外部封面' })
+  try {
+    const reveal = observers.get(toggle())!
+    act(() => reveal(0))
+    expect(card.querySelector('img')).toBeNull()
+    card.setAttribute('inert', '')
+    act(() => reveal(1))
+    expect(card.querySelector('img')).toBeNull()
+    card.removeAttribute('inert')
+    act(() => reveal(0.5))
+    expect(card.querySelector('img')).toHaveAttribute('src', coverUrl)
+    expect(card.querySelector('img')).toHaveAttribute(
+      'referrerpolicy',
+      'no-referrer',
+    )
+    fireEvent.click(toggle())
+    expect(card.querySelector('img')).toBeNull()
+    view.unmount()
+    render(chat)
+    const show = screen.getByRole('button', { name: '显示封面' })
+    fireEvent.click(show)
+    const next = toggle()
+    expect(next.querySelector('img')).toBeNull()
+    act(() => observers.get(next)!(1))
+    expect(next.querySelector('img')).toHaveAttribute('src', coverUrl)
+    expect(socket.emit).not.toHaveBeenCalled()
+  } finally {
+    localStorage.removeItem('lp_chat_covers')
+  }
+})
+
+it('推荐被采纳后按真实播放状态显示，离线不声称正在播放，来宾始终无换片权限', () => {
+  const { item, selected } = recommendation()
+  const current = {
+    ...selected,
+    playback: {
+      revision: 1,
+      kind: 'play' as const,
+      state: 'playing' as const,
+      sequence: 1,
+      sampledAt: 1,
+      timestamp: 0,
+      rate: 1,
+      lastSeek: null,
+    },
+  }
+  useAppStore.setState({
+    hostId: 'other',
+    media: current,
+    messages: [{ ...item, content: '【短片】' }],
+  })
+  const view = render(
+    <Recommendations host={null}>
+      <ChatPanel />
+    </Recommendations>,
+  )
+  expect(screen.getByText('本场正在看')).toBeVisible()
+  expect(screen.queryByText('【短片】')).toBeNull()
+  expect(screen.queryByText('换片')).toBeNull()
+  expect(screen.queryByText('加入待播')).toBeNull()
+  act(() => useAppStore.setState({ connected: false }))
+  expect(screen.queryByText('本场正在看')).toBeNull()
+  expect(screen.getByText('本场已选中')).toBeVisible()
+  act(() =>
+    useAppStore.setState({
+      hostId: socket.id,
+      connected: true,
+      messages: [{ ...item, content: '值得一看' }],
+    }),
+  )
+  view.rerender(<HostChat />)
+  expect(screen.getByText('已在房间')).toBeVisible()
+  expect(screen.getByText('值得一看')).toBeVisible()
+  expect(screen.queryByText('确认换片')).toBeNull()
+  expect(socket.emitWithAck).not.toHaveBeenCalled()
+})
+
+it('采纳后的下一帧已经换房就不显示旧封面，当前房间等首帧时转到后台也能释放海报', () => {
+  const { item, selected } = recommendation()
+  const provider = { id: 'bilibili', name: '哔哩哔哩' } as const
+  const video = { ...selected.source, provider, videoId: 'BV1PnnK61E6r' }
+  const source = {
+    ...video,
+    player: 'native' as const,
+    stream: { url: 'fixture', version: 1 },
+  }
+  useAppStore.setState({
+    messages: [{ ...item, provider, state: { status: 'ready', video } }],
+  })
+  const { container } = render(
+    <Recommendations host={null}>
+      <div className="chat-message" data-message-id={item.id}>
+        <img alt="" />
+      </div>
+      <div className="video-stage-active">
+        <div
+          className="cinema-player"
+          data-reveal="opening"
+          data-frame-ready="false"
+        >
+          <div className="curtain-art" />
+        </div>
+      </div>
+    </Recommendations>,
+  )
+  const image = container.querySelector('img')!
+  const stage = container.querySelector('.video-stage-active')!
+  Object.defineProperties(image, {
+    naturalWidth: { value: 100 },
+    naturalHeight: { value: 60 },
+    complete: { value: true },
+  })
+  vi.useFakeTimers()
+  vi.stubGlobal('CSS', { supports: () => true })
+  const drawImage = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage,
+  } as unknown as CanvasRenderingContext2D)
+  vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 100, 60),
+  )
+  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(100, 0, 800, 450),
+  )
+  const hit = document.elementFromPoint
+  document.elementFromPoint = x => (x < 100 ? image : stage)
+  const animate = Element.prototype.animate
+  let flight!: Animation
+  Element.prototype.animate = (_, options) => {
+    const animation = { cancel: vi.fn() } as unknown as Animation
+    if (typeof options === 'object' && options.id === 'cover-to-stage')
+      flight = animation
+    return animation
+  }
+  const publish = (revision: number) =>
+    act(() =>
+      useAppStore.setState({ media: { ...emptyMedia(revision), source } }),
+    )
+  try {
+    publish(1)
+    expect(drawImage).toHaveBeenCalledOnce()
+    act(() => useAppStore.setState({ requestId: 'second-room' }))
+    vi.advanceTimersToNextFrame()
+    expect(document.querySelector('.cover-transition')).toBeNull()
+    act(() => useAppStore.setState({ media: emptyMedia(2) }))
+    publish(3)
+    vi.advanceTimersToNextFrame()
+    expect(document.querySelector('.cover-transition')).toBeInTheDocument()
+    flight.onfinish!(new Event('finish') as AnimationPlaybackEvent)
+    expect(document.querySelector('.cover-transition')).toBeNull()
+    expect(stage.querySelector('.cover-projection')).toBeInTheDocument()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(stage.querySelector('.cover-projection')).toBeNull()
+    expect(flight.cancel).toHaveBeenCalledOnce()
+  } finally {
+    document.elementFromPoint = hit
+    Element.prototype.animate = animate
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
+})

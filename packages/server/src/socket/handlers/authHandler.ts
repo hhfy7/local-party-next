@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
 import {
   ROOM_REQUEST_TIMEOUT,
+  startDeadline,
   normalizeNickname,
   canTransferHostTo,
   type ClientToServerEvents,
@@ -52,8 +53,13 @@ function limited(action: string, wait: number) {
 }
 
 type Acknowledge = (reply: RoomReply) => void
-const findRoomByCode = (code: string) =>
-  typeof code === 'string' ? roomStore.getRoom(code.toUpperCase()) : undefined
+function findRoomByCode(code: string, now = Date.now()) {
+  if (typeof code !== 'string') return
+  const room = roomStore.getRoom(code.toUpperCase())
+  // The cleanup timer may still be queued when a join or its confirmation arrives.
+  if (room?.emptyUntil !== undefined && room.emptyUntil <= now) return
+  return room
+}
 
 function validEntry(data: {
   clientId: string
@@ -94,7 +100,7 @@ export const registerAuthHandlers = (
   let membership: string | undefined
   let receipt:
     | {
-        timer: NodeJS.Timeout
+        deadline: ReturnType<typeof startDeadline>
         rollback: (interrupted: boolean) => void
         confirm: (persisted: boolean) => void
       }
@@ -130,7 +136,7 @@ export const registerAuthHandlers = (
       paused = undefined
     }
     if (receipt) {
-      clearTimeout(receipt.timer)
+      receipt.deadline.cancel()
       receipt.rollback(reason !== 'leave' && reason !== 'switch')
       receipt = undefined
     }
@@ -160,20 +166,25 @@ export const registerAuthHandlers = (
     pending.set(member.clientId, previous)
     room.resumeTokens.set(member.clientId, credential)
     membership = requestId
+    const stillAdmitted = () =>
+      roomStore.getRoom(room.id) === room &&
+      room.users.includes(member) &&
+      room.resumeTokens.get(member.clientId) === credential
     // A missing final ACK must not strand a seat or lock out a first-time guest.
     receipt = {
-      timer: setTimeout(() => {
+      deadline: startDeadline(10_000, () => {
         if (membership !== requestId) return
+        // An admin close removes the seat but leaves the socket connected.
+        if (!stillAdmitted()) {
+          receipt = undefined
+          membership = undefined
+          return
+        }
         release('timeout')
         socket.emit('kicked', '房间确认超时，请重新加入', 'timeout')
-      }, 10000),
+      }),
       confirm: persisted => {
-        if (
-          roomStore.getRoom(room.id) !== room ||
-          !room.users.includes(member) ||
-          room.resumeTokens.get(member.clientId) !== credential
-        )
-          return
+        if (!stillAdmitted()) return
         // A blocked replacement write must not invalidate the credential still
         // on disk. The new request ID nevertheless supersedes the old tab.
         pending.delete(member.clientId)
@@ -230,7 +241,8 @@ export const registerAuthHandlers = (
   socket.on('room_received', (requestId, persisted) => {
     if (!receipt || membership !== requestId || typeof persisted !== 'boolean')
       return
-    clearTimeout(receipt.timer)
+    if (receipt.deadline.expireIfDue()) return
+    receipt.deadline.cancel()
     receipt.confirm(persisted)
     receipt = undefined
   })
@@ -306,13 +318,9 @@ export const registerAuthHandlers = (
       )
     )
       return reply({ status: 'unavailable' })
-    const room = findRoomByCode(data.roomId)
     const now = Date.now()
-    if (
-      !room ||
-      room.instanceId !== data.instanceId ||
-      (room.emptyUntil !== undefined && room.emptyUntil <= now)
-    )
+    const room = findRoomByCode(data.roomId, now)
+    if (!room || room.instanceId !== data.instanceId)
       return reply({ status: 'ended' })
     if (
       screening(room).closing ||
@@ -374,7 +382,7 @@ export const registerAuthHandlers = (
         error: '房间不存在',
       })
     confirm(data.requestId, reply, () => {
-      if (roomStore.getRoom(room.id) !== room)
+      if (findRoomByCode(room.id) !== room)
         return reply({
           success: false,
           code: 'room_missing',

@@ -10,7 +10,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
-import { capture, checkpointRooms, restoreRoom } from '../../state/recovery'
+import {
+  capture,
+  checkpointRooms,
+  restoreRoom,
+  saveRoom,
+} from '../../state/recovery'
 import { resetMedia } from '../../state/media'
 import { screening } from '../../sessions/screening'
 import { restoreRooms } from '../../state/roomLifecycle'
@@ -50,7 +55,7 @@ function fixture() {
   return { file, run, saved, summary }
 }
 
-it.each(['missing', 'wrong'])(
+it.each(['missing', 'wrong', 'truncated'])(
   '有效快照的密钥 %s 时启动失败，放回原密钥后仍可恢复',
   async failure => {
     const { file, run } = fixture()
@@ -58,6 +63,7 @@ it.each(['missing', 'wrong'])(
     const key = file + '.room-key'
     renameSync(key, key + '.original')
     if (failure === 'wrong') writeFileSync(key, Buffer.alloc(32))
+    if (failure === 'truncated') writeFileSync(key, Buffer.alloc(12))
     const start = async () => {
       const journal = await openJournal(file)
       await journal.close()
@@ -136,6 +142,24 @@ it.each(['立即重启', '保存新快照后重启'])(
     }
   },
 )
+
+it('关房中的快照和被同号新房替换的快照不得稍后提交', async () => {
+  const room = roomStore.createRoom(buildMockRoom())
+  const checkpoint = vi.spyOn(room.writer, 'checkpoint')
+  screening(room).beginClose()
+  expect(await saveRoom(room)).toBe(false)
+  expect(await checkpointRooms(room.writer)).toBe(true)
+  const next = roomStore.createRoom(
+    buildMockRoom({ writer: room.writer, instanceId: 'next' }),
+  )
+  const displaced = buildMockRoom({ id: next.id, writer: room.writer })
+  expect(await saveRoom(displaced)).toBe(false)
+  expect(checkpoint).not.toHaveBeenCalled()
+  expect(await saveRoom(next)).toBe(true)
+  expect(checkpoint).toHaveBeenCalledWith([
+    expect.objectContaining({ instanceId: next.instanceId }),
+  ])
+})
 
 it('空房保存失败会重试，成功后定时检查不重复写入', async () => {
   const journal = await openJournal(':memory:')

@@ -60,6 +60,7 @@ export const registerP2PHandlers = (
       socket.id === transfer.senderId ? transfer.receiverId : transfer.senderId
     if (socket.id !== transfer.senderId && socket.id !== transfer.receiverId)
       return
+    if (transfer.deadline?.expireIfDue()) return
     return { room, transfer, peerId }
   }
 

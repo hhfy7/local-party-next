@@ -373,6 +373,80 @@ describe('分享卡核对本机暂存', () => {
     expect(resume()).toBeNull()
     expect(screen.getByRole('button', { name: '接受' })).toBeVisible()
   })
+
+  it('另一页删除后只重读本机索引，较早的查询迟到也不再读取数据或恢复续传', async () => {
+    let finish!: (saved: storage.ResumeRecord) => void
+    vi.mocked(storage.findResume)
+      .mockReturnValueOnce(
+        new Promise(resolve => {
+          finish = resolve
+        }),
+      )
+      .mockResolvedValue(undefined)
+    const channel = {
+      postMessage: vi.fn(),
+      close: vi.fn(),
+      onmessage: null as null | (() => void),
+    }
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        constructor() {
+          return channel
+        }
+      },
+    )
+    const stop = storage.observeOtherTabs()
+    try {
+      invite()
+      expect(screen.getByText(/正在检查本机暂存/)).toBeVisible()
+      await act(async () => channel.onmessage!())
+      await act(async () => finish(record))
+      expect(storage.findResume).toHaveBeenCalledTimes(2)
+      expect(storage.hasResumeData).not.toHaveBeenCalled()
+      expect(resume()).toBeNull()
+      expect(channel.postMessage).not.toHaveBeenCalled()
+      await act(async () => storage.notifyRemoved())
+      expect(channel.postMessage).toHaveBeenCalledExactlyOnceWith(null)
+    } finally {
+      stop()
+      vi.unstubAllGlobals()
+    }
+    expect(channel.close).toHaveBeenCalledOnce()
+  })
+
+  it('旧失败卡不能删除新邀请的断点，目录读取失败后回到前台可重新核对', async () => {
+    const saved = { ...record, transferId: message.transferId }
+    vi.mocked(storage.findResume)
+      .mockRejectedValueOnce(new Error('busy'))
+      .mockResolvedValue(saved)
+    const remove = () => screen.queryByRole('button', { name: '删除暂存' })
+    setup([], size, false, { status: 'failed', reason: '分享中断' })
+    await act(async () => {})
+    expect(remove()).toBeNull()
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(remove()).toBeVisible()
+    fireEvent.click(remove()!)
+    expect(screen.getByRole('button', { name: '确认删除' })).toBeVisible()
+    act(() =>
+      useAppStore.setState({
+        messages: [
+          { ...message, transferId: 'new', size, state: { status: 'offered' } },
+        ],
+      }),
+    )
+    expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull()
+    vi.mocked(storage.findResume).mockResolvedValue({
+      ...saved,
+      transferId: 'new',
+    })
+    await act(async () => useAppStore.setState({ messages: [] }))
+    expect(remove()).toBeNull()
+    expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull()
+    expect(storage.hasResumeData).toHaveBeenCalledOnce()
+  })
 })
 
 it.each(['failed', 'saved'] as const)(

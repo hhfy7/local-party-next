@@ -1,4 +1,5 @@
 import type { VideoSiteId } from './videoLinks'
+export { startDeadline } from './deadline'
 export type FollowState =
   | 'following'
   | 'paused'

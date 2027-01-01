@@ -4,6 +4,7 @@ import { motionAllowed, playFeedback } from '@/components/ui/motion'
 import type { usePlaybackAttention } from './usePlaybackAttention'
 import { AttentionButton } from './AttentionButton'
 import { MemberActions, type MemberAction } from './MemberActions'
+import { useHostConfirmation } from './useHostConfirmation'
 import { UserItem } from '@/features/room/UserItem'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -84,7 +85,10 @@ export function UserList({
   attention: ReturnType<typeof usePlaybackAttention>
   onLocate: () => void
 }) {
-  const [target, setTarget] = useState<{ id: string; action: MemberAction }>()
+  const [target, setTarget] = useHostConfirmation<{
+    id: string
+    action: MemberAction
+  }>()
   const [pending, setPending] = useState(false)
   const users = useAppStore(s => s.users)
   const currentUserId = useAppStore(s => s.currentUser?.id)
@@ -92,8 +96,6 @@ export function UserList({
   const list = useHostExchange(hostId)
   const host = users.find(user => user.id === hostId)
   const ordered = host ? [host, ...users.filter(user => user !== host)] : users
-  // A host who gets control back must open a fresh confirmation.
-  if (target && currentUserId !== hostId) setTarget(undefined)
   return (
     <div ref={list} role="group" aria-label="房间成员" className="member-list">
       <div className="member-heading">

@@ -1,5 +1,5 @@
 import { OverlayPresence } from '@/components/ui/OverlayPresence'
-import { useState } from 'react'
+import { useHostConfirmation } from './useHostConfirmation'
 import { useAppStore } from '@/stores/useAppStore'
 import { isActiveShare } from '@local-party/shared'
 import { Button } from '@/components/ui/CinemaUI'
@@ -45,7 +45,8 @@ export function ClearChatButton() {
     s.messages.some(item => !isActiveShare(item)),
   )
   const socket = useAppStore(s => s.socket)
-  const [clear, setClear] = useState(false)
+  const connected = useAppStore(s => s.connected && s.socket?.id === s.hostId)
+  const [clear, setClear] = useHostConfirmation<true>()
   return (
     <>
       {host && hasMessages && (
@@ -53,6 +54,7 @@ export function ClearChatButton() {
           aria-label="清空聊天记录"
           title="清空聊天记录"
           aria-haspopup="dialog"
+          disabled={!connected}
           onClick={event => {
             event.currentTarget.focus({ preventScroll: true })
             setClear(true)
@@ -73,10 +75,10 @@ export function ClearChatButton() {
       <OverlayPresence>
         {clear && host && (
           <ClearChatDialog
-            onClose={() => setClear(false)}
+            onClose={() => setClear(undefined)}
             onConfirm={() => {
               if (socket?.connected) socket.emit('clear_chat_history')
-              setClear(false)
+              setClear(undefined)
             }}
           />
         )}

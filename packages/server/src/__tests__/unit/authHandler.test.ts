@@ -10,6 +10,7 @@ import type {
 import { registerRoomHandlers } from '../../socket/roomHandler'
 import { screening } from '../../sessions/screening'
 import { resetMedia } from '../../state/media'
+import { endRoom } from '../../state/roomLifecycle'
 import { roomStore, hostTransferTimers } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
 import {
@@ -133,8 +134,9 @@ function fixture(password?: string) {
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  for (const transfer of activeTransfers.values())
-    clearTimeout(transfer.invitationTimer)
+  for (const transfer of activeTransfers.values()) {
+    transfer.deadline?.cancel()
+  }
   activeTransfers.clear()
   for (const id of Object.keys(roomStore.getAllRooms()))
     roomStore.deleteRoom(id)
@@ -173,6 +175,32 @@ describe('首页回房资格', () => {
     expect(status()).toEqual({ status: 'available', remainingMs: 1 })
     vi.advanceTimersByTime(1)
     expect(status()).toEqual({ status: 'ended' })
+  })
+
+  it('空房到期时清理定时器仍在排队，先前发出的入房确认也不能恢复过期场次', () => {
+    const { room, host, created, guest, probe } = probeFixture()
+    host.leave(created.requestId, 'back')
+    vi.advanceTimersByTime(299_999)
+    expect(probe(host.user.clientId, created)).toMatchObject({ remainingMs: 1 })
+    const ack = vi.fn()
+    let confirm!: Confirm
+    guest.socket.emit.mockImplementation((name, _id, reply) => {
+      if (name === 'confirm_room') confirm = reply
+    })
+    guest.handler('join_room')(
+      { ...host.user, roomId: room.id, session: created, requestId: 'late' },
+      ack,
+    )
+    vi.setSystemTime(Date.now() + 1)
+    expect(probe(host.user.clientId, created)).toEqual({ status: 'ended' })
+    confirm(null, true)
+    expect(ack).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ code: 'room_missing' }),
+    )
+    expect(room.users).toHaveLength(0)
+    expect(room.resumeTokens.get(host.user.clientId)?.token).toBe(
+      created.resumeToken,
+    )
   })
 
   it('有朋友留在房内超过五分钟仍能回房，核对不夺回房主', () => {
@@ -699,6 +727,42 @@ describe('P1-04 超时和 P1-05 退出', () => {
     )
     expect(next.users).toHaveLength(0)
   })
+  it.each(['确认迟到', '确认丢失'])(
+    '管理员结束仍有临时席位的房间，%s也不能再通知超时或影响同号新场',
+    async state => {
+      const { io, room, guest } = fixture()
+      const pending = success(guest.join(room.id, {}, false))
+      const server = Object.assign(io, {
+        in: () => ({ socketsLeave: vi.fn() }),
+      })
+      await endRoom(server as unknown as Parameters<typeof endRoom>[0], room, {
+        operation: 'a'.repeat(32),
+        sessionId: room.instanceId,
+        at: Date.now(),
+        reason: 'support',
+        people: 2,
+        tasks: 0,
+        result: 'closed',
+      })
+      expect(io.to(room.id).emit).toHaveBeenCalledWith(
+        'room_closed',
+        room.instanceId,
+        false,
+      )
+      const next = roomStore.createRoom(
+        buildMockRoom({ id: room.id, instanceId: 'new' }),
+      )
+      io.to(room.id).emit.mockClear()
+      guest.socket.emit.mockClear()
+      if (state === '确认迟到')
+        guest.handler('room_received')(pending.requestId, true)
+      vi.advanceTimersByTime(10000)
+      expect(guest.socket.emit).not.toHaveBeenCalled()
+      expect(io.to(room.id).emit).not.toHaveBeenCalled()
+      expect(next.users).toEqual([])
+      expect(roomStore.getRoom(room.id)).toBe(next)
+    },
+  )
   it('下行最终回执丢失时十秒收回第七席，原访客可重试', () => {
     const { room, io, guest } = fixture()
     for (let i = 1; i <= 5; i++)
@@ -720,6 +784,26 @@ describe('P1-04 超时和 P1-05 退出', () => {
     expect(room.resumeTokens.get(guest.user.clientId)?.token).toBe(
       retried.resumeToken,
     )
+  })
+  it('最终回执先于超时回调执行但已满十秒，不授予操作权限，清退只通知一次', () => {
+    const { room, guest } = fixture()
+    const pending = success(guest.join(room.id, {}, false))
+    const deadline = performance.now() + 10_000
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(deadline)
+    try {
+      guest.handler('room_received')(pending.requestId, true)
+    } finally {
+      clock.mockRestore()
+    }
+    expect(guest.invite(room.id)).toMatchObject({ code: 'forbidden' })
+    expect(room.users.map(user => user.id)).toEqual(['host'])
+    vi.advanceTimersByTime(10_000)
+    expect(
+      guest.socket.emit.mock.calls.filter(([event]) => event === 'kicked'),
+    ).toEqual([['kicked', expect.any(String), 'timeout']])
+    // 即使浏览器已写入这份凭据，也只能重新走完整入房流程。
+    success(guest.join(room.id, { session: pending }))
+    expect(guest.invite(room.id)).toMatchObject({ success: true })
   })
   it('客户端取消立即释放，迟到退出与旧场次的回收不影响新房', () => {
     const { room, guest } = fixture()
@@ -885,6 +969,78 @@ describe('P1-04 超时和 P1-05 退出', () => {
 })
 
 describe('恢复、替换、移交和清理', () => {
+  it.each(['原页重连', '新标签接管'])(
+    '旧连接还在时%s，只有带上次请求且已确认的原页能继续协商完的直传',
+    kind => {
+      const { host, guest, room, created, io } = fixture()
+      const joined = success(guest.join(room.id))
+      host.handler('publish_file')(
+        { requestId: created.requestId, revision: 0, file: film },
+        vi.fn(),
+      )
+      const id = 'ongoing'
+      host.handler('send_transfer_offer')(
+        {
+          name: film.fileName,
+          size: film.fileSize,
+          sha256: film.fileHash,
+          type: 'video/mp4',
+        },
+        room.media.revision,
+        [{ id, receiverId: 'guest' }],
+        vi.fn(),
+      )
+      guest.handler('accept_transfer')(id)
+      host.handler('send_transfer_description')(id, {
+        round: 0,
+        type: 'offer',
+        sdp: 'offer',
+      })
+      guest.handler('send_transfer_description')(id, {
+        round: 0,
+        type: 'answer',
+        sdp: 'answer',
+      })
+      const toHost = vi.fn()
+      io.to.mockImplementation((to: string) => ({
+        emit: to === 'host' ? toHost : vi.fn(),
+      }))
+      const next = browser(io, 'next')
+      const samePage = kind === '原页重连'
+      const pending = success(
+        next.join(
+          room.id,
+          {
+            ...guest.user,
+            session: joined,
+            ...(samePage && { previousRequestId: joined.requestId }),
+          },
+          false,
+        ),
+      )
+      if (samePage)
+        expect(toHost).toHaveBeenCalledExactlyOnceWith(
+          'transfer_interrupted',
+          id,
+        )
+      const complete = () =>
+        next.handler('end_transfer')(id, { status: 'completed' })
+      complete()
+      expect(activeTransfers.has(id)).toBe(samePage)
+      next.handler('room_received')(pending.requestId, true)
+      if (samePage)
+        expect(toHost).toHaveBeenLastCalledWith('transfer_rejoined', id, 'next')
+      complete()
+      const share = room.messages.find(
+        m => m.type === 'share' && m.transferId === id,
+      )
+      expect(share).toMatchObject({
+        state: { status: samePage ? 'completed' : 'failed' },
+      })
+      expect(activeTransfers.size).toBe(0)
+    },
+  )
+
   it('接收者被新标签接管时结束旧直传，按接受顺序补位且不影响并行传输', () => {
     const { host, guest, created, room, io } = fixture()
     const joined = success(guest.join(room.id))

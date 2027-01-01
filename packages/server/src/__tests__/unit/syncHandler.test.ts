@@ -24,8 +24,7 @@ const film = { fileName: 'film.mp4', fileSize: 8, fileHash: 'a'.repeat(64) }
 const initial = { requestId: 'current', file: film, revision: 0 }
 const nextFilm = { ...film, fileHash: 'b'.repeat(64) }
 afterEach(() => {
-  for (const transfer of activeTransfers.values())
-    clearTimeout(transfer.invitationTimer)
+  for (const transfer of activeTransfers.values()) transfer.deadline?.cancel()
   activeTransfers.clear()
   for (const id of Object.keys(roomStore.getAllRooms()))
     roomStore.deleteRoom(id)
