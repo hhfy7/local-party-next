@@ -36,6 +36,8 @@
 
 ## 产品和工程复核
 
+候场、晴海入夜和白鸥试映的原型与脚本见 [Git 历史中的试映目录](https://github.com/hhfy7/local-party-next/tree/1974c7e6ddd6dbf8c20c1522686cead3cbcd36c1/docs/research/reviews)。
+
 2027-01-01 · [测试和样式应该跟谁放在一起？](reviews/2027-01-01-test-css.md)核对 Vitest 发现范围与客户端 CSS 引用，记录迁移前后的清单与布局对照。
 
 2026-12-30 · [房间聊天需要逐条签名吗？](reviews/2026-12-30-socket-message-integrity.md)核对连接、入房凭据、消息作者和重试去重，列出公网部署检查与服务端限频建议。
@@ -48,11 +50,11 @@
 
 2026-12-21 · [回到首页的失效房号与切回后的重连等待](reviews/2026-12-21-room-return.md)。空房过期、握手挂起、静默丢包与提前重试对照。已加入前台恢复和首页场次核对。
 
-2026-12-21 · [等你一起 · 手机与电脑四景试映](reviews/2026-12-21-company/touch/README.md)试验滑动、鼠标悬停和朋友入场同时发生时的衔接。已接入[正式候场](../proposals/0011-screening-interaction.md#四景跟手与入场衔接)，保留离线试映。
+2026-12-21 · [等你一起 · 手机与电脑四景试映](reviews/2026-12-21-company/touch/README.md)试验滑动、鼠标悬停和朋友入场同时发生时的衔接。已接入[正式候场](../proposals/0011-screening-interaction.md#四景跟手与入场衔接)。
 
 2026-12-21 · [安卓桌面快捷方式与 PWA 安装](reviews/2026-12-21-android-pwa.md)核对公网 IP 证书和 Chrome 安装条件。已采用[从桌面启动到首页](../USAGE.md#安装到手机桌面)的方案。
 
-2026-12-21 · [等你一起 · 四景候场试映](reviews/2026-12-21-company/README.md)用隔谷窗灯、帆船、旅人和星光试验[克制的判断标准](reviews/2026-12-21-company/README.md#克制的判断标准)。后续[五景一到七人试映](reviews/2026-12-21-company/seven/README.md)把后来者放进远景。两版均附离线原型和复测方法。七人版已接入[正式候场](../proposals/0011-screening-interaction.md#五景一到七人候场)。
+2026-12-21 · [等你一起 · 四景候场试映](reviews/2026-12-21-company/README.md)用隔谷窗灯、帆船、旅人和星光试验[克制的判断标准](reviews/2026-12-21-company/README.md#克制的判断标准)。后续[五景一到七人试映](reviews/2026-12-21-company/seven/README.md)把后来者放进远景。七人版已接入[正式候场](../proposals/0011-screening-interaction.md#五景一到七人候场)。
 
 2026-12-21 · [朋友到了，候场画面该有什么变化？](reviews/2026-12-21-lobby-presence.md)以晴海为例，对照房主独自选片和朋友在场时的标题，已采用[本机时段和已确认在场判断](../DESIGN.md#从选片到开播)。
 
