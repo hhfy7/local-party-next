@@ -42,7 +42,7 @@ afterEach(() => {
     roomStore.deleteRoom(id)
 })
 
-it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信转发头', async () => {
+it('前端静态资源按字节数压缩和缓存，邀请预览排除凭据、无效场次与不可信转发头', async () => {
   vi.useRealTimers()
   const dir = mkdtempSync(join(tmpdir(), 'party-invite-'))
   const entry =
@@ -50,7 +50,11 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
   writeFileSync(join(dir, 'index.html'), entry)
   writeFileSync(join(dir, 'build-time.txt'), 'fixture')
   mkdirSync(join(dir, 'assets'))
-  writeFileSync(join(dir, 'assets', 'movie-v1.js'), 'fixture')
+  // 1023 bytes of UTF-8, though the number of JS characters is much smaller.
+  const small = '// ' + '片'.repeat(340)
+  const scripts = { 'runtime-v1.js': small, 'movie-v1.js': small + '\n' }
+  for (const [name, source] of Object.entries(scripts))
+    writeFileSync(join(dir, 'assets', name), source)
   const { httpServer, close } = await createPartyServer(dir, ':memory:', '')
   try {
     httpServer.listen(0, '127.0.0.1')
@@ -64,11 +68,21 @@ it('邀请首屏提供同场 OG 网址，排除凭据、无效场次与不可信
     const malformed = await fetch(base + 'room/%ff?session=private-value')
     expect(malformed.status).toBe(400)
     expect(await malformed.text()).toBe('Bad Request')
-    const asset = await fetch(base + 'assets/movie-v1.js')
-    expect(asset.status).toBe(200)
-    expect(asset.headers.get('cache-control')).toMatch(
-      /max-age=31536000.*immutable/,
-    )
+    for (const [name, accept, encoding] of [
+      ['runtime-v1.js', 'gzip', null],
+      ['movie-v1.js', 'gzip', 'gzip'],
+      ['movie-v1.js', 'identity', null],
+    ] as const) {
+      const asset = await fetch(base + 'assets/' + name, {
+        headers: { 'Accept-Encoding': accept },
+      })
+      expect(asset.status).toBe(200)
+      expect(asset.headers.get('cache-control')).toMatch(
+        /max-age=31536000.*immutable/,
+      )
+      expect(asset.headers.get('content-encoding')).toBe(encoding)
+      expect(await asset.text()).toBe(scripts[name])
+    }
     for (const path of ['build-time.txt', 'admin', '']) {
       const response = await fetch(base + path)
       expect(response.headers.get('cache-control')).toContain('no-cache')

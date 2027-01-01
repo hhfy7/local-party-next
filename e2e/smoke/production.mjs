@@ -41,12 +41,19 @@ try {
       response.headers.get('cache-control'),
       /max-age=31536000, immutable/,
     )
-    assert.equal(response.headers.get('content-encoding'), 'gzip')
     assert.match(
       response.headers.get('content-type') ?? '',
       asset.endsWith('.css') ? /text\/css/ : /javascript/,
     )
-    assert.ok((await response.text()).length > 100)
+    // Fetch decodes gzip. The server applies its 1 KiB threshold to the
+    // original bytes, including for small modulepreload chunks.
+    const bytes = await response.bytes()
+    assert.ok(bytes.length > 100, asset)
+    assert.equal(
+      response.headers.get('content-encoding'),
+      bytes.length >= 1024 ? 'gzip' : null,
+      `${asset} (${bytes.length} bytes)`,
+    )
   }
   assert.equal(
     (await fetch(new URL('assets/does-not-exist.js', base))).status,

@@ -390,7 +390,8 @@ Playwright 用专用口令和内存库，不读取部署代理设置。下面的
 
 `pnpm smoke --list` 只列任务。生产冒烟先运行 `pnpm build`，容器冒烟需本机已有相应镜像，省略标签时使用 `local`。
 
-- `pnpm smoke production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、压缩、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。从带场次的邀请页读取 PWA 清单，检查启动地址指向首页、独立窗口模式和三张图标的实际尺寸。[安卓安装与重新启动](research/reviews/2026-12-21-android-pwa.md#安卓真机待验)需另测。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
+- `pnpm smoke production` 检查后端产物目录只有 `app.cjs`，用该文件和前端构建目录启动生产服务，验证根路径跳转、HTML 和 JS/CSS 的缓存、缺失资源 404、房间深链接、Socket 建房与加入、聊天确认和刷新恢复。从带场次的邀请页读取 PWA 清单，检查启动地址指向首页、独立窗口模式和三张图标的实际尺寸。[安卓安装与重新启动](research/reviews/2026-12-21-android-pwa.md#安卓真机待验)需另测。环境变量 `SMOKE_COMMIT` 可强制检查完整构建哈希与干净状态。
+- **静态资源压缩。** [生产冒烟](../e2e/smoke/production.mjs) 请求 gzip，按解压后的字节数判断。入口引用的 JS 和 CSS 达到 1,024 字节时应返回 gzip，更小的预加载脚本允许直接传输。[HTTP 测试](../packages/server/src/__tests__/unit/app.test.ts) 用含中文的 1,023 和 1,024 字节样本核对分界，另查只接受原文时的响应。
 - `TAG=local docker compose build && pnpm smoke container local` 启动一个随机本机端口的临时容器，检查镜像健康状态、非 root 用户、应用目录只有 `app.cjs` 和 `public/`，验证外部请求无法查询房间数或排空、内部可以排空和恢复。随后对容器运行同一套页面和 Socket 冒烟，完成后删除测试容器。CI 用完整提交哈希替换 `local`。
 - 容器测试用一次性口令验证登录，检查邀请封面可读，重建容器再查原卷恢复的房间峰值和在线人数，结束时清理该卷。另启无网络、根目录只读的测试容器，在限额 2 MiB 的临时文件系统内验证 SQLite 空间不足的分类、自动恢复和补写顺序。生产冒烟在独立临时目录跑[异常退出与备份恢复](../e2e/smoke/database.mjs)。
 - 系统 Chromium 可通过 `PLAYWRIGHT_CHROMIUM` 用于局部非 P2P 调试。质量门禁使用项目安装的完整 Chromium。禁止使用模拟 DataChannel 结果替代真实传输。

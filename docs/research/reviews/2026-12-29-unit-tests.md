@@ -37,6 +37,8 @@ pnpm --filter @local-party/client exec vitest run subtitle.test.ts useSubtitle.t
   --coverage.include="../shared/src/deadline.ts" --coverage.reportsDirectory=node_modules/.cache/coverage-shared
 ```
 
+[第 72 次 CI](https://github.com/hhfy7/local-party-next/actions/runs/53087251486) 在生产冒烟阶段发现，入口新增的 779 字节预加载脚本没有压缩。旧检查一律要求 gzip，未区分服务端的 1 KiB 门槛。用同一构建本地复现，主脚本和样式分别为 413,529 和 74,326 字节，都已压缩。按[静态资源测试规则](../../TESTING.md#生产与容器冒烟)更正断言后同一产物通过。另在副本中将服务端门槛改为 1,025 字节，新增的 HTTP 断言在 1,024 字节处失败。
+
 ### 双端弱网复测
 
 按[限速和心跳延迟叠加](../playback/2026-12-31-bilibili/weak-network.md#限速和心跳延迟叠加)的命令，用两个 Chromium 上下文和本地 30.43 秒样片运行 4 项，均通过。仅限速时成员从等待处继续播放。两组组合故障在观察期内都没有额外暂停或跳转。
