@@ -6,6 +6,7 @@ import { createPartyServer } from './application'
 import { log } from './logger'
 import { roomStore } from './state/roomStore'
 export { createPartyServer }
+/** @public Production smoke tests load Journal from dist/app.cjs. */
 export { Journal } from './storage/journal'
 
 async function main() {

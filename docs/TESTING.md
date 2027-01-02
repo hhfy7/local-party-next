@@ -17,6 +17,7 @@
 | 按模块或标题查用例 | `pnpm test room --list -t '重复提交'`，去掉 `--list` 执行。也可用 `pnpm test 文件名 -t '标题关键词'`。可选模块见 `pnpm test --help` |
 | 快速验证逻辑 | `pnpm test --logic`，不含页面、真实 HTTP 和 SQLite |
 | 查浏览器场景 | `pnpm test:e2e --list`，按文件和标题筛选后运行 |
+| 单独查未引用文件、导出和依赖 | `pnpm exec knip`，已纳入根目录的 `pnpm lint` |
 | 检查文档链接和协议 | `node scripts/check-doc-links.mts` |
 | 交付前验证 | `pnpm verify` 依次执行静态检查和相关单测。已跑过相关单测时只补 `pnpm lint` |
 
@@ -333,6 +334,8 @@ Playwright 使用专用口令和内存库。用 `pnpm test admin database --list
 协议缺值时省略字段，内部状态需要显式清空时才把 `undefined` 纳入类型。React 异步回调在内部处理失败。Node.js 24 独立脚本的本地导入写明扩展名，类型使用 `import type`。
 
 用 `node --test scripts/*.test.mts` 复测独立脚本。调整包结构、路径别名或升级 TypeScript 后也可单跑 `node --test scripts/lsp.test.mts`。`pnpm format` 会整理整个仓库，包括 Tailwind 类名。
+
+[Knip 配置](../knip.jsonc)覆盖根目录和各工作区，包含测试工具和共享包入口的导出。遇到未引用报告，先检查动态导入、脚本启动命令和浏览器加载路径。确认是独立入口时，在对应工作区补充入口。纯配置修改可用 `pnpm exec knip --debug` 核对实际扫描的文件和规则。
 
 ### 依赖维护
 

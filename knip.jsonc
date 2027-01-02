@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  "includeEntryExports": true,
+  "includeSubpathExports": true,
+  // 在默认检查之外，检查通过 import * as 引入的模块中的未使用导出。
+  "include": ["nsExports", "nsTypes"],
+  "workspaces": {
+    // 显式列出测试和命令行入口，检查插件自动发现入口时默认跳过的导出。
+    "packages/client": {
+      "entry": ["src/main.tsx", "src/**/*.test.{ts,tsx}"],
+    },
+    "packages/server": {
+      "entry": ["src/app.ts", "build.mts", "src/**/*.test.ts"],
+    },
+    ".": {
+      "playwright": {
+        "config": [
+          "playwright{,.webkit}.config.ts",
+          "docs/research/playback/2026-12-31-bilibili/bandwidth.config.ts",
+        ],
+      },
+      "entry": [
+        "scripts/{admin-key,backup-admin,check-doc-links,check-test-groups,coverage-gaps,dev-admin,lsp,probe,test,verify}.mts",
+        "scripts/*.test.mts",
+        "e2e/**/*.spec.ts",
+        "e2e/fixtures/layout.test.mts",
+        // 测试服务通过 node --import 预加载，浏览器按路径读取播放器替身。
+        "e2e/fixtures/{bilibili,youtube}.mts",
+        "e2e/fixtures/youtube-player.js",
+        // scripts/probe.mts 按命令启动子进程，另有手动运行的专项。
+        "e2e/benchmarks/*.mts",
+        "e2e/smoke/{production,bilibili,cinema-screenshots,diagnose-p2p,room-restart}.mts",
+        // 调研脚本单独运行。播放器对照实验会把 videojs.jsx 复制为 main.jsx。
+        "docs/research/**/*.{mjs,cjs,html}",
+        "docs/research/playback/2026-12-29-controls/videojs.jsx",
+      ],
+    },
+  },
+  // 这三个实验文件依照同目录 README 在临时项目中安装候选播放器和运行依赖。
+  "ignoreIssues": {
+    "docs/research/playback/2026-12-29-controls/{main.jsx,videojs.jsx,probe.mjs}": [
+      "unlisted",
+    ],
+  },
+}
