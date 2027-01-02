@@ -104,13 +104,15 @@ export function saveRoom(room: RoomState) {
 }
 
 export function checkpointRooms(writer: RoomState['writer']) {
-  const rooms = Object.values(roomStore.getAllRooms()).filter(
-    room =>
-      room.writer === writer &&
-      !screening(room).closing &&
-      (room.emptyUntil === undefined ||
-        savedEmptyUntil.get(room) !== room.emptyUntil),
-  )
+  const rooms = roomStore
+    .getAllRooms()
+    .filter(
+      room =>
+        room.writer === writer &&
+        !screening(room).closing &&
+        (room.emptyUntil === undefined ||
+          savedEmptyUntil.get(room) !== room.emptyUntil),
+    )
   return persist(writer, rooms)
 }
 

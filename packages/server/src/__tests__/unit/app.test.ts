@@ -17,6 +17,7 @@ import { leaveRoom } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
 import type { RoomState } from '../../state/RoomState'
 import { screening } from '../../sessions/screening'
+import { clearRooms } from '../utils/clearRooms'
 import {
   buildMockRoom,
   buildMockUser,
@@ -38,8 +39,7 @@ function createRoom(writer?: RoomState['writer']) {
 
 afterEach(() => {
   roomStore.setDraining(false)
-  for (const id of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(id)
+  clearRooms()
 })
 
 it('前端静态资源按字节数压缩和缓存，邀请预览排除凭据、无效场次与不可信转发头', async () => {
@@ -170,9 +170,7 @@ it('单人房间断线后，60 秒保护期内仍计入活动房间，期满仅�
   const room = createRoom()
   leaveRoom(
     createMockServer() as unknown as Parameters<typeof leaveRoom>[0],
-    createMockSocket({ id: room.hostId }) as unknown as Parameters<
-      typeof leaveRoom
-    >[1],
+    createMockSocket(room.hostId) as unknown as Parameters<typeof leaveRoom>[1],
   )
   expect(room.users).toHaveLength(0)
   vi.advanceTimersByTime(59_999)

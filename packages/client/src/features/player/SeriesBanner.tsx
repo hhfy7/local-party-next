@@ -6,7 +6,11 @@ import {
   type RefObject,
 } from 'react'
 import type { SeriesPosition, FollowState } from '@local-party/shared'
-import { useAppStore, type AppState } from '@/stores/useAppStore'
+import {
+  isMemberConnected,
+  useAppStore,
+  type AppState,
+} from '@/stores/useAppStore'
 
 interface Props {
   mediaRef: RefObject<HTMLVideoElement | null>
@@ -58,9 +62,7 @@ export function SeriesBanner({
   waiting,
 }: Props) {
   const ended = useAppStore(s => s.media.playback?.state === 'ended')
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const [error, setError] = useState('')
   const [failedIndex, setFailedIndex] = useState<number>()
   const [busy, setBusy] = useState(false)

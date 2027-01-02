@@ -9,7 +9,7 @@ import {
   inputUrl,
   multipleLinks,
 } from '@local-party/shared/videoLinks'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import { ShareCard } from '@/features/transfer/ShareCard'
 import { createRandomId } from '@/utils/randomId'
 import { MAX_CONTENT_LEN, type ChatMessage } from '@local-party/shared'
@@ -253,9 +253,7 @@ function ChatComposer({ followRef }: ComposerProps) {
     null,
   )
   const socket = useAppStore(s => s.socket)
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault()
     if (

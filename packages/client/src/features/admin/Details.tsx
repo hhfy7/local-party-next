@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import { TransferEvidence } from './TransferEvidence'
 import { ROOM_CAPACITY, formatDuration } from '@local-party/shared'
 import {
+  findLiveTask,
   historyPageSize,
   closeReasons,
   type RoomEvent,
@@ -384,11 +385,7 @@ export function RoomDetails({
   refresh: () => void
 }) {
   const [confirm, setConfirm] = useState<LiveRoom>()
-  const match =
-    number &&
-    [...room.tasks, ...(room.recentTasks ?? [])].find(
-      t => t.taskId === number || t.transferLogRef === number,
-    )
+  const match = number && findLiveTask(room, number)
 
   return (
     <>

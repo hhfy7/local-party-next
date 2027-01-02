@@ -1,3 +1,5 @@
+import { deferred } from '@/__tests__/utils/deferred'
+import { ackSocket } from '@/__tests__/utils/ackSocket'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
@@ -15,21 +17,16 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function finish(kind: 'ended' | 'heartbeat' | 'restore', deferred = false) {
+function finish(
+  kind: 'ended' | 'heartbeat' | 'restore',
+  expectDeferred = false,
+) {
   vi.useFakeTimers()
-  let reject!: (reply: Failure) => void
-  const first = new Promise<Failure>(resolve => {
-    reject = resolve
-  })
+  const first = deferred<Failure>()
   const emit = vi
     .fn()
-    .mockReturnValueOnce(first)
+    .mockReturnValueOnce(first.promise)
     .mockResolvedValue({ success: true })
-  const socket = {
-    id: 'host',
-    connected: true,
-    timeout: () => ({ emitWithAck: emit }),
-  } as unknown as AppState['socket']
   const series: SeriesPosition = {
     startRevision: 1,
     index: 0,
@@ -45,7 +42,7 @@ function finish(kind: 'ended' | 'heartbeat' | 'restore', deferred = false) {
       clientId: 'me',
       roomId: 'room',
     },
-    socket,
+    socket: ackSocket('host', emit),
     connected: true,
     media: {
       ...emptyMedia(1),
@@ -86,7 +83,7 @@ function finish(kind: 'ended' | 'heartbeat' | 'restore', deferred = false) {
   act(() => {
     vi.advanceTimersByTime(0)
   })
-  if (deferred) expect(emit).not.toHaveBeenCalled()
+  if (expectDeferred) expect(emit).not.toHaveBeenCalled()
   else
     expect(emit).toHaveBeenCalledExactlyOnceWith('series_control', {
       action: 'advance',
@@ -107,7 +104,7 @@ function finish(kind: 'ended' | 'heartbeat' | 'restore', deferred = false) {
     failedIndex?: number,
   ) =>
     act(async () => {
-      reject({
+      first.resolve({
         success: false,
         code,
         error: '连播请求失败',
@@ -207,12 +204,8 @@ it.each(['停止', '重新进房', '跨序号', '正常失败', '操作中'])(
 
 it('复核中的片尾遇到停止连播，迟到的拒绝不能重新显示下一集重试', async () => {
   const { emit, confirmEnd, reply } = finish('heartbeat')
-  let fail!: (reply: Failure) => void
-  emit.mockReturnValueOnce(
-    new Promise<Failure>(resolve => {
-      fail = resolve
-    }),
-  )
+  const { promise, resolve: fail } = deferred<Failure>()
+  emit.mockReturnValueOnce(promise)
   confirmEnd()
   await reply()
   expect(emit).toHaveBeenCalledTimes(2)
@@ -226,17 +219,8 @@ it('复核中的片尾遇到停止连播，迟到的拒绝不能重新显示下�
 
 it('片尾取址未回时拖回正片又播完，新片尾能推进，旧失败不影响这次操作', async () => {
   const { emit, reply } = finish('ended')
-  let complete!: () => void
-  emit.mockReturnValueOnce(
-    new Promise(resolve => {
-      complete = () =>
-        resolve({
-          success: false,
-          code: 'source_unavailable',
-          error: '新请求失败',
-        })
-    }),
-  )
+  const next = deferred<Failure>()
+  emit.mockReturnValueOnce(next.promise)
   function position(ended: boolean) {
     act(() =>
       useAppStore.setState(({ media }) => ({
@@ -267,7 +251,13 @@ it('片尾取址未回时拖回正片又播完，新片尾能推进，旧失败�
   await reply('source_unavailable')
   expect(screen.queryByText(/连播请求失败/)).toBeNull()
   expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
-  await act(async () => complete())
+  await act(async () =>
+    next.resolve({
+      success: false,
+      code: 'source_unavailable',
+      error: '新请求失败',
+    }),
+  )
   expect(screen.getByText(/新请求失败/)).toBeVisible()
   expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
 })
@@ -275,15 +265,11 @@ it('片尾取址未回时拖回正片又播完，新片尾能推进，旧失败�
 it('手动重试后立即停止连播，旧重试超时不能重新显示失败或跳过按钮', async () => {
   const { emit, reply } = finish('ended')
   await reply('source_unavailable')
-  let timeout!: () => void
-  emit.mockReturnValueOnce(
-    new Promise((_, reject) => {
-      timeout = () => reject(new Error('timeout'))
-    }),
-  )
+  const retry = deferred<never>()
+  emit.mockReturnValueOnce(retry.promise)
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
   fireEvent.click(screen.getByRole('button', { name: '停止连播' }))
-  await act(async () => timeout())
+  await act(async () => retry.reject(new Error('timeout')))
   expect(emit.mock.calls.map(([, data]) => data.action)).toEqual([
     'advance',
     'advance',

@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import './choices.css'
 
-export type Choice = { value: string; label: string; number?: string }
+type Choice = { value: string; label: string; number?: string }
 
 export interface ChoiceProps {
   label: string

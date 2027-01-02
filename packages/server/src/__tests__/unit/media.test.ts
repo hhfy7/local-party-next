@@ -1,14 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import { canPlay, isMatched } from '@local-party/shared'
 import { leaveRoom } from '../../state/roomMembership'
-import { itemAt, createMockSocket, createMockServer } from '../utils/testUtils'
+import {
+  itemAt,
+  buildMockRoom,
+  buildMockUser,
+  createMockSocket,
+  createMockServer,
+} from '../utils/testUtils'
 import {
   resetMedia,
   updateDevice,
   recordPlayback,
   snapshotMedia,
 } from '../../state/media'
-import { buildMockRoom, buildMockUser } from '../utils/testUtils'
 import { roomStore } from '../../state/roomStore'
 import { appendMessage } from '../../state/chat'
 import type { Server } from 'socket.io'
@@ -361,9 +366,7 @@ it.each([true, false])('P1-08 移交跳过解码失败者，健康候选存在=%
     expect(room.media.playback?.lastSeek).toEqual({ sequence: 1, timestamp: 6 })
     leaveRoom(
       createMockServer() as unknown as Parameters<typeof leaveRoom>[0],
-      createMockSocket({ id: 'a' }) as unknown as Parameters<
-        typeof leaveRoom
-      >[1],
+      createMockSocket('a') as unknown as Parameters<typeof leaveRoom>[1],
       'leave',
     )
     vi.advanceTimersByTime(1)

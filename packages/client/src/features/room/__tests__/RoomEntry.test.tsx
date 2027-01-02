@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -464,14 +465,6 @@ function quickHome() {
 
 function pasteButton(label = '粘贴视频链接') {
   fireEvent.click(screen.getAllByRole('button', { name: label })[0]!)
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(done => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 function clipboard() {

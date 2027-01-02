@@ -26,7 +26,7 @@ export const problems = [
 export type Problem = (typeof problems)[number]
 
 export const closeReasons = ['abuse', 'support', 'maintenance'] as const
-export type CloseReason = (typeof closeReasons)[number]
+type CloseReason = (typeof closeReasons)[number]
 export interface CloseRequest {
   sessionId: string
   operation: string
@@ -114,7 +114,7 @@ export interface TaskRecord {
   failure: FailureKind | null
 }
 // Only coarse classifications cross the admin boundary. No media identities.
-export type SourceKind = 'file' | VideoSiteId
+type SourceKind = 'file' | VideoSiteId
 export const sourcePhases = ['identify', 'resolve', 'refresh'] as const
 export type SourcePhase = (typeof sourcePhases)[number]
 export type SourceResult =
@@ -231,13 +231,27 @@ export interface LiveRoom extends SessionSummary {
   impact: string
   events: RoomEvent[]
 }
+export function findLiveTask(room: LiveRoom, number: string) {
+  const matches = (task: TaskRecord) =>
+    task.taskId === number || task.transferLogRef === number
+  return room.tasks.find(matches) ?? room.recentTasks?.find(matches)
+}
+
+export function matchesLiveRoom(room: LiveRoom, number: string) {
+  return (
+    room.sessionId === number ||
+    room.roomLogRef === number ||
+    !!findLiveTask(room, number)
+  )
+}
+
 export interface Dashboard {
   platform: PlatformHealth
   rooms: LiveRoom[]
   writable: boolean
   at: number
 }
-export interface HistoryRow extends Omit<SessionSummary, 'roomLogRef'> {
+interface HistoryRow extends Omit<SessionSummary, 'roomLogRef'> {
   sources: SourceKind[]
   selections: number
   loadFailures: number

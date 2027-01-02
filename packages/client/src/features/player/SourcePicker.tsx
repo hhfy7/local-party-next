@@ -23,7 +23,7 @@ import {
   prepareCoverTransition,
   sameEpisode,
 } from '@/features/chat/coverTransition'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import './source-picker.css'
 import { VideoCaption, VideoCover } from './VideoCover'
 import { EpisodePicker } from './EpisodePicker'
@@ -81,9 +81,7 @@ export function SourcePicker({
 }: Props) {
   const { selectVideo, publishing } = useContext(OnlineSelection)
   const socket = useAppStore(s => s.socket)
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const source = useAppStore(s => s.media.source)
   const replacing = !!source
   const [input, setInput] = useState(initialLink)

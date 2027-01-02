@@ -20,6 +20,7 @@ import {
   roomSnapshot,
 } from '../../state/roomAdmission'
 import { generateToken, verifyToken } from '../../utils/token'
+import { clearRooms } from '../utils/clearRooms'
 import {
   itemAt,
   buildMockRoom,
@@ -31,7 +32,6 @@ import {
 
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
 type Join = Parameters<ClientToServerEvents['join_room']>[0]
-type Events = ClientToServerEvents & { disconnect: () => void }
 type Confirm = (err: Error | null, current: boolean) => void
 const film = { fileName: 'film.mp4', fileSize: 8, fileHash: 'a'.repeat(64) }
 
@@ -45,7 +45,7 @@ function browser(
   id: string,
   writer = memoryWriter(),
 ) {
-  const socket = Object.assign(createMockSocket({ id }), {
+  const socket = Object.assign(createMockSocket(id), {
     timeout: vi.fn().mockReturnThis(),
   })
   server.sockets.sockets.set(id, socket)
@@ -54,11 +54,7 @@ function browser(
     socket as unknown as Parameters<typeof registerRoomHandlers>[1],
     writer,
   )
-  function handler<K extends keyof Events>(event: K): Events[K] {
-    const call = socket.on.mock.calls.find(([name]) => name === event)
-    if (!call) throw new Error('未绑定事件 ' + event)
-    return call[1] as Events[K]
-  }
+  const { handler } = socket
   socket.disconnect.mockImplementation(handler('disconnect'))
   socket.emit.mockImplementation(
     (name: string, _id: string, confirm?: Confirm) => {
@@ -143,8 +139,7 @@ afterEach(() => {
     transfer.deadline?.cancel()
   }
   activeTransfers.clear()
-  for (const id of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(id)
+  clearRooms()
   roomStore.setDraining(false)
 })
 

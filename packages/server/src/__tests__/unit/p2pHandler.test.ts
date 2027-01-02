@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ICE_PROBES, TRANSFER_REJOIN_MS } from '@local-party/shared'
-import type {
-  ClientToServerEvents,
-  IceTrace,
-  Reply,
-  ServerToClientEvents,
-} from '@local-party/shared'
+import type { IceTrace, Reply, ServerToClientEvents } from '@local-party/shared'
 import { registerP2PHandlers } from '../../socket/handlers/p2pHandler'
 import { activeTransfers, rejoinTransfers } from '../../state/transferState'
 import { screening } from '../../sessions/screening'
@@ -56,21 +51,14 @@ function setup(guests = ['guest'], size = file.size) {
   server.to.mockImplementation(to)
   const io = server as unknown as Parameters<typeof registerP2PHandlers>[0]
   function connect(id: string) {
-    const socket = createMockSocket({ id })
+    const socket = createMockSocket(id)
     server.sockets.sockets.set(id, socket)
     socket.emit.mockImplementation(to(id).emit)
     registerP2PHandlers(
       io,
       socket as unknown as Parameters<typeof registerP2PHandlers>[1],
     )
-    return <K extends keyof ClientToServerEvents>(
-      event: K,
-      ...args: Parameters<ClientToServerEvents[K]>
-    ) => {
-      const call = socket.on.mock.calls.find(([name]) => name === event)
-      if (!call) throw new Error('未绑定事件 ' + event)
-      call[1](...args)
-    }
+    return socket.send
   }
   const connections = new Map(users.map(({ id }) => [id, connect(id)]))
   function peer(id: string) {
@@ -110,7 +98,7 @@ function setup(guests = ['guest'], size = file.size) {
     leave: (id: string) =>
       leaveRoom(
         io,
-        createMockSocket({ id }) as unknown as Parameters<typeof leaveRoom>[1],
+        createMockSocket(id) as unknown as Parameters<typeof leaveRoom>[1],
       ),
   }
 }

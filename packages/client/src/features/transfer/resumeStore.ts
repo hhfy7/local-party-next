@@ -30,7 +30,7 @@ export function sameVersion(current: ResumeRecord, seen: ResumeVersion) {
   )
 }
 
-export interface Segment {
+interface Segment {
   offset: number
   size: number
   digest: string

@@ -21,11 +21,12 @@ import {
   promoteTransfers,
 } from '../../state/transferState'
 import { registerAuthHandlers } from '../../socket/handlers/authHandler'
+import { clearRooms } from '../utils/clearRooms'
 import {
   itemAt,
   buildMockRoom,
   buildMockUser,
-  createMockSocket,
+  confirmedSocket,
 } from '../utils/testUtils'
 import type {
   User,
@@ -45,8 +46,7 @@ function tempFile() {
 }
 afterEach(async () => {
   vi.restoreAllMocks()
-  for (const id of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(id)
+  clearRooms()
   roomStore.setDraining(false)
   activeTransfers.clear()
   await journal?.close()
@@ -711,15 +711,6 @@ it('意图落盘后即使人数未变，换人也需重新确认，同一人重�
   expect(roomStore.getRoom(room.id)).toBe(room)
 })
 
-function confirmedSocket(id?: string) {
-  const socket = Object.assign(createMockSocket(id ? { id } : {}), {
-    timeout: vi.fn().mockReturnThis(),
-  })
-  socket.emit.mockImplementation((name, _id, confirm) => {
-    if (name === 'confirm_room') confirm(null, true)
-  })
-  return socket
-}
 function failNextWrite() {
   vi.spyOn(Worker.prototype, 'postMessage').mockImplementationOnce(() => {
     throw Error('disk full')
@@ -735,10 +726,8 @@ it('SQLite 正在提交时撤销建房，迟到的写入不能切换原场或占
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
     room.writer,
   )
-  const create = socket.on.mock.calls.find(
-    args => args[0] === 'create_room',
-  )![1]
-  const leave = socket.on.mock.calls.find(args => args[0] === 'leave_room')![1]
+  const create = socket.handler('create_room')
+  const leave = socket.handler('leave_room')
   const reply = new Promise<RoomReply>(resolve =>
     create(
       {
@@ -767,9 +756,7 @@ it('建房提交失败不离开原场，故障期间观影继续，恢复后标�
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
     room.writer,
   )
-  const create = socket.on.mock.calls.find(
-    args => args[0] === 'create_room',
-  )![1]
+  const create = socket.handler('create_room')
   const reply = vi.fn()
   failNextWrite()
   await new Promise<void>(resolve =>
@@ -850,7 +837,7 @@ it('同号新房不接受带原场次的普通邀请、免密邀请及重连', (
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
     room.writer,
   )
-  const join = socket.on.mock.calls.find(args => args[0] === 'join_room')![1]
+  const join = socket.handler('join_room')
   const input = {
     username: '访客',
     clientId: 'guest',
@@ -1035,10 +1022,7 @@ it('停服等待正在落库的建房完成，取消尚未公布的房间并写�
   const { io } = setup()
   const socket = confirmedSocket()
   const commit = journal.create.bind(journal)
-  let release!: () => void
-  const gate = new Promise<void>(resolve => {
-    release = resolve
-  })
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
   vi.spyOn(journal, 'create').mockImplementationOnce(async change => {
     await commit(change)
     await gate
@@ -1048,9 +1032,7 @@ it('停服等待正在落库的建房完成，取消尚未公布的房间并写�
     socket as unknown as Parameters<typeof registerAuthHandlers>[1],
     journal,
   )
-  const create = socket.on.mock.calls.find(
-    ([name]) => name === 'create_room',
-  )![1]
+  const create = socket.handler('create_room')
   const ack = vi.fn()
   create(
     {

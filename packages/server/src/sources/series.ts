@@ -5,7 +5,7 @@ import type {
 } from '@local-party/shared'
 import type { IdentifiedVideo, VideoDetails } from './types'
 
-export type Series = {
+type Series = {
   entries: CollectionEpisode[]
   index: number
   startRevision: number

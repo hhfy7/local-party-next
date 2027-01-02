@@ -6,6 +6,7 @@ import express from 'express'
 import { sendRemovalLimits } from '../state/roomMembership'
 import { roomStore } from '../state/roomStore'
 import {
+  matchesLiveRoom,
   validSettings,
   adminSearchLimit,
   closeReasons,
@@ -108,7 +109,7 @@ export function adminRouter(
       return res.sendStatus(400)
     const saved = await journal.configure({ revision, values })
     if (!saved) return res.sendStatus(409)
-    for (const room of Object.values(roomStore.getAllRooms())) {
+    for (const room of roomStore.getAllRooms()) {
       if (room.writer === journal) sendRemovalLimits(io, room)
     }
     return res.json(saved)
@@ -122,17 +123,7 @@ export function adminRouter(
     )
       return res.sendStatus(400)
     const board = dashboard(journal)
-    if (
-      number &&
-      !board.rooms.some(
-        r =>
-          r.sessionId === number ||
-          r.roomLogRef === number ||
-          [...r.tasks, ...(r.recentTasks ?? [])].some(
-            t => t.taskId === number || t.transferLogRef === number,
-          ),
-      )
-    ) {
+    if (number && !board.rooms.some(r => matchesLiveRoom(r, number))) {
       const found = await journal.liveTask(number)
       const room =
         found && board.rooms.find(r => r.sessionId === found.sessionId)

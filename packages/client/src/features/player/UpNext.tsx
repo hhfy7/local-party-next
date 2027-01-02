@@ -4,7 +4,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { prepareCoverTransition } from '@/features/chat/coverTransition'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import { allowChatCovers } from '@/utils/storage'
 import { canPublish, publicationIntent } from './localMedia'
 import { OnlineSelection, selectFromLink } from './onlineSelection'
@@ -210,9 +210,7 @@ function QueuePanel({
   close: () => void
 }) {
   const { selectVideo } = useContext(OnlineSelection)
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const replacing = useAppStore(s => !!s.media.source)
   const [covers] = useState(allowChatCovers)
   const [busy, setBusy] = useState(false)

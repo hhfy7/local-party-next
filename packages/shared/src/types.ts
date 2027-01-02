@@ -331,7 +331,7 @@ export function emptyMedia(revision = 0): RoomMedia {
 }
 
 export const MAINTENANCE_DRAIN_MS = 5 * 60_000
-export interface MaintenancePlan {
+interface MaintenancePlan {
   deadline: number
   serverTime: number
 }
@@ -373,7 +373,7 @@ export interface ServerToClientEvents {
   ) => void
 }
 
-export type ErrorCode =
+type ErrorCode =
   | 'invalid_input'
   | 'invalid_password'
   | 'password_required'

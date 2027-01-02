@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import { frame } from '../resumeProtocol'
 import * as store from '../resumeStore'
 import * as sinks from '../resumeSink'
@@ -552,12 +553,11 @@ describe('TransferSession', () => {
         sender: 'host',
         revision: 1,
       })
-      let commit!: (bytes: number) => void
-      let abort!: (error: Error) => void
-      const first = new Promise<number>((resolve, reject) => {
-        commit = resolve
-        abort = reject
-      })
+      const {
+        promise: first,
+        resolve: commit,
+        reject: abort,
+      } = deferred<number>()
       const append = vi
         .fn<(chunk: ArrayBuffer) => Promise<number>>()
         .mockReturnValueOnce(first)
@@ -1774,10 +1774,7 @@ describe('TransferSession', () => {
     vi.useFakeTimers()
     const { session, socket, peer } = await startReceiver()
     await session.applyDescription({ round: 0, type: 'offer', sdp: 'remote' })
-    let resolve!: (value: Map<number, unknown>) => void
-    const late = new Promise<Map<number, unknown>>(done => {
-      resolve = done
-    })
+    const { promise: late, resolve } = deferred<Map<number, unknown>>()
     Object.assign(peer, {
       getStats: vi
         .fn()
@@ -2482,10 +2479,7 @@ describe('P1-07 目标文件提交与房间确认', () => {
     '%s期间换片，迟到的结果不能接受邀请或提交文件',
     async stage => {
       const { session, socket, received, end } = setup('receive')
-      let resume!: () => void
-      const gate = new Promise<void>(resolve => {
-        resume = resolve
-      })
+      const { promise: gate, resolve: resume } = deferred<void>()
       const writer = {
         write: vi.fn(),
         truncate: vi.fn(),
@@ -2521,10 +2515,7 @@ describe('P1-07 目标文件提交与房间确认', () => {
     '%s满 60 秒才返回且计时器未调度，不能续期或报完成，只保留已提交的设备文件',
     async stage => {
       vi.useFakeTimers()
-      let resume!: () => void
-      const gate = new Promise<void>(resolve => {
-        resume = resolve
-      })
+      const { promise: gate, resolve: resume } = deferred<void>()
       const write = vi.fn(async (chunk: ArrayBuffer) => {
         if (chunk.byteLength > 1 && stage !== '文件关闭') await gate
       })
@@ -2620,10 +2611,7 @@ describe('P1-07 目标文件提交与房间确认', () => {
     '%s 只结算一次，不要覆盖已保存文件',
     async stage => {
       const { session, socket, received, end } = setup('receive')
-      let unblock!: () => void
-      const gate = new Promise<void>(resolve => {
-        unblock = resolve
-      })
+      const { promise: gate, resolve: unblock } = deferred<void>()
       const close = vi.fn(async () => {
         if (stage === '关闭过程中') await gate
       })

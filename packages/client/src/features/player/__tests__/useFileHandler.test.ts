@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import { useAppStore } from '@/stores/useAppStore'
 import { emptyMedia, type FileIdentity } from '@local-party/shared'
 import { createElement } from 'react'
@@ -33,16 +34,6 @@ function receivedVideo(file: File, release = async () => {}) {
     },
     release,
   }
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (error: Error) => void
-  const promise = new Promise<T>((accept, fail) => {
-    resolve = accept
-    reject = fail
-  })
-  return { promise, resolve, reject }
 }
 
 beforeEach(() => {

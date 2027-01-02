@@ -20,8 +20,6 @@ import { useQuickStart, type QuickStart } from './useQuickStart'
 import { DiagnosticNoticeButton } from './DiagnosticNotice'
 import { parseRoomLink, roomPath } from './roomLink'
 
-export type { QuickStart } from './useQuickStart'
-
 interface Invitation {
   roomId: string
   onJoin: (name: string, password?: string) => void | Promise<void>

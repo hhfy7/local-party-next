@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { downloadSubtitle, uploadSubtitle } from './subtitleTransfer'
 import { MAX_SUBTITLE_BYTES, type Subtitle } from '@local-party/shared'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import { readSubtitle, subtitleFormat } from './subtitle'
 import { SubtitleError } from '@local-party/shared/subtitle'
 import {
@@ -14,9 +14,7 @@ export function useSubtitle(identity: PlaybackIdentity | null) {
   const matches = useAppStore(s => matchesRoomVideo(identity, s.media))
   const info = useAppStore(s => s.media.subtitle)
   const revision = useAppStore(s => s.media.revision)
-  const connection = useAppStore(s =>
-    s.connected && s.currentUser?.id === s.socket?.id ? s.socket : null,
-  )
+  const connection = useAppStore(s => (isMemberConnected(s) ? s.socket : null))
   const [loaded, setLoaded] = useState<{
     version: string
     track: Subtitle

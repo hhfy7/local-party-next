@@ -7,7 +7,8 @@ import {
 } from '@local-party/shared'
 import { log, roomFields } from '../logger'
 
-const rooms = new Map<string, RoomState>()
+// Keep Object.values snapshot order, including numeric room codes.
+const rooms: Record<string, RoomState> = Object.create(null)
 let draining = false
 const membership = new Map<string, string>()
 const cleanupTimers = new Map<string, NodeJS.Timeout>()
@@ -39,10 +40,10 @@ export const roomStore = {
     if (!value) roomStore.maintenanceDeadline = null
   },
   activeRoomCount: () =>
-    [...rooms.values()].filter(
+    Object.values(rooms).filter(
       room => room.users.length > 0 || hostTransferTimers.has(room.id),
     ).length,
-  getRoom: (roomId: string) => rooms.get(roomId),
+  getRoom: (roomId: string) => rooms[roomId],
 
   createRoom(room: RoomState) {
     if (
@@ -56,7 +57,7 @@ export const roomStore = {
     room.memberOrder = new Map(
       room.users.map((user, index) => [user.clientId, index]),
     )
-    rooms.set(room.id, room)
+    rooms[room.id] = room
     for (const user of room.users) membership.set(user.id, room.id)
     return room
   },
@@ -92,26 +93,26 @@ export const roomStore = {
   deleteRoom(roomId: string) {
     roomStore.cancelCleanup(roomId)
     roomStore.cancelHostProtection(roomId)
-    const room = rooms.get(roomId)
-    if (room && !screening(room).closing) void screening(room).end('empty')
-    if (room)
-      for (const user of room.users) {
-        discardCandidate(user)
-        if (membership.get(user.id) === roomId) membership.delete(user.id)
-      }
-    return rooms.delete(roomId)
+    const room = rooms[roomId]
+    if (!room) return false
+    if (!screening(room).closing) void screening(room).end('empty')
+    for (const user of room.users) {
+      discardCandidate(user)
+      if (membership.get(user.id) === roomId) membership.delete(user.id)
+    }
+    return delete rooms[roomId]
   },
 
   scheduleCleanup(roomId: string) {
     roomStore.cancelCleanup(roomId)
-    const current = rooms.get(roomId)
+    const current = rooms[roomId]
     if (!current) return
     current.emptyUntil ??= roomExpiry(current)
     cleanupTimers.set(
       roomId,
       setTimeout(
         () => {
-          const room = rooms.get(roomId)
+          const room = rooms[roomId]
           if (room && room.users.length === 0) {
             roomStore.deleteRoom(roomId)
             log('room.expired', { ...roomFields(room) })
@@ -132,11 +133,11 @@ export const roomStore = {
     hostTransferTimers.delete(roomId)
   },
 
-  getAllRooms: () => Object.fromEntries(rooms),
+  getAllRooms: () => Object.values(rooms),
 
   findRoomByUserSocketId(socketId: string) {
     const id = membership.get(socketId)
-    return id ? rooms.get(id) : undefined
+    return id ? rooms[id] : undefined
   },
 
   findConfirmedMember(socketId: string) {

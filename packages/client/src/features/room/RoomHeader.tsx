@@ -1,5 +1,5 @@
 import { ControlIcon } from '@/components/icons/ControlIcon'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { RoomAppearance } from './RoomAppearance'
 import { RoomInviteButton } from './RoomInviteButton'
@@ -20,9 +20,7 @@ export function RoomHeader({
   const count = useAppStore(
     s => s.users.filter(user => !user.awaitingReceipt).length,
   )
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   return (
     <header className="room-header">
       <div className="room-header-identity">

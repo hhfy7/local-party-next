@@ -28,7 +28,7 @@ export function targetTime(
 
 export const HEARTBEAT_MS = 2000
 
-export type Correction =
+type Correction =
   { type: 'rate'; rate: number } | { type: 'seek'; time: number }
 
 export function correction(

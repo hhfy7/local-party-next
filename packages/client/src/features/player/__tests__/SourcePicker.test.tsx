@@ -1,3 +1,5 @@
+import { deferred } from '@/__tests__/utils/deferred'
+import { ackSocket } from '@/__tests__/utils/ackSocket'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { emptyMedia } from '@local-party/shared'
@@ -62,11 +64,7 @@ beforeEach(() => {
       roomId: 'ABCDE',
     },
     media: emptyMedia(1),
-    socket: {
-      connected: true,
-      id: 'host',
-      timeout: () => ({ emitWithAck }),
-    } as unknown as ReturnType<typeof useAppStore.getState>['socket'],
+    socket: ackSocket('host', emitWithAck),
   })
 })
 afterEach(() => {
@@ -102,13 +100,9 @@ function startOnline(preview = true) {
 }
 
 it('首页快捷建房断线后只在手动重试时重新识别，旧候选迟到不能覆盖新合集的起点', async () => {
-  let old!: (value: unknown) => void
+  const { promise, resolve: old } = deferred<unknown>()
   emitWithAck
-    .mockReturnValueOnce(
-      new Promise(resolve => {
-        old = resolve
-      }),
-    )
+    .mockReturnValueOnce(promise)
     .mockResolvedValueOnce(series('new', [second, first]))
     .mockResolvedValueOnce({ success: true })
   startOnline()
@@ -175,10 +169,7 @@ it('首页确认和实际发出请求之间已有新片，不能凭最初的授�
 })
 
 it('输入仅发出最后一条识别请求，迟到的 YouTube 错误不会覆盖哔哩哔哩预览', async () => {
-  let finishFirst!: (value: unknown) => void
-  const first = new Promise(resolve => {
-    finishFirst = resolve
-  })
+  const { promise: first, resolve: finishFirst } = deferred<unknown>()
   emitWithAck.mockReturnValueOnce(first).mockResolvedValueOnce({
     success: true,
     candidate: {

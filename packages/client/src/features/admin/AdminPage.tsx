@@ -1,7 +1,7 @@
 import { ChoiceMenu } from '@/components/ui/Choices'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import type { LiveRoom } from '@local-party/shared'
+import { matchesLiveRoom, type LiveRoom } from '@local-party/shared/admin'
 import { BackIcon } from '@/components/icons'
 import { Brand, Button, StatusBadge } from '@/components/ui/CinemaUI'
 import { Appearance } from '@/components/ui/Appearance'
@@ -110,12 +110,7 @@ function LiveList({
       !q ||
       r.code === q.toUpperCase() ||
       r.name.includes(q) ||
-      (number &&
-        (r.sessionId === number ||
-          r.roomLogRef === number ||
-          [...r.tasks, ...(r.recentTasks ?? [])].some(
-            t => t.taskId === number || t.transferLogRef === number,
-          ))) ||
+      (number && matchesLiveRoom(r, number)) ||
       r.members.some(m => m.name.includes(q))
     )
   })

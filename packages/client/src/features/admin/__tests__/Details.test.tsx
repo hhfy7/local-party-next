@@ -1,7 +1,13 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { LiveMember, LiveRoom } from '@local-party/shared/admin'
+import {
+  findLiveTask,
+  matchesLiveRoom,
+  type LiveMember,
+  type LiveRoom,
+} from '@local-party/shared/admin'
 import { guest, host, platform, room, transfer } from './mockData'
 import {
   Guidance,
@@ -216,12 +222,8 @@ function openConfirmation() {
 
 it('关房请求未返回时重复点击和取消都不发起第二笔关房，成功回执只跳一次历史', async () => {
   const { confirm, fetch, done, refresh } = openConfirmation()
-  let complete!: (reply: Response) => void
-  fetch.mockReturnValueOnce(
-    new Promise(resolve => {
-      complete = resolve
-    }),
-  )
+  const { promise, resolve: complete } = deferred<Response>()
+  fetch.mockReturnValueOnce(promise)
   fireEvent.click(confirm)
   expect(confirm).toBeDisabled()
   fireEvent.click(confirm)
@@ -467,6 +469,23 @@ function details(view: LiveRoom, number?: string) {
     />
   )
 }
+it('旧房间编号只匹配场次，旧分享编号冲突时优先定位活动任务', () => {
+  const roomLogRef = 'a'.repeat(12)
+  const transferLogRef = 'b'.repeat(12)
+  const active = { ...transfer, transferLogRef }
+  const recent = {
+    ...active,
+    taskId: 'e'.repeat(20),
+    status: 'completed' as const,
+  }
+  const view = { ...room, roomLogRef, tasks: [active], recentTasks: [recent] }
+  expect(matchesLiveRoom(view, roomLogRef)).toBe(true)
+  expect(findLiveTask(view, roomLogRef)).toBeUndefined()
+  expect(findLiveTask(view, transferLogRef)).toBe(active)
+  expect(findLiveTask(view, recent.taskId)).toBe(recent)
+  expect(matchesLiveRoom(view, active.taskId.slice(0, 12))).toBe(false)
+})
+
 it('同名双方能从成员跳到同一笔分享，按旧编号匹配也只显示一份，复制受阻可手动取当前任务号', async () => {
   const members = [host, guest].map(user => ({ ...user, name: '同名' }))
   vi.stubGlobal('navigator', {

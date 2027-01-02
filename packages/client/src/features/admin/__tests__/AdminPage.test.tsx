@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import {
   act,
   cleanup,
@@ -222,13 +223,9 @@ it.each(['回执', '查证'])(
   '关房后浏览器已退到另一场，迟到的%s不能让管理员跳回旧场',
   async source => {
     const { confirm, fetch, router, other } = await confirmBeforeBack()
-    let reply!: (response: Response) => void
+    const { promise, resolve: reply } = deferred<Response>()
     if (source === '查证') fetch.mockRejectedValueOnce(new TypeError('offline'))
-    fetch.mockReturnValueOnce(
-      new Promise(resolve => {
-        reply = resolve
-      }),
-    )
+    fetch.mockReturnValueOnce(promise)
     await act(async () => {
       fireEvent.click(confirm)
     })
@@ -462,15 +459,11 @@ it('外站邀请和残缺的场次不能提交原链接或退回房号，改搜�
 it('按旧分享编号找回最近列表之外的失败任务，换编号时迟到的空结果不能覆盖新查询', async () => {
   const reference = 'd'.repeat(12)
   const recent = { ...transfer, status: 'failed', transferLogRef: reference }
-  let late!: (response: Response) => void
+  const { promise, resolve: late } = deferred<Response>()
   const fetch = vi
     .fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json(board))
-    .mockReturnValueOnce(
-      new Promise(resolve => {
-        late = resolve
-      }),
-    )
+    .mockReturnValueOnce(promise)
     .mockResolvedValueOnce(
       Response.json({ ...board, rooms: [{ ...room, recentTasks: [recent] }] }),
     )

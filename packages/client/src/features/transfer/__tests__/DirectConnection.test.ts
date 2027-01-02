@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { deferred } from '@/__tests__/utils/deferred'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { DirectConnection } from '../DirectConnection'
 import type { TransferSocket } from '../TransferSession'
@@ -47,10 +48,7 @@ it.each(['createOffer', 'setLocalDescription'] as const)(
       round: 0,
       sdp: 'answer',
     })
-    let reject!: (reason: Error) => void
-    const pending = new Promise<never>((_, fail) => {
-      reject = fail
-    })
+    const { promise: pending, reject } = deferred<never>()
     if (step === 'createOffer') peer.createOffer.mockReturnValueOnce(pending)
     else vi.spyOn(peer, 'setLocalDescription').mockReturnValueOnce(pending)
     connection.ice.restart(0, 'peer')

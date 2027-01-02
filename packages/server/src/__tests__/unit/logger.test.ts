@@ -1,22 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ClientToServerEvents } from '@local-party/shared'
 import { log } from '../../logger'
 import { screening } from '../../sessions/screening'
 import { registerRoomHandlers } from '../../socket/roomHandler'
 import { roomStore } from '../../state/roomStore'
 import { activeTransfers } from '../../state/transferState'
+import { clearRooms } from '../utils/clearRooms'
 import {
   itemAt,
   createMockServer,
-  createMockSocket,
+  confirmedSocket,
   memoryWriter,
 } from '../utils/testUtils'
 
 afterEach(() => {
   vi.unstubAllEnvs()
   activeTransfers.clear()
-  for (const id of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(id)
+  clearRooms()
 })
 
 function records(level: 'info' | 'debug' | 'warn' | 'error' = 'info') {
@@ -26,23 +25,14 @@ function records(level: 'info' | 'debug' | 'warn' | 'error' = 'info') {
 function setup() {
   const io = createMockServer()
   function connect() {
-    const socket = Object.assign(createMockSocket(), {
-      timeout: vi.fn().mockReturnThis(),
-    })
-    socket.emit.mockImplementation((name, _id, confirm) => {
-      if (name === 'confirm_room') confirm(null, true)
-    })
+    const socket = confirmedSocket()
     io.sockets.sockets.set(socket.id, socket)
     registerRoomHandlers(
       io as unknown as Parameters<typeof registerRoomHandlers>[0],
       socket as unknown as Parameters<typeof registerRoomHandlers>[1],
       memoryWriter(),
     )
-    const send = (
-      event: keyof ClientToServerEvents | 'disconnect',
-      ...args: unknown[]
-    ) => socket.on.mock.calls.find(([name]) => name === event)![1](...args)
-    return { socket, send }
+    return { socket, send: socket.send }
   }
   const host = connect()
   const owner = { clientId: 'private-owner', username: 'private-name' }
@@ -210,7 +200,12 @@ it('debug 仅记录离散播放，按邀请跟踪分享，保留失败原文，�
     { file, requestId: 'private-create', revision: 0 },
     vi.fn(),
   )
-  const command = { revision: 1, timestamp: 0, rate: 1, state: 'playing' }
+  const command = {
+    revision: 1,
+    timestamp: 0,
+    rate: 1,
+    state: 'playing',
+  } as const
   host.send('playback_command', { ...command, kind: 'play' })
   host.send('playback_command', {
     ...command,

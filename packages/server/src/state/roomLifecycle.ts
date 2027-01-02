@@ -14,11 +14,10 @@ import { roomStore } from './roomStore'
 import { invalidateTransfers, interruptTransfers } from './transferState'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
-const all = () => Object.values(roomStore.getAllRooms())
 
 export function tick() {
   const now = Date.now()
-  for (const room of all()) screening(room).tick(now)
+  for (const room of roomStore.getAllRooms()) screening(room).tick(now)
 }
 
 export function endRoom(io: RoomServer, room: RoomState, record: CloseRecord) {
@@ -35,7 +34,7 @@ export async function shutdownRooms(io: RoomServer, journal: Journal) {
   roomStore.setDraining(true)
   // Snapshot before detaching. Disconnections must not end suspended sessions.
   const saved = checkpointRooms(journal)
-  for (const room of all()) {
+  for (const room of roomStore.getAllRooms()) {
     if (room.writer !== journal) continue
     interruptTransfers(room.id)
     screening(room).beginClose()

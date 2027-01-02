@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import {
   act,
   cleanup,
@@ -203,10 +204,7 @@ it.each(['交出房主权限', '房间断线', '切换影片', '重新进房'])(
   '确认时%s，文件预读完成也不能打开',
   async change => {
     const file = new File(['A'], '原件.mp4')
-    let complete!: (data: ArrayBuffer) => void
-    const probe = new Promise<ArrayBuffer>(resolve => {
-      complete = resolve
-    })
+    const { promise: probe, resolve: complete } = deferred<ArrayBuffer>()
     vi.spyOn(file, 'slice').mockReturnValue(
       Object.assign(new Blob(), {
         arrayBuffer: () => probe,
@@ -258,10 +256,7 @@ it.each(['已是当前影片', '尚未发布'])(
 )
 
 it('房主重新入房时撤销正在识别的待播确认，保留队首，旧结果不能触发换片', async () => {
-  let resolve!: (reply: unknown) => void
-  const pending = new Promise(done => {
-    resolve = done
-  })
+  const { promise: pending, resolve } = deferred<unknown>()
   const emitWithAck = vi.fn().mockReturnValueOnce(pending)
   Object.assign(useAppStore.getState().socket!, {
     timeout: vi.fn().mockReturnThis(),

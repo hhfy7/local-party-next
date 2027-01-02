@@ -24,6 +24,7 @@ import { authorizeJoin } from '../../state/roomAdmission'
 import { hostTransferTimers, roomStore } from '../../state/roomStore'
 import { database } from '../../storage/database'
 import { openJournal } from '../../storage/journal'
+import { clearRooms } from '../utils/clearRooms'
 import {
   buildMockRoom,
   buildMockUser,
@@ -32,10 +33,31 @@ import {
 
 const files: string[] = []
 afterEach(() => {
-  for (const room of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(room)
+  clearRooms()
   for (const dir of files.splice(0))
     rmSync(dir, { recursive: true, force: true })
+})
+
+it('遍历房间时保留数字房号的顺序，删除旧房和新建房间不改变已有快照', () => {
+  for (const id of ['ABCDE', '98765', '12345', '01234']) {
+    roomStore.createRoom(buildMockRoom({ id }))
+  }
+  const snapshot = roomStore.getAllRooms()
+  expect(roomStore.deleteRoom('12345')).toBe(true)
+  expect(roomStore.deleteRoom('12345')).toBe(false)
+  roomStore.createRoom(buildMockRoom({ id: 'NEXT1' }))
+  expect(snapshot.map(room => room.id)).toEqual([
+    '12345',
+    '98765',
+    'ABCDE',
+    '01234',
+  ])
+  expect(roomStore.getAllRooms().map(room => room.id)).toEqual([
+    '98765',
+    'ABCDE',
+    '01234',
+    'NEXT1',
+  ])
 })
 
 function fixture() {

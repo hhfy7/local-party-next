@@ -100,6 +100,11 @@ const emptyRoom = {
   playbackReceivedAt: 0,
 }
 
+// 重连后，等入房回执把当前成员更新到新连接。
+export function isMemberConnected(state: AppState) {
+  return state.connected && state.currentUser?.id === state.socket?.id
+}
+
 export const useAppStore = create<AppState>((set, get) => {
   const { bind, ...requests } = createRoomRequests(
     get,

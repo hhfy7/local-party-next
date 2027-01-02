@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAdminSnapshot } from '../useAdminSnapshot'
@@ -132,14 +133,10 @@ it('管理页断网时不误报退出成功，重试时会话已过期就清除�
 })
 
 it('退出时有自动刷新在途，迟到的明细不能重新显示或恢复轮询', async () => {
-  let release!: (response: Response) => void
+  const { promise, resolve: release } = deferred<Response>()
   load
     .mockResolvedValueOnce(Response.json(detail))
-    .mockReturnValueOnce(
-      new Promise(resolve => {
-        release = resolve
-      }),
-    )
+    .mockReturnValueOnce(promise)
     .mockResolvedValueOnce(Response.json({ ok: true }))
   const { result } = renderHook(() => useAdminSnapshot(path))
   await tick(5000)
@@ -157,10 +154,7 @@ it.each([200, 401])(
   '标签恢复后已切换场次，旧请求迟到的 %i 不能覆盖新详情或让管理员退出',
   async status => {
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    let release!: (response: Response) => void
-    const delayed = new Promise<Response>(resolve => {
-      release = resolve
-    })
+    const { promise: delayed, resolve: release } = deferred<Response>()
     const other = {
       ...detail,
       selected: { sessionId: 'b'.repeat(20) },

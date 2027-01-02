@@ -13,6 +13,7 @@ import { roomStore } from '../../state/roomStore'
 import { resetMedia } from '../../state/media'
 import { roomSnapshot } from '../../state/roomAdmission'
 import { activeTransfers } from '../../state/transferState'
+import { clearRooms } from '../utils/clearRooms'
 import {
   itemAt,
   buildMockRoom,
@@ -26,8 +27,7 @@ const nextFilm = { ...film, fileHash: 'b'.repeat(64) }
 afterEach(() => {
   for (const transfer of activeTransfers.values()) transfer.deadline?.cancel()
   activeTransfers.clear()
-  for (const id of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(id)
+  clearRooms()
 })
 
 function setupRoom() {
@@ -53,7 +53,7 @@ function setupRoom() {
     to: () => ({ emit: notify }),
   } as unknown as Server<ClientToServerEvents, ServerToClientEvents>
   function connection(id: string) {
-    const socket = createMockSocket({ id })
+    const socket = createMockSocket(id)
     const client = socket as unknown as Socket<
       ClientToServerEvents,
       ServerToClientEvents

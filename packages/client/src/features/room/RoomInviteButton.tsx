@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { ControlIcon } from '@/components/icons/ControlIcon'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import { clipboardFailure } from '@/utils/clipboardFailure'
 import './invite.css'
 
@@ -41,9 +41,7 @@ type InviteProps = { roomId: string; onCopied?: (() => void) | undefined }
 export function RoomInviteButton({ roomId, onCopied }: InviteProps) {
   const instanceId = useAppStore(s => s.instanceId)
   const requestId = useAppStore(s => s.requestId)
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   // An invitation belongs to this admission. Invalidate the old control and
   // any outstanding reply even when the new room has the same short number.
   return (

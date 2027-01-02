@@ -316,6 +316,7 @@ it('查已滚出实时列表的分享时只补入原场次，同号新房不继�
         })
         expect(invalid.status).toBe(400)
       }
+      expect((await lookup(room.instanceId)).sessionId).toBe(room.instanceId)
       const active = 'd'.repeat(20)
       session.transfers.invite(
         { id: 'new', taskId: active },

@@ -19,6 +19,7 @@ import { resetMedia, snapshotMedia } from '../../state/media'
 import { capture, restoreRoom } from '../../state/recovery'
 import { promoteHost, protectHost } from '../../state/roomMembership'
 import { roomStore } from '../../state/roomStore'
+import { clearRooms } from '../utils/clearRooms'
 import { itemAt, buildMockRoom, buildMockUser } from '../utils/testUtils'
 
 const id = 'BV1PnnK61E6r'
@@ -111,8 +112,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.useRealTimers()
-  for (const id of Object.keys(roomStore.getAllRooms()))
-    roomStore.deleteRoom(id)
+  clearRooms()
 })
 
 describe('哔哩哔哩输入边界', () => {

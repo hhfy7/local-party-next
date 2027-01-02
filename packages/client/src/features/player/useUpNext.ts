@@ -9,7 +9,7 @@ import { playFeedback } from '@/components/ui/motion'
 import { useAppStore } from '@/stores/useAppStore'
 import { formatFileSize } from '@/utils/fileHelpers'
 
-export interface QueuedFile {
+interface QueuedFile {
   kind: 'file'
   file: File
   handle: FileSystemFileHandle | undefined

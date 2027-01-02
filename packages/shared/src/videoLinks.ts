@@ -17,7 +17,7 @@ const sites = [
 
 export type VideoSiteId = (typeof sites)[number]['id']
 export const videoSiteNames = sites.map(site => site.name).join('、')
-export const MAX_VIDEO_LINK_LENGTH = 2048
+const MAX_VIDEO_LINK_LENGTH = 2048
 
 export interface VideoLink {
   provider: { id: VideoSiteId; name: string }

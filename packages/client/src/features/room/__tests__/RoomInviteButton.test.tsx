@@ -1,3 +1,6 @@
+import { deferred } from '@/__tests__/utils/deferred'
+import { ackSocket } from '@/__tests__/utils/ackSocket'
+import { useAppStore } from '@/stores/useAppStore'
 import {
   cleanup,
   act,
@@ -10,22 +13,23 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import { RoomInviteButton } from '../RoomInviteButton'
 
-const { emitWithAck } = vi.hoisted(() => ({ emitWithAck: vi.fn() }))
-vi.mock('@/stores/useAppStore', () => {
-  const state = {
-    instanceId: 'sid',
-    connected: true,
-    socket: { timeout: () => ({ emitWithAck }) },
-  }
-  return {
-    useAppStore: (selector: (store: typeof state) => unknown) =>
-      selector(state),
-  }
-})
-
+const emitWithAck = vi.fn()
+const member = {
+  id: 'original',
+  clientId: 'client',
+  roomId: 'ab123',
+  username: '成员',
+  alias: 'A',
+}
 const copy = vi.fn()
 beforeEach(() => {
   vi.clearAllMocks()
+  useAppStore.setState({
+    instanceId: 'sid',
+    connected: true,
+    currentUser: member,
+    socket: ackSocket(member.id, emitWithAck),
+  })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   window.history.replaceState(
     null,
@@ -39,6 +43,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  useAppStore.setState(useAppStore.getInitialState(), true)
   vi.restoreAllMocks()
 })
 
@@ -46,6 +51,15 @@ function invite() {
   render(<RoomInviteButton roomId="ab123" />)
   fireEvent.click(screen.getByRole('button', { name: '邀请朋友' }))
 }
+
+it('重连后等成员身份切换到新连接才允许邀请', () => {
+  useAppStore.setState({ socket: ackSocket('next', emitWithAck) })
+  invite()
+  expect(screen.getByRole('button', { name: '邀请朋友' })).toBeDisabled()
+  expect(emitWithAck).not.toHaveBeenCalled()
+  act(() => useAppStore.setState({ currentUser: { ...member, id: 'next' } }))
+  expect(screen.getByRole('button', { name: '邀请朋友' })).toBeEnabled()
+})
 
 it('保留部署路径，并用服务端返回的邀请凭据替换旧链接', async () => {
   emitWithAck.mockResolvedValue({ success: true, minutes: 3, token: 'fresh' })
@@ -127,12 +141,8 @@ it('服务端拒绝时显示错误', async () => {
 })
 
 it('生成中禁用重复点击，切换房间后到达的旧凭据不会写入剪贴板', async () => {
-  let resolve!: (value: unknown) => void
-  emitWithAck.mockReturnValueOnce(
-    new Promise(done => {
-      resolve = done
-    }),
-  )
+  const { promise, resolve } = deferred<unknown>()
+  emitWithAck.mockReturnValueOnce(promise)
   const view = render(<RoomInviteButton roomId="ab123" />)
   const trigger = screen.getByRole('button', { name: '邀请朋友' })
   fireEvent.click(trigger)

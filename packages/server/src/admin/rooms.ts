@@ -15,14 +15,14 @@ import { platform } from '../sessions/sourceQuality'
 import { screening } from '../sessions/screening'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
-const all = () => Object.values(roomStore.getAllRooms())
 const current = (room: RoomState) =>
   screening(room).live(hostTransferTimers.has(room.id))
 export function dashboard(journal: Journal): Dashboard {
   const at = Date.now()
   return {
     platform: platform.read(at),
-    rooms: all()
+    rooms: roomStore
+      .getAllRooms()
       .map(current)
       .sort(
         (a, b) =>
@@ -62,7 +62,7 @@ async function confirmClose(
   const { sessionId, operation, reason, impact } = request
   const previous = await journal.lookup(operation)
   if (previous) return previous.sessionId === sessionId ? previous : null
-  const room = all().find(r => screening(r).id === sessionId)
+  const room = roomStore.getAllRooms().find(r => screening(r).id === sessionId)
   if (!room) {
     const page = await journal.history({
       selected: sessionId,

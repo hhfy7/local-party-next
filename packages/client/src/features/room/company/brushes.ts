@@ -1,7 +1,7 @@
 import type { Seat } from '../companyMotion'
 
 export type DrawCompany = (time: number, seats: readonly Seat[]) => void
-export const sat = (x: number) => Math.min(1, Math.max(0, x))
+const sat = (x: number) => Math.min(1, Math.max(0, x))
 export const ease = (x: number) => sat(x) ** 2 * (3 - 2 * sat(x))
 export const seed = (i: number) =>
   (((Math.sin(i * 74.31 + 231) * 829.57) % 1) + 1) % 1

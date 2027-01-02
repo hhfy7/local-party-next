@@ -1,3 +1,4 @@
+import { deferred } from '@/__tests__/utils/deferred'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createStore } from 'zustand'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -358,12 +359,8 @@ describe('分享卡核对本机暂存', () => {
   })
 
   it('另一标签页已清理暂存，迟到的首段检查不能恢复继续入口', async () => {
-    let finish!: (present: boolean) => void
-    vi.mocked(storage.hasResumeData).mockReturnValueOnce(
-      new Promise(resolve => {
-        finish = resolve
-      }),
-    )
+    const { promise, resolve: finish } = deferred<boolean>()
+    vi.mocked(storage.hasResumeData).mockReturnValueOnce(promise)
     invite()
     await act(async () => {})
     expect(storage.hasResumeData).toHaveBeenCalledOnce()
@@ -375,13 +372,9 @@ describe('分享卡核对本机暂存', () => {
   })
 
   it('另一页删除后只重读本机索引，较早的查询迟到也不再读取数据或恢复续传', async () => {
-    let finish!: (saved: storage.ResumeRecord) => void
+    const { promise, resolve: finish } = deferred<storage.ResumeRecord>()
     vi.mocked(storage.findResume)
-      .mockReturnValueOnce(
-        new Promise(resolve => {
-          finish = resolve
-        }),
-      )
+      .mockReturnValueOnce(promise)
       .mockResolvedValue(undefined)
     const channel = {
       postMessage: vi.fn(),

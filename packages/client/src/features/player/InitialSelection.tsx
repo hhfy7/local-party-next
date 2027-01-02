@@ -2,7 +2,11 @@ import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { pickerLink } from '@local-party/shared/videoLinks'
 import { Button } from '@/components/ui/CinemaUI'
 import { prepareCoverTransition } from '@/features/chat/coverTransition'
-import { useAppStore, type AppState } from '@/stores/useAppStore'
+import {
+  isMemberConnected,
+  useAppStore,
+  type AppState,
+} from '@/stores/useAppStore'
 import { canPublish, publicationIntent } from './localMedia'
 import { identifyVideo, OnlineSelection } from './onlineSelection'
 import type { useFileHandler } from './useFileHandler'
@@ -24,9 +28,7 @@ export function InitialSelection({
   const panel = useRef<HTMLElement>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(requestId)
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const request = useAppStore(s => s.requestId)
   const interrupted = !connected || request !== attempt
   const open = useEffectEvent(openFile)

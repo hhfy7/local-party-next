@@ -18,7 +18,7 @@ import { videoUrl } from '@local-party/shared/videoLinks'
 import { playFeedback } from '@/components/ui/motion'
 import { Button } from '@/components/ui/CinemaUI'
 import { ControlIcon } from '@/components/icons/ControlIcon'
-import { useAppStore } from '@/stores/useAppStore'
+import { isMemberConnected, useAppStore } from '@/stores/useAppStore'
 import { allowChatCovers, saveChatCovers } from '@/utils/storage'
 import {
   queuedEntry,
@@ -182,9 +182,7 @@ function RecommendationActions({
   const source = useAppStore(s => s.media.source)
   const revision = useAppStore(s => s.media.revision)
   const transferring = useAppStore(s => s.messages.some(isActiveShare))
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const link = { provider, videoId, partId: part.id }
   const queued = queuedEntry(queue.items, link)
   const checking = !!source && confirming === id
@@ -432,9 +430,7 @@ export function Recommendation({
   const { state, provider, videoId, content, appTitle } = message
   const controls = useContext(ControlsContext)
   const socket = useAppStore(s => s.socket)
-  const connected = useAppStore(
-    s => s.connected && s.currentUser?.id === s.socket?.id,
-  )
+  const connected = useAppStore(isMemberConnected)
   const video = state.status === 'ready' ? state.video : null
   const current = useAppStore(
     s =>
