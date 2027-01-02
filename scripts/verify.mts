@@ -25,6 +25,8 @@ function run() {
         'pnpm verify edge [分组]       边界单测和短流程，可选 ' +
           Object.keys(edges).join(' / '),
         'pnpm verify edge --slow      追加真实超时、恢复和完整传输',
+        'pnpm verify webkit           兼容性核心场景和 Chromium 双向跟随',
+        'pnpm verify webkit diagnostics  单独复测直连与存储，失败保留现场',
         'pnpm verify bilibili         在线片源单测和非 YouTube 在线回归',
         'pnpm verify ci <分组>         单个 Actions 任务 ' +
           Object.keys(groups).join(' / '),

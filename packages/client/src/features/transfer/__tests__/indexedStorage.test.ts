@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb'
 import { createSHA256, sha256 } from 'hash-wasm'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { indexedSink, listIndexedTransfers } from '../indexedSink'
@@ -109,6 +109,20 @@ it.each(['摘要不符', '缺块', '长度不足', '偏移不连续'])(
     expect(await store.segmentOwners('segments')).toEqual([])
   },
 )
+
+it('试写提交后清理失败只留下可回收的孤立块，不生成续传进度', async () => {
+  const id = 'd'.repeat(32)
+  const failure = new DOMException('interrupted', 'AbortError')
+  vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementationOnce(() => {
+    throw failure
+  })
+  await expect(store.probeBlocks(id)).rejects.toBe(failure)
+  expect(await store.listResumes()).toEqual([])
+  expect(await store.segmentOwners('blocks')).toEqual([id])
+  await store.eraseOrphanSegments(id)
+  await store.probeBlocks(id)
+  expect(await store.blocks(id)).toEqual([])
+})
 
 it('事务中途发生分段冲突时，数据块和进度一起回滚，不能误报可续传', async () => {
   const first = await partial('b')

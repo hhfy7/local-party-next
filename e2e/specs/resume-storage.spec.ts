@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, webkit, type Page } from '@playwright/test'
 
 const scope = {
   instanceId: 'room',
@@ -156,17 +156,39 @@ test('P2P 0005 页面关闭期间到期，重开首页补清未交付的文件 @
   expect(await diskBytes(next)).toBeNull()
 })
 
+// Linux WebKit's ephemeral contexts reject both OPFS handles and IndexedDB Blobs.
+// Use a fresh, disposable profile for only these two recovery tests.
+const recovery = test.extend({
+  page: async ({ page, browserName, baseURL, launchOptions }, providePage) => {
+    if (browserName !== 'webkit') return providePage(page)
+    const context = await webkit.launchPersistentContext('', {
+      ...launchOptions,
+      ...(baseURL && { baseURL }),
+    })
+    try {
+      await providePage(context.pages()[0] ?? (await context.newPage()))
+    } finally {
+      await context.close()
+    }
+  },
+})
+
 for (const disk of [true, false]) {
-  test(`P2P 0005 ${disk ? 'OPFS' : 'IndexedDB'} 事务中止与分段损坏回退到连续校验边界 @files`, async ({
-    page,
-  }) => {
+  const storage = disk ? 'OPFS' : 'IndexedDB'
+  const title = `@webkit-diagnostics P2P 0005 ${storage} 事务中止与分段损坏回退到连续校验边界 @files`
+  recovery(title, async ({ page }) => {
     if (!disk)
       await page.addInitScript(() => {
-        Object.defineProperty(navigator.storage, 'getDirectory', {
+        // WebKit may replace navigator.storage between calls.
+        Object.defineProperty(StorageManager.prototype, 'getDirectory', {
           value: undefined,
         })
       })
     await page.goto('/')
+    if (!disk)
+      expect(
+        await page.evaluate(() => typeof navigator.storage.getDirectory),
+      ).toBe('undefined')
     await open(page)
     for (let i = 1; i <= 3; i++) expect(await append(page)).toBe(i * MiB)
     // Fail the metadata transaction after the data write has begun.
@@ -193,6 +215,22 @@ for (const disk of [true, false]) {
     const dialog = await showStorage(page)
     await expect(dialog).toContainText(`占用约 ${disk ? 4 : 3} MB`)
     await dialog.getByRole('button', { name: '关闭' }).click()
+    if (!disk) {
+      // A Blob may report the expected size while returning a short read.
+      const first = await page.evaluate(async id => {
+        const path = '/src/features/transfer/resumeStore.ts'
+        const blob = await (await import(path)).block(id, 0)
+        return (
+          blob && {
+            size: blob.size,
+            read: (await blob.arrayBuffer()).byteLength,
+          }
+        )
+      }, id)
+      expect
+        .soft(first, '中止下一笔事务后首块仍可完整读回')
+        .toEqual({ size: MiB, read: MiB })
+    }
     expect(await open(page, true)).toBe(3 * MiB)
     await interrupt(page)
     if (disk) expect(await diskBytes(page)).toBe(3 * MiB)
@@ -202,7 +240,9 @@ for (const disk of [true, false]) {
           const root = await navigator.storage.getDirectory()
           const dir = await root.getDirectoryHandle('local-party-transfers')
           const handle = await dir.getFileHandle('resume-' + id)
-          const writer = await handle.createWritable({ keepExistingData: true })
+          const writer = await handle.createWritable({
+            keepExistingData: true,
+          })
           await writer.write({
             type: 'write',
             position: size + 42,

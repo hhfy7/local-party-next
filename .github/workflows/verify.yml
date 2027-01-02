@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: 验证范围（unit 只跑单测和覆盖率，full 包含浏览器与冒烟）
+        description: 验证范围（full 完整验证，unit 单测，webkit 兼容性，webkit-diagnostics 直连与续传）
         type: choice
         default: full
-        options: [full, unit]
+        options: [full, unit, webkit, webkit-diagnostics]
   workflow_call:
 
 # Superseded PR heads can stop. Keep master, work and manual checks independent.
@@ -33,13 +33,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Check types, test groups and deployment scripts
-        if: inputs.scope != 'unit'
+        if: inputs.scope != 'unit' && !startsWith(inputs.scope, 'webkit')
         run: |
           pnpm lint
           node scripts/check-test-groups.mts
           bash e2e/smoke/deploy-guards.sh
-      - run: pnpm test:coverage
+      - if: "!startsWith(inputs.scope, 'webkit')"
+        run: pnpm test:coverage
       - name: Collect branch gaps
+        if: "!startsWith(inputs.scope, 'webkit')"
         run: |
           mkdir -p "$RUNNER_TEMP/coverage"
           pnpm -s test:gaps --all > "$RUNNER_TEMP/coverage/gaps.txt"
@@ -48,30 +50,31 @@ jobs:
               "packages/$pkg/node_modules/.cache/coverage/coverage-final.json" > "$RUNNER_TEMP/coverage/$pkg.json"
           done
       - uses: actions/upload-artifact@v4
+        if: "!startsWith(inputs.scope, 'webkit')"
         with:
           name: coverage-${{ github.sha }}
           path: ${{ runner.temp }}/coverage/
           retention-days: 7
       - name: Build and smoke test production
-        if: inputs.scope != 'unit'
+        if: inputs.scope != 'unit' && !startsWith(inputs.scope, 'webkit')
         run: |
           pnpm test:install --no-shell
           test -z "$(git status --porcelain)"
           pnpm build
           SMOKE_COMMIT="$GITHUB_SHA" pnpm smoke production
       - name: Verify room recovery across process restarts
-        if: inputs.scope != 'unit'
+        if: inputs.scope != 'unit' && !startsWith(inputs.scope, 'webkit')
         run: |
           node e2e/smoke/room-restart.mts
           node e2e/smoke/room-restart.mts --crash
           node e2e/smoke/room-restart.mts --browser
       - name: Build and smoke test the exact container revision
-        if: inputs.scope != 'unit'
+        if: inputs.scope != 'unit' && !startsWith(inputs.scope, 'webkit')
         run: |
           export TAG="$(git rev-parse HEAD)" GIT_COMMIT_HASH="$(git rev-parse HEAD)" GIT_HAS_CHANGES=false
           docker compose build
           SMOKE_COMMIT="$TAG" pnpm smoke container "$TAG"
-      - if: inputs.scope != 'unit'
+      - if: inputs.scope != 'unit' && !startsWith(inputs.scope, 'webkit')
         run: test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -80,8 +83,39 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
+      # Use the build runner after smoke tests. Dedicated WebKit runs report real failures.
+      - name: WebKit compatibility
+        id: webkit
+        if: inputs.scope != 'unit'
+        continue-on-error: ${{ !startsWith(inputs.scope, 'webkit') }}
+        timeout-minutes: 12
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          if [[ "$SCOPE" == webkit* ]]; then
+            pnpm test:install --no-shell webkit
+          else
+            pnpm exec playwright install --with-deps webkit
+          fi
+          if [[ "$SCOPE" == webkit-diagnostics ]]; then
+            pnpm verify webkit diagnostics
+          else
+            pnpm verify webkit
+          fi
+      - name: Report WebKit failures
+        if: "!cancelled() && steps.webkit.outcome == 'failure'"
+        run: |
+          echo "::warning::WebKit 检查失败，请查看运行日志及 playwright-results-webkit"
+          echo "WebKit 检查失败。查看 WebKit compatibility 步骤和 playwright-results-webkit，单独复测可选 Verify → webkit 或 webkit-diagnostics。" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.webkit.outcome == 'failure'"
+        with:
+          name: playwright-results-webkit
+          path: test-results/
+          if-no-files-found: ignore
+
   e2e:
-    if: inputs.scope != 'unit'
+    if: inputs.scope != 'unit' && !startsWith(inputs.scope, 'webkit')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

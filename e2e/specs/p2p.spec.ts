@@ -1,3 +1,4 @@
+import { directTest } from '../fixtures/udp-network'
 import { rtcBrowserArgs } from '../fixtures/rtc-browser.ts'
 import {
   chromium,
@@ -765,13 +766,15 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
       },
     )
   }
-  test('P1-08 成员刷新后重新接收，首次定位结束恢复可播放人数', async ({
+  directTest('@webkit-diagnostics P1-08 成员刷新后重新接收，首次定位结束恢复可播放人数', async ({
     browser,
+    addLocalStun,
   }) => {
     await withRoom(browser, false, async (host, guest) => {
       const hostVideo = host.page.locator('video')
       const guestVideo = guest.page.locator('video')
       const count = host.page.getByText('2/2 可播放', { exact: true })
+      await addLocalStun(host.page, guest.page)
       await host.shareVideo()
       await guest.acceptTransfer()
       await expect(count).toBeVisible({ timeout: 60000 })
@@ -780,6 +783,7 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
       })
       await expect(guestVideo).toHaveJSProperty('currentTime', 5)
       await guest.page.reload()
+      await addLocalStun(guest.page)
       await expect(
         host.page.getByText('1/2 可播放', { exact: true }),
       ).toBeVisible()

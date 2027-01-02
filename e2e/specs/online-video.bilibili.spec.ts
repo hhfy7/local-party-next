@@ -73,7 +73,7 @@ test.describe('横片全屏', () => {
   })
 })
 
-test('在线选片、分 P、同步、换片取消、字幕、移交与切回本地', async ({
+test('@webkit-core 在线选片、分 P、同步、换片取消、字幕、移交与切回本地', async ({
   page,
   browser,
 }) => {

@@ -410,7 +410,7 @@ test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续
   }
 })
 
-test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交', async ({
+test('@webkit-core YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交', async ({
   page,
   browser,
 }) => {

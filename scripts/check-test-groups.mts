@@ -12,9 +12,10 @@ function inventory(...options: string[]) {
     encoding: 'utf8',
     env: { ...process.env, P2P_LARGE: large ? '1' : '0', FORCE_COLOR: '0' },
   })
+  const project = options[0] === 'webkit' ? options.join('-') : 'chromium'
   const rows = output
     .split(/\r?\n/)
-    .filter(line => line.includes('[chromium] › '))
+    .filter(line => line.includes(`[${project}] › `))
   assert.ok(
     rows.length &&
       rows.length === Number(output.match(/Total: (\d+) tests? /)?.[1]),
@@ -54,3 +55,27 @@ const slowEdges = new Set(inventory('edge', '--slow', '--large'))
 for (const row of expanded)
   if (row.includes('P2P') || row.includes('@large'))
     assert.ok(slowEdges.has(row), 'Missing transfer edge case: ' + row)
+
+// Compare the shared cases across configs. The mixed pairs live outside
+// default Chromium discovery and must run in both directions.
+for (const scope of ['core', 'diagnostics']) {
+  const rows =
+    scope === 'core' ? inventory('webkit') : inventory('webkit', scope)
+  const tag = '@webkit-' + scope
+  assert.ok(rows.every(row => row.includes(tag)))
+  assert.deepEqual(
+    rows
+      .filter(row => row.includes(' › specs/'))
+      .map(row => row.split(' › specs/')[1]),
+    all
+      .filter(row => row.includes(tag))
+      .map(row => row.split(' › ').slice(1).join(' › ')),
+    'WebKit must reuse each tagged Chromium case exactly once',
+  )
+  const mixed = rows.filter(row => row.includes(' › compat/'))
+  for (const direction of ['Chromium → WebKit', 'WebKit → Chromium'])
+    assert.ok(
+      mixed.some(row => row.includes(direction)),
+      tag + ' 缺少 ' + direction,
+    )
+}

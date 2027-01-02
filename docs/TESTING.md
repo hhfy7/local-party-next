@@ -100,6 +100,23 @@ pnpm test:gaps packages/client/node_modules/.cache/coverage-indexed/coverage-fin
 
 Playwright 的 Vite 代理仅在 `e2e` 模式为每个浏览器上下文分配独立测试地址，以免不同用例共用建房、入房额度。后台和房间连接都用 `LP_TRUSTED_PROXY=127.0.0.1`，测试代理在 `/api/admin/` 和 `/socket.io/` 覆盖来源头。要复测同一出口的限制，参照[移除回归](../e2e/specs/kick-ban.spec.ts)给相关页面设置 `x-e2e-network: shared`。生产服务不读取这个测试头。
 
+### WebKit 兼容性
+
+日常选测、默认 Playwright、普通发布和七组 Chromium 都按原来的范围运行。需要对照 Safari 相关行为时，可从 [GitHub Actions](#github-actions) 单独发起，不要求本机安装。这里用 Linux WebKit，苹果设备上的系统权限、全屏和解码仍需真机验证。
+
+| 用途 | 本机命令 | Verify 手动范围 |
+| --- | --- | --- |
+| 兼容性核心检查 | `pnpm verify webkit` | `webkit` |
+| 直传与续传诊断 | `pnpm verify webkit diagnostics` | `webkit-diagnostics` |
+
+两条本机命令都能加 `--list` 只列清单。首次实际运行可用 `pnpm test:install --no-shell webkit` 安装完整 Chromium 和 WebKit。仅缺 WebKit 时用 `pnpm exec playwright install --with-deps webkit`。自备可执行文件分别设置 `PLAYWRIGHT_CHROMIUM` 和 `PLAYWRIGHT_WEBKIT`。
+
+- 核心组复用外观、邀请复制、手动复制、同片播放、哔哩哔哩和 YouTube 离线回归，另让 [WebKit 与 Chromium 互换房主](../e2e/compat/mixed.spec.ts)，各自选片后验证播放、暂停与跳转。复制用例在 Chromium 校验剪贴板类型，WebKit 通过真实粘贴取链接。
+- 直传诊断验证 WebKit 双端刷新重收，以及两个混合方向的整片 SHA-256 和同步播放。Linux 环境可能无法解析对端的 `.local` 地址，默认只给这些用例里的 WebKit 页面追加[本机 STUN](../e2e/fixtures/udp-network.ts)，返回浏览器实际使用的 UDP 地址和端口。文件仍由浏览器直传。通过只能说明有可达地址时能完成传输。
+- 要单独验证应用原有的地址发现配置，运行 `P2P_PUBLIC_STUN=1 pnpm verify webkit diagnostics`。失败时对照两次的候选类型、首片和确认字节。仅原配置出现 `host_only` 超时时，先查运行机的 mDNS 和公网 STUN 可达性。
+- 存储诊断独立于直传。用全新持久上下文分别验证 OPFS 和 IndexedDB，绕开 WebKit 临时会话的写入限制。中止事务后核对首块声明大小与实际长度，继续检查损坏回退和刷新恢复。见[实验与复测](research/reviews/2027-01-02-browser-compatibility.md)。
+- 新增兼容性检查时用 `@webkit-core` 或 `@webkit-diagnostics` 选入[独立配置](../playwright.webkit.config.ts)。共用场景放在 `e2e/specs`，只有需要双引擎的用例放在 `e2e/compat`。单项复测示例为 `pnpm test:e2e mixed.spec.ts --grep 'WebKit → Chromium' --config=playwright.webkit.config.ts --project=webkit`。
+
 ### 验证分组
 
 用 `pnpm verify edge resume --list` 查看分组步骤。长耗时场景用 `--slow`，GiB 级样片用 `--large`，两者独立。大文件预留至少 20 GiB 磁盘，支持范围见[分组定义](../scripts/verification.mts)。
@@ -293,6 +310,7 @@ Playwright 使用专用口令和内存库。用 `pnpm test admin database --list
 
 - **Release** 先运行 `pnpm lint` 和 `pnpm test:unit`。前后端并行跑全部单测，不收集覆盖率。CI 给 `pnpm verify release` 加 `--install-browser`，单测通过后才安装 Chromium、执行 `@release` 场景、构建和生产冒烟。核心场景覆盖播放、字幕、桌面直传和入房确认时断线恢复。
 - **完整 Verify** 用 `pnpm test:coverage` 一次跑完相同单测并采集覆盖率。七组浏览器任务与静态检查、单测、构建及冒烟所在的任务并行。[分组检查](../scripts/check-test-groups.mts)确认默认场景各执行一次且包含所有 `@release` 场景。另验部署保护、重启恢复和容器，不重复执行 Release。
+- **WebKit** 在完整 Verify 的构建机上接着执行核心组，每次只装一份 WebKit，不增加并行运行机。见[用时和下载量](PERFORMANCE.md#2027-01-02-webkit-兼容性检查的增量)。观察期内该步骤失败会在摘要中告警，保留 `playwright-results-webkit` 中的失败截图和轨迹（若有），不影响原有发布判断。原有必跑步骤仍须成功。单独选 WebKit 时，失败直接标红。
 
 补验前先核对提交哈希，已有同一提交的结果或在跑的任务就直接查看。需要单独验证远端分支时，在 **Actions → Verify → Run workflow** 选择分支和范围。只要全部单测和覆盖率选 `unit`，需要连同浏览器和冒烟一起验收选 `full`。两者都保留[覆盖率与 GAPS](#列出漏测分支)报告 7 天。
 
@@ -302,6 +320,7 @@ Playwright 使用专用口令和内存库。用 `pnpm test admin database --list
 | 推送 `work`，或创建、更新面向 `master` / `work` 的 PR | 执行 | 不触发 |
 | 手动运行 Verify，选 `unit` | 只跑全部单测、覆盖率和 GAPS，不启动浏览器 | 不触发 |
 | 手动运行 Verify，选 `full`（默认） | 执行 | 不触发 |
+| 手动运行 Verify，选 `webkit` 或 `webkit-diagnostics` | 仅执行所选[兼容性检查](#webkit-兼容性)，跳过单测、构建与七组回归 | 不触发 |
 | 在 `master` 手动运行 Deploy | 不触发 | 先过发布检查 |
 | 仅推送标签、其他分支且未触发 PR 事件，或本地运行测试 | 不触发 | 不触发 |
 

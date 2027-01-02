@@ -8,6 +8,7 @@
     "./**/*.ts",
     "./**/*.mts",
     "../playwright.config.ts",
+    "../playwright.webkit.config.ts",
     "../packages/client/src/types/vite-env.d.ts"
   ]
 }

@@ -125,6 +125,8 @@ await test('matrix names match exactly and invalid selections fail closed', () =
   assert.deepEqual(matrix, Object.keys(groups))
   for (const args of [
     ['foo'],
+    ['webkit', 'unknown'],
+    ['webkit', '--large'],
     ['ci'],
     ['edge', 'constructor'],
     ['ci', '__proto__'],
@@ -203,7 +205,70 @@ await test('完整验证覆盖发布所需的静态检查、全部单测、浏�
   )
   assert.match(e2e, /^ +if: inputs\.scope != 'unit'/)
   assert.match(e2e, /pnpm verify ci \$\{\{ matrix.group \}\}/)
-  assert.doesNotMatch(workflow, /continue-on-error|pnpm verify release/)
+  assert.doesNotMatch(workflow, /pnpm verify release/)
+  // Required checks cannot ignore failures. Only the optional WebKit step may.
+  const advisory = `        continue-on-error: \${{ !startsWith(inputs.scope, 'webkit') }}`
+  assert.ok(
+    verify.includes(
+      "id: webkit\n        if: inputs.scope != 'unit'\n" + advisory,
+    ),
+  )
+  assert.doesNotMatch(workflow.replace(advisory, ''), /continue-on-error/)
+})
+
+await test('WebKit 手动复测独立选组，普通发布和七组 Chromium 不下载 WebKit', () => {
+  const workflow = readFileSync(
+    new URL('../.github/workflows/verify.yml', import.meta.url),
+    'utf8',
+  )
+  assert.match(workflow, /options: \[full, unit, webkit, webkit-diagnostics\]/)
+  const [build, e2e] = workflow.split('\n  e2e:\n')
+  assert.ok(build && e2e)
+  assert.match(
+    e2e,
+    /^ +if: inputs.scope != 'unit' && !startsWith\(inputs.scope, 'webkit'\)/,
+  )
+  assert.doesNotMatch(e2e, /pnpm .*webkit/)
+  assert.equal(
+    root.scripts['test:install'],
+    'playwright install --with-deps chromium',
+  )
+  assert.match(build, /steps.webkit.outcome == 'failure'/)
+  assert.match(build, /name: playwright-results-webkit/)
+  const shell = build
+    .split('id: webkit')[1]
+    ?.split('run: |\n')[1]
+    ?.split('\n      - name:')[0]
+  assert.ok(shell)
+  for (const scope of ['', 'full', 'webkit', 'webkit-diagnostics']) {
+    const result: SpawnSyncReturns<string> = spawnSync(
+      'bash',
+      ['-ec', 'pnpm() { echo "$@"; }\n' + shell],
+      {
+        encoding: 'utf8',
+        env: { SCOPE: scope },
+      },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const diagnostics = scope === 'webkit-diagnostics'
+    const args = diagnostics ? ['webkit', 'diagnostics'] : ['webkit']
+    assert.deepEqual(result.stdout.trim().split('\n'), [
+      scope.startsWith('webkit')
+        ? 'test:install --no-shell webkit'
+        : 'exec playwright install --with-deps webkit',
+      'verify ' + args.join(' '),
+    ])
+    assert.deepEqual(plan(args).commands, [
+      [
+        'exec',
+        'playwright',
+        'test',
+        '--workers=1',
+        '--config=playwright.webkit.config.ts',
+        diagnostics ? '--project=webkit-diagnostics' : '--project=webkit',
+      ],
+    ])
+  }
 })
 
 await test('部署只接受选定路径成功且另一条跳过，同一提交只验证一次', () => {

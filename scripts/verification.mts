@@ -114,7 +114,7 @@ export function plan(argv: string[]) {
   if (
     flags.some(x => !allowed.includes(x)) ||
     args.length > 2 ||
-    (name && !['ci', 'edge'].includes(mode))
+    (name && !['ci', 'edge', 'webkit'].includes(mode))
   )
     throw new Error('参数无效，请用 pnpm verify --list 查看可选项')
   const commands: string[][] = []
@@ -172,6 +172,14 @@ export function plan(argv: string[]) {
     case 'bilibili':
       units([bilibili])
       browser('online-video', '--grep-invert', 'YouTube')
+      break
+    case 'webkit':
+      if (name && name !== 'diagnostics')
+        throw new Error('未知 WebKit 验证范围')
+      browser(
+        '--config=playwright.webkit.config.ts',
+        name ? '--project=webkit-diagnostics' : '--project=webkit',
+      )
       break
     case 'ci': {
       if (!name || !Object.hasOwn(groups, name) || !groups[name])

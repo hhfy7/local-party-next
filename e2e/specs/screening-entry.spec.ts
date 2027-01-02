@@ -410,7 +410,9 @@ test('手机和平板横竖屏完整显示首个操作，键盘焦点不会陷�
   }
 })
 
-test('上下排布的候场打开外观，仍能看见整幅海景和选片入口', async ({ page }) => {
+test('@webkit-core 上下排布的候场打开外观，仍能看见整幅海景和选片入口', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await new RoomHelper(page).createRoom('小林')
   const stage = page.locator('.empty-cinema')
@@ -633,15 +635,17 @@ test('夜场轻点一次只在本机回应，减少动效和强制颜色保留�
   }
 })
 
-test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿不变', async ({
+test('@webkit-core 点邀请直接复制纯网址，外部打开进入同场，聊天草稿不变', async ({
   page,
   browser,
+  browserName,
 }) => {
   const { url } = await new RoomHelper(page).createRoom('小林')
   const field = page.getByLabel('聊天消息')
   await expect(page.getByText('点右上角「邀请朋友」复制链接')).toBeVisible()
   await field.fill('未发草稿')
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  if (browserName === 'chromium')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await button(page, '邀请朋友').click()
   await expect(page.getByText('已复制，请私发')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -649,17 +653,28 @@ test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿�
     page.getByText('朋友进房后，名字会出现在「成员」里'),
   ).toBeVisible()
   await expect(field).toHaveValue('未发草稿')
-  const clipboard = await page.evaluate(async () => {
-    const [item] = await navigator.clipboard.read()
-    return { types: item!.types, link: await navigator.clipboard.readText() }
-  })
-  expect(clipboard).toEqual({ types: ['text/plain'], link: url })
+  let link: string
+  if (browserName === 'webkit') {
+    // WebKit cannot pre-grant clipboard-write. Paste the real result into the draft.
+    await field.selectText()
+    await field.press('ControlOrMeta+v')
+    await expect(field).toHaveValue(url)
+    link = await field.inputValue()
+    await field.fill('未发草稿')
+  } else {
+    const clipboard = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read()
+      return { types: item!.types, link: await navigator.clipboard.readText() }
+    })
+    expect(clipboard).toEqual({ types: ['text/plain'], link: url })
+    link = clipboard.link
+  }
   const guest = await browser.newPage({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
   })
   try {
-    await guest.goto(clipboard.link)
+    await guest.goto(link)
     await expect(guest).toHaveURL(url)
     await expect(guest.getByText('无需注册，先填个昵称')).toBeVisible()
     await expect(guest.getByLabel('房间密码', { exact: true })).toBeHidden()
@@ -701,7 +716,7 @@ test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿�
   }
 })
 
-test('剪贴板不可用时，手机在顶栏选中链接，退出后可继续聊天', async ({
+test('@webkit-core 剪贴板不可用时，手机在顶栏选中链接，退出后可继续聊天', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 })

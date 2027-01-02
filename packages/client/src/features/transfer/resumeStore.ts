@@ -184,12 +184,14 @@ export async function saveResume(
   if (!record.bytes || record.bytes === record.size) channel?.postMessage(null)
 }
 
-export function probeBlocks(id: string) {
-  return write(tx => {
-    const store = tx.objectStore('blocks')
-    store.add(new Blob([new Uint8Array(1)]), [id, 0])
-    store.delete([id, 0])
-  })
+export async function probeBlocks(id: string) {
+  // With add + delete in one transaction, WebKit can later return the probe
+  // bytes for the first video block. An interrupted probe is an orphan block.
+  const index = [id, 0]
+  await write(tx =>
+    tx.objectStore('blocks').add(new Blob([new Uint8Array(1)]), index),
+  )
+  await write(tx => tx.objectStore('blocks').delete(index))
 }
 
 export function rewind(record: ResumeRecord) {

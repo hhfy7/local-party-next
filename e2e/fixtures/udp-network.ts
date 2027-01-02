@@ -1,3 +1,4 @@
+import { test, type Page } from '@playwright/test'
 import { createSocket, type Socket } from 'node:dgram'
 import { once } from 'node:events'
 
@@ -17,6 +18,49 @@ function binding(request: Buffer, port: number) {
   reply.writeUInt32BE(0x7f000001 ^ cookie, 28)
   return reply
 }
+
+function isBindingRequest(packet: Buffer) {
+  return (
+    packet.length >= 20 &&
+    packet.readUInt16BE() === 1 &&
+    packet.readUInt32BE(4) === cookie
+  )
+}
+
+// Linux WebKit may have only unresolvable mDNS candidates on a CI host.
+// Return the actual UDP source port. No SDP rewriting or media forwarding.
+export const directTest = test.extend<{
+  addLocalStun: (...pages: Page[]) => Promise<void>
+}>({
+  addLocalStun: async ({ browserName }, provide, info) => {
+    if (
+      browserName !== 'webkit' ||
+      !info.tags.includes('@webkit-diagnostics') ||
+      process.env.P2P_PUBLIC_STUN === '1'
+    )
+      return provide(async () => {})
+    const socket = createSocket('udp4')
+    socket.bind(0, ip)
+    await once(socket, 'listening')
+    try {
+      socket.on('message', (packet, remote) => {
+        if (remote.address === ip && isBindingRequest(packet))
+          socket.send(binding(packet, remote.port), remote.port, ip)
+      })
+      const url = 'stun:' + ip + ':' + socket.address().port
+      await provide(async (...pages) => {
+        for (const page of pages)
+          await page.evaluate(async urls => {
+            const path = '/src/features/transfer/rtcConfig.ts'
+            const { RTC_CONFIG } = await import(path)
+            RTC_CONFIG.iceServers.push({ urls })
+          }, url)
+      })
+    } finally {
+      socket.close()
+    }
+  },
+})
 
 type Side = 'host' | 'guest'
 type Policy =
@@ -87,12 +131,7 @@ export class UdpNetwork {
     )
     const maps = this.maps[side]
     stun.on('message', (packet, { port }) => {
-      if (
-        packet.length < 20 ||
-        packet.readUInt16BE() !== 1 ||
-        packet.readUInt32BE(4) !== cookie
-      )
-        return
+      if (!isBindingRequest(packet)) return
       let map = maps.find(m => m.source === port)
       if (!map) {
         const socket = ports[maps.length]
