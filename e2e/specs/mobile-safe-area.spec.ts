@@ -91,13 +91,15 @@ test('P2P 手机分享竖片直接看见等待和失败卡，能原位重新分�
     await expect(card).toBeInViewport({ ratio: 1 })
     const restore = page.getByRole('button', { name: '还原播放区' })
     const expand = page.getByRole('button', { name: '放大聊天区' })
-    await expect(restore).toHaveText('还原')
+    // 等待卡能完整放下，失败原因和重试按钮出现后才需要自动放大。
+    await expect(expand).toHaveText('放大')
     await page.screenshot({
       path: testInfo.outputPath('waiting.png'),
       scale: 'css',
     })
     await guest.acceptTransfer()
     await expect(card.getByRole('status')).toHaveText('传输失败')
+    await expect(restore).toHaveText('还原')
     const retry = card.getByRole('button', { name: '重新分享当前视频' })
     await expect(retry).toBeVisible()
     const quickShare = page.getByRole('button', { name: /^分享给第二天/ })
