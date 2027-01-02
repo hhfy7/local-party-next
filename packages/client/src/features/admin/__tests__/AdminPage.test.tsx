@@ -629,6 +629,31 @@ it('同一场次的分享和事件分别翻页，事件页为空时仍可返回�
   expect(fetch.mock.lastCall?.[0]).toBe('/api/admin/history?' + selected)
 })
 
+it('系统设置保留未填完或无效的原文，只有范围内的十进制整数才能保存', async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ revision: 1, values: defaultSettings }),
+    )
+  openAdmin(fetch, 'view=settings')
+  const form = await screen.findByRole('form', { name: '房间与邀请' })
+  const input = within(form).getByLabelText('免密邀请有效期')
+  const save = within(form).getByRole('button', { name: '保存' })
+  for (const value of ['', ' ', '0', '-1', '1.5', '1e2', '0x10', '1441']) {
+    fireEvent.change(input, { target: { value } })
+    expect(input).toHaveValue(value)
+    expect(input).toHaveAccessibleDescription(/1–1440/)
+    expect(save).toBeDisabled()
+    fireEvent.submit(form)
+  }
+  expect(fetch).toHaveBeenCalledTimes(1)
+  for (const value of ['1', '1440']) {
+    fireEvent.change(input, { target: { value } })
+    expect(within(form).queryByRole('alert')).toBeNull()
+    expect(save).toBeEnabled()
+  }
+})
+
 it('系统设置不轮询，校验关联时长，分组保存不覆盖另一组草稿，恢复默认需再保存', async () => {
   vi.useFakeTimers()
   const changed = { ...defaultSettings, inviteMinutes: 7 }
@@ -646,7 +671,7 @@ it('系统设置不轮询，校验关联时长，分组保存不覆盖另一组�
   expect(fetch).toHaveBeenCalledTimes(1)
   const room = within(screen.getByRole('form', { name: '房间与邀请' }))
   const risk = within(screen.getByRole('form', { name: '安全与风控' }))
-  const field = (name: string) => screen.getByRole('spinbutton', { name })
+  const field = (name: string) => screen.getByRole('textbox', { name })
   const change = (name: string, value: string) =>
     fireEvent.change(field(name), { target: { value } })
   const save = room.getByRole('button', { name: '保存' })
@@ -663,7 +688,7 @@ it('系统设置不轮询，校验关联时长，分组保存不覆盖另一组�
     revision: 4,
     values: changed,
   })
-  expect(field('移除后同 IP 禁入')).toHaveValue(0)
+  expect(field('移除后同 IP 禁入')).toHaveValue('0')
   await act(async () => {
     fireEvent.click(risk.getByRole('button', { name: '保存' }))
   })
@@ -672,7 +697,7 @@ it('系统设置不轮询，校验关联时长，分组保存不覆盖另一组�
     values: { ...changed, banIpMinutes: 0 },
   })
   fireEvent.click(room.getByRole('button', { name: '恢复默认值' }))
-  expect(field('免密邀请有效期')).toHaveValue(3)
+  expect(field('免密邀请有效期')).toHaveValue('3')
   expect(fetch).toHaveBeenCalledTimes(3)
   expect(save).toBeEnabled()
 })
@@ -705,7 +730,7 @@ it('版本冲突时不覆盖他人修改，重新读取后登录过期清除设�
     await screen.findByRole('button', { name: '放弃修改并重新读取' }),
   )
   await waitFor(() =>
-    expect(screen.getByLabelText('免密邀请有效期')).toHaveValue(10),
+    expect(screen.getByLabelText('免密邀请有效期')).toHaveValue('10'),
   )
   await submit()
   expect(await screen.findByLabelText('管理口令')).toBeVisible()

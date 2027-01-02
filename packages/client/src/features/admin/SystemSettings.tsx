@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   defaultSettings,
   settingRanges,
@@ -18,60 +18,45 @@ const sections: { title: string; fields: Field[] }[] = [
         'hostRecoverySeconds',
         '房主离线保护',
         '秒',
-        '断线或返回首页后保留房主席位。主动离开立即移交。',
+        '断线或回首页保留，主动离开即移交',
       ],
       [
         'emptyRoomMinutes',
         '空房间保留',
         '分钟',
-        '从最后一人离开起算，包含房主保护时间，也用于重启恢复。',
+        '最后一人离开起算，含房主保护期',
       ],
       [
         'inviteMinutes',
         '免密邀请有效期',
         '分钟',
-        '仅限密码房。普通链接在本场放映结束前有效。',
+        '仅限密码房，普通链接随本场结束失效',
       ],
     ],
   },
   {
     title: '安全与风控',
     fields: [
-      [
-        'createsPerMinute',
-        '同 IP 建房上限',
-        '次/分',
-        '同一网络出口在全站共享额度。',
-      ],
+      ['createsPerMinute', '同 IP 建房上限', '次/分', '同一网络出口全站共享'],
       [
         'joinsPerMinute',
         '同 IP 入房上限',
         '次/分',
-        '全站累计。凭本人有效身份回房不计入。',
+        '全站累计，凭本人身份回房不计入',
       ],
       [
         'failuresPerMinute',
         '同 IP 密码错误上限',
         '次/分',
-        '按场次累计，包含无效的免密邀请。',
+        '按场次累计，含无效免密邀请',
       ],
-      [
-        'cooldownSeconds',
-        '密码错误冷却',
-        '秒',
-        '达到上限后暂停密码尝试，重试不延长时间。',
-      ],
-      [
-        'banIpMinutes',
-        '移除后同 IP 禁入',
-        '分钟',
-        '仅限制本场新成员。填 0 关闭此项。',
-      ],
+      ['cooldownSeconds', '密码错误冷却', '秒', '达到上限后暂停，重试不延长'],
+      ['banIpMinutes', '移除后同 IP 禁入', '分钟', '仅限本场新成员，填 0 关闭'],
       [
         'banNameMinutes',
         '移除后同昵称禁入',
         '分钟',
-        '填 0 关闭此项。被移除的浏览器身份始终无法回到本场。',
+        '填 0 关闭，原浏览器身份仍禁入本场',
       ],
     ],
   },
@@ -99,25 +84,20 @@ export function SystemSettings({
     <div className="adm-settings">
       {sections.map(({ title, fields }) => {
         const values = { ...saved.values }
-        for (const [key] of fields)
-          if (draft[key] !== undefined)
-            values[key] = draft[key] === '' ? NaN : Number(draft[key])
+        const errors = new Map<SettingKey, string>()
+        for (const [key] of fields) {
+          const raw = draft[key]
+          if (raw === undefined) continue
+          const n = /^[0-9]+$/.test(raw) ? Number(raw) : NaN
+          const [min, max] = settingRanges[key]
+          if (!Number.isSafeInteger(n) || n < min || n > max)
+            errors.set(key, `请输入 ${min}–${max} 之间的整数`)
+          values[key] = n
+        }
         const changed = fields.some(
           ([key]) => values[key] !== saved.values[key],
         )
-        const invalid = fields.find(([key]) => {
-          const [min, max] = settingRanges[key]
-          const value = values[key]
-          return !Number.isSafeInteger(value) || value < min || value > max
-        })
-        const error = invalid
-          ? invalid[1] +
-            '需填写 ' +
-            settingRanges[invalid[0]].join('–') +
-            ' 之间的整数'
-          : !validSettings(values)
-            ? '房主保护时长不能超过空房间保留时长'
-            : ''
+        const valid = validSettings(values)
         const update = (patch: typeof draft) => {
           setDraft(current => ({ ...current, ...patch }))
           if (notice?.title === title && !notice.conflict) setNotice(undefined)
@@ -128,7 +108,7 @@ export function SystemSettings({
             aria-label={title}
             onSubmit={async e => {
               e.preventDefault()
-              if (busy || !changed || error || notice?.conflict) return
+              if (busy || !changed || !valid || notice?.conflict) return
               setBusy(title)
               setNotice(undefined)
               try {
@@ -165,35 +145,22 @@ export function SystemSettings({
             }}
           >
             <h3>{title}</h3>
-            {fields.map(([key, label, unit, hint]) => {
-              const [min, max] = settingRanges[key]
+            {fields.map(field => {
+              const [key] = field
               return (
-                <label key={key}>
-                  <span>
-                    {label}
-                    <small id={key + '-hint'}>{hint}</small>
-                  </span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    className="cinema-field"
-                    required
-                    min={min}
-                    max={max}
-                    aria-label={label}
-                    aria-describedby={key + '-hint ' + key + '-unit'}
-                    aria-invalid={invalid?.[0] === key}
-                    value={draft[key] ?? saved.values[key]}
-                    disabled={!!busy}
-                    onChange={e => update({ [key]: e.target.value })}
-                  />
-                  <span id={key + '-unit'}>{unit}</span>
-                </label>
+                <SettingField
+                  key={key}
+                  field={field}
+                  value={draft[key] ?? saved.values[key]}
+                  error={errors.get(key)}
+                  disabled={!!busy}
+                  onChange={value => update({ [key]: value })}
+                />
               )
             })}
-            {error && (
+            {!valid && errors.size === 0 && (
               <p role="alert" className="text-danger">
-                {error}
+                房主保护时长不能超过空房间保留时长
               </p>
             )}
             {notice?.title === title && (
@@ -228,7 +195,7 @@ export function SystemSettings({
               <Button
                 type="submit"
                 variant="primary"
-                disabled={!!busy || !!error || !changed || notice?.conflict}
+                disabled={!!busy || !valid || !changed || notice?.conflict}
               >
                 {busy === title ? '保存中…' : '保存'}
               </Button>
@@ -237,5 +204,79 @@ export function SystemSettings({
         )
       })}
     </div>
+  )
+}
+
+function SettingField({
+  field: [key, label, unit, hint],
+  value,
+  error,
+  disabled,
+  onChange,
+}: {
+  field: Field
+  value: number | string
+  error: string | undefined
+  disabled: boolean
+  onChange: (value: string) => void
+}) {
+  const firstPress = useRef(false)
+  const [focused, setFocused] = useState(false)
+  const showError = !!error && !(focused && value === '')
+  return (
+    <label>
+      <span>
+        {label}
+        <small id={key + '-hint'}>{hint}</small>
+      </span>
+      <span className="adm-setting-value">
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          required
+          aria-label={label}
+          aria-describedby={
+            `${key}-hint ${key}-unit` + (showError ? ` ${key}-error` : '')
+          }
+          aria-invalid={showError}
+          value={value}
+          disabled={disabled}
+          onPointerDown={e => {
+            firstPress.current = document.activeElement !== e.currentTarget
+          }}
+          onFocus={e => {
+            setFocused(true)
+            e.currentTarget.select()
+          }}
+          onClick={e => {
+            if (!firstPress.current) return
+            firstPress.current = false
+            const input = e.currentTarget
+            const original = input.value
+            input.select()
+            // 触屏 WebKit 会在 click 后按点按位置重置光标。
+            setTimeout(() => {
+              if (
+                document.activeElement === input &&
+                input.value === original &&
+                input.selectionStart === input.selectionEnd
+              )
+                input.select()
+            }, 0)
+          }}
+          onBlur={() => setFocused(false)}
+          onChange={e => onChange(e.target.value)}
+        />
+      </span>
+      <span className="adm-setting-unit" id={key + '-unit'}>
+        {unit}
+      </span>
+      {showError && (
+        <span role="alert" id={key + '-error'} className="text-danger">
+          {error}
+        </span>
+      )}
+    </label>
   )
 }

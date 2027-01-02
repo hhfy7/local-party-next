@@ -500,7 +500,7 @@ test('手机系统设置保存后已在线房主按新期限邀请，重载保�
   const minutes = form.getByLabel('免密邀请有效期')
   const save = form.getByRole('button', { name: '保存' })
   await expect(minutes).toHaveValue('3')
-  await expect(page.getByRole('spinbutton')).toHaveCount(9)
+  await expect(page.getByRole('textbox')).toHaveCount(9)
   await expect(page.getByRole('button', { name: '刷新' })).toHaveCount(0)
   expect(
     await page
@@ -514,7 +514,11 @@ test('手机系统设置保存后已在线房主按新期限邀请，重载保�
   try {
     const host = await context.newPage()
     await new AuthHelper(host).createProtectedRoom('放映员', '1234')
-    await minutes.fill('7')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.evaluate(() => navigator.clipboard.writeText('7'))
+    await minutes.click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(minutes).toHaveValue('7')
     await save.click()
     await expect(form.getByRole('status')).toContainText('已保存')
     await host.getByRole('button', { name: '邀请朋友' }).click()
@@ -536,3 +540,174 @@ test('手机系统设置保存后已在线房主按新期限邀请，重载保�
     await expect(minutes).toHaveValue('3')
   }
 })
+
+for (const touch of [true, false]) {
+  test.describe(touch ? '手机和平板' : '电脑', () => {
+    test.use({ hasTouch: touch, isMobile: touch })
+    test('系统设置日夜场布局紧凑，切换宽度时保留草稿和焦点', async ({
+      page,
+    }) => {
+      const sizes: [number, number, number][] = touch
+        ? [
+            [320, 680, 1],
+            [375, 812, 1],
+            [390, 844, 1],
+            [430, 932, 1],
+            [768, 1024, 1],
+            [1024, 768, 2],
+            [820, 1180, 1],
+            [1180, 820, 2],
+            [1024, 1366, 1],
+          ]
+        : [
+            [1280, 800, 2],
+            [1440, 900, 2],
+            [1920, 1080, 2],
+          ]
+      await loginAdmin(page)
+      const tab = page.getByRole('button', { name: '系统设置' })
+      await tab.click()
+      const settings = page.locator('.adm-settings')
+      const field = page.getByLabel('房主离线保护')
+      await expect(settings.getByRole('textbox')).toHaveCount(9)
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect(page.locator('html')).toHaveAttribute(
+          'data-theme',
+          colorScheme,
+        )
+        for (const [width, height, columns] of sizes) {
+          await test.step(
+            colorScheme + ' ' + width + '×' + height,
+            async () => {
+              await page.setViewportSize({ width, height })
+              await expect(tab).toBeInViewport({ ratio: 1 })
+              const layout = await settings.evaluate(root => {
+                const forms = [...root.querySelectorAll('form')]
+                return {
+                  columns: new Set(
+                    forms.map(f => f.getBoundingClientRect().left),
+                  ).size,
+                  overflow: [
+                    document.documentElement,
+                    root,
+                    ...root.querySelectorAll('form, label, .adm-setting-unit'),
+                  ].some(el => el.scrollWidth > el.clientWidth),
+                  aligned: forms.every(
+                    f =>
+                      new Set(
+                        [...f.querySelectorAll('.adm-setting-unit')].map(
+                          el => el.getBoundingClientRect().left,
+                        ),
+                      ).size === 1,
+                  ),
+                  compact: [...root.querySelectorAll('input')].every(input => {
+                    const { width, height } = input.getBoundingClientRect()
+                    const box = getComputedStyle(
+                      input.parentElement!,
+                      '::before',
+                    )
+                    const visible =
+                      height - parseFloat(box.top) - parseFloat(box.bottom)
+                    return (
+                      input.inputMode === 'numeric' &&
+                      getComputedStyle(input).textAlign === 'center' &&
+                      height >= 44 &&
+                      width >= 52 &&
+                      width <= 64 &&
+                      visible >= 32 &&
+                      visible <= 36
+                    )
+                  }),
+                }
+              })
+              expect(layout).toEqual({
+                columns,
+                overflow: false,
+                aligned: true,
+                compact: true,
+              })
+              if ([390, 820, 1024, 1440].includes(width))
+                await page.screenshot({
+                  path: test
+                    .info()
+                    .outputPath(
+                      `settings-${width}x${height}-${colorScheme}.png`,
+                    ),
+                })
+            },
+          )
+        }
+      }
+      if (touch) await field.tap()
+      else await field.click()
+      await page.keyboard.type('120')
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height })
+        await expect(field).toBeFocused()
+        await expect(field).toHaveValue('120')
+      }
+      await expect(field).toHaveCSS('outline-style', 'none')
+      expect(
+        await field.evaluate(
+          el => getComputedStyle(el.parentElement!, '::before').outlineWidth,
+        ),
+      ).toBe('2px')
+    })
+    test('@webkit-core 系统设置首次点按可退格清空、直接替换，再次点按能局部修改', async ({
+      page,
+    }) => {
+      await page.setViewportSize(
+        touch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+      )
+      await loginAdmin(page)
+      await page.getByRole('button', { name: '系统设置' }).click()
+      const minutes = page.getByLabel('免密邀请有效期')
+      const host = page.getByLabel('房主离线保护')
+      const hit = async (x: number) => {
+        const position = { x, y: 22 }
+        if (touch) await minutes.tap({ position })
+        else await minutes.click({ position })
+      }
+      // 两次触点分开，避免被识别为双击选词。
+      await hit(10)
+      const selected = () =>
+        minutes.evaluate((el: HTMLInputElement) => [
+          el.selectionStart,
+          el.selectionEnd,
+        ])
+      await expect.poll(selected).toEqual([0, 1])
+      await page.keyboard.press('Backspace')
+      await expect(minutes).toHaveValue('')
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await page.keyboard.type('123')
+      await expect(minutes).toHaveValue('123')
+      await hit(50)
+      await page.keyboard.type('1')
+      await expect(minutes).toHaveValue('1231')
+      for (const [x, length] of [
+        [30, 4],
+        [10, 1],
+      ] as const) {
+        await host.focus()
+        await hit(x)
+        await expect.poll(selected).toEqual([0, length])
+        await page.keyboard.type('7')
+        await expect(minutes).toHaveValue('7')
+      }
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.type('12')
+      await expect(page.getByLabel('空房间保留')).toHaveValue('12')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Backspace')
+      await expect(minutes).toHaveValue('')
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('alert')).toContainText('整数')
+      await expect(
+        page
+          .getByRole('form', { name: '房间与邀请' })
+          .getByRole('button', { name: '保存' }),
+      ).toBeDisabled()
+    })
+  })
+}

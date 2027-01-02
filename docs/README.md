@@ -13,7 +13,7 @@
 | 哔哩哔哩、YouTube、换址、连播 | [在线选片](architecture/sources.md) · [点播协议](COMMUNICATION_PROTOCOL.md#在线点播) · [平台取舍](decisions/README.md#在线片源) | [平台验收](testing/online.md) · [密钥配置](DEPLOYMENT_GUIDE.md#youtube-点播) |
 | 聊天推荐、待播、选集 | [用户操作](USAGE.md#聊天与待播) · [选片交互](DESIGN.md#从选片到开播) · [待播取舍](decisions/README.md#推荐和待播) | [聊天选集](TESTING.md#聊天选集) · [双端回归](../e2e/specs/online-video.chat.spec.ts) |
 | 手机布局、主题、弹窗和焦点 | [屏幕与操作](DESIGN.md#屏幕与操作) · [键盘焦点](DESIGN.md#点击与键盘焦点) | [手机交互](../e2e/specs/mobile-layout.spec.ts) · [读屏与键盘](TESTING.md#读屏与键盘复核) |
-| 管理登录、场次、双端诊断和 SQLite | [场次与故障](architecture/admin.md) · [管理接口](COMMUNICATION_PROTOCOL.md#管理-http) · [备份与恢复](DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复) | [本地调试](TESTING.md#本地后台调试) · [存储回归](TESTING.md#管理与存储回归) · [日志检索](DEPLOYMENT_GUIDE.md#按房号和昵称检索) · [日志回归](TESTING.md#服务端日志) |
+| 管理登录、系统设置、场次、双端诊断和 SQLite | [系统设置交互](DESIGN.md#管理页系统设置) · [场次与故障](architecture/admin.md) · [管理接口](COMMUNICATION_PROTOCOL.md#管理-http) · [备份与恢复](DEPLOYMENT_GUIDE.md#sqlite-数据备份与恢复) | [本地调试](TESTING.md#本地后台调试) · [存储回归](TESTING.md#管理与存储回归) · [日志检索](DEPLOYMENT_GUIDE.md#按房号和昵称检索) · [日志回归](TESTING.md#服务端日志) |
 | 配置、构建、上线和旧页面更新 | [部署指南](DEPLOYMENT_GUIDE.md) · [本地与网站登录](DEPLOYMENT_GUIDE.md#管理入口与口令) · [构建代理](DEPLOYMENT_GUIDE.md#docker-与-npm-构建代理) · [版本通知](COMMUNICATION_PROTOCOL.md#页面版本) | [容器冒烟](../e2e/smoke/container.sh) · [旧页面回归](../e2e/smoke/client-update.mts) |
 | 工程质量与性能 | [测试与验收](TESTING.md) · [性能基准与实测](PERFORMANCE.md) | [覆盖率](TESTING.md#单测与覆盖率) · [生产与组合负载](TESTING.md#生产与组合负载) |
 
