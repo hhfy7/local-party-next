@@ -47,7 +47,9 @@ export function runWorker() {
         if (request.kind === 'start') run = database(workerData)
         if (
           paused &&
-          ['save', 'create', 'intent', 'checkpoint'].includes(request.kind)
+          ['save', 'create', 'intent', 'checkpoint', 'configure'].includes(
+            request.kind,
+          )
         ) {
           parentPort!.postMessage({ id, error: 'paused' })
           return

@@ -338,6 +338,7 @@ export interface MaintenancePlan {
 
 // Socket 服务端事件 (Server -> Client)
 export interface ServerToClientEvents {
+  removal_limits: (ipMinutes: number, nameMinutes: number) => void
   room_closed: (instanceId: string, stopped: boolean) => void
   maintenance: (plan: MaintenancePlan | null) => void
   client_build: (buildTime: string) => void
@@ -402,7 +403,6 @@ export type Failure = { success: false; code: ErrorCode; error: string }
 export type Reply<T extends object = Record<never, never>> =
   ({ success: true } & T) | Failure
 export const ROOM_REQUEST_TIMEOUT = 8000
-export const INVITE_VALIDITY_MS = 3 * 60 * 1000
 export interface RoomSession {
   instanceId: string
   resumeToken: string
@@ -446,7 +446,11 @@ export interface ClientToServerEvents {
   ) => void
   generate_invite_token: (
     data: { roomId: string },
-    callback: (res: Reply<{ token?: string }>) => void,
+    callback: (
+      res: Reply<
+        { token: string; minutes: number } | { token?: never; minutes?: never }
+      >,
+    ) => void,
   ) => void
   create_room: (
     data: {

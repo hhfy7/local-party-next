@@ -34,7 +34,7 @@ export interface RoomState {
   instanceId: string
   name: string
   password?: string
-  joinFailures?: Map<string, number[]>
+  joinFailures?: Map<string, { times: number[]; until: number }>
   hostId: string
   hostMemberId: string
   users: RoomMember[]
@@ -59,6 +59,8 @@ export interface RoomState {
     username: string
     clientId?: string
     bannedAt: number
+    ipUntil: number
+    nameUntil: number
   }[]
   resumeTokens: Map<string, RoomCredential>
   interruptedReceipts?: Map<string, RoomCredential>

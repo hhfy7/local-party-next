@@ -3,7 +3,10 @@ import { createLogin } from './login'
 import { log } from '../logger'
 import { clientAddress } from '../utils/clientAddress'
 import express from 'express'
+import { sendRemovalLimits } from '../state/roomMembership'
+import { roomStore } from '../state/roomStore'
 import {
+  validSettings,
   adminSearchLimit,
   closeReasons,
   problems,
@@ -93,6 +96,22 @@ export function adminRouter(
     sessions.delete(res.locals.token)
     res.clearCookie(cookie, { path: '/api/admin' })
     return res.json({ ok: true })
+  })
+  router.get('/settings', (_req, res) => res.json(journal.configuration))
+  router.post('/settings', async (req, res) => {
+    const { revision, values } = req.body ?? {}
+    if (
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
+      !validSettings(values)
+    )
+      return res.sendStatus(400)
+    const saved = await journal.configure({ revision, values })
+    if (!saved) return res.sendStatus(409)
+    for (const room of Object.values(roomStore.getAllRooms())) {
+      if (room.writer === journal) sendRemovalLimits(io, room)
+    }
+    return res.json(saved)
   })
   router.get('/live', async (req, res) => {
     const { number } = req.query

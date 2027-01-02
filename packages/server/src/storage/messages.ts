@@ -14,6 +14,11 @@ export interface Filters {
   summaryOnly?: boolean
 }
 export type Request =
+  | { kind: 'settings' }
+  | {
+      kind: 'configure'
+      snapshot: import('@local-party/shared').SettingsSnapshot
+    }
   | { kind: 'checkpoint'; rooms: import('../state/recovery').RoomSnapshot[] }
   | { kind: 'start' | 'stop' | 'probe' | 'cleanup' }
   | { kind: 'create'; change: Change }

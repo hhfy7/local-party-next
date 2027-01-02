@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { defaultSettings } from '@local-party/shared/admin'
 import AdminPage from '../AdminPage'
 import { board, room, transfer } from './mockData'
 
@@ -626,4 +627,87 @@ it('同一场次的分享和事件分别翻页，事件页为空时仍可返回�
   fireEvent.click(screen.getByText('较新分享'))
   expect(await screen.findByText(transfer.taskId)).toBeVisible()
   expect(fetch.mock.lastCall?.[0]).toBe('/api/admin/history?' + selected)
+})
+
+it('系统设置不轮询，校验关联时长，分组保存不覆盖另一组草稿，恢复默认需再保存', async () => {
+  vi.useFakeTimers()
+  const changed = { ...defaultSettings, inviteMinutes: 7 }
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ revision: 4, values: defaultSettings }),
+    )
+    .mockResolvedValueOnce(Response.json({ revision: 5, values: changed }))
+    .mockResolvedValueOnce(
+      Response.json({ revision: 6, values: { ...changed, banIpMinutes: 0 } }),
+    )
+  openAdmin(fetch, 'view=settings')
+  await act(async () => vi.advanceTimersByTimeAsync(12000))
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const room = within(screen.getByRole('form', { name: '房间与邀请' }))
+  const risk = within(screen.getByRole('form', { name: '安全与风控' }))
+  const field = (name: string) => screen.getByRole('spinbutton', { name })
+  const change = (name: string, value: string) =>
+    fireEvent.change(field(name), { target: { value } })
+  const save = room.getByRole('button', { name: '保存' })
+  change('房主离线保护', '301')
+  expect(save).toBeDisabled()
+  expect(room.getByRole('alert')).toHaveTextContent('不能超过')
+  change('房主离线保护', '60')
+  change('免密邀请有效期', '7')
+  change('移除后同 IP 禁入', '0')
+  await act(async () => {
+    fireEvent.click(save)
+  })
+  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({
+    revision: 4,
+    values: changed,
+  })
+  expect(field('移除后同 IP 禁入')).toHaveValue(0)
+  await act(async () => {
+    fireEvent.click(risk.getByRole('button', { name: '保存' }))
+  })
+  expect(JSON.parse(String(fetch.mock.calls[2]?.[1]?.body))).toEqual({
+    revision: 5,
+    values: { ...changed, banIpMinutes: 0 },
+  })
+  fireEvent.click(room.getByRole('button', { name: '恢复默认值' }))
+  expect(field('免密邀请有效期')).toHaveValue(3)
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(save).toBeEnabled()
+})
+
+it('版本冲突时不覆盖他人修改，重新读取后登录过期清除设置', async () => {
+  vi.stubGlobal('isSecureContext', true)
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ revision: 1, values: defaultSettings }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 409 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        revision: 2,
+        values: { ...defaultSettings, inviteMinutes: 10 },
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+  openAdmin(fetch, 'view=settings')
+  async function submit() {
+    const form = within(await screen.findByRole('form', { name: '房间与邀请' }))
+    fireEvent.change(form.getByLabelText('免密邀请有效期'), {
+      target: { value: '6' },
+    })
+    fireEvent.click(form.getByRole('button', { name: '保存' }))
+  }
+  await submit()
+  fireEvent.click(
+    await screen.findByRole('button', { name: '放弃修改并重新读取' }),
+  )
+  await waitFor(() =>
+    expect(screen.getByLabelText('免密邀请有效期')).toHaveValue(10),
+  )
+  await submit()
+  expect(await screen.findByLabelText('管理口令')).toBeVisible()
+  expect(screen.queryByLabelText('免密邀请有效期')).toBeNull()
 })

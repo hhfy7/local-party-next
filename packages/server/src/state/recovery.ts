@@ -1,10 +1,10 @@
 import type { RoomMedia, SessionSummary } from '@local-party/shared'
 import { loadEpisode } from '../sources/bilibili'
-import { BAN_MS } from './roomAdmission'
+import { defaultSettings } from '@local-party/shared/admin'
 import { screening } from '../sessions/screening'
 import { releaseHold, snapshotMedia } from './media'
 import type { RoomCredential, RoomState } from './RoomState'
-import { EMPTY_ROOM_TTL, hostTransferTimers, roomStore } from './roomStore'
+import { roomExpiry, hostTransferTimers, roomStore } from './roomStore'
 
 export interface RoomSnapshot {
   version: 1
@@ -20,7 +20,14 @@ export interface RoomSnapshot {
   credentials: [string, RoomCredential][]
   lost: [string, RoomCredential][]
   bans: string[]
-  recent: RoomState['bannedUsers']
+  recent: Array<{
+    ip: string
+    username: string
+    clientId?: string
+    bannedAt: number
+    ipUntil?: number
+    nameUntil?: number
+  }>
   media: RoomMedia
   cid?: number
 }
@@ -61,12 +68,12 @@ export function capture(room: RoomState): RoomSnapshot {
       : room.hostId
         ? null
         : 0,
-    expires: room.emptyUntil ?? now + EMPTY_ROOM_TTL,
+    expires: room.emptyUntil ?? roomExpiry(room, now),
     order: [...(room.memberOrder ?? [])],
     credentials: [...credentials],
     lost: [...lost],
     bans: [...room.bannedClients],
-    recent: room.bannedUsers.filter(b => now - b.bannedAt < BAN_MS),
+    recent: room.bannedUsers.filter(b => b.ipUntil > now || b.nameUntil > now),
     media,
     ...(room.stream?.cid && { cid: room.stream.cid }),
   }
@@ -133,7 +140,13 @@ export function restoreRoom(
     messages: [],
     media,
     bannedClients: new Set(saved.bans),
-    bannedUsers: saved.recent,
+    // Previous snapshots stored only the removal time. Keep their original deadlines.
+    bannedUsers: saved.recent.map(b => ({
+      ...b,
+      ipUntil: b.ipUntil ?? b.bannedAt + defaultSettings.banIpMinutes * 60_000,
+      nameUntil:
+        b.nameUntil ?? b.bannedAt + defaultSettings.banNameMinutes * 60_000,
+    })),
     resumeTokens: new Map(saved.credentials),
     interruptedReceipts: new Map(saved.lost),
     emptyUntil: saved.expires,

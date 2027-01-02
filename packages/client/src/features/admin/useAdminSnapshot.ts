@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
-import type { Dashboard, HistoryPage } from '@local-party/shared'
+import type {
+  Dashboard,
+  HistoryPage,
+  SettingsSnapshot,
+} from '@local-party/shared'
 import { request, RequestError } from './api'
 
-type Snapshot = { path: string; at: number; data: Dashboard | HistoryPage }
+type Snapshot = {
+  path: string
+  at: number
+  data: Dashboard | HistoryPage | SettingsSnapshot
+}
 
 export function useAdminSnapshot(path: string) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
@@ -12,6 +20,11 @@ export function useAdminSnapshot(path: string) {
   const [refreshCount, reload] = useState(0)
   const refresh = () => reload(n => n + 1)
   const onLogin = () => setLogin(false)
+  const expired = () => {
+    setLogin(true)
+    setSnapshot(undefined)
+    setError('')
+  }
   const logout = async () => {
     try {
       await request('logout', {})
@@ -21,13 +34,12 @@ export function useAdminSnapshot(path: string) {
         return
       }
     }
-    setLogin(true)
-    setSnapshot(undefined)
-    setError('')
+    expired()
   }
 
   useEffect(() => {
     if (login) return
+    const settings = path === 'settings'
     // Finished sessions are immutable. Retain only this selection until the
     // user changes page, refreshes explicitly or loses access.
     let detail: HistoryPage | undefined
@@ -39,11 +51,11 @@ export function useAdminSnapshot(path: string) {
     }
     const load = async () => {
       stop()
-      if (document.hidden) return
+      if (document.hidden && !settings) return
       controller = new AbortController()
       const { signal } = controller
       try {
-        let data = await request<Dashboard | HistoryPage>(
+        let data = await request<Dashboard | HistoryPage | SettingsSnapshot>(
           detail ? path + '&summaryOnly=1' : path,
           undefined,
           signal,
@@ -76,16 +88,20 @@ export function useAdminSnapshot(path: string) {
       } catch (err) {
         if (signal.aborted) return
         if (err instanceof RequestError && err.status === 401) {
-          setSnapshot(undefined)
-          setLogin(true)
-          setError('')
+          expired()
           return
         }
         setError(err instanceof RequestError ? err.message : '无法连接管理服务')
       }
-      timer = window.setTimeout(load, 5000)
+      if (!settings) timer = window.setTimeout(load, 5000)
     }
     void load()
+    // Never seed a new draft from a previous visit or a superseded revision.
+    if (settings)
+      return () => {
+        stop()
+        setSnapshot(undefined)
+      }
     const visibility = () => {
       setResuming(true)
       void load()
@@ -96,5 +112,5 @@ export function useAdminSnapshot(path: string) {
       document.removeEventListener('visibilitychange', visibility)
     }
   }, [path, refreshCount, login])
-  return { snapshot, login, error, resuming, refresh, logout, onLogin }
+  return { snapshot, login, error, resuming, refresh, logout, onLogin, expired }
 }

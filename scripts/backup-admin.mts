@@ -17,7 +17,7 @@ try {
   await backup(db, target)
   const check = new DatabaseSync(target)
   try {
-    // Backups restore history only, never live room credentials.
+    // Backups retain history and settings, never live room credentials.
     check.exec('PRAGMA secure_delete=ON; DROP TABLE IF EXISTS room_snapshots')
     if (
       check.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' ||

@@ -274,3 +274,4 @@ export interface HistoryPage {
   tasks: TaskRecord[]
   operations: CloseRecord[]
 }
+export * from './settings'

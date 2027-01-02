@@ -500,3 +500,59 @@ it('管理接口拒绝无效关房请求，不写意图，合法操作仍能关�
     }
   })
 })
+
+it('系统设置要求登录及同源，拒绝非法值和过期版本，并发提交只有一次生效', async () => {
+  vi.useRealTimers()
+  await withServer(hash, async (base, journal) => {
+    const url = base + '/api/admin/settings'
+    expect((await fetch(url)).status).toBe(401)
+    const headers = await loginAdmin(base)
+    const get = async () => (await fetch(url, { headers })).json()
+    const initial = await get()
+    expect(initial).toEqual({
+      revision: 0,
+      values: {
+        hostRecoverySeconds: 60,
+        emptyRoomMinutes: 5,
+        inviteMinutes: 3,
+        createsPerMinute: 5,
+        joinsPerMinute: 30,
+        failuresPerMinute: 5,
+        cooldownSeconds: 60,
+        banIpMinutes: 5,
+        banNameMinutes: 5,
+      },
+    })
+    const save = async (values: unknown, overrides = {}) =>
+      (
+        await fetch(url, {
+          method: 'POST',
+          headers: { ...headers, ...overrides },
+          body: JSON.stringify({ revision: 0, values }),
+        })
+      ).status
+    const original = journal.settings
+    const changed = { ...original, inviteMinutes: 7 }
+    expect(await save(changed, { cookie: '' })).toBe(401)
+    expect(await save(changed, { Origin: 'https://other.invalid' })).toBe(403)
+    for (const bad of [
+      {},
+      null,
+      { ...changed, hostRecoverySeconds: 301 },
+      { ...changed, banIpMinutes: -1 },
+      { ...changed, inviteMinutes: 0 },
+      { ...changed, joinsPerMinute: 2.5 },
+      { ...changed, extra: 1 },
+      { ...changed, banNameMinutes: '1' },
+    ]) {
+      expect(await save(bad)).toBe(400)
+    }
+    expect(await get()).toEqual(initial)
+    expect((await Promise.all([save(changed), save(changed)])).sort()).toEqual([
+      200, 409,
+    ])
+    expect(await save(original)).toBe(409)
+    expect(await get()).toEqual({ revision: 1, values: changed })
+    expect(journal.settings).toEqual(changed)
+  })
+})

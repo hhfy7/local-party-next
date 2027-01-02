@@ -47,6 +47,7 @@ export interface AppState {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null
   connected: boolean
   connectionError: boolean
+  removalLimits: { ipMinutes: number; nameMinutes: number } | null
   maintenanceAt: number | null
   clientUpdate: 'available' | 'deferred' | null
   deferUpdate: () => void
@@ -146,6 +147,7 @@ export const useAppStore = create<AppState>((set, get) => {
     socket: null,
     connected: false,
     connectionError: false,
+    removalLimits: null,
     maintenanceAt: null,
     clientUpdate: null,
     deferUpdate: () => set({ clientUpdate: 'deferred' }),
@@ -161,6 +163,10 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       bind(socket)
       bindTransferInbox(socket, get, set)
+      socket.on('removal_limits', (ipMinutes, nameMinutes) => {
+        if (get().socket === socket)
+          set({ removalLimits: { ipMinutes, nameMinutes } })
+      })
       socket.on('maintenance', plan => {
         if (get().socket !== socket) return
         // Translate server time once, so a device clock offset doesn't shift the cutoff.

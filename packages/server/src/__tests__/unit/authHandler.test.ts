@@ -1,3 +1,4 @@
+import { capture } from '../../state/recovery'
 import { randomUUID } from 'node:crypto'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import type {
@@ -39,7 +40,11 @@ function success<T extends object>(reply: Reply<T>) {
   return reply
 }
 
-function browser(server: ReturnType<typeof createMockServer>, id: string) {
+function browser(
+  server: ReturnType<typeof createMockServer>,
+  id: string,
+  writer = memoryWriter(),
+) {
   const socket = Object.assign(createMockSocket({ id }), {
     timeout: vi.fn().mockReturnThis(),
   })
@@ -47,7 +52,7 @@ function browser(server: ReturnType<typeof createMockServer>, id: string) {
   registerRoomHandlers(
     server as unknown as Parameters<typeof registerRoomHandlers>[0],
     socket as unknown as Parameters<typeof registerRoomHandlers>[1],
-    memoryWriter(),
+    writer,
   )
   function handler<K extends keyof Events>(event: K): Events[K] {
     const call = socket.on.mock.calls.find(([name]) => name === event)
@@ -1885,7 +1890,7 @@ describe('昵称、邀请与移除', () => {
       code: 'invalid_invite',
     })
     expect(visitor.join(room.id, { password: '1234' }).success).toBe(true)
-    expect(verifyToken(generateToken('other'), room.instanceId)).toBe(false)
+    expect(verifyToken(generateToken('other', 3), room.instanceId)).toBe(false)
   })
   it.each(['kick_user', 'transfer_host'] as const)(
     '%s 等快照提交后才确认，失败时明确告知',
@@ -2026,4 +2031,130 @@ it('计划更新前十五分钟可建房，最后五分钟直接建房也被拒�
   expect(guest.join(room.id).success).toBe(true)
   roomStore.setDraining(false)
   expect(browser(io, 'late').create().success).toBe(true)
+})
+
+describe('调整系统设置', () => {
+  it('新保护和空房按当前值同时起算，改短配置不截断原期限', () => {
+    const { host, room } = fixture()
+    const settings = room.writer.settings
+    settings.hostRecoverySeconds = 10
+    settings.emptyRoomMinutes = 2
+    host.disconnect()
+    settings.hostRecoverySeconds = 1
+    settings.emptyRoomMinutes = 1
+    vi.advanceTimersByTime(9999)
+    expect(hostTransferTimers.has(room.id)).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(hostTransferTimers.has(room.id)).toBe(false)
+    vi.advanceTimersByTime(109999)
+    expect(roomStore.getRoom(room.id)).toBe(room)
+    vi.advanceTimersByTime(1)
+    expect(roomStore.getRoom(room.id)).toBeUndefined()
+  })
+  it('修改免密期限只影响新签发的邀请，不改变旧邀请到期时间', () => {
+    const { host, room } = fixture('1234')
+    const original = success(host.invite(room.id))
+    room.writer.settings.inviteMinutes = 1
+    const fresh = success(host.invite(room.id))
+    expect(fresh).toMatchObject({ minutes: 1 })
+    room.writer.settings.inviteMinutes = 8
+    vi.advanceTimersByTime(59999)
+    expect(verifyToken(fresh.token!, room.instanceId)).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(verifyToken(fresh.token!, room.instanceId)).toBe(false)
+    expect(verifyToken(original.token!, room.instanceId)).toBe(true)
+    vi.advanceTimersByTime(120000)
+    expect(verifyToken(original.token!, room.instanceId)).toBe(false)
+  })
+  it('建房和入房各用独立的动态额度，修改时不清空滑动窗口', () => {
+    const io = createMockServer()
+    const writer = memoryWriter()
+    const member = browser(io, 'limited', writer)
+    const first = success(member.create())
+    writer.settings.createsPerMinute = 1
+    writer.settings.joinsPerMinute = 1
+    expect(member.create()).toMatchObject({ code: 'rate_limited' })
+    expect(member.join('wrong')).toMatchObject({ code: 'room_missing' })
+    expect(member.join('wrong')).toMatchObject({ code: 'rate_limited' })
+    writer.settings.joinsPerMinute = 2
+    expect(member.join('wrong')).toMatchObject({ code: 'room_missing' })
+    expect(member.join(first.roomId, { session: first }).success).toBe(true)
+    vi.advanceTimersByTime(60000)
+    expect(member.create().success).toBe(true)
+  })
+  it.each([9, 90])(
+    '冷却 %i 秒与一分钟计数分开，到期可重试，期间调整设置不解除冷却',
+    seconds => {
+      const { room, guest } = fixture('1234')
+      const settings = room.writer.settings
+      settings.failuresPerMinute = 2
+      settings.cooldownSeconds = seconds
+      expect(guest.join(room.id, { token: 'bad' })).toMatchObject({
+        code: 'invalid_invite',
+      })
+      expect(guest.join(room.id, { password: '4321' })).toMatchObject({
+        code: 'password_cooldown',
+        error: expect.stringContaining(seconds + ' 秒'),
+      })
+      settings.cooldownSeconds = 1
+      settings.failuresPerMinute = 5
+      vi.advanceTimersByTime(seconds * 1000 - 1)
+      expect(guest.join(room.id, { password: '1234' })).toMatchObject({
+        code: 'password_cooldown',
+      })
+      vi.advanceTimersByTime(1)
+      success(guest.join(room.id, { password: '1234' }))
+    },
+  )
+  it.each([
+    [1, 2],
+    [0, 2],
+    [1, 0],
+    [0, 0],
+  ])(
+    '移除时按 IP %i 分钟和昵称 %i 分钟独立限制，原身份仍不能恢复',
+    async (ip, name) => {
+      const { room, host, guest, io } = fixture()
+      const settings = room.writer.settings
+      settings.banIpMinutes = ip
+      settings.banNameMinutes = name
+      success(guest.join(room.id))
+      success(await host.kick(guest.socket.id))
+      settings.banIpMinutes = 5
+      settings.banNameMinutes = 5
+      const sameIp = browser(io, 'new')
+      const sameName = browser(io, 'other')
+      sameName.socket.handshake.address = '192.0.2.2'
+      expect(sameIp.join(room.id).success).toBe(!ip)
+      expect(sameName.join(room.id, { username: 'guest' }).success).toBe(!name)
+      vi.advanceTimersByTime(60000)
+      if (ip) success(sameIp.join(room.id))
+      if (name) {
+        expect(sameName.join(room.id, { username: 'guest' })).toMatchObject({
+          code: 'banned',
+        })
+        vi.advanceTimersByTime(60000)
+        success(sameName.join(room.id, { username: 'guest' }))
+      }
+      expect(guest.join(room.id)).toMatchObject({ code: 'banned' })
+    },
+  )
+})
+
+it('房主保护期间调短空房保留，最后一名访客离开和重启快照都不能截断原保护', () => {
+  const { host, room, guest } = fixture()
+  success(guest.join(room.id))
+  const settings = room.writer.settings
+  settings.hostRecoverySeconds = 180
+  const deadline = Date.now() + 180000
+  host.disconnect()
+  vi.advanceTimersByTime(10000)
+  settings.hostRecoverySeconds = 30
+  settings.emptyRoomMinutes = 1
+  expect(capture(room).expires).toBe(deadline)
+  guest.disconnect()
+  expect(room.emptyUntil).toBe(deadline)
+  vi.advanceTimersByTime(169999)
+  expect(hostTransferTimers.has(room.id)).toBe(true)
+  expect(capture(room).expires).toBe(deadline)
 })

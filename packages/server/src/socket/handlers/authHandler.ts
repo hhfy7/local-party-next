@@ -1,3 +1,4 @@
+import { defaultSettings } from '@local-party/shared/admin'
 import { saveRoom } from '../../state/recovery'
 import { randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
@@ -25,6 +26,7 @@ import { endTransferOnLeave, rejoinTransfers } from '../../state/transferState'
 import { roomStore } from '../../state/roomStore'
 import { log, roomFields, logRejections } from '../../logger'
 import {
+  sendRemovalLimits,
   activeProtection,
   finishProtection,
   protectHost,
@@ -40,8 +42,8 @@ import { screening } from '../../sessions/screening'
 
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
-const createWait = rateLimit<RoomServer>(5)
-const joinWait = rateLimit<RoomServer>(30)
+const createWait = rateLimit<RoomServer>(defaultSettings.createsPerMinute)
+const joinWait = rateLimit<RoomServer>(defaultSettings.joinsPerMinute)
 const renameWait = rateLimit<RoomState>(5)
 
 function limited(action: string, wait: number) {
@@ -190,7 +192,7 @@ export const registerAuthHandlers = (
         pending.delete(member.clientId)
         if (!persisted && existingToken) credential.token = existingToken
         room.interruptedReceipts?.delete(member.clientId)
-        // Only the final receipt cancels the original 60-second deadline.
+        // Only the final receipt cancels the original protection deadline.
         const protection = activeProtection(io, room)
         // If everyone was provisional at expiry, the first confirmed user
         // claims the empty room. Its original owner can still reopen the film.
@@ -208,6 +210,7 @@ export const registerAuthHandlers = (
             io.to(room.id).emit('media_updated', snapshotMedia(room))
         }
         delete member.awaitingReceipt
+        if (room.hostId === member.id) sendRemovalLimits(io, room)
         io.to(room.id).emit('user_updated', publicUser(member))
         screening(room).confirmed(member, kind, replaced)
         if (kind === 'returned')
@@ -284,7 +287,11 @@ export const registerAuthHandlers = (
           code: 'maintenance',
           error: '放映室正在维护，请稍后创建',
         })
-      const wait = createWait(io, address(socket))
+      const wait = createWait(
+        io,
+        address(socket),
+        writer.settings.createsPerMinute,
+      )
       if (wait) return reply(limited('建房', wait))
       let prepared: ReturnType<typeof prepareRoom>
       try {
@@ -366,7 +373,7 @@ export const registerAuthHandlers = (
       !data.session ||
       !canResume(room, data.clientId, data.session, data.previousRequestId)
     ) {
-      const wait = joinWait(io, ip)
+      const wait = joinWait(io, ip, writer.settings.joinsPerMinute)
       if (wait) return reply(limited('入房', wait))
     }
     if (data.instanceId !== undefined && room?.instanceId !== data.instanceId)
@@ -512,8 +519,9 @@ export const registerAuthHandlers = (
       return
     }
 
-    const token = generateToken(room.instanceId)
-    callback({ success: true, token })
+    const minutes = room.writer.settings.inviteMinutes
+    const token = generateToken(room.instanceId, minutes)
+    callback({ success: true, token, minutes })
   })
 
   function confirmChange(
@@ -619,11 +627,15 @@ export const registerAuthHandlers = (
     // 4. 执行踢人逻辑
     const targetSocket = io.sockets.sockets.get(targetUserId)
     if (targetSocket) {
+      const bannedAt = Date.now()
+      const { banIpMinutes, banNameMinutes } = room.writer.settings
       room.bannedUsers.push({
         ip: address(targetSocket),
         username: targetUser.username,
         clientId: targetUser.clientId,
-        bannedAt: Date.now(),
+        bannedAt,
+        ipUntil: bannedAt + banIpMinutes * 60_000,
+        nameUntil: bannedAt + banNameMinutes * 60_000,
       })
 
       if (targetUser.clientId) {

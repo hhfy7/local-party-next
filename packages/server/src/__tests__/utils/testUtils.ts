@@ -1,3 +1,4 @@
+import { defaultSettings } from '@local-party/shared/admin'
 import type { Change } from '../../sessions/records'
 import { vi, Mock } from 'vitest'
 import { Request, Response, NextFunction } from 'express'
@@ -116,6 +117,7 @@ export function createMockServer(): MockServer {
 export function memoryWriter() {
   const changes: Change[] = []
   return {
+    settings: { ...defaultSettings },
     changes,
     async checkpoint() {
       return true

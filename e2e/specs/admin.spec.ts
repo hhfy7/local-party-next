@@ -2,7 +2,7 @@ import { sizedVideo } from '../fixtures/sized-video'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
-import { loginAdmin } from '../fixtures/auth-helper'
+import { AuthHelper, loginAdmin } from '../fixtures/auth-helper'
 
 test('从管理登录页和房间记录都能返回首页，返回不会退出管理登录', async ({
   page,
@@ -485,4 +485,54 @@ test('房间管理入口与本场深链接，登录保留场次，原房间不�
   await expect(admin.getByRole('complementary')).toContainText(roomId)
   await expect(page).toHaveURL(url)
   await admin.close()
+})
+
+test('手机系统设置保存后已在线房主按新期限邀请，重载保留且能恢复默认', async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 })
+  await loginAdmin(page)
+  const tab = page.getByRole('button', { name: '系统设置' })
+  await expect(tab).toBeInViewport({ ratio: 1 })
+  await tab.click()
+  const form = page.getByRole('form', { name: '房间与邀请' })
+  const minutes = form.getByLabel('免密邀请有效期')
+  const save = form.getByRole('button', { name: '保存' })
+  await expect(minutes).toHaveValue('3')
+  await expect(page.getByRole('spinbutton')).toHaveCount(9)
+  await expect(page.getByRole('button', { name: '刷新' })).toHaveCount(0)
+  expect(
+    await page
+      .locator('.adm-settings')
+      .evaluate(el => el.scrollWidth <= el.clientWidth),
+  ).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('settings-mobile.png') })
+  const context = await browser.newContext({
+    permissions: ['clipboard-read', 'clipboard-write'],
+  })
+  try {
+    const host = await context.newPage()
+    await new AuthHelper(host).createProtectedRoom('放映员', '1234')
+    await minutes.fill('7')
+    await save.click()
+    await expect(form.getByRole('status')).toContainText('已保存')
+    await host.getByRole('button', { name: '邀请朋友' }).click()
+    await expect(host.getByText('请私发，限 7 分钟')).toBeVisible()
+    await page.reload()
+    await expect(minutes).toHaveValue('7')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.screenshot({
+      path: test.info().outputPath('settings-desktop.png'),
+    })
+  } finally {
+    await context.close()
+    await form.getByRole('button', { name: '恢复默认值' }).click()
+    if (await save.isEnabled()) {
+      await save.click()
+      await expect(form.getByRole('status')).toContainText('已保存')
+    }
+    await page.reload()
+    await expect(minutes).toHaveValue('3')
+  }
 })

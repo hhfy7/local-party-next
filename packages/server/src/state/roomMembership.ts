@@ -16,7 +16,11 @@ import { log, roomFields } from '../logger'
 
 type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>
-export const HOST_RECOVERY_MS = 60_000
+export function sendRemovalLimits(io: RoomServer, room: RoomState) {
+  if (!room.hostId) return
+  const { banIpMinutes, banNameMinutes } = room.writer.settings
+  io.to(room.hostId).emit('removal_limits', banIpMinutes, banNameMinutes)
+}
 
 export type LeaveReason =
   DisconnectReason | 'leave' | 'switch' | 'timeout' | 'back'
@@ -39,7 +43,7 @@ export function leaveRoom(
       : 'disconnect'
   const recoveryMs =
     host && departure === 'disconnect' && !member.awaitingReceipt
-      ? HOST_RECOVERY_MS
+      ? room.writer.settings.hostRecoverySeconds * 1000
       : 0
   screening(room).leave(member, departure, reason, recoveryMs)
   const credential = room.resumeTokens.get(member.clientId)
@@ -91,7 +95,12 @@ export function protectHost(
   room.hostId = ''
   freezeHostPlayback(io, room, media)
   io.to(room.id).emit('host_updated', '')
-  return reserveHost(io, room, HOST_RECOVERY_MS, member.clientId)
+  return reserveHost(
+    io,
+    room,
+    room.writer.settings.hostRecoverySeconds * 1000,
+    member.clientId,
+  )
 }
 
 export function reserveHost(
@@ -180,6 +189,7 @@ export function promoteHost(
   invalidateTransfers(io, current.id)
   current.hostId = host.id
   current.hostMemberId = host.clientId
+  sendRemovalLimits(io, current)
   if (!needsSource && media.playback) {
     const revision = media.revision + 1
     for (const user of current.users) {

@@ -10,6 +10,8 @@
 
 ## 入房和移交
 
+下列房主保护、空房和重启恢复时长为[系统设置](admin.md#系统设置)的默认值。快照保存空房、已离线房主和两项移除限制的截止时间，旧快照只有移除时间时沿用原 5 分钟规则。
+
 - [roomRequests](../../packages/client/src/features/room/roomRequests.ts) 在 Zustand 内管理进入意图、连接、请求和恢复。页面只注册访问和消费结果。同一房号的不同场次以 instanceId 隔离。成功回执是唯一的快照提交入口，离开立即撤销自动恢复。[roomAdmission](../../packages/server/src/state/roomAdmission.ts) 负责身份、席位、快照，[publicUser](../../packages/server/src/state/publicUser.ts) 统一筛选公开字段。服务端在分配前预确认，最终确认未到会回收席位。断线前已写入的新凭据可用于恢复空缺的本人席位，不能替代已确认的新连接。
 
 - 房间含房主容量为 7 人，房主可单独候场。浏览器标识 `clientId` 是稳定成员身份；当前 `User.id` 对应 Socket 连接，重连会改变。恢复凭据验证通过才能替换同一成员的连接。聊天作者使用稳定成员标识，而非连接 ID；历史昵称保留发送时的值。建房、加入、改名都先去首尾空白，按同一长度上限规范化昵称。超长输入保留前 12 个 UTF-16 码元，避免截断代理对；空名拒绝。

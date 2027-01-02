@@ -15,7 +15,17 @@ export const hostTransferTimers = new Map<
   string,
   { timer: NodeJS.Timeout; expectedHostClientId: string; deadline: number }
 >()
-export const EMPTY_ROOM_TTL = 5 * 60 * 1000
+
+// A shorter new retention period cannot cut off an existing host reservation.
+export function roomExpiry(room: RoomState, now = Date.now()) {
+  const protection = hostTransferTimers.get(room.id)
+  const remaining = protection
+    ? Math.round(protection.deadline - performance.now())
+    : 0
+  return (
+    now + Math.max(room.writer.settings.emptyRoomMinutes * 60_000, remaining)
+  )
+}
 
 export const roomStore = {
   maintenanceDeadline: null as number | null,
@@ -73,7 +83,7 @@ export const roomStore = {
     if (index < 0) return undefined
     const [member] = room.users.splice(index, 1)
     if (!member) return
-    if (!room.users.length) room.emptyUntil = Date.now() + EMPTY_ROOM_TTL
+    if (!room.users.length) room.emptyUntil = roomExpiry(room)
     discardCandidate(member)
     if (membership.get(socketId) === room.id) membership.delete(socketId)
     return member
@@ -96,7 +106,7 @@ export const roomStore = {
     roomStore.cancelCleanup(roomId)
     const current = rooms.get(roomId)
     if (!current) return
-    current.emptyUntil ??= Date.now() + EMPTY_ROOM_TTL
+    current.emptyUntil ??= roomExpiry(current)
     cleanupTimers.set(
       roomId,
       setTimeout(

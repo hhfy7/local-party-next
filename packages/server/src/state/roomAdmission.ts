@@ -17,9 +17,7 @@ import { roomStore, hostTransferTimers } from './roomStore'
 
 type Join = Parameters<ClientToServerEvents['join_room']>[0]
 type Create = Parameters<ClientToServerEvents['create_room']>[0]
-export const BAN_MS = 5 * 60_000
 const failureWindow = 60_000
-const failureLimit = 5
 const maxFailureAddresses = 1024
 
 function cooldown(remaining: number): Failure {
@@ -123,15 +121,17 @@ export function authorizeJoin(
       }
   }
 
-  room.bannedUsers = room.bannedUsers.filter(ban => now - ban.bannedAt < BAN_MS)
-  const ban = room.bannedUsers.find(
-    record =>
-      (ip && record.ip === ip) ||
-      record.username === username ||
-      record.clientId === clientId,
+  room.bannedUsers = room.bannedUsers.filter(
+    b => b.ipUntil > now || b.nameUntil > now,
   )
-  if (ban) {
-    const remaining = Math.ceil((BAN_MS - (now - ban.bannedAt)) / 60000)
+  let blockedUntil = now
+  for (const ban of room.bannedUsers) {
+    if (ip && ban.ip === ip) blockedUntil = Math.max(blockedUntil, ban.ipUntil)
+    if (ban.username === username)
+      blockedUntil = Math.max(blockedUntil, ban.nameUntil)
+  }
+  if (blockedUntil > now) {
+    const remaining = Math.ceil((blockedUntil - now) / 60_000)
     return {
       success: false,
       code: 'banned',
@@ -152,24 +152,32 @@ export function authorizeJoin(
       error: '请输入房间密码',
     }
 
-  // The fifth failure starts a full minute even if earlier attempts age out.
-  // Rejected retries never move the deadline. Keep the map in last-failure order.
-  const attempts = (room.joinFailures ??= new Map<string, number[]>())
-  for (const [key, times] of attempts) {
-    if (times.at(-1)! > now - failureWindow) break
-    attempts.delete(key)
-  }
-  const previous = attempts.get(ip) ?? []
-  if (previous.length >= failureLimit)
-    return cooldown(previous.at(-1)! + failureWindow - now)
+  // Cooldown starts on the triggering failure and is independent of the rolling minute.
+  const { failuresPerMinute, cooldownSeconds } = room.writer.settings
+  const attempts: NonNullable<RoomState['joinFailures']> =
+    (room.joinFailures ??= new Map())
+  const previous = attempts.get(ip)
+  if (previous && previous.until > now) return cooldown(previous.until - now)
   attempts.delete(ip)
   if (password === room.password) return
-  const recent = previous.filter(time => time > now - failureWindow)
-  recent.push(now)
-  if (attempts.size >= maxFailureAddresses)
-    attempts.delete(attempts.keys().next().value!)
-  attempts.set(ip, recent)
-  if (recent.length >= failureLimit) return cooldown(failureWindow)
+  const times = previous?.times.filter(time => time > now - failureWindow) ?? []
+  times.push(now)
+  const until =
+    times.length >= failuresPerMinute ? now + cooldownSeconds * 1000 : 0
+  if (attempts.size >= maxFailureAddresses) {
+    for (const [key, entry] of attempts) {
+      if (
+        entry.until
+          ? entry.until <= now
+          : entry.times.at(-1)! <= now - failureWindow
+      )
+        attempts.delete(key)
+    }
+    if (attempts.size >= maxFailureAddresses)
+      attempts.delete(attempts.keys().next().value!)
+  }
+  attempts.set(ip, { times: until ? [] : times, until })
+  if (until) return cooldown(until - now)
   return token
     ? {
         success: false,

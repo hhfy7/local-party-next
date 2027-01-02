@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { INVITE_VALIDITY_MS } from '@local-party/shared'
 import toast from 'react-hot-toast'
 import { ControlIcon } from '@/components/icons/ControlIcon'
 import { useAppStore } from '@/stores/useAppStore'
@@ -29,8 +28,13 @@ async function writeLink(link: Promise<string>) {
 
 type Feedback =
   | { state: 'idle' | 'pending' | 'failed' | 'expired' }
-  | { state: 'copied'; expiresAt: number | null }
-  | { state: 'manual' | 'deferred'; url: URL; expiresAt: number | null }
+  | { state: 'copied'; minutes: number; expiresAt: number | null }
+  | {
+      state: 'manual' | 'deferred'
+      url: URL
+      minutes: number
+      expiresAt: number | null
+    }
 
 type InviteProps = { roomId: string; onCopied?: (() => void) | undefined }
 
@@ -101,6 +105,7 @@ function InviteCopy({
     setFeedback({ state: 'pending' })
     let failure = '无法生成邀请链接，请检查房间连接后重试'
     let replyCode: string | undefined
+    let minutes = 0
     const link = socket
       .timeout(5000)
       .emitWithAck('generate_invite_token', { roomId })
@@ -110,6 +115,7 @@ function InviteCopy({
           failure = reply.error || failure
         }
         if (!trigger.current || !reply.success) throw new Error(failure)
+        minutes = reply.minutes ?? 0
         if (reply.token)
           url.hash = new URLSearchParams({ token: reply.token }).toString()
         return url.href
@@ -133,11 +139,11 @@ function InviteCopy({
     }
     const writeFailure = await writeResult
     if (!trigger.current) return
-    const expiresAt = url.hash ? requestedAt + INVITE_VALIDITY_MS : null
+    const expiresAt = url.hash ? requestedAt + minutes * 60_000 : null
     if (expiresAt && Date.now() >= expiresAt) {
       setFeedback({ state: 'expired' })
     } else if (!writeFailure) {
-      setFeedback({ state: 'copied', expiresAt })
+      setFeedback({ state: 'copied', minutes, expiresAt })
       onCopied?.()
     } else {
       console.warn('邀请链接自动复制失败', writeFailure)
@@ -145,7 +151,12 @@ function InviteCopy({
       const busy =
         document.activeElement !== document.body &&
         document.activeElement !== trigger.current
-      setFeedback({ state: busy ? 'deferred' : 'manual', url, expiresAt })
+      setFeedback({
+        state: busy ? 'deferred' : 'manual',
+        url,
+        minutes,
+        expiresAt,
+      })
     }
   }
 
@@ -180,7 +191,8 @@ function InviteCopy({
         {feedback.state === 'copied' &&
           (feedback.expiresAt !== null ? (
             <>
-              <span>免密链接已复制</span> <span>请私发，限 3 分钟</span>
+              <span>免密链接已复制</span>{' '}
+              <span>请私发，限 {feedback.minutes} 分钟</span>
             </>
           ) : (
             <>
@@ -194,7 +206,7 @@ function InviteCopy({
           <span aria-hidden="true">请手动复制</span>
           <span className="sr-only">
             {feedback.url.hash
-              ? '手动复制免密邀请链接（3 分钟有效）'
+              ? `手动复制免密邀请链接（${feedback.minutes} 分钟有效）`
               : '手动复制房间链接（房间关闭前有效）'}
           </span>
           <input

@@ -48,7 +48,7 @@ function invite() {
 }
 
 it('保留部署路径，并用服务端返回的邀请凭据替换旧链接', async () => {
-  emitWithAck.mockResolvedValue({ success: true, token: 'fresh' })
+  emitWithAck.mockResolvedValue({ success: true, minutes: 3, token: 'fresh' })
   copy.mockResolvedValue(undefined)
   invite()
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -139,13 +139,13 @@ it('生成中禁用重复点击，切换房间后到达的旧凭据不会写入�
   expect(trigger).toHaveAttribute('aria-disabled', 'true')
   expect(trigger).toHaveAccessibleName(/生成.*邀请/)
   view.rerender(<RoomInviteButton roomId="new" />)
-  await act(async () => resolve({ success: true, token: 'old' }))
+  await act(async () => resolve({ success: true, minutes: 3, token: 'old' }))
   expect(copy).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: '邀请朋友' })).toBeEnabled()
 })
 
 it('剪贴板迟到拒绝时不打断聊天，再点邀请可直接手动复制', async () => {
-  emitWithAck.mockResolvedValue({ success: true, token: 'valid' })
+  emitWithAck.mockResolvedValue({ success: true, minutes: 3, token: 'valid' })
   let deny!: () => void
   copy.mockReturnValueOnce(
     new Promise((_, reject) => {
@@ -172,7 +172,7 @@ it('剪贴板迟到拒绝时不打断聊天，再点邀请可直接手动复制'
 })
 
 it('手动复制可按 Escape 回到邀请，失效的免密链接不能再次复制', async () => {
-  emitWithAck.mockResolvedValue({ success: true, token: 'valid' })
+  emitWithAck.mockResolvedValue({ success: true, minutes: 3, token: 'valid' })
   copy.mockRejectedValue(new Error('denied'))
   invite()
   const input = await screen.findByRole('textbox')
@@ -198,7 +198,7 @@ it('手动复制可按 Escape 回到邀请，失效的免密链接不能再次�
 it.each(['allowed', 'denied'])(
   '权限提示停留超过免密有效期后返回 %s，提示重试且不再提供过期链接',
   async permission => {
-    emitWithAck.mockResolvedValue({ success: true, token: 'valid' })
+    emitWithAck.mockResolvedValue({ success: true, minutes: 3, token: 'valid' })
     let finish!: () => void
     copy.mockReturnValueOnce(
       new Promise<void>((resolve, reject) => {
@@ -229,7 +229,7 @@ it.each(['allowed', 'denied'])(
 )
 
 it('优先写入 ClipboardItem 失败时记录写入方式和异常类型', async () => {
-  emitWithAck.mockResolvedValue({ success: true, token: 'fresh' })
+  emitWithAck.mockResolvedValue({ success: true, minutes: 3, token: 'fresh' })
   vi.stubGlobal('ClipboardItem', class {})
   try {
     Object.defineProperty(navigator, 'clipboard', {
@@ -254,7 +254,7 @@ it('免密链接到期但后台定时器尚未运行时阻止复制，普通链�
   vi.useFakeTimers()
   try {
     emitWithAck
-      .mockResolvedValueOnce({ success: true, token: 'temporary' })
+      .mockResolvedValueOnce({ success: true, minutes: 1, token: 'temporary' })
       .mockResolvedValueOnce({ success: true })
     copy.mockRejectedValue(Error('denied'))
     render(<RoomInviteButton roomId="ab123" />)
@@ -263,9 +263,10 @@ it('免密链接到期但后台定时器尚未运行时阻止复制，普通链�
     })
     const manual = screen.getByRole('textbox')
     const now = Date.now()
-    vi.setSystemTime(now + 179999)
+    expect(manual).toHaveAccessibleName(/1 分钟有效/)
+    vi.setSystemTime(now + 59999)
     expect(fireEvent.copy(manual)).toBe(true)
-    vi.setSystemTime(now + 180000)
+    vi.setSystemTime(now + 60000)
     expect(fireEvent.copy(manual)).toBe(false)
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('已过期')

@@ -1,3 +1,4 @@
+import { defaultSettings, validSettings } from '@local-party/shared/admin'
 import { snapshots } from './snapshots'
 import { migrate, schemaVersion } from './migrations'
 import { DatabaseSync } from 'node:sqlite'
@@ -39,6 +40,13 @@ export function database(file: string) {
     )
     return transaction(() => {
       migrate(db)
+      // Independent of history and snapshots, so a previous release can still open the file.
+      db.exec(`CREATE TABLE IF NOT EXISTS system_settings (
+        id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, payload TEXT NOT NULL
+      )`)
+      db.prepare('INSERT OR IGNORE INTO system_settings VALUES(1, 0, ?)').run(
+        JSON.stringify(defaultSettings),
+      )
       const now = Date.now()
       cleanupHistory(now)
       cache = snapshots(db, file, now)
@@ -129,6 +137,25 @@ export function database(file: string) {
     switch (request.kind) {
       case 'start':
         return start()
+      case 'settings': {
+        const row = db
+          .prepare('SELECT revision,payload FROM system_settings WHERE id=1')
+          .get()
+        const values: unknown = JSON.parse(String(row?.payload))
+        if (!validSettings(values) || !Number.isSafeInteger(row?.revision))
+          throw Error('系统设置无效')
+        return { revision: Number(row!.revision), values }
+      }
+      case 'configure': {
+        const { revision, values } = request.snapshot
+        return (
+          db
+            .prepare(
+              'UPDATE system_settings SET revision=revision+1,payload=? WHERE id=1 AND revision=?',
+            )
+            .run(JSON.stringify(values), revision).changes === 1
+        )
+      }
       case 'stop':
         return db.close()
       case 'checkpoint':

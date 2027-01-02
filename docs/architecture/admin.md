@@ -7,6 +7,10 @@
 - [管理鉴权](../../packages/server/src/admin/router.ts)在同源 HTTP 接口独立校验会话，与观影 Socket 和房主权限分开。[登录保护](../../packages/server/src/admin/login.ts)校验服务端环境注入的 scrypt 哈希，按来源地址限制失败次数和并发。会话与失败记录只存在进程内。配置与安全边界见[部署](../DEPLOYMENT_GUIDE.md#管理入口与口令)。
 - 邀请和回房链接中的 `session` 对应房间的 `instanceId`，也是诊断与历史记录的 `sessionId`。每个新场次由服务端生成 80 位随机标识。免密凭据仅放在 fragment。入房成功回执包含本人代号。记录使用与房间相同的成员顺序。
 
+## 系统设置
+
+[设置页](../../packages/client/src/features/admin/SystemSettings.tsx)进入时读取一次，各组只提交该组改动和其他组已保存的值。服务端校验[范围及关联限制](../../packages/shared/src/settings.ts)。同一 SQLite 库的独立表 `system_settings` 保存单行版本和全套参数，首次启动写入默认值，不改变历史库的结构版本。Worker 按版本原子更新，成功后 Journal 才替换内存中的生效值。保存失败不进入补写队列。管理页收到版本冲突时须重新读取，避免两个页面相互覆盖。
+
 ## 看板与查询
 
 - [管理页](../../packages/client/src/features/admin/AdminPage.tsx)只读取同源管理接口。[快照请求](../../packages/client/src/features/admin/useAdminSnapshot.ts)在页面可见时约每 5 秒刷新，切换查询或隐藏页面时取消在途请求。活跃房间包含有人的房间和房主恢复期，在线人数与峰值只算完成入房确认的成员，待确认席位单列且仍计入容量和关房影响，每位接收者一个任务。需关注按活跃房间去重，缺报另列。空房等待回收时保留原场次。实时看板可按房号、房间名、当前昵称、场次或任务编号搜索。按编号可从 SQLite 找回尚未关房的更早任务。成员显示最近一次跟随采样及本片缓冲统计，任务按接收者只展示一次，最近五笔结果独立于活动任务与关房影响。

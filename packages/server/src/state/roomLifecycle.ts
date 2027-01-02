@@ -7,7 +7,7 @@ import type {
 import { screening } from '../sessions/screening'
 import type { RoomState } from './RoomState'
 import type { Journal } from '../storage/journal'
-import { reserveHost, HOST_RECOVERY_MS } from './roomMembership'
+import { reserveHost } from './roomMembership'
 import { checkpointRooms, restoreRoom } from './recovery'
 import { settleCreations } from './roomAdmission'
 import { roomStore } from './roomStore'
@@ -53,7 +53,7 @@ export function restoreRooms(io: RoomServer, journal: Journal) {
     const remaining = Math.min(
       saved.expires - Date.now(),
       saved.hostUntil === null
-        ? HOST_RECOVERY_MS
+        ? journal.settings.hostRecoverySeconds * 1000
         : saved.hostUntil - Date.now(),
     )
     if (remaining > 0) reserveHost(io, room, remaining)

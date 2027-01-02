@@ -106,7 +106,17 @@ it('同名时按本场编号辨认成员、移除对象和改名前的消息', (
   expect(members[0]).toHaveTextContent('放映员 · A')
   expect(members[1]).toHaveTextContent('放映员 · B')
   fireEvent.click(screen.getByRole('button', { name: '移除成员 放映员' }))
-  expect(screen.getByRole('dialog')).toHaveTextContent('放映员 · B')
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveTextContent('放映员 · B')
+  act(() =>
+    useAppStore.setState({ removalLimits: { ipMinutes: 2, nameMinutes: 7 } }),
+  )
+  expect(dialog).toHaveTextContent('相同 IP 的新成员需等待 2 分钟')
+  expect(dialog).toHaveTextContent('相同昵称的新成员需等待 7 分钟')
+  act(() =>
+    useAppStore.setState({ removalLimits: { ipMinutes: 0, nameMinutes: 0 } }),
+  )
+  expect(dialog).not.toHaveTextContent('需等待')
 })
 
 it('重连和切换面板后保留草稿和已有消息，按稳定身份辨认自己的旧昵称', () => {

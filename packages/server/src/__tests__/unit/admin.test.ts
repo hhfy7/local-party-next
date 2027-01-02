@@ -1740,3 +1740,33 @@ it('最后一片写入前不能记录保存成功，满额后只接受首个提�
     diagnosis: { percent: 100, committedAt: at },
   })
 })
+
+it('原库重开保留设置，写入故障不改变生效值，恢复后不补写失败设置', async () => {
+  const file = tempFile()
+  journal = await openJournal(file)
+  const original = journal.configuration
+  const values = {
+    ...original.values,
+    hostRecoverySeconds: 23,
+    banNameMinutes: 0,
+  }
+  await journal.configure({ revision: 0, values })
+  await journal.close()
+  journal = await openJournal(file)
+  expect(journal.configuration).toEqual({ revision: 1, values })
+  const session = screening(buildMockRoom())
+  await journal.create({ session: session.summary })
+  await expect(journal.create({ session: session.summary })).rejects.toThrow()
+  await expect(
+    journal.configure({ ...original, revision: 1 }),
+  ).rejects.toThrow()
+  await journal.retry()
+  expect(journal.settings).toEqual(values)
+  await journal.close()
+  journal = await openJournal(file)
+  expect(journal.configuration).toEqual({ revision: 1, values })
+  expect(await journal.configure({ ...original, revision: 1 })).toEqual({
+    ...original,
+    revision: 2,
+  })
+})

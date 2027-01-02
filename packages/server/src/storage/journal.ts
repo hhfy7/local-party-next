@@ -2,7 +2,12 @@ import type { RestoredRoom, RoomSnapshot } from '../state/recovery'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import type { CloseRecord, HistoryPage, TaskRecord } from '@local-party/shared'
+import type {
+  SettingsSnapshot,
+  CloseRecord,
+  HistoryPage,
+  TaskRecord,
+} from '@local-party/shared'
 import type { Filters, Request } from './messages'
 import type { Change } from '../sessions/records'
 import { Backlog, capacity, type Batch } from './backlog'
@@ -110,6 +115,22 @@ export class Journal {
       throw failure
     }
   }
+  private config!: SettingsSnapshot
+  get configuration() {
+    return this.config
+  }
+  get settings() {
+    return this.config.values
+  }
+
+  async configure(snapshot: SettingsSnapshot) {
+    if (!this.writable) throw Error('数据库不可写')
+    // The Worker compares revisions atomically, including overlapping requests.
+    if (!(await this.request<boolean>({ kind: 'configure', snapshot })))
+      return null
+    this.config = { revision: snapshot.revision + 1, values: snapshot.values }
+    return this.config
+  }
   restored: RestoredRoom[] = []
   async checkpoint(rooms: RoomSnapshot[]) {
     if (!rooms.length) return true
@@ -126,6 +147,7 @@ export class Journal {
   async start() {
     try {
       this.restored = await this.request<RestoredRoom[]>({ kind: 'start' })
+      this.config = await this.request<SettingsSnapshot>({ kind: 'settings' })
     } catch (error) {
       this.closing = true
       await this.worker.terminate()

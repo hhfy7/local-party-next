@@ -18,6 +18,7 @@ export interface Change {
 }
 
 export interface SessionWriter {
+  readonly settings: import('@local-party/shared').Settings
   checkpoint(rooms: RoomSnapshot[]): Promise<boolean>
   create(change: Change): void | Promise<void>
   save(changes: Change[]): Promise<boolean>

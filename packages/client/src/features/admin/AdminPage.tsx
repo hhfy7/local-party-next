@@ -11,6 +11,7 @@ import night from '@/assets/stills/night.webp'
 import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
 import { RoomSearch, type Search } from './RoomSearch'
+import { SystemSettings } from './SystemSettings'
 import { HistoryList } from './HistoryList'
 import { diagnosticNumber, historyPath, selectSession } from './historyQuery'
 import { useAdminSnapshot } from './useAdminSnapshot'
@@ -242,20 +243,31 @@ function Stats({ rooms }: { rooms: LiveRoom[] }) {
 
 export default function AdminPage() {
   const [params, setParams] = useSearchParams()
+  const settings = params.get('view') === 'settings'
   const history = params.get('view') === 'history'
   const id = params.get('selected') ?? ''
   const [query, setQuery] = useState<Search>({ value: '' })
   const number = diagnosticNumber(query.value)
-  const path = history
-    ? historyPath(params)
-    : number
-      ? 'live?number=' + number
-      : 'live'
-  const { snapshot, login, error, resuming, refresh, logout, onLogin } =
-    useAdminSnapshot(path)
+  const path = settings
+    ? 'settings'
+    : history
+      ? historyPath(params)
+      : number
+        ? 'live?number=' + number
+        : 'live'
+  const {
+    snapshot,
+    login,
+    error,
+    resuming,
+    refresh,
+    logout,
+    onLogin,
+    expired,
+  } = useAdminSnapshot(path)
   const current = snapshot?.path === path
   const data = snapshot?.data
-  const board = !history && data && 'rooms' in data ? data : null
+  const board = !settings && !history && data && 'rooms' in data ? data : null
   const page = history && data && 'rows' in data ? data : null
   const room = board?.rooms.find(r => r.sessionId === id)
   const origin = useRef<HTMLButtonElement | null>(null)
@@ -300,7 +312,10 @@ export default function AdminPage() {
         <>
           <div className="adm-between adm-nav">
             <nav className="tab-strip" aria-label="放映室管理">
-              <button aria-pressed={!history} onClick={() => setParams({})}>
+              <button
+                aria-pressed={!settings && !history}
+                onClick={() => setParams({})}
+              >
                 实时看板
               </button>
               <button
@@ -309,25 +324,34 @@ export default function AdminPage() {
               >
                 房间记录
               </button>
+              <button
+                aria-pressed={settings}
+                onClick={() => setParams({ view: 'settings' })}
+              >
+                系统设置
+              </button>
             </nav>
-            <div className="flex items-center gap-2">
-              {snapshot && (
-                <small>
-                  更新于{' '}
-                  {new Date(snapshot.at).toLocaleTimeString('zh-CN', {
-                    hour12: false,
-                  })}
-                </small>
-              )}
-              <Button variant="quiet" onClick={refresh}>
-                刷新
-              </Button>
-            </div>
+            {!settings && (
+              <div className="flex items-center gap-2">
+                {snapshot && (
+                  <small>
+                    更新于{' '}
+                    {new Date(snapshot.at).toLocaleTimeString('zh-CN', {
+                      hour12: false,
+                    })}
+                  </small>
+                )}
+                <Button variant="quiet" onClick={refresh}>
+                  刷新
+                </Button>
+              </div>
+            )}
           </div>
           {error && (
             <p role="alert" className="adm-notice">
               {error}
               {!snapshot && '。请检查服务连接和管理口令配置。'}
+              {settings && <Button onClick={refresh}>重新读取</Button>}
             </p>
           )}
           {board && !board.writable && (
@@ -335,11 +359,13 @@ export default function AdminPage() {
               记录暂时无法写入，已暂停建房和强制关房。现有房间可继续观影。
             </p>
           )}
-          {resuming && !error && (
+          {!settings && resuming && !error && (
             <p className="adm-notice">正在重新核对房间状态…</p>
           )}
           {board && <Stats rooms={board.rooms} />}
-          {board || page ? (
+          {settings && current && data && 'values' in data ? (
+            <SystemSettings initial={data} expired={expired} reload={refresh} />
+          ) : board || page ? (
             <div className="adm-layout">
               <aside aria-label={history ? '场次列表' : '房间列表'}>
                 {board && (

@@ -1,3 +1,4 @@
+import { defaultSettings } from '@local-party/shared/admin'
 import {
   existsSync,
   mkdtempSync,
@@ -310,8 +311,12 @@ it('关房结果写入中断时整批回滚，保留快照和待确认操作，�
   }
 })
 
-it('备份有正在放映的房间时只导出历史，原库仍能恢复房间', () => {
+it('备份保留历史和设置，排除快照，原库仍能恢复房间', () => {
   const { file, run, saved } = fixture()
+  run({
+    kind: 'configure',
+    snapshot: { revision: 0, values: { ...defaultSettings, inviteMinutes: 8 } },
+  })
   run({ kind: 'stop' })
   const backup = file + '.backup'
   execFileSync(process.execPath, [
@@ -321,6 +326,11 @@ it('备份有正在放映的房间时只导出历史，原库仍能恢复房间'
   ])
   const exported = new DatabaseSync(backup, { readOnly: true })
   try {
+    const row = exported.prepare('SELECT payload FROM system_settings').get()
+    expect(JSON.parse(String(row?.payload))).toEqual({
+      ...defaultSettings,
+      inviteMinutes: 8,
+    })
     expect(exported.prepare('SELECT sessionId FROM sessions').all()).toEqual([
       { sessionId: saved.instanceId },
     ])
@@ -545,4 +555,42 @@ it('恢复仅重建身份与暂停位置，禁入和密码仍有效，不把离�
   expect(
     authorizeJoin(restored, { ...input, clientId: 'other' }, '', Date.now()),
   ).toMatchObject({ code: 'password_required' })
+})
+
+it('旧快照按移除时的五分钟恢复，新快照沿用各自期限，不回溯采用新设置', () => {
+  const room = buildMockRoom()
+  room.writer.settings.banIpMinutes = 0
+  room.writer.settings.banNameMinutes = 0
+  const now = Date.now()
+  const old = { ip: '192.0.2.1', username: '原昵称', bannedAt: now - 200_000 }
+  const recent = [
+    old,
+    {
+      ip: '192.0.2.2',
+      username: '新昵称',
+      bannedAt: now - 1,
+      ipUntil: now + 6000,
+      nameUntil: now + 9000,
+    },
+  ]
+  const restored = restoreRoom(
+    {
+      summary: screening(room).summary,
+      snapshot: { ...capture(room), recent },
+    },
+    room.writer,
+  )
+  const check = (ip: string, username: string, ms: number) =>
+    authorizeJoin(
+      restored,
+      { clientId: 'fresh', username, roomId: room.id, requestId: 'new' },
+      ip,
+      now + ms,
+    )
+  expect(check('192.0.2.2', '其他', 5999)?.code).toBe('banned')
+  expect(check('192.0.2.2', '其他', 6000)).toBeUndefined()
+  expect(check('192.0.2.2', '新昵称', 8999)?.code).toBe('banned')
+  expect(check('192.0.2.2', '新昵称', 9000)).toBeUndefined()
+  expect(check(old.ip, '其他', 99999)?.code).toBe('banned')
+  expect(check(old.ip, old.username, 100000)).toBeUndefined()
 })
