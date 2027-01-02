@@ -167,7 +167,7 @@ try {
   await recipient.getByRole('button', { name: '聊天', exact: true }).click()
   await host.getByRole('checkbox', { name: /宁/ }).check()
   await host.getByRole('button', { name: '邀请 1 位成员' }).click()
-  const invitation = recipient.getByRole('button', { name: /查看影片邀请/ })
+  const invitation = recipient.getByRole('button', { name: /查看视频分享/ })
   await expect(invitation).toBeInViewport()
   await capture('mobile-incoming', recipient)
   await invitation.click()

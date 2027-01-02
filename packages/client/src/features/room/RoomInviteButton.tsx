@@ -32,7 +32,9 @@ type Feedback =
   | { state: 'copied'; expiresAt: number | null }
   | { state: 'manual' | 'deferred'; url: URL; expiresAt: number | null }
 
-export function RoomInviteButton({ roomId }: { roomId: string }) {
+type InviteProps = { roomId: string; onCopied?: (() => void) | undefined }
+
+export function RoomInviteButton({ roomId, onCopied }: InviteProps) {
   const instanceId = useAppStore(s => s.instanceId)
   const requestId = useAppStore(s => s.requestId)
   const connected = useAppStore(
@@ -43,6 +45,7 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
   return (
     <InviteCopy
       key={[roomId, instanceId, requestId, connected].join('/')}
+      onCopied={onCopied}
       roomId={roomId}
       instanceId={instanceId}
       connected={connected}
@@ -51,11 +54,11 @@ export function RoomInviteButton({ roomId }: { roomId: string }) {
 }
 
 function InviteCopy({
+  onCopied,
   roomId,
   instanceId,
   connected,
-}: {
-  roomId: string
+}: InviteProps & {
   instanceId: string | null
   connected: boolean
 }) {
@@ -135,6 +138,7 @@ function InviteCopy({
       setFeedback({ state: 'expired' })
     } else if (!writeFailure) {
       setFeedback({ state: 'copied', expiresAt })
+      onCopied?.()
     } else {
       console.warn('邀请链接自动复制失败', writeFailure)
       // Don't take focus back from a chat draft after a delayed permission prompt.
@@ -168,7 +172,7 @@ function InviteCopy({
         className="header-icon invite-icon"
       >
         <ControlIcon name={feedback.state === 'copied' ? 'check' : 'invite'} />
-        <span>{pending ? '生成' : retry ? '重试' : '邀请'}</span>
+        <span>{pending ? '生成' : retry ? '重试' : '邀请朋友'}</span>
       </button>
       <span className="invite-result" role="status">
         {pending && '正在生成邀请链接…'}
@@ -176,13 +180,11 @@ function InviteCopy({
         {feedback.state === 'copied' &&
           (feedback.expiresAt !== null ? (
             <>
-              <span>已复制免密邀请链接</span>
-              <span>（3 分钟有效）</span>
+              <span>免密链接已复制</span> <span>请私发，限 3 分钟</span>
             </>
           ) : (
             <>
-              <span>已复制房间链接</span>
-              <span>（房间关闭前有效）</span>
+              <span>已复制，请私发</span> <span>房间关闭前有效</span>
             </>
           ))}
         {feedback.state === 'expired' && '免密邀请已过期，请重新生成'}
@@ -206,7 +208,7 @@ function InviteCopy({
                 event.preventDefault()
                 trigger.current?.focus({ preventScroll: true })
                 setFeedback({ state: 'expired' })
-              }
+              } else onCopied?.()
             }}
             onBlur={() => setFeedback({ state: 'idle' })}
             onKeyDown={event => {

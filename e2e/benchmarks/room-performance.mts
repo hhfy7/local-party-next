@@ -147,7 +147,7 @@ try {
     await page.getByLabel('你的昵称').fill('性能评审')
     await page.getByRole('button', { name: '创建并进入' }).click()
     await page.waitForURL('**/room/*')
-    const input = page.getByPlaceholder('聊天或粘贴链接')
+    const input = page.getByPlaceholder('聊天，或粘贴链接推荐视频')
     // Respect the per-member chat limit while filling the history, before sampling.
     for (let i = 0; i < 100; i++) {
       if (i > 0 && i % 15 === 0) await page.waitForTimeout(10_000)
@@ -164,8 +164,9 @@ try {
       () => document.querySelectorAll('[data-message-id]').length === 100,
     )
     const dom = await page.evaluate(() => ({
-      inputs: document.querySelectorAll('input[placeholder="聊天或粘贴链接"]')
-        .length,
+      inputs: document.querySelectorAll(
+        'input[placeholder="聊天，或粘贴链接推荐视频"]',
+      ).length,
       messages: document.querySelectorAll('[data-message-id]').length,
       elements: document.querySelectorAll('*').length,
     }))

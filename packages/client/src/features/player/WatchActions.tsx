@@ -178,7 +178,7 @@ export function WatchActions({
                 ? inChat
                   ? '换片'
                   : '确认换片'
-                : '放入房间'}
+                : '选这部'}
           </Button>
         )}
       </div>

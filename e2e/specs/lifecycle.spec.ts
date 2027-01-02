@@ -63,7 +63,7 @@ test('@quick 房主播放中跳转，成员随后打开同一文件并跟随播�
     await hostInput.setInputFiles(file(1))
     await host.page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     await expect(
-      guest.page.getByRole('heading', { name: '与房主匹配影片' }),
+      guest.page.getByRole('heading', { name: '房主选了本地视频' }),
     ).toBeVisible()
     await expect(guestVideo).toHaveJSProperty('paused', true)
     await guestInput.setInputFiles(file(1))
@@ -71,7 +71,7 @@ test('@quick 房主播放中跳转，成员随后打开同一文件并跟随播�
     await hostInput.setInputFiles(nextVideo)
     await host.page.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
     await expect(
-      guest.page.getByRole('heading', { name: '与房主匹配影片' }),
+      guest.page.getByRole('heading', { name: '房主选了本地视频' }),
     ).toBeVisible()
     await expect(hostVideo).toHaveJSProperty('currentTime', 0)
     const playMessages = guest.page

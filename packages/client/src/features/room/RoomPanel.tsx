@@ -122,6 +122,7 @@ function usePanelExpansion(shareTarget: ShareTarget | null = null) {
 }
 
 export function RoomPanel({
+  emptyHint,
   shareTarget,
   queued = 0,
   arrivals = [],
@@ -129,6 +130,7 @@ export function RoomPanel({
   onTabChange,
   open,
 }: {
+  emptyHint?: string | undefined
   shareTarget?: ShareTarget | null
   queued?: number
   arrivals?: readonly User[]
@@ -393,7 +395,7 @@ export function RoomPanel({
         {/* A hidden pane must not reopen a previous cleanup confirmation. */}
         <SessionInfo key={sideBySide && !open ? 'closed' : tab} />
       </div>
-      <ChatPanel />
+      <ChatPanel emptyHint={emptyHint} />
     </aside>
   )
 }

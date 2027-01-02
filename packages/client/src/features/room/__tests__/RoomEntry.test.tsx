@@ -334,7 +334,10 @@ it('带场次的普通邀请在加入前给出说明，不提前请求进房', (
       <Invitation />
     </MemoryRouter>,
   )
-  expect(screen.getByText('你已打开一条放映邀请')).toBeVisible()
+  expect(screen.getByText('无需注册，先填个昵称')).toBeVisible()
+  expect(screen.getByText('进房后可修改')).toBeVisible()
+  expect(screen.queryByLabelText('房间密码')).toBeNull()
+  click('有房间密码？')
   expect(screen.getByLabelText('房间密码')).toBeVisible()
   expect(screen.queryByText('使用免密邀请')).toBeNull()
   expect(requestRoom).not.toHaveBeenCalled()
@@ -847,3 +850,91 @@ it.each(['平台拒绝', '连接中断'])(
     }
   },
 )
+
+it('邀请缺少免密信息，按服务端要求才展开密码并保留昵称', async () => {
+  render(
+    <MemoryRouter initialEntries={['/room/ROOM1?session=original']}>
+      <Invitation />
+    </MemoryRouter>,
+  )
+  change('你的昵称', '小雨')
+  expect(screen.queryByLabelText('房间密码')).toBeNull()
+  requestRoom.mockResolvedValueOnce({
+    success: false,
+    code: 'password_required',
+    error: '请输入房间密码',
+  })
+  click('进入房间')
+  expect(await screen.findByLabelText('房间密码')).toHaveFocus()
+  expect(screen.getByLabelText('你的昵称')).toHaveValue('小雨')
+  change('房间密码', '1234')
+  requestRoom.mockResolvedValueOnce({ success: true, roomId: 'ROOM1' })
+  await act(async () => click('进入房间'))
+  expect(requestRoom).toHaveBeenLastCalledWith({
+    kind: 'join',
+    input: {
+      roomId: 'ROOM1',
+      instanceId: 'original',
+      username: '小雨',
+      password: '1234',
+    },
+  })
+})
+
+it.each(['点击', '手动输入', '直接粘贴'])(
+  '建房时%s本站邀请，确认切换后保留昵称和原场次，免密信息不交给视频查询',
+  async method => {
+    const url = new URL(
+      import.meta.env.BASE_URL + 'room/ab123?session=original#token=private',
+      location.href,
+    )
+    const read = clipboard()
+    const lookup = vi.fn()
+    useAppStore.setState({
+      socket: {
+        ...socket,
+        emitWithAck: lookup,
+      } as unknown as AppState['socket'],
+    })
+    home()
+    change('你的昵称', '小雨')
+    if (method === '直接粘贴') paste(url.href)
+    else {
+      read.mockResolvedValueOnce(method === '点击' ? url.href : '')
+      await act(async () => pasteButton())
+      if (method === '手动输入') change('粘贴视频链接', url.href)
+    }
+    expect(screen.getByText('去加入房间')).toBeVisible()
+    expect(lookup).not.toHaveBeenCalled()
+    expect(requestRoom).not.toHaveBeenCalled()
+    click('去加入房间')
+    expect(screen.getByLabelText('你的昵称')).toHaveValue('小雨')
+    expect(screen.getByText('使用免密邀请')).toBeVisible()
+    expect(requestRoom).not.toHaveBeenCalled()
+    requestRoom.mockResolvedValueOnce({ success: true, roomId: 'AB123' })
+    await act(async () => click('进入房间'))
+    expect(requestRoom).toHaveBeenCalledExactlyOnceWith({
+      kind: 'join',
+      input: {
+        roomId: 'AB123',
+        instanceId: 'original',
+        username: '小雨',
+        token: 'private',
+      },
+    })
+  },
+)
+
+it('视频入口不把五个字母或其他站点的同形地址当邀请，取消后不保留入口', async () => {
+  const read = clipboard()
+  home()
+  for (const item of ['hello', 'https://other.invalid/room/ab123']) {
+    read.mockResolvedValueOnce(item)
+    await act(async () => pasteButton())
+    expect(screen.queryByText('去加入房间')).toBeNull()
+    click('取消')
+  }
+  paste(new URL(import.meta.env.BASE_URL + 'room/abc12', location.href).href)
+  click('取消')
+  expect(screen.queryByText('去加入房间')).toBeNull()
+})

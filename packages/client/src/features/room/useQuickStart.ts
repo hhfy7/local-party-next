@@ -7,11 +7,12 @@ import {
 } from '@local-party/shared/videoLinks'
 import {
   pasteManually,
-  readVideoClipboard,
+  readClipboardText,
   useVideoPaste,
 } from '@/features/player/useSourcePicker'
 import { isVideoFile } from '@/features/player/videoFiles'
 import { useAppStore } from '@/stores/useAppStore'
+import { parseRoomInvitation } from './roomLink'
 import { formatFileSize } from '@/utils/fileHelpers'
 
 export type QuickStart =
@@ -77,6 +78,7 @@ function describe(item: File | VideoInput) {
 
 export function useQuickStart(creating: boolean, pending: boolean) {
   const [selected, setSelected] = useState<File | VideoInput>()
+  const [invitation, setInvitation] = useState('')
   const [reading, setReading] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
   const [composing, setComposing] = useState(false)
@@ -89,6 +91,7 @@ export function useQuickStart(creating: boolean, pending: boolean) {
   function cancel() {
     request.current++
     setReading(false)
+    setInvitation('')
     setDraft(null)
     setComposing(false)
     setHint('')
@@ -99,19 +102,32 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     setSelected(item)
   }
 
-  useVideoPaste(enabled, choose)
+  function offerInvitation(value: string) {
+    if (!parseRoomInvitation(value)) return false
+    cancel()
+    setInvitation(value.trim())
+    setDraft('')
+    return true
+  }
+
+  useVideoPaste(enabled, choose, offerInvitation)
 
   async function read() {
     const id = ++request.current
     setReading(true)
+    setInvitation('')
     setError('')
     setHint('')
-    const result = await readVideoClipboard()
+    const result = await readClipboardText()
     if (request.current !== id) return
-    if (result && 'link' in result) return choose(result.link)
     setReading(false)
+    if (result && 'text' in result) {
+      if (offerInvitation(result.text)) return
+      const link = pickerLink(result.text)
+      if (link.success) return choose(link)
+      setHint(link.error)
+    } else setHint(result?.error ?? pasteManually)
     if (draft === null) setDraft('')
-    setHint(result?.error ?? pasteManually)
   }
 
   function drop(files: FileList) {
@@ -127,7 +143,10 @@ export function useQuickStart(creating: boolean, pending: boolean) {
 
   // Keep a manually typed link editable even when a valid prefix (e.g. P1)
   // is followed by more input, such as the desired ?p=2.
-  const typed = !composing && draft?.trim() ? pickerLink(draft) : null
+  const input = !composing && draft?.trim()
+  const roomLink =
+    invitation || (input && parseRoomInvitation(input) ? input : '')
+  const typed = input && !roomLink ? pickerLink(input) : null
   const current = typed?.success ? typed : selected
   const info = current && describe(current)
   const url =
@@ -148,6 +167,8 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     creating,
     pending,
     draft,
+    roomLink,
+    offerInvitation,
     typed,
     setComposing,
     reading,
@@ -159,6 +180,7 @@ export function useQuickStart(creating: boolean, pending: boolean) {
     drop,
     edit(value: string) {
       if (reading) cancel()
+      setInvitation('')
       setDraft(value)
       setError('')
       setHint('')

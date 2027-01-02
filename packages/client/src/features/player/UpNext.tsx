@@ -345,7 +345,7 @@ function QueuePanel({
           aria-describedby="up-next-effect"
           onClick={play}
         >
-          {busy ? '正在确认…' : replacing ? '确认换片' : '放入房间'}
+          {busy ? '正在确认…' : replacing ? '确认换片' : '选这部'}
         </Button>
       </div>
     </Dialog>

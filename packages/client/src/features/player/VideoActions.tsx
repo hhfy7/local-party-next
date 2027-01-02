@@ -84,6 +84,12 @@ function viewingTogether(room: AppState) {
     return '等待房主'
   }
   const name = other.username
+  if (
+    self === 'selected' &&
+    ready === 2 &&
+    (peer === 'ready' || peer === 'waitingForHost' || peer === 'following')
+  )
+    return name + '已就绪，可以播放了。'
   switch (peer) {
     case 'joining':
       return name + ' · 正在进房'
@@ -511,7 +517,7 @@ export function VideoActions({
               variant="primary"
               onClick={onPublishPreview}
             >
-              放入房间
+              选这部
             </Button>
           )}
           {host && canShare && file && (

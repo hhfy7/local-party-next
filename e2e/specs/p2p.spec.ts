@@ -713,7 +713,7 @@ test.describe('P2P 房主向成员分享视频 @files', () => {
           }
           if (mobile)
             await guest.page
-              .getByRole('button', { name: /查看影片邀请/ })
+              .getByRole('button', { name: /查看视频分享/ })
               .click()
           const invite = guest.page
             .getByRole('log')
@@ -976,7 +976,7 @@ for (const mib of sizes) {
       }
 
       if (mib === 129)
-        await guest.getByRole('button', { name: /查看影片邀请/ }).tap()
+        await guest.getByRole('button', { name: /查看视频分享/ }).tap()
       if (mib === 130) {
         const choose = guest.getByRole('button', { name: '选择保存位置并接收' })
         await choose.click()
@@ -1147,7 +1147,7 @@ for (const mib of sizes) {
         await host.locator('#hidden-file-input').setInputFiles(videoPath)
         await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()
         await expect(
-          guest.getByRole('heading', { name: '与房主匹配影片' }),
+          guest.getByRole('heading', { name: '房主选了本地视频' }),
         ).toBeVisible()
         await expect(
           guest.getByRole('button', { name: '保存视频' }),
@@ -1334,7 +1334,7 @@ test('P2P 接收过程中主动换片使旧传输结果失效 @files', async ({ 
       host.page.getByRole('region', { name: '文件传输' }).getByRole('status'),
     ).toHaveText('分享已取消')
     await expect(
-      guest.page.getByRole('heading', { name: '与房主匹配影片' }),
+      guest.page.getByRole('heading', { name: '房主选了本地视频' }),
     ).toBeVisible()
     const local = guest.page.locator('video')
     await expect(local).toHaveAttribute('src', /^blob:/)

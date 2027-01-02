@@ -1,4 +1,9 @@
-import { activeShareFor, formatDuration } from '@local-party/shared'
+import {
+  activeShareFor,
+  formatDuration,
+  roomFile,
+  MAX_TRANSFER_BYTES,
+} from '@local-party/shared'
 import { useContext, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/CinemaUI'
 import { ShareContext } from '@/features/transfer/shareContext'
@@ -80,6 +85,9 @@ export function VideoEmptyState({
   requiredVideo,
 }: Props) {
   const host = useAppStore(s => s.currentUser?.id === s.hostId)
+  const oversized = useAppStore(
+    s => (roomFile(s.media)?.fileSize ?? 0) > MAX_TRANSFER_BYTES,
+  )
   const filename = useScrollableText(requiredVideo)
   const share = useContext(ShareContext)
   const invite = useAppStore(s =>
@@ -131,37 +139,43 @@ export function VideoEmptyState({
             <SourceChoices onLink={onLink} onPick={onPick} />
             <p className="drop-hint">也可以直接粘贴链接，或把视频拖到这里</p>
           </>
-        ) : (
+        ) : requiredVideo ? (
           <>
-            <h2>{requiredVideo ? '与房主匹配影片' : '等待房主选片'}</h2>
-            {requiredVideo ? (
-              <>
-                <p ref={filename} className="lobby-file" title={requiredVideo}>
-                  {requiredVideo}
-                </p>
-                {!invite && (
-                  <p className="lobby-explain">
-                    {received
-                      ? '打开已保存的原件。没有另存时，请房主重新分享。'
-                      : '本地文件需手动打开，或等房主分享。'}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p>房主确认在线影片后，这里会自动加载。</p>
+            <h2>房主选了本地视频</h2>
+            <p ref={filename} className="lobby-file" title={requiredVideo}>
+              {requiredVideo}
+            </p>
+            {!invite && (
+              <p className="lobby-explain">
+                {received
+                  ? '打开已保存的原件。没有另存时，请房主重新分享。'
+                  : oversized
+                    ? '视频超过直传上限，请自行准备同一份文件。'
+                    : '没有这份文件？请房主分享给你。'}
+              </p>
             )}
             <div className="source-choices">
-              <Button onClick={onPick}>
-                {requiredVideo ? '打开同一文件' : '选择视频文件'}
-              </Button>
+              <Button onClick={onPick}>打开同一份视频</Button>
               {invite && (
                 <Button onClick={() => share?.showMessage(invite.id)}>
                   {invite.state.status === 'offered'
-                    ? '查看影片邀请'
+                    ? '查看视频分享'
                     : '查看分享进度'}
                 </Button>
               )}
             </div>
+          </>
+        ) : (
+          <>
+            <h2 className="lobby-wait">等待房主选片</h2>
+            <p>在线影片会自动加载，你可以先聊聊。</p>
+            <button
+              type="button"
+              className="mt-1 min-h-11 text-sm underline underline-offset-4"
+              onClick={onPick}
+            >
+              提前预览本地视频
+            </button>
           </>
         )}
         {cachedFileHandle && (

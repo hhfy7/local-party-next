@@ -71,10 +71,10 @@ export class AuthHelper extends RoomHelper {
 
       if (!tokenActive) {
         // 只有在非 Token 模式下才填密码
-        const pwdInput = this.page.getByPlaceholder('若有密码请填写')
-        if (await pwdInput.isVisible()) {
-          await pwdInput.fill(password)
-        }
+        const pwdInput = this.page.getByLabel('房间密码', { exact: true })
+        if (!(await pwdInput.isVisible()))
+          await this.page.getByRole('button', { name: '有房间密码？' }).click()
+        await pwdInput.fill(password)
       }
     }
 

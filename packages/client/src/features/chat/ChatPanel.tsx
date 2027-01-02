@@ -57,7 +57,7 @@ const Message = memo(function Message({
         {stamp}
       </div>
       {message.type === 'recommendation' ? (
-        <Recommendation message={message} />
+        <Recommendation message={message} own={own} />
       ) : (
         <p className="chat-bubble">{message.content}</p>
       )}
@@ -70,7 +70,9 @@ interface MessageHistory {
   ids: Set<string>
 }
 
-function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
+type ChatHints = { emptyHint?: string | undefined }
+
+function MessageList({ followRef, emptyHint }: ComposerProps & ChatHints) {
   const messages = useAppStore(s => s.messages)
   const requestId = useAppStore(s => s.requestId)
   const previous = useRef<MessageHistory | null>(null)
@@ -205,7 +207,7 @@ function MessageList({ followRef }: { followRef: React.RefObject<boolean> }) {
                 />
               </svg>
             </span>
-            暂无消息，打个招呼吧！
+            {emptyHint ?? '聊聊天，或发 B 站、YouTube 链接推荐视频'}
           </div>
         )}
         {messages.map(message => (
@@ -227,7 +229,6 @@ interface ComposerProps {
 function ChatComposer({ followRef }: ComposerProps) {
   const [draft, setDraft] = useState('')
   const [plain, setPlain] = useState(false)
-  const [used, setUsed] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const content = chatContent(draft)
   const privateInvite = containsInviteToken(draft)
@@ -237,9 +238,7 @@ function ChatComposer({ followRef }: ComposerProps) {
     ? '多个链接将按文字发送，请单独推荐'
     : /https?:\/\//i.test(draft)
       ? '按普通文字发送，内容对全房可见'
-      : !used && !draft
-        ? '发送哔哩哔哩或 YouTube 链接，推荐给大家'
-        : ''
+      : ''
   const pendingGuard = useRef(false)
   const composing = useRef(false)
   const [pending, setPending] = useState(false)
@@ -300,7 +299,6 @@ function ChatComposer({ followRef }: ComposerProps) {
       }
       if (!reply.success) throw new Error('Message not confirmed')
       retry.current = null
-      setUsed(true)
       if (field.current?.value === draft && !composing.current) {
         setDraft('')
         setPlain(false)
@@ -321,9 +319,7 @@ function ChatComposer({ followRef }: ComposerProps) {
       {share ? (
         <div className="recommend-intent" data-plain={plain}>
           <span role="status">
-            {plain
-              ? '文字消息 · 全房可见'
-              : '推荐给大家 · ' + share.link.provider.name}
+            {plain ? '文字消息 · 全房可见' : '推荐给大家 · 不会自动播放'}
           </span>
           <button
             type="button"
@@ -371,7 +367,7 @@ function ChatComposer({ followRef }: ComposerProps) {
             )
               event.preventDefault()
           }}
-          placeholder="聊天或粘贴链接"
+          placeholder="聊天，或粘贴链接推荐视频"
         />
         <button
           type="submit"
@@ -383,21 +379,25 @@ function ChatComposer({ followRef }: ComposerProps) {
             if (document.activeElement === field.current) event.preventDefault()
           }}
         >
-          <svg
-            aria-hidden="true"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.25}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {pending ? (
-              <path d="M5 12h.1m7 0h.1m7 0h.1" strokeWidth={3.5} />
-            ) : (
-              <path d="M12 20V4M5 11l7-7 7 7" />
-            )}
-          </svg>
+          {recommendation && !pending ? (
+            <span className="text-sm font-semibold">推荐</span>
+          ) : (
+            <svg
+              aria-hidden="true"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2.25}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {pending ? (
+                <path d="M5 12h.1m7 0h.1m7 0h.1" strokeWidth={3.5} />
+              ) : (
+                <path d="M12 20V4M5 11l7-7 7 7" />
+              )}
+            </svg>
+          )}
         </button>
       </div>
       {(shortened || alert) && (
@@ -415,11 +415,11 @@ function ChatComposer({ followRef }: ComposerProps) {
   )
 }
 
-export const ChatPanel = memo(function ChatPanel() {
+export const ChatPanel = memo(function ChatPanel({ emptyHint }: ChatHints) {
   const followRef = useRef(true)
   return (
     <div className="chat-panel min-h-0">
-      <MessageList followRef={followRef} />
+      <MessageList followRef={followRef} emptyHint={emptyHint} />
       <ChatComposer followRef={followRef} />
     </div>
   )

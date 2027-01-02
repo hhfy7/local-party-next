@@ -171,11 +171,11 @@ async function play(pages: [Page, Page], result: Run) {
   await expect(host.getByRole('article')).toHaveCount(2)
   if (!recovery) {
     if (route === 'online') {
-      await host.getByRole('button', { name: '粘贴选片' }).click()
+      await host.getByRole('button', { name: '粘贴视频链接' }).click()
       await host
         .getByLabel('视频链接')
         .fill('https://www.bilibili.com/video/BV1PnnK61E6r')
-      await host.getByRole('button', { name: '放入房间' }).click()
+      await host.getByRole('button', { name: '选这部' }).click()
     } else {
       await host.locator('#hidden-file-input').setInputFiles(file)
       await host.getByRole('button', { name: /^确认(打开|更换)$/ }).click()

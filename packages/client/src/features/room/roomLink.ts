@@ -18,9 +18,20 @@ export function roomPath({
   )
 }
 
-export function parseRoomLink(value: string) {
+export function parseRoomLink(
+  value: string,
+): {
+  roomId: string
+  instanceId?: string | undefined
+  token?: string | undefined
+} | null {
   const input = value.trim()
   if (/^[a-z0-9]{5}$/i.test(input)) return { roomId: input.toUpperCase() }
+  return parseRoomInvitation(input)
+}
+
+// A bare five-letter word in the video clipboard is not a room invitation.
+export function parseRoomInvitation(input: string) {
   try {
     const url = new URL(input)
     const base = new URL(import.meta.env.BASE_URL, location.href)

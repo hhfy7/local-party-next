@@ -152,7 +152,7 @@ test('旧选图不再覆盖日夜切换，自动跟随和关闭动效保留全�
     'false',
   )
   await page.keyboard.press('Escape')
-  await expect(button(page, '粘贴选片')).toBeEnabled()
+  await expect(button(page, '粘贴视频链接')).toBeEnabled()
   expect(
     await art.evaluate(el => el.getAnimations({ subtree: true }).length),
   ).toBe(0)
@@ -265,7 +265,7 @@ test('晴海入夜静置后由朋友进出唤醒，同一画布接着绘制，�
   await expect(meteor).toHaveCSS('animation-play-state', 'paused')
   const snapshot = () =>
     weather.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
-  const pick = button(page, '粘贴选片')
+  const pick = button(page, '粘贴视频链接')
   const controls = await pick.boundingBox()
   await heading.evaluate(el => {
     el.addEventListener('transitionrun', event => {
@@ -312,7 +312,7 @@ test('晴海入夜静置后由朋友进出唤醒，同一画布接着绘制，�
   }
 })
 
-test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不会陷在已关面板', async ({
+test('手机和平板横竖屏完整显示首个操作，键盘焦点不会陷在已关面板', async ({
   browser,
 }) => {
   const page = await browser.newPage({ hasTouch: true })
@@ -325,6 +325,8 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
       [390, 844],
       [600, 960],
       [768, 1024],
+      [1024, 768],
+      [1180, 820],
       [844, 390],
       [667, 375],
       [568, 320],
@@ -336,7 +338,21 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
         expect(form!.y).toBeGreaterThanOrEqual(screen!.y + screen!.height - 1)
       else expect(form!.x).toBeGreaterThanOrEqual(screen!.x + screen!.width - 1)
       await expect(button(page, '创建并进入')).toBeInViewport({ ratio: 1 })
-      await expect(button(page, '粘贴视频链接')).toHaveCount(1)
+      const paste = button(page, '粘贴视频链接')
+      await expect(paste).toHaveCount(1)
+      await expect(paste).toBeInViewport({ ratio: 1 })
+      // A wrapped last character on a landscape tablet can still fit the viewport.
+      const lines = await paste.evaluate(el => {
+        const range = document.createRange()
+        const text = Array.from(el.childNodes).find(
+          node =>
+            node.nodeType === Node.TEXT_NODE &&
+            node.textContent?.includes('粘贴视频链接'),
+        )!
+        range.selectNodeContents(text)
+        return range.getClientRects().length
+      })
+      expect(lines).toBe(1)
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
@@ -360,6 +376,35 @@ test('手机横竖屏和竖屏平板完整显示首个操作，键盘焦点不�
     await expect(notice).toBeFocused()
     await expect(page.locator('dialog')).toHaveCount(0)
     await expect(field).toHaveValue('小希')
+    await button(page, '创建并进入').tap()
+    const chat = page.getByRole('textbox', { name: '聊天消息' })
+    for (const [width, height] of [
+      [390, 844],
+      [768, 1024],
+      [1024, 768],
+      [1180, 820],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await expect(chat).toBeInViewport({ ratio: 1 })
+      const remaining = await chat.evaluate(input => {
+        const ctx = document.createElement('canvas').getContext('2d')!
+        const style = getComputedStyle(input)
+        ctx.font = style.fontSize + ' ' + style.fontFamily
+        const hint = input.getAttribute('placeholder')!
+        const inset = [
+          style.paddingLeft,
+          style.paddingRight,
+          style.borderLeftWidth,
+          style.borderRightWidth,
+        ].reduce((n, value) => n + parseFloat(value), 0)
+        return (
+          input.getBoundingClientRect().width -
+          inset -
+          ctx.measureText(hint).width
+        )
+      })
+      expect(remaining, width + 'px 聊天输入提示').toBeGreaterThanOrEqual(0)
+    }
   } finally {
     await page.close()
   }
@@ -386,7 +431,7 @@ test('上下排布的候场打开外观，仍能看见整幅海景和选片入�
     await expect(toggle).toBeInViewport({ ratio: 1 })
   }
   await page.keyboard.press('Escape')
-  await expect(button(page, '粘贴选片')).toBeEnabled()
+  await expect(button(page, '粘贴视频链接')).toBeEnabled()
 })
 
 test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保持不变', async ({
@@ -411,7 +456,7 @@ test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保�
     const before = await invite.boundingBox()
     await invite.click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    const result = page.getByText('已复制免密邀请链接（3 分钟有效）')
+    const result = page.getByText('免密链接已复制 请私发，限 3 分钟')
     await expect(result).toBeVisible()
     const message = await result.boundingBox()
     const logo = await page.locator('.room-brand').boundingBox()
@@ -580,7 +625,7 @@ test('夜场轻点一次只在本机回应，减少动效和强制颜色保留�
     await expect(page.locator('.screening-art')).toBeHidden()
     await page.getByLabel('你的昵称').fill('青山')
     await button(page, '创建并进入').tap()
-    await expect(button(page, '粘贴选片')).toBeInViewport()
+    await expect(button(page, '粘贴视频链接')).toBeInViewport()
     await expect(page.locator('.room-header .invite-icon')).toBeInViewport()
     await expect(page.getByLabel('聊天消息')).toBeInViewport()
   } finally {
@@ -594,11 +639,15 @@ test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿�
 }) => {
   const { url } = await new RoomHelper(page).createRoom('小林')
   const field = page.getByLabel('聊天消息')
+  await expect(page.getByText('点右上角「邀请朋友」复制链接')).toBeVisible()
   await field.fill('未发草稿')
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await button(page, '邀请朋友').click()
-  await expect(page.getByText('已复制房间链接')).toBeVisible()
+  await expect(page.getByText('已复制，请私发')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(
+    page.getByText('朋友进房后，名字会出现在「成员」里'),
+  ).toBeVisible()
   await expect(field).toHaveValue('未发草稿')
   const clipboard = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read()
@@ -612,7 +661,8 @@ test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿�
   try {
     await guest.goto(clipboard.link)
     await expect(guest).toHaveURL(url)
-    await expect(guest.getByText('你已打开一条放映邀请')).toBeVisible()
+    await expect(guest.getByText('无需注册，先填个昵称')).toBeVisible()
+    await expect(guest.getByLabel('房间密码', { exact: true })).toBeHidden()
     const nickname = guest.getByLabel('你的昵称')
     await button(guest, '进入房间').tap()
     await expect(nickname).toBeFocused()
@@ -621,6 +671,19 @@ test('点邀请直接复制纯网址，外部打开进入同场，聊天草稿�
     await expect(guest.getByRole('alert')).toHaveCount(0)
     await button(guest, '进入房间').tap()
     await expect(button(guest, '邀请朋友')).toBeEnabled()
+    await expect(
+      guest.getByRole('heading', { name: '等待房主选片' }),
+    ).toBeVisible()
+    await expect(button(guest, '提前预览本地视频')).toBeVisible()
+    await expect(
+      page.getByText('朋友进房后，名字会出现在「成员」里'),
+    ).toBeHidden()
+    await guest.setViewportSize({ width: 320, height: 270 })
+    await expect(
+      guest.getByRole('heading', { name: '等待房主选片' }),
+    ).toBeInViewport({ ratio: 1 })
+    await expect(button(guest, '提前预览本地视频')).toBeInViewport({ ratio: 1 })
+    await guest.setViewportSize({ width: 390, height: 844 })
     await field.fill(url + '#token=private')
     await expect(button(page, '发送消息')).toBeDisabled()
     await field.fill(url)
@@ -918,7 +981,7 @@ test('手机拖动晴海入夜时朋友到场，提示避开月亮、手指还�
       '',
     )
     expect(await original!.evaluate(node => node.isConnected)).toBe(true)
-    await expect(button(page, '粘贴选片')).toBeEnabled()
+    await expect(button(page, '粘贴视频链接')).toBeEnabled()
   } finally {
     await friend.page.close()
     await page.close()

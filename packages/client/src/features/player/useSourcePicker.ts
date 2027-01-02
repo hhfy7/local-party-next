@@ -82,9 +82,17 @@ export function useSourcePicker(
 export type VideoClipboard = Promise<{ link: VideoInput } | { error: string }>
 export const pasteManually = '浏览器无法读取剪贴板，请在这里粘贴。'
 
-// Read during the actual click, before the picker mounts. Only a parsed video
-// or a local explanation can survive the permission prompt.
 export function readVideoClipboard(): VideoClipboard | undefined {
+  return readClipboardText()?.then(result => {
+    if ('error' in result) return result
+    const link = pickerLink(result.text)
+    return link.success ? { link } : { error: link.error }
+  })
+}
+
+// Read during the click. Keep unrelated clipboard contents out of UI state.
+export function readClipboardText():
+  Promise<{ text: string } | { error: string }> | undefined {
   function warn(method: string, error?: unknown) {
     console.warn('读取视频链接剪贴板失败', clipboardFailure(method, error))
   }
@@ -97,8 +105,7 @@ export function readVideoClipboard(): VideoClipboard | undefined {
       .readText()
       .then(text => {
         if (!text.trim()) return { error: '剪贴板为空，请在这里粘贴。' }
-        const link = pickerLink(text)
-        return link.success ? { link } : { error: link.error }
+        return { text }
       })
       .catch(error => {
         warn('readText', error)
@@ -113,8 +120,12 @@ export function readVideoClipboard(): VideoClipboard | undefined {
 export function useVideoPaste(
   enabled: boolean,
   onPaste: (link: VideoInput) => void,
+  onInvitation?: (value: string) => boolean,
 ) {
   const accept = useEffectEvent(onPaste)
+  const offerInvitation = useEffectEvent((value: string) =>
+    onInvitation?.(value),
+  )
   useEffect(() => {
     if (!enabled) return
     const paste = (event: ClipboardEvent) => {
@@ -134,6 +145,10 @@ export function useVideoPaste(
         return
       const value = event.clipboardData?.getData('text/plain').trim()
       if (!value) return
+      if (offerInvitation(value)) {
+        event.preventDefault()
+        return
+      }
       const link = pickerLink(value)
       if (!link.success) return
       event.preventDefault()

@@ -116,11 +116,14 @@ test('极短屏保留分 P 链接原文，发送范围、精简地址和操作�
   const field = page.getByLabel('聊天消息')
   const longLink = link + '/?from=' + 'a'.repeat(200) + '&p=2'
   await field.fill(longLink)
+  await expect(page.getByRole('button', { name: '发送推荐' })).toHaveText(
+    '推荐',
+  )
   const toggle = page.getByRole('button', { name: '仅发文字' })
   for (const target of [
     field,
     toggle,
-    page.getByText('推荐给大家 · 哔哩哔哩'),
+    page.getByText('推荐给大家 · 不会自动播放'),
     page.getByText('将发送精简链接 ' + link + '/?p=2'),
     page.getByRole('button', { name: '发送推荐' }),
   ])
@@ -215,7 +218,7 @@ test('同一分集的公开推荐在两端衔接，重复推荐不推断来源�
       await expect(cover).toBeInViewport({ ratio: 0.9 })
       await cover.evaluate((img: HTMLImageElement) => img.decode())
     }
-    await firstCard.getByRole('button', { name: '放入房间' }).click()
+    await firstCard.getByRole('button', { name: '选这部' }).click()
     await expect(firstCard).toContainText('已在房间')
     await expect(cards(guest)).toContainText('本场已选中')
     for (const reader of [page, guest]) {
@@ -298,7 +301,7 @@ for (const until of ['首帧揭幕', '开启减少动效', '页面隐藏']) {
         await cards(page)
           .locator('img')
           .evaluate((img: HTMLImageElement) => img.decode())
-        await cards(page).getByRole('button', { name: '放入房间' }).click()
+        await cards(page).getByRole('button', { name: '选这部' }).click()
         await expect.poll(async () => (await motion(page)).landed).toBe(1)
         await expect(page.locator('.cover-transition')).toHaveCount(0)
         await expect(poster).toHaveCount(1, { timeout: 1000 })
@@ -357,7 +360,7 @@ test('封面展开途中仍清晰，播放操作立即撤掉转场，影片继�
       return animation
     }
   })
-  await card.getByRole('button', { name: '放入房间' }).click()
+  await card.getByRole('button', { name: '选这部' }).click()
   const inFlight = page.locator('.cover-transition canvas')
   const stage = page.locator('.cinema-player')
   await expect(stage).toHaveAttribute('data-frame-ready', 'true')

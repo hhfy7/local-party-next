@@ -100,7 +100,7 @@ test('含房主七人，第八位满房，房主离开时优先移交给已匹�
     ).toBeVisible()
     await expect(matched.page.getByRole('article')).toHaveCount(7)
     await expect(
-      first.page.getByRole('heading', { name: '与房主匹配影片' }),
+      first.page.getByRole('heading', { name: '房主选了本地视频' }),
     ).toBeVisible()
   } finally {
     await Promise.all(contexts.map(context => context.close()))
@@ -354,7 +354,7 @@ test('P1-01 / P1-02 四方核对误选文件不进入广播、快照，接任重
       .locator('#hidden-file-input')
       .setInputFiles({ name, mimeType: 'video/mp4', buffer })
     await expect(
-      b.page.getByRole('heading', { name: '与房主匹配影片' }),
+      b.page.getByRole('heading', { name: '房主选了本地视频' }),
     ).toBeVisible()
     await expect(b.page.locator('video')).toHaveJSProperty('paused', true)
     const d = await open('丁')

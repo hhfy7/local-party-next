@@ -32,7 +32,7 @@ test('长分 P 在电脑卡内和手机底部选集，筛选、键盘确认和�
   await page.setViewportSize({ width: 1366, height: 768 })
   await new RoomHelper(page).createRoom('房主用户')
   await serveVideo(page)
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page
     .getByLabel('视频链接')
     .fill('https://www.bilibili.com/video/BV1LPcourse1/?p=107')
@@ -45,7 +45,7 @@ test('长分 P 在电脑卡内和手机底部选集，筛选、键盘确认和�
   await expect(sheet).toHaveCount(0)
   await expect(selected).toBeFocused()
   await expect(selected).toBeInViewport({ ratio: 1 })
-  await expect(page.getByRole('button', { name: '放入房间' })).toBeInViewport({
+  await expect(page.getByRole('button', { name: '选这部' })).toBeInViewport({
     ratio: 1,
   })
   await page.keyboard.press('ArrowDown')
@@ -90,7 +90,7 @@ test('合集按选中集的实际 BV 去重，两个 BV 的 P1 都可待播，�
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true })
   const open = async (url: string) => {
-    await button('粘贴选片').click()
+    await button('粘贴视频链接').click()
     await page.getByLabel('视频链接', { exact: true }).fill(url)
   }
   const choose = async (name: string) => {
@@ -136,7 +136,7 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await Promise.all([serveVideo(page), serveVideo(guest)])
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(guest).joinRoom(url, '成员甲')
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     const input = page.getByLabel('视频链接')
     await input.fill(seriesLink.replace('002', '009'))
     await expect(page.getByRole('heading', { name: '序章' })).toBeVisible()
@@ -160,9 +160,9 @@ test('合集连播从第一集到末集，平板全屏、倍速和手机暂停�
     await page.getByRole('searchbox', { name: '筛选分集' }).fill('第 3 集')
     await expect(page.getByRole('option')).toHaveCount(1)
     await page.getByRole('option', { name: /归途/ }).click()
-    await expect(page.getByRole('button', { name: '放入房间' })).toBeInViewport(
-      { ratio: 1 },
-    )
+    await expect(page.getByRole('button', { name: '选这部' })).toBeInViewport({
+      ratio: 1,
+    })
     await expect(page.getByRole('heading', { name: '归途' })).toBeVisible()
     await expect(
       page.getByRole('button', { name: /从第 .* 集连播/ }),
@@ -273,9 +273,9 @@ test('手机从头连播遇到播放限制，房主授权后才开播，成员�
       })
     }
     await identify(page, link + '/?p=2')
-    await expect(page.getByRole('button', { name: '放入房间' })).toBeInViewport(
-      { ratio: 0.98 },
-    )
+    await expect(page.getByRole('button', { name: '选这部' })).toBeInViewport({
+      ratio: 0.98,
+    })
     await page.getByRole('button', { name: '从头连播' }).click()
     const h = page.locator('video')
     const g = guest.locator('video')
@@ -325,7 +325,7 @@ test('连播首帧连续两次 403 时合并双端换址，下一集自动恢复
     }
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(guest).joinRoom(url, '成员甲')
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     await page.getByLabel('视频链接').fill(seriesLink)
     await page.getByRole('button', { name: '从头连播' }).click()
     await expect(guest.locator('video')).toHaveJSProperty('paused', false)

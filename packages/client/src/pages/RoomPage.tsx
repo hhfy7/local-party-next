@@ -141,6 +141,7 @@ const ActiveRoom = memo(function ActiveRoom({
     showMessage,
   } = useRoomLayout()
   const audience = useArrivals()
+  const [invited, setInvited] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [sharing, setSharing] = useState<Publication>(null)
   const navigate = useNavigate()
@@ -334,6 +335,7 @@ const ActiveRoom = memo(function ActiveRoom({
       >
         <MaintenanceNotice placement="room" />
         <RoomHeader
+          onInviteCopied={() => setInvited(true)}
           onLeave={requestLeave}
           sidebarOpen={sidebarOpen}
           onToggle={toggleSidebar}
@@ -552,6 +554,13 @@ const ActiveRoom = memo(function ActiveRoom({
             }
           >
             <RoomPanel
+              emptyHint={
+                isHost && !audience.count
+                  ? invited
+                    ? '朋友进房后，名字会出现在「成员」里'
+                    : '点右上角「邀请朋友」复制链接'
+                  : undefined
+              }
               arrivals={audience.arrivals}
               queued={queue.items.length}
               shareTarget={shareTarget}

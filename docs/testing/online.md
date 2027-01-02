@@ -108,7 +108,7 @@ B 站连播用 `pnpm test:e2e online-video --grep 连播` 从粘贴入口验证�
 
 ### 哔哩哔哩真实平台验收
 
-仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `node e2e/smoke/bilibili.mts`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴选片」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mts https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
+仅在需要验证真实平台时，执行 `pnpm build` 后手动运行 `node e2e/smoke/bilibili.mts`。若 Node 环境需使用已有 HTTP 代理，可加 `--use-env-proxy`。脚本启动临时生产房间，用两个 Chromium 上下文从「粘贴视频链接」开始，检查首播、音视频解码、同步暂停、跳至约 82% 的未缓冲位置和恢复播放。可指定另一条公开长视频链接，例如 `node e2e/smoke/bilibili.mts https://www.bilibili.com/video/BV1PnnK61E6r/`。只打印状态码、字节区间和解码统计。会产生真实流量，不纳入 CI。
 
 ### 实测记录
 

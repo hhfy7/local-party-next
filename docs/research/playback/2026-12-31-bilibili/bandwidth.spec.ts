@@ -172,7 +172,7 @@ for (const order of ['仅限速', '心跳先恢复', '媒体先恢复', '慢端�
         )
         await new RoomHelper(guest).joinRoom(url, '成员甲')
         await identify(page)
-        await page.getByRole('button', { name: '放入房间' }).click()
+        await page.getByRole('button', { name: '选这部' }).click()
         await expect(page.getByText('2/2 可播放')).toBeVisible({
           timeout: 12000,
         })

@@ -90,11 +90,17 @@ test('三条分享在两端原位展示，同一影片长短链只排一次，�
           await expect(cards(reader)).toHaveCount(count)
           await expect(cards(reader).last()).toContainText(title)
           await expect(cards(reader).last()).toContainText(duration)
+          const guidance = cards(reader)
+            .last()
+            .getByText('已推荐给大家 · 由房主选片')
+          if (reader === guest && sender === guest)
+            await expect(guidance).toBeVisible()
+          else await expect(guidance).toHaveCount(0)
         }
       }
     }
     await expect(
-      cards(guest).getByRole('button', { name: /放入房间|待播|选集/ }),
+      cards(guest).getByRole('button', { name: /选这部|待播|选集/ }),
     ).toHaveCount(0)
     await expect(page.locator('video,iframe')).toHaveCount(0)
     for (const reader of [page, guest]) {
@@ -112,7 +118,7 @@ test('三条分享在两端原位展示，同一影片长短链只排一次，�
         2,
       )
       if (title === shares[0].title) expect(requests).toHaveLength(0)
-      await page.getByRole('button', { name: '粘贴选片' }).click()
+      await page.getByRole('button', { name: '粘贴视频链接' }).click()
       const picker = page.getByRole('region', { name: '选片' })
       await picker.getByLabel('视频链接').fill(text)
       await expect(picker).toContainText(title)
@@ -159,7 +165,7 @@ test('聊天选集直接展开目录，切换尺寸和确认换片都不挤播�
   await expect(card.getByRole('listbox')).toBeInViewport({ ratio: 1 })
   expect(await stage.boundingBox()).toEqual(lobby)
   await card.getByRole('option', { name: /序章/ }).click()
-  await button('放入房间').click()
+  await button('选这部').click()
   const video = page.locator('video')
   await expect(video).toHaveAttribute('src', /\.com\/201\//)
   const draft = page.getByLabel('聊天消息')
@@ -221,7 +227,7 @@ test('YouTube 聊天分享只取单片，待播与双端跟随不受另一张卡
     await card.getByRole('button', { name: '加入待播' }).click()
     await expect(page.getByRole('button', { name: '待播 1' })).toBeVisible()
     await expect(page.locator('iframe')).toHaveCount(0)
-    await card.getByRole('button', { name: '放入房间' }).click()
+    await card.getByRole('button', { name: '选这部' }).click()
     await expect(card).toContainText('已在房间')
     await expect(page.getByRole('button', { name: '待播 1' })).toHaveCount(0)
     await expect(
@@ -264,7 +270,7 @@ test('推荐失败留在原卡，放入成功才移出待播，换片失败保�
   await recommend(page, 'https://b23.tv/sample1')
   const first = cards(page).last()
   await first.getByRole('button', { name: '加入待播' }).click()
-  await first.getByRole('button', { name: '放入房间' }).click()
+  await first.getByRole('button', { name: '选这部' }).click()
   await expect(first).toContainText('已在房间')
   await expect(page.getByRole('button', { name: '待播 1' })).toHaveCount(0)
   const video = page.locator('video')
@@ -293,13 +299,13 @@ test('私有候选不受推荐影响，换片仅在原卡确认成功后生效',
   try {
     await Promise.all([serveVideo(page), serveVideo(guest)])
     await new RoomHelper(guest).joinRoom(url, '成员')
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     const picker = page.getByRole('region', { name: '选片' })
     await picker.getByLabel('视频链接').fill('https://b23.tv/sample1')
     await expect(picker).toContainText(shares[0].title)
     await recommend(guest, link + '/?p=2')
     await expect(cards(page)).toContainText('第二集')
-    await picker.getByRole('button', { name: '放入房间' }).click()
+    await picker.getByRole('button', { name: '选这部' }).click()
     await expect(guest.locator('video')).toHaveAttribute('src', /\.com\/101\//)
     const change = cards(page).getByRole('button', {
       name: '换片',
@@ -407,7 +413,7 @@ test('推荐与私下选片切换横竖屏，保留草稿和候选，触控入�
   await expect(card).toContainText(shares[1].title)
   const draft = page.getByRole('textbox', { name: '聊天消息' })
   await draft.fill('我在想下一部')
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   const picker = page.getByRole('region', { name: '选片' })
   await picker.getByLabel('视频链接').fill(shares[0].text)
   await expect(picker).toContainText('19:43')
@@ -452,7 +458,7 @@ test('推荐与私下选片切换横竖屏，保留草稿和候选，触控入�
       { ratio: 1 },
     )
     await expect(
-      picker.getByRole('button', { name: '放入房间' }),
+      picker.getByRole('button', { name: '选这部' }),
     ).toBeInViewport()
   }
   await picker.getByRole('button', { name: '加入待播' }).click()

@@ -84,7 +84,7 @@ export function useRoomLogic(roomId: string) {
     handleJoin,
     handleCreate,
     inviteStatus,
-    joinError: error?.error ?? '',
+    joinError: error,
     joining,
   }
 }

@@ -41,7 +41,7 @@ export async function peerPage(
 export async function identify(page: Page, input = link) {
   const field = page.getByRole('textbox', { name: '视频链接' })
   if (!(await field.isVisible()))
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await field.fill(input)
   await expect(
     page

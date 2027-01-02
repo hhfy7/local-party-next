@@ -2,6 +2,7 @@ import {
   MAX_USERNAME_LEN,
   normalizeNickname,
   type RoomReply,
+  type Failure,
 } from '@local-party/shared'
 import { useEffect, useState, useRef, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -26,7 +27,7 @@ interface Invitation {
   onJoin: (name: string, password?: string) => void | Promise<void>
   inviteStatus: 'none' | 'pending' | 'invalid'
   pending: boolean
-  error: string
+  error: Failure | null
 }
 
 interface Props {
@@ -37,9 +38,21 @@ interface Props {
   ) => void
 }
 
+function needsPassword(failure: Failure | null | undefined) {
+  return (
+    failure &&
+    [
+      'invalid_invite',
+      'password_required',
+      'wrong_password',
+      'password_cooldown',
+    ].includes(failure.code)
+  )
+}
+
 export function RoomEntry({ invitation, onQuickStart }: Props) {
   const navigate = useNavigate()
-  const { search, state } = useLocation()
+  const { state } = useLocation()
   const [ended, setEnded] = useState(!invitation && state === 'session_ended')
   const activeTab = useRef<HTMLButtonElement>(null)
   const requestRoom = useAppStore(s => s.requestRoom)
@@ -65,9 +78,14 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
     !manual &&
     (invitation ? invitation.inviteStatus === 'pending' : !!target?.token)
   const invalid = invitation?.inviteStatus === 'invalid'
+  const passwordRequired = invalid || needsPassword(invitation?.error)
+  const passwordInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (passwordRequired && !pending) passwordInput.current?.focus()
+  }, [passwordRequired, pending])
   const feedback =
     error ||
-    invitation?.error ||
+    invitation?.error?.error ||
     (invalid ? '免密邀请已失效，请输入房间密码' : '')
   const username = normalizeNickname(name)
   const creationPaused = useCreationPaused()
@@ -147,15 +165,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
     setBusy(false)
     if (reply.code === 'invalid_invite' || reply.code === 'password_cooldown')
       setManual(true)
-    if (
-      [
-        'invalid_invite',
-        'password_required',
-        'wrong_password',
-        'password_cooldown',
-      ].includes(reply.code)
-    )
-      setExtra(true)
+    if (needsPassword(reply)) setExtra(true)
     setError(reply.error)
   }
 
@@ -201,10 +211,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
                 <BackIcon className="h-4 w-4" />
                 返回首页
               </button>
-              {(new URLSearchParams(search).has('session') ||
-                invitation.inviteStatus !== 'none') && (
-                <p className="text-xs">你已打开一条放映邀请</p>
-              )}
+              <p className="text-xs">无需注册，先填个昵称</p>
             </div>
             <h2 className="text-xl font-semibold">
               加入房间{' '}
@@ -229,7 +236,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
               aria-describedby="create-hint"
             >
               创建房间
-              <small id="create-hint">邀请朋友一起看</small>
+              <small id="create-hint">建好后邀请朋友</small>
             </button>
             <button
               ref={!creating ? activeTab : null}
@@ -261,7 +268,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
                 autoComplete="off"
                 spellCheck={false}
                 value={address}
-                placeholder="输入 5 位房间号，或粘贴链接"
+                placeholder="5 位房间号，或朋友发来的邀请链接"
                 onChange={e => {
                   setAddress(e.target.value)
                   if (invalidField === 'address') setInvalidField(undefined)
@@ -278,20 +285,26 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
           </div>
         )}
         <div>
+          <span
+            id="nickname-hint"
+            className="text-muted float-right text-[13px]"
+          >
+            进房后可修改
+          </span>
           <label>
             你的昵称
             <input
               ref={nicknameInput}
               aria-invalid={invalidField === 'nickname' || undefined}
               aria-describedby={
-                invalidField === 'nickname' ? 'nickname-error' : undefined
+                invalidField === 'nickname' ? 'nickname-error' : 'nickname-hint'
               }
               className={fieldClass}
               required
               readOnly={pending}
               maxLength={MAX_USERNAME_LEN}
               autoComplete="nickname"
-              placeholder="输入昵称，让朋友认出你"
+              placeholder="取个昵称，让朋友认出你"
               value={name}
               onFocus={e =>
                 sky.current?.respond(e.currentTarget.value.length, 'focus')
@@ -313,7 +326,16 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
             </p>
           )}
         </div>
-        {creating && <QuickStartFields picker={quick} />}
+        {creating && (
+          <QuickStartFields
+            picker={quick}
+            onJoin={link => {
+              switchMode(false)
+              setAddress(link)
+              nicknameInput.current?.focus()
+            }}
+          />
+        )}
         {token ? (
           <div className="text-ready flex items-center justify-between">
             使用免密邀请
@@ -331,7 +353,7 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
           </div>
         ) : (
           <>
-            {!invitation && (
+            {!passwordRequired && (
               <button
                 type="button"
                 className="text-action entry-more"
@@ -339,11 +361,19 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
                 onClick={() => setExtra(!extra)}
               >
                 <ControlIcon name="chevron" />
-                {creating ? '房间名和密码' : '房间密码'}
-                <small>{password ? '已设置' : '可选'}</small>
+                {creating
+                  ? '房间名和密码'
+                  : invitation
+                    ? '有房间密码？'
+                    : '房间密码'}
+                {password ? (
+                  <small>已设置</small>
+                ) : (
+                  !invitation && <small className="entry-optional">可选</small>
+                )}
               </button>
             )}
-            {(invitation || extra) && (
+            {(passwordRequired || extra) && (
               <>
                 {creating && (
                   <label>
@@ -359,14 +389,11 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
                   </label>
                 )}
                 <PasswordField
+                  inputRef={passwordInput}
                   value={password}
                   readOnly={pending}
                   placeholder={
-                    invalid
-                      ? '输入 4 位房间密码'
-                      : invitation
-                        ? '若有密码请填写'
-                        : '4 位数字，可留空'
+                    invitation ? '输入 4 位房间密码' : '4 位数字，可留空'
                   }
                   onChange={value => {
                     setPassword(value)
@@ -421,11 +448,13 @@ export function RoomEntry({ invitation, onQuickStart }: Props) {
 }
 
 function PasswordField({
+  inputRef,
   value,
   readOnly,
   placeholder,
   onChange,
 }: {
+  inputRef: React.RefObject<HTMLInputElement | null>
   value: string
   readOnly: boolean
   placeholder: string
@@ -437,6 +466,7 @@ function PasswordField({
       <label htmlFor="room-password">房间密码</label>
       <div className="relative mt-2">
         <input
+          ref={inputRef}
           id="room-password"
           className={fieldClass + ' pr-12'}
           autoComplete="off"

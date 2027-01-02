@@ -112,14 +112,13 @@
 .member-edit:focus-visible {
   outline-offset: -2px;
 }
-.member-edit svg {
-  width: 14px;
-  height: 14px;
-  color: var(--muted);
+.member-rename {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
   flex: none;
 }
-.member-edit:active,
-.member-edit:is(:hover, :focus-visible, :active) svg {
+.member-edit:active {
   color: var(--accent);
 }
 .member-self,

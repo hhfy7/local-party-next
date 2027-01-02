@@ -337,8 +337,11 @@ test.describe('Authentication & Security', () => {
     const guestInput = guest.page.getByLabel('你的昵称')
     await guestInput.fill('Guest')
 
-    const pwdInput = guest.page.getByPlaceholder('若有密码请填写')
-    await expect(pwdInput).toBeVisible()
+    const pwdInput = guest.page.getByLabel('房间密码', { exact: true })
+    await expect(pwdInput).toBeHidden()
+    await guest.page.getByRole('button', { name: '进入房间' }).click()
+    await expect(pwdInput).toBeFocused()
+    await expect(guestInput).toHaveValue('Guest')
 
     await pwdInput.fill('0000') // 错误密码
     await guest.page.getByRole('button', { name: '进入房间' }).click()
@@ -374,7 +377,7 @@ test.describe('Authentication & Security', () => {
     // 点击复制链接
     await host.page.getByRole('button', { name: '邀请朋友' }).click()
     await expect(host.page.getByRole('dialog')).toHaveCount(0)
-    await expect(host.page.getByText('已复制免密邀请链接')).toBeVisible()
+    await expect(host.page.getByText('免密链接已复制')).toBeVisible()
 
     const tokenUrl = await host.page.evaluate(() =>
       navigator.clipboard.readText(),

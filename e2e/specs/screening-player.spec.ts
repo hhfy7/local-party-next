@@ -23,7 +23,7 @@ test('触屏片名和分 P 不横滚，轻触详情、旋屏、关闭后保留�
     await serveVideo(phone)
     await new RoomHelper(phone).createRoom('小林')
     await identify(phone, link + '/?p=2')
-    await phone.getByRole('button', { name: '放入房间' }).tap()
+    await phone.getByRole('button', { name: '选这部' }).tap()
     const tools = phone.getByRole('region', { name: '视频操作' })
     const title = tools.getByRole('heading', { name: '放映室测试短片' })
     const part = tools.getByText('哔哩哔哩 · P2', { exact: true })
@@ -117,7 +117,7 @@ test.describe('手机房主拖动进度条', () => {
       const { url } = await new RoomHelper(page).createRoom('房主')
       await new RoomHelper(guest).joinRoom(url, '小林', true)
       await identify(page)
-      await page.getByRole('button', { name: '放入房间' }).tap()
+      await page.getByRole('button', { name: '选这部' }).tap()
       const video = page.locator('video')
       const other = guest.locator('video')
       await expect(page.getByRole('slider', { name: '播放进度' })).toBeEnabled()
@@ -293,7 +293,7 @@ test('短屏匹配影片和回房时能用键盘看全文件名，展开后不�
     await expect(guest.page.getByText(name, { exact: true })).toBeVisible()
     await page.reload()
     for (const [side, label] of [
-      [guest.page, '打开同一文件'],
+      [guest.page, '打开同一份视频'],
       [page, '重新打开原文件'],
     ] as const) {
       await side.setViewportSize({ width: 320, height: 270 })
@@ -326,7 +326,7 @@ test('减少动态效果时，片尾快进后沿用同一播放器，反馈不�
   await offline(page)
   await serveVideo(page)
   await new RoomHelper(page).createRoom('房主用户')
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page.getByLabel('视频链接').fill(seriesLink)
   await page.getByRole('button', { name: '从头连播' }).click()
   const player = page.getByRole('region', { name: '视频播放器' })
@@ -360,7 +360,7 @@ test('手机移交时连播停止，两端保留画面和进度，新房主可�
     await Promise.all([serveVideo(phone), serveVideo(page)])
     const { url } = await new RoomHelper(phone).createRoom('小林')
     await new RoomHelper(page).joinRoom(url, '阿禾', true)
-    await phone.getByRole('button', { name: '粘贴选片' }).tap()
+    await phone.getByRole('button', { name: '粘贴视频链接' }).tap()
     await phone.getByLabel('视频链接').fill(seriesLink)
     await phone.getByRole('button', { name: '从头连播' }).tap()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
@@ -449,7 +449,7 @@ test('窄屏和全屏连播时，本机缓冲不挤掉字幕重试，成功后�
     })
     const { url } = await new RoomHelper(page).createRoom('房主用户')
     await new RoomHelper(guest).joinRoom(url, '小林', true)
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     await page.getByLabel('视频链接').fill(seriesLink)
     await page.getByRole('button', { name: '从头连播' }).click()
     const player = guest.getByRole('region', { name: '视频播放器' })
@@ -511,7 +511,7 @@ test('触屏切换画面外控件保留连播和进度，空闲后仍可操作',
     await new RoomHelper(phone).createRoom('小林')
     const action = (name: string) =>
       phone.getByRole('button', { name, exact: true })
-    await action('粘贴选片').tap()
+    await action('粘贴视频链接').tap()
     await phone.getByLabel('视频链接').fill(seriesLink)
     await action('从头连播').tap()
     const video = phone.locator('video')
@@ -587,7 +587,7 @@ test('连播慢载保留上一集画面和时间，下一集解码后同步交�
     await route.fallback()
   })
   await new RoomHelper(page).createRoom('小林')
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page.getByLabel('视频链接').fill(seriesLink)
   await page.getByRole('button', { name: '从头连播' }).click()
   const video = page.locator('video')

@@ -1,6 +1,5 @@
 import { MemberName } from '@/components/ui/MemberName'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ControlIcon } from '@/components/icons/ControlIcon'
 import type { User } from '@local-party/shared'
 import { memberPlayback } from './memberPlayback'
 import { useAppStore } from '@/stores/useAppStore'
@@ -163,7 +162,7 @@ export function UserItem({
                 }}
               >
                 <MemberName name={user.username} alias={user.alias} />
-                <ControlIcon name="pencil" />
+                <span className="member-rename">改名</span>
               </button>
             ) : (
               <span className="member-name">

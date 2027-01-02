@@ -67,7 +67,7 @@ test('直接粘贴自动识别，聊天和选片互不干扰，预览可再次�
 test('只接受完整视频链接，分享参数在发往房间前移除', async ({ page }) => {
   const requests = trackIdentifications(page)
   await new RoomHelper(page).createRoom('房主用户')
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   const field = page.getByLabel('视频链接')
   await field.fill('BV1PnnK61E6r')
   await expect(page.getByRole('alert')).toContainText('完整的视频链接')
@@ -113,7 +113,7 @@ test('待播按视频 ID 和分 P 去重，聊天与粘贴复用预览，确认�
   await expect(queued).toBeDisabled()
   await expect(button('P2 · 第二集')).toHaveAttribute('aria-pressed', 'true')
   expect(requests).toHaveLength(1)
-  await picker.getByRole('button', { name: '放入房间' }).click()
+  await picker.getByRole('button', { name: '选这部' }).click()
   await expect(page.locator('video')).toHaveAttribute(
     'src',
     /bilivideo\.com\/102\//,
@@ -132,7 +132,7 @@ test('YouTube 待播复用各形式链接，移除后再次识别，不合并不
   const requests = trackIdentifications(page)
   await new RoomHelper(page).createRoom('房主用户')
   const open = async (url: string) => {
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     await page.getByLabel('视频链接', { exact: true }).fill(url)
   }
   const id = 'M7lc1UVf-VE'
@@ -272,7 +272,7 @@ test('手机待播在片尾提示一次，稍后再说保留原片，确认后�
   await new RoomHelper(page).createRoom('房主用户')
   await serveVideo(page)
   await identify(page)
-  await page.getByRole('button', { name: '放入房间' }).click()
+  await page.getByRole('button', { name: '选这部' }).click()
   await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
   await page.locator('#hidden-file-input').setInputFiles(file)
   await page.getByRole('button', { name: '加入待播' }).click()
@@ -318,7 +318,9 @@ test('手机候场与换片共用选片流程，真实换片清空字幕并回�
   const host = new RoomHelper(page)
   await host.createRoom('房主用户')
   await serveVideo(page)
-  await expect(page.getByRole('button', { name: '粘贴选片' })).toBeInViewport()
+  await expect(
+    page.getByRole('button', { name: '粘贴视频链接' }),
+  ).toBeInViewport()
   await host.injectVideoFile(file)
   await expect(page.getByText('1/1 可播放', { exact: true })).toBeAttached()
   await page

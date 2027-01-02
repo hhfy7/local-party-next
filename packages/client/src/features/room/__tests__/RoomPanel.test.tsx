@@ -340,7 +340,7 @@ it('清聊仅由房主确认发出，等待房间广播才清空历史并保留�
   expect(socket.emit).toHaveBeenCalledWith('clear_chat_history')
   expect(screen.getByText('上一条')).toBeVisible()
   act(() => useAppStore.setState({ messages: [] }))
-  expect(screen.getByText(/暂无消息/)).toBeVisible()
+  expect(screen.getByText(/发 B 站、YouTube 链接推荐视频/)).toBeVisible()
   expect(draft).toHaveValue('草稿')
   act(() => useAppStore.setState({ messages: [message], hostId: guest.id }))
   expect(screen.queryByRole('button', { name: '清空聊天记录' })).toBeNull()

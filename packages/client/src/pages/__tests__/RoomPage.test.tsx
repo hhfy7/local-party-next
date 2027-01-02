@@ -9,7 +9,12 @@ import {
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import toast from 'react-hot-toast'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
-import { emptyMedia, type ShareMessage, type User } from '@local-party/shared'
+import {
+  emptyMedia,
+  MAX_TRANSFER_BYTES,
+  type ShareMessage,
+  type User,
+} from '@local-party/shared'
 import { useAppStore, type AppState } from '@/stores/useAppStore'
 import { verifyVideoFrame } from '@/features/player/verifyVideoFrame'
 import { saveNickname } from '@/utils/storage'
@@ -139,7 +144,7 @@ function showFrame() {
 function openMatchingPicker() {
   const input = fileInput()
   const pick = vi.spyOn(input, 'click')
-  fireEvent.click(button('打开同一文件'))
+  fireEvent.click(button('打开同一份视频'))
   expect(pick).toHaveBeenCalledOnce()
   return async (name: string) => {
     await act(async () => {
@@ -315,7 +320,7 @@ it('本机首片发布晚到时保留换片输入，真正换片后撤销草稿'
     fireEvent.click(button('确认打开'))
   })
   fireEvent.click(button('换片'))
-  fireEvent.click(button('粘贴选片'))
+  fireEvent.click(button('粘贴视频链接'))
   const field = screen.getByLabelText('视频链接')
   fireEvent.change(field, { target: { value: 'https://www.bilibili.com/' } })
   showFrame()
@@ -521,7 +526,7 @@ it('发布后断线，接任者保留了新片，原房主回房只匹配已验�
     status: 'ready',
   })
   act(() => useAppStore.setState({ hostId: host.id, media: emptyMedia(5) }))
-  expect(screen.queryByRole('button', { name: '放入房间' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '选这部' })).toBeNull()
   expect(sent('publish_file')).toHaveLength(1)
 })
 
@@ -810,7 +815,7 @@ it.each(['清聊', '移交房主', '分 P 已失效', '首片开始发布'])(
     )
     const socket = useAppStore.getState().socket!
     socket.emitWithAck = ack
-    fireEvent.click(button('放入房间'))
+    fireEvent.click(button('选这部'))
     expect(ack).toHaveBeenCalledWith(
       'identify_video',
       'https://www.bilibili.com/video/' + videoId + '/',
@@ -833,7 +838,7 @@ it.each(['清聊', '移交房主', '分 P 已失效', '首片开始发布'])(
       expect(screen.getByRole('alert')).toHaveTextContent('分集已不可用')
     else if (reason === '首片开始发布')
       expect(sent('publish_file')).toHaveLength(1)
-    else expect(screen.queryByRole('button', { name: '放入房间' })).toBeNull()
+    else expect(screen.queryByRole('button', { name: '选这部' })).toBeNull()
     expect(ack.mock.calls.map(([event]) => event)).not.toContain('select_video')
   },
 )
@@ -864,7 +869,7 @@ it('核对未送达后经历交接，可以主动将保留的预览放入空房'
   act(() => useAppStore.setState({ hostId: member.id, media: emptyMedia(1) }))
   act(() => useAppStore.setState({ hostId: host.id, media: emptyMedia(2) }))
   expect(sent('publish_file')).toHaveLength(1)
-  fireEvent.click(button('放入房间'))
+  fireEvent.click(button('选这部'))
   showFrame()
   expect(sent('publish_file')).toHaveLength(2)
   expect(sent('publish_file')[1]![1]).toMatchObject({ revision: 2 })
@@ -958,7 +963,7 @@ it.each(['失败前', '失败后'])(
     useAppStore.getState().socket!.emitWithAck = ack
     act(() => useAppStore.setState({ messages: [recommendation] }))
     await act(async () => {
-      fireEvent.click(button('放入房间'))
+      fireEvent.click(button('选这部'))
     })
     expect(ack).toHaveBeenCalledWith('select_video', expect.any(Object))
     if (when === '失败前') showFrame()
@@ -996,7 +1001,7 @@ async function openChatPicker() {
   act(() => useAppStore.setState({ messages: [recommendation] }))
   fireEvent.click(button('选集'))
   const card = within(screen.getByRole('article', { name: '影片推荐' }))
-  const commit = await card.findByRole('button', { name: '放入房间' })
+  const commit = await card.findByRole('button', { name: '选这部' })
   return { card, commit, ack }
 }
 
@@ -1026,7 +1031,7 @@ it('首片首帧迟到，已打开的聊天选集也要等房间确认才能提�
 it('聊天推荐不能覆盖换片草稿，清除原消息后关闭对应预览', async () => {
   await openFilm()
   fireEvent.click(button('换片'))
-  fireEvent.click(button('粘贴选片'))
+  fireEvent.click(button('粘贴视频链接'))
   fireEvent.change(screen.getByLabelText('视频链接'), {
     target: { value: '草稿' },
   })
@@ -1067,6 +1072,24 @@ it('选片期间交出房主权限后，收起选片和分享入口，成员拖�
   )
 })
 
+it('本地文件超过直传上限时只引导成员准备原件，换回小文件可请房主分享', () => {
+  useAppStore.setState({
+    media: {
+      ...media,
+      source: {
+        kind: 'file',
+        file: { ...film, fileSize: MAX_TRANSFER_BYTES + 1 },
+      },
+    },
+  })
+  enter(member)
+  expect(screen.getByText(/超过直传上限/)).toBeVisible()
+  expect(screen.queryByText(/请房主分享给你/)).toBeNull()
+  expect(button('打开同一份视频')).toBeEnabled()
+  act(() => useAppStore.setState({ media }))
+  expect(screen.getByText(/请房主分享给你/)).toBeVisible()
+})
+
 it('成员选同片时误选图片或拖入音频，不加载文件或改变匹配状态', async () => {
   useAppStore.setState({ media })
   await act(async () => {
@@ -1086,7 +1109,7 @@ it('成员打开错片后可从匹配入口重选，改名的同片只汇报就�
   useAppStore.setState({ media })
   enter(member)
   await drop('wrong.mp4', '22')
-  expect(screen.getByText('与房主匹配影片')).toBeVisible()
+  expect(screen.getByText('房主选了本地视频')).toBeVisible()
   expect(emit).toHaveBeenCalledWith('report_file_match', {
     revision: 2,
     matched: false,
@@ -1094,7 +1117,7 @@ it('成员打开错片后可从匹配入口重选，改名的同片只汇报就�
   const select = openMatchingPicker()
   await select('copy.mp4')
   showFrame()
-  expect(screen.queryByText('与房主匹配影片')).not.toBeInTheDocument()
+  expect(screen.queryByText('房主选了本地视频')).not.toBeInTheDocument()
   expect(emit).toHaveBeenCalledWith('report_file_match', {
     revision: 2,
     matched: true,
@@ -1346,7 +1369,7 @@ it('成员从匹配画面查看分享，展开聊天并聚焦自己的那张邀�
   })
   fireEvent.click(button('成员 · 2'))
   fireEvent.click(screen.getByLabelText('收起房间侧栏'))
-  fireEvent.click(button('查看影片邀请'))
+  fireEvent.click(button('查看视频分享'))
   const panel = screen.getByLabelText('房间面板')
   expect(panel).toHaveAttribute('data-open', 'true')
   expect(panel).toHaveAttribute('data-tab', 'chat')
@@ -1366,7 +1389,7 @@ it('全屏退出受阻时查看邀请，保留收起的侧栏并提示先退出�
     vi.fn().mockRejectedValue(new Error('blocked')),
   )
   await act(async () => {
-    fireEvent.click(button('查看影片邀请'))
+    fireEvent.click(button('查看视频分享'))
   })
   expect(toast.error).toHaveBeenCalledWith('请先退出全屏查看分享')
   expect(screen.getByLabelText('房间面板')).toHaveAttribute(

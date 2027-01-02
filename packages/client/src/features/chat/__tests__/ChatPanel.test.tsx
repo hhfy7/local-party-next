@@ -270,7 +270,7 @@ it.each(['消息移除', '断线重入', '房主移交'])(
       }),
     )
     render(<HostChat />)
-    fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+    fireEvent.click(screen.getByRole('button', { name: '选这部' }))
     expect(socket.emitWithAck).toHaveBeenCalledWith(
       'identify_video',
       expect.any(String),
@@ -300,7 +300,7 @@ it('推荐识别超时后解除忙碌状态，重试只提交新候选一次', a
   render(<HostChat />)
   const choose = () =>
     act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+      fireEvent.click(screen.getByRole('button', { name: '选这部' }))
     })
   await choose()
   expect(screen.getByText('无法确认选片，请检查房间连接')).toBeVisible()
@@ -405,7 +405,7 @@ it('同片重复推荐共享待播状态，识别失败不丢队列，采纳后�
     expect(button).toBeDisabled()
   const select = () =>
     act(async () => {
-      fireEvent.click(screen.getAllByText('放入房间')[1]!)
+      fireEvent.click(screen.getAllByText('选这部')[1]!)
     })
   await select()
   expect(screen.getByText('暂不可用')).toBeVisible()
@@ -443,9 +443,9 @@ it('失败推荐断线禁重试，重新入房后只重试原消息，收到新�
     }),
   )
   expect(screen.queryByText('重试')).toBeNull()
-  expect(screen.queryByText('放入房间')).toBeNull()
+  expect(screen.queryByText('选这部')).toBeNull()
   act(() => useAppStore.setState({ messages: [item] }))
-  expect(screen.getByRole('button', { name: '放入房间' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '选这部' })).toBeEnabled()
 })
 
 it('外部封面只在可见的聊天卡片请求，关闭并重开后重新检查可见性，图片不带房间来源', () => {

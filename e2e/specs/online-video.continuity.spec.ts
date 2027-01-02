@@ -42,7 +42,7 @@ test('哔哩哔哩网络：成员晚播十秒仍连续出帧，房主可见追�
     await serveVideo(guest)
     await new RoomHelper(guest).joinRoom(url, '成员甲')
     await identify(page)
-    await page.getByRole('button', { name: '放入房间' }).click()
+    await page.getByRole('button', { name: '选这部' }).click()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
     const host = page.locator('video')
     const member = guest.locator('video')

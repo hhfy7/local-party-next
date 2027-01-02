@@ -436,7 +436,7 @@ export function SourcePicker({
                   ? '正在读取剪贴板…'
                   : checking || loading
                     ? '正在识别链接…'
-                    : '粘贴选片'}
+                    : '粘贴视频链接'}
             <small className="text-muted text-xs font-normal">仅房主可见</small>
           </h2>
         )}

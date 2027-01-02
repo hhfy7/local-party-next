@@ -53,7 +53,17 @@ export function memberPlayback(user: User, room: Room) {
         return 'ended'
       case 'paused':
       case undefined:
-        return playback?.sequence ? 'roomPaused' : 'selected'
+        // A newly loaded player can acknowledge the initial restore at zero
+        // before the host has touched playback.
+        if (
+          !playback?.sequence ||
+          (playback.sequence === 1 &&
+            playback.kind === 'restore' &&
+            playback.timestamp === 0 &&
+            !playback.lastSeek)
+        )
+          return 'selected'
+        return 'roomPaused'
     }
   }
   if (user.followState === 'paused') return 'paused'

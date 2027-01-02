@@ -258,7 +258,7 @@ it('点击粘贴才读取，直接识别完整分享文案，非视频粘贴不�
   fireEvent.click(screen.getByText('换片'))
   fireEvent(document, new Event('visibilitychange'))
   expect(read).not.toHaveBeenCalled()
-  await act(async () => fireEvent.click(screen.getByText('粘贴选片')))
+  await act(async () => fireEvent.click(screen.getByText('粘贴视频链接')))
   expect(read).toHaveBeenCalledOnce()
   expect(screen.queryByLabelText('视频链接')).toBeNull()
   await immediate()
@@ -364,7 +364,7 @@ it('A5 聊天粘贴和非链接不选片，旧确认不能关闭新版本选片�
   await settle()
   expect(screen.getByText('预览影片')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '第二集' }))
-  fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+  fireEvent.click(screen.getByRole('button', { name: '选这部' }))
   expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
     candidateId: 'review',
     revision: 1,
@@ -429,7 +429,7 @@ it('本地发布使旧候选失效，保留链接和分集，用新版本重新�
   })
   await settle()
   fireEvent.click(screen.getByText('第二集'))
-  fireEvent.click(screen.getByText('放入房间'))
+  fireEvent.click(screen.getByText('选这部'))
   publishLocalFile()
   rerender(picker(2))
   expect(screen.getByLabelText('视频链接')).toHaveValue(link)
@@ -537,15 +537,15 @@ it('识别失败重试，过期候选不能继续提交，手动重识别确认�
   fireEvent.error(cover)
   expect(cover).not.toBeInTheDocument()
   await act(async () => {
-    fireEvent.click(screen.getByText('放入房间'))
+    fireEvent.click(screen.getByText('选这部'))
   })
-  expect(screen.queryByText('放入房间')).toBeNull()
+  expect(screen.queryByText('选这部')).toBeNull()
   expect(screen.getByRole('alert')).toHaveTextContent('候选已失效')
   expect(close).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('重新识别'))
   await settle()
   await act(async () => {
-    fireEvent.click(screen.getByText('放入房间'))
+    fireEvent.click(screen.getByText('选这部'))
   })
   expect(close).toHaveBeenCalledOnce()
 })
@@ -602,7 +602,7 @@ it('合集和分 P 共存时分别预览，中文输入法确认不会误选或�
   )
   expect(emitWithAck).toHaveBeenCalledTimes(1)
   await act(async () => {
-    open('放入房间')
+    open('选这部')
   })
   expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
     revision: 1,
@@ -618,13 +618,13 @@ it('候选与本地文件入口分开，编辑链接不再提交旧候选，Esca
   const open = screen.getByRole('button', { name: '换片' })
   open.focus()
   fireEvent.click(open)
-  fireEvent.click(screen.getByRole('button', { name: '粘贴选片' }))
+  fireEvent.click(screen.getByRole('button', { name: '粘贴视频链接' }))
   const input = screen.getByLabelText('视频链接')
   expect(input).toHaveFocus()
   fireEvent.change(input, { target: { value: link } })
   await settle()
   fireEvent.click(screen.getByRole('button', { name: '更换链接' }))
-  expect(screen.queryByText('放入房间')).toBeNull()
+  expect(screen.queryByText('选这部')).toBeNull()
   expect(screen.getByLabelText('视频链接')).toHaveValue(link)
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(open).toHaveFocus()
@@ -653,7 +653,7 @@ it('待播只复用片名和目录，确认超时保留队列，重试必须使�
   await pasteLink(link.replace('www.', 'm.') + '/?p=1&from=chat')
   expect(screen.getByText('已在待播')).toBeDisabled()
   expect(emitWithAck).toHaveBeenCalledOnce()
-  const confirm = () => fireEvent.click(screen.getByText('放入房间'))
+  const confirm = () => fireEvent.click(screen.getByText('选这部'))
   await act(async () => {
     confirm()
   })
@@ -681,7 +681,7 @@ it('从待播预览确认期间重入房间，迟到的识别不能继续提交'
   await pasteLink()
   fireEvent.click(screen.getByText('加入待播'))
   await pasteLink()
-  fireEvent.click(screen.getByText('放入房间'))
+  fireEvent.click(screen.getByText('选这部'))
   expect(emitWithAck).toHaveBeenCalledTimes(2)
   act(() => useAppStore.setState({ requestId: 'new' }))
   await act(async () => finish())
@@ -703,7 +703,7 @@ it('待播预览确认单集时合集调序，按选中的 BV 和 CID 直接提�
   fireEvent.click(screen.getByRole('button', { name: /^选集 / }))
   fireEvent.click(screen.getByRole('option', { name: /续集/ }))
   await act(async () => {
-    fireEvent.click(screen.getByText('放入房间'))
+    fireEvent.click(screen.getByText('选这部'))
   })
   expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
     candidateId: 'fresh',
@@ -866,7 +866,7 @@ it('长分 P 列表按数字精确筛选，清空或退出恢复焦点，未确�
   expect(trigger).toHaveTextContent('P12 · 片段12')
   expect(emitWithAck).toHaveBeenCalledOnce()
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: '放入房间' }))
+    fireEvent.click(screen.getByRole('button', { name: '选这部' }))
   })
   expect(emitWithAck).toHaveBeenLastCalledWith('select_video', {
     revision: 1,
@@ -902,7 +902,7 @@ it.each(['识别成功', '识别超时'])(
     expect(chat).toHaveFocus()
     expect(input).toHaveValue('')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByText('放入房间')).toBeNull()
+    expect(screen.queryByText('选这部')).toBeNull()
     expect(emitWithAck).toHaveBeenCalledOnce()
   },
 )

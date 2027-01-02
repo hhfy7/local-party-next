@@ -25,7 +25,7 @@ test.beforeEach(({ page }) => offline(page))
 const portrait = readFileSync('e2e/test-assets/portrait.mp4')
 
 async function selectYouTube(page: Page) {
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page.getByLabel('视频链接').fill(ytLink)
   await expect(page.getByText('YouTube · 00:30')).toBeVisible()
   await expect(page.locator('.source-cover img')).toHaveAttribute(
@@ -33,7 +33,7 @@ async function selectYouTube(page: Page) {
     'https://i.ytimg.com/vi/M7lc1UVf-VE/mqdefault.jpg',
   )
   await expect(page.getByText(/使用 YouTube 官方播放器/)).toBeVisible()
-  await page.getByRole('button', { name: '放入房间' }).click()
+  await page.getByRole('button', { name: '选这部' }).click()
   await expect(page.getByText(/房主控制 ·/)).toBeVisible()
 }
 
@@ -48,11 +48,11 @@ test.describe('YouTube 横片全屏', () => {
     await new RoomHelper(page).createRoom('房主用户')
     const { device, rotate, locks } = await emulateRotation(page)
     const video = await youtube(page)
-    await page.getByRole('button', { name: '粘贴选片' }).tap()
+    await page.getByRole('button', { name: '粘贴视频链接' }).tap()
     await page
       .getByLabel('视频链接')
       .fill('https://youtu.be/z9_DjCApEMQ?si=505MIfjSix5Z309M')
-    await page.getByRole('button', { name: '放入房间' }).tap()
+    await page.getByRole('button', { name: '选这部' }).tap()
     const iframe = page.locator('.youtube-viewport iframe')
     const original = await iframe.elementHandle()
     const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
@@ -157,7 +157,7 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
     const other = await youtube(guest, portrait)
     await new RoomHelper(guest).joinRoom(url, '成员')
     await recommend(guest, 'https://youtube.com/shorts/J0SsvMpSXv4?si=discard')
-    await cards(page).getByRole('button', { name: '放入房间' }).click()
+    await cards(page).getByRole('button', { name: '选这部' }).click()
     const desktopEnter = page.getByRole('button', { name: '全屏', exact: true })
     await expect(desktopEnter).toBeVisible()
     await expect(page.locator('.youtube-actions')).toHaveCount(0)
@@ -310,9 +310,9 @@ test('竖屏全屏被拒绝时在网页内展开，退出后换回横片恢复�
       route.request().url().includes('/101/') ? portrait : bytes,
     ),
   )
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page.getByLabel('视频链接').fill('https://youtu.be/J0SsvMpSXv4')
-  await page.getByRole('button', { name: '放入房间' }).click()
+  await page.getByRole('button', { name: '选这部' }).click()
   const chat = page.getByLabel('聊天消息')
   const enter = page.getByRole('button', { name: '全屏', exact: true })
   await chat.fill('保留草稿')
@@ -366,7 +366,7 @@ test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续
     }
     await new RoomHelper(guest).joinRoom(url, '成员甲')
     await identify(page)
-    await page.getByRole('button', { name: '放入房间' }).click()
+    await page.getByRole('button', { name: '选这部' }).click()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
     const main = page.locator('video')
     const other = guest.locator('video')
@@ -377,7 +377,7 @@ test('YouTube 密钥无效或额度耗尽时只提示房主，哔哩哔哩继续
     })
     await expect(other).toHaveJSProperty('paused', false)
     await page.getByRole('button', { name: '换片' }).click()
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     const error = page.getByRole('alert')
     await recommend(guest, 'https://youtu.be/OverQuota01')
     await expect(cards(page)).toContainText('暂不支持 YouTube 播放')
@@ -457,7 +457,7 @@ test('YouTube 同屏播放、前后跳转、成员追赶、暂停换片和移交
     await expect(other).toHaveJSProperty('currentTime', 4)
     await expect(main).toHaveJSProperty('currentTime', 4)
     await page.getByRole('button', { name: '换片' }).click()
-    await page.getByRole('button', { name: '粘贴选片' }).click()
+    await page.getByRole('button', { name: '粘贴视频链接' }).click()
     await page.getByLabel('视频链接').fill(ytLink)
     await expect(page.getByText('已在房间')).toBeVisible()
     await expect(page.getByRole('button', { name: '确认换片' })).toHaveCount(0)
@@ -515,7 +515,7 @@ test('YouTube 慢加载保留原播放器，短屏仍能重试或单独观看', 
     await serveRange(route)
   })
   await recommend(page, ytLink)
-  await cards(page).getByRole('button', { name: '放入房间' }).click()
+  await cards(page).getByRole('button', { name: '选这部' }).click()
   await expect(main).toBeAttached()
   try {
     await page.clock.fastForward(21_000)
@@ -592,11 +592,11 @@ test('YouTube 脚本按需加载，网络错误可重试，晚加入成员能从
     },
     { times: 1 },
   )
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page.getByLabel('视频链接').fill(ytLink)
   await expect(page.getByText('YouTube · 00:30')).toBeVisible()
   expect(attempts).toBe(0)
-  await page.getByRole('button', { name: '放入房间' }).click()
+  await page.getByRole('button', { name: '选这部' }).click()
   await expect(page.getByRole('alert')).toContainText('无法加载 YouTube')
   expect(attempts).toBe(1)
   await page.getByRole('button', { name: '重试', exact: true }).click()

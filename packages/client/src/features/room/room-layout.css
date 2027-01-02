@@ -342,12 +342,10 @@ html:has(.room-layout) {
     width: 23px;
   }
   .room-header .invite-icon {
-    background: transparent;
-    color: var(--accent);
-    padding-inline: 6px;
-  }
-  .room-header .invite-icon:hover:not(:disabled) {
-    background: var(--accent-soft);
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: 13px;
+    white-space: nowrap;
   }
   .room-header button {
     min-height: 44px;

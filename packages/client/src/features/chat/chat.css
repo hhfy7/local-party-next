@@ -17,6 +17,8 @@
   min-height: 100%;
 }
 .chat-empty {
+  text-align: center;
+  text-wrap: balance;
   display: grid;
   justify-items: center;
   margin: auto;
@@ -192,6 +194,9 @@
   }
 }
 @container chat (max-width: 300px) {
+  .chat-field input {
+    padding-inline: 9px;
+  }
   .chat-panel [role='log'] {
     padding-inline: 10px;
   }
@@ -231,7 +236,7 @@
   }
 }
 @container room (max-height: 360px) {
-  .chat-composer:has(input:placeholder-shown, .chat-note) .chat-hint {
+  .chat-composer:has(.chat-note) .chat-hint {
     display: none;
   }
   .chat-panel:has(.recommend-intent) [role='log'] {

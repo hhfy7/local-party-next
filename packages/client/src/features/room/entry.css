@@ -1,4 +1,5 @@
 .home-content {
+  container: entry / inline-size;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -208,7 +209,6 @@
 .entry-paste button:hover {
   color: #ffda9a;
 }
-.entry-paste + .entry-description,
 .home-form .entry-mobile-paste {
   display: none;
 }
@@ -385,7 +385,10 @@
   .empty-cinema .lobby-content .source-choices {
     margin-top: 0;
   }
-  .empty-cinema h2,
+  .empty-cinema .lobby-wait {
+    font-size: 16px;
+  }
+  .empty-cinema h2:not(.lobby-wait),
   .empty-cinema p:not(.lobby-file, .lobby-recovery) {
     display: none;
   }
@@ -423,6 +426,16 @@
     margin-inline: auto;
   }
 }
+@container room (max-width: 599px) and (max-height: 360px) {
+  .lobby-content:has(.lobby-wait) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .lobby-wait ~ button {
+    margin-top: 0;
+  }
+}
 @media (orientation: portrait) and (max-width: 1199px), (max-width: 599px) {
   .home-split {
     display: flex;
@@ -447,21 +460,51 @@
   (pointer: coarse),
   (max-height: 450px),
   (max-width: 1199px) and (orientation: portrait) {
+  /* Keep both optional actions on one line without shrinking their tap areas. */
+  .home-form:has(.entry-mobile-paste + .entry-more) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 10px;
+    > * {
+      grid-column: 1/-1;
+    }
+    .entry-mobile-paste {
+      grid-column: 1;
+      padding-inline: 0;
+      gap: 4px;
+    }
+    .entry-mobile-paste small {
+      color: var(--muted);
+      font-weight: 400;
+    }
+    .entry-more {
+      grid-column: 2;
+      gap: 4px;
+      margin-block: 0;
+    }
+    .entry-more .entry-optional {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .text-action[aria-haspopup='dialog'] {
+      justify-self: center;
+    }
+  }
   .home-form .entry-mobile-paste {
     display: inline-flex;
     color: var(--accent);
-    background: var(--accent-soft);
+    background: transparent;
     border-color: transparent;
     font-size: 14px;
+    min-height: 44px;
+    justify-content: flex-start;
   }
   .home-form .entry-mobile-paste:hover:not(:disabled) {
     border-color: var(--accent);
   }
   .entry-paste {
     display: none;
-  }
-  .entry-paste + .entry-description {
-    display: block;
   }
 }
 @media (max-height: 690px) {
@@ -548,9 +591,6 @@
   }
 }
 @media (max-height: 450px) and (max-width: 499px) {
-  .entry-title .entry-description {
-    display: none;
-  }
   .entry-title h1 {
     font-size: 20px;
   }
@@ -594,36 +634,11 @@
   }
 }
 
-/* On a landscape phone the two secondary entry actions share a row.
-   Their tap areas stay intact even when the keyboard reduces the viewport. */
-@media (max-height: 450px) {
-  .home-form:has(.entry-mobile-paste + .entry-more) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 10px;
-    > * {
-      grid-column: 1/-1;
-    }
-    .entry-mobile-paste {
-      grid-column: 1;
-      padding-inline: 4px;
-      font-size: 13px;
-      gap: 4px;
-    }
-    .entry-more {
-      grid-column: 2;
-      margin-block: 0;
-    }
-    .entry-more small {
-      display: none;
-    }
-    .text-action[aria-haspopup='dialog'] {
-      justify-self: center;
-    }
+@container entry (max-width: 300px) {
+  .home-form .entry-mobile-paste small {
+    display: none;
   }
 }
-
 @media (max-width: 380px) {
   .cinema-topbar .brand-mark {
     display: none;

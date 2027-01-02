@@ -194,7 +194,7 @@ test('P2P 双人房手机房主断线超时，归还后可把本机保留的影�
     await expect(page.getByText('仅本机预览')).toBeVisible()
     const publish = page
       .getByRole('region', { name: '视频操作' })
-      .getByRole('button', { name: '放入房间' })
+      .getByRole('button', { name: '选这部' })
     await expect(publish).toBeInViewport({ ratio: 1 })
     await publish.tap()
     await expect(share).toBeInViewport({ ratio: 1 })

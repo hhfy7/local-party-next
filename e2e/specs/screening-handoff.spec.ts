@@ -28,5 +28,5 @@ test('极短屏从滚出视口的首页进房，候场原位淡入，下一次�
   expect(state.opacity).toBeLessThan(1)
   await page.keyboard.press('Tab')
   await expect(art).toHaveCSS('opacity', '1')
-  await expect(page.getByRole('button', { name: '粘贴选片' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '粘贴视频链接' })).toBeVisible()
 })

@@ -34,7 +34,7 @@ test('在线成员换址恢复后后台只记录该端故障，实际跟随播�
     })
     await new RoomHelper(guest).joinRoom(url, '成员丁')
     await identify(page)
-    await page.getByRole('button', { name: '放入房间' }).click()
+    await page.getByRole('button', { name: '选这部' }).click()
     await expect(page.getByText('2/2 可播放')).toBeVisible()
     await loginAdmin(admin)
     await admin.getByRole('complementary').getByText(new RegExp(roomId)).click()
@@ -77,7 +77,7 @@ test('看板区分加载失败与换片失败，恢复和关闭后保留昵称�
     await member.route(cdn, route => route.fulfill({ status: 403 }))
     await new RoomHelper(member).joinRoom(url, '小川')
     await identify(page, link + '/?p=2')
-    await page.getByRole('button', { name: '放入房间' }).click()
+    await page.getByRole('button', { name: '选这部' }).click()
     await expect(
       member.getByRole('button', { name: '重试', exact: true }),
     ).toBeVisible()

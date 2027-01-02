@@ -83,7 +83,7 @@ try {
   const adminStatus = (await fetch(new URL('/api/admin/live', base))).status
   assert.ok(adminStatus === 401 || adminStatus === 503)
   await host.goto(base)
-  await host.getByRole('link', { name: '房间管理' }).click()
+  await host.getByRole('link', { name: '站点管理' }).click()
   await expect(host).toHaveURL(new URL('admin', base).href)
   await host.reload()
   if (adminStatus === 401)
@@ -187,7 +187,7 @@ try {
     host.on('request', req => {
       if (/youtube|ytimg/.test(req.url())) youtubeRequests.push(req.url())
     })
-    await host.getByRole('button', { name: '粘贴选片' }).click()
+    await host.getByRole('button', { name: '粘贴视频链接' }).click()
     await host.getByLabel('视频链接').fill('https://youtu.be/M7lc1UVf-VE')
     await expect(host.getByRole('alert')).toContainText('暂不支持 YouTube 播放')
     await expect(host.locator('iframe')).toHaveCount(0)

@@ -18,7 +18,13 @@ function focusManual(input: HTMLInputElement | null) {
     input?.focus()
 }
 
-export function QuickStartFields({ picker }: { picker: Picker }) {
+export function QuickStartFields({
+  picker,
+  onJoin,
+}: {
+  picker: Picker
+  onJoin: (link: string) => void
+}) {
   const { info, summary, pending, draft, typed, warning, choose } = picker
   const mobile = useRef<HTMLButtonElement>(null)
 
@@ -31,6 +37,20 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
       else picker.desktop.current?.focus()
     })
   }
+  const invitation = picker.roomLink && (
+    <div id="home-video-hint" className="text-muted text-sm" role="status">
+      这是房间邀请。
+      <button
+        type="button"
+        className="text-action text-accent min-h-11 font-semibold"
+        disabled={pending || picker.reading}
+        onClick={() => onJoin(picker.roomLink)}
+      >
+        去加入房间
+      </button>
+    </div>
+  )
+  const showInput = !invitation || !!draft
   return (
     <>
       {((!info && draft === null) || picker.reading) && (
@@ -43,12 +63,17 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
         >
           <ControlIcon name="link" />
           {picker.pasteLabel}
+          {!picker.reading && <small aria-hidden="true">（可选）</small>}
         </Button>
       )}
       {draft !== null && (
         <div className="quick-manual">
           <div className="flex items-center justify-between">
-            <label htmlFor="home-video">粘贴视频链接</label>
+            {showInput ? (
+              <label htmlFor="home-video">粘贴视频链接</label>
+            ) : (
+              invitation
+            )}
             <button
               type="button"
               disabled={pending}
@@ -58,36 +83,46 @@ export function QuickStartFields({ picker }: { picker: Picker }) {
               取消
             </button>
           </div>
-          <input
-            ref={focusManual}
-            id="home-video"
-            aria-describedby={picker.hint ? 'home-video-hint' : undefined}
-            className={fieldClass}
-            placeholder="哔哩哔哩或 YouTube"
-            autoComplete="off"
-            inputMode="url"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={draft}
-            readOnly={pending}
-            onCompositionStart={() => picker.setComposing(true)}
-            onCompositionEnd={() => picker.setComposing(false)}
-            onChange={e => picker.edit(e.target.value)}
-            onPaste={e => {
-              if (pending) return
-              const link = pickerLink(e.clipboardData.getData('text/plain'))
-              if (link.success) {
-                e.preventDefault()
-                choose(link)
+          {showInput && (
+            <input
+              ref={focusManual}
+              id="home-video"
+              aria-describedby={
+                picker.hint || picker.roomLink ? 'home-video-hint' : undefined
               }
-            }}
-            onKeyDown={e => {
-              if (pending || e.nativeEvent.isComposing) return
-              if (e.key === 'Enter' && !typed?.success) e.preventDefault()
-              if (e.key === 'Escape') dismiss(false)
-            }}
-          />
-          {picker.hint && (
+              className={fieldClass}
+              placeholder="哔哩哔哩或 YouTube"
+              autoComplete="off"
+              inputMode="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={draft}
+              readOnly={pending}
+              onCompositionStart={() => picker.setComposing(true)}
+              onCompositionEnd={() => picker.setComposing(false)}
+              onChange={e => picker.edit(e.target.value)}
+              onPaste={e => {
+                if (pending) return
+                const value = e.clipboardData.getData('text/plain')
+                if (picker.offerInvitation(value)) {
+                  e.preventDefault()
+                  return
+                }
+                const link = pickerLink(value)
+                if (link.success) {
+                  e.preventDefault()
+                  choose(link)
+                }
+              }}
+              onKeyDown={e => {
+                if (pending || e.nativeEvent.isComposing) return
+                if (e.key === 'Enter' && !typed?.success) e.preventDefault()
+                if (e.key === 'Escape') dismiss(false)
+              }}
+            />
+          )}
+          {showInput && invitation}
+          {!invitation && picker.hint && (
             <p
               className="text-muted mt-2 text-xs"
               id="home-video-hint"

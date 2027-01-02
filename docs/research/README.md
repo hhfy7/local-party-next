@@ -36,6 +36,8 @@
 
 ## 产品和工程复核
 
+2027-01-02 · [朋友只收到一条链接，知道怎么一起看吗？](reviews/2027-01-02-invite/README.md) 走查复制、入房、等待和本地分享，附[七组主流程效果图](reviews/2027-01-02-invite/journey.html)。第二轮方案已落实到[界面规范](../DESIGN.md#渐进式披露)与客户端。
+
 候场、晴海入夜和白鸥试映的原型与脚本见 [Git 历史中的试映目录](https://github.com/hhfy7/local-party-next/tree/1974c7e6ddd6dbf8c20c1522686cead3cbcd36c1/docs/research/reviews)。
 
 2027-01-01 · [测试和样式应该跟谁放在一起？](reviews/2027-01-01-test-css.md)核对 Vitest 发现范围与客户端 CSS 引用，记录迁移前后的清单与布局对照。

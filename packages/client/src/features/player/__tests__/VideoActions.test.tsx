@@ -124,6 +124,26 @@ it('片名下区分就绪、共同播放和临时暂停，断线清除旧状态�
       socket: { id: host.id, connected: true } as AppState['socket'],
     }),
   )
+  expect(screen.getByText('成员已就绪，可以播放了。')).toBeVisible()
+  // The native online player reports its first restore while paused at zero.
+  const initial = {
+    ...playing,
+    sequence: 1,
+    kind: 'restore',
+    state: 'paused',
+    timestamp: 0,
+  } as const
+  act(() =>
+    useAppStore.setState(({ media }) => ({
+      media: { ...media, playback: initial },
+    })),
+  )
+  expect(screen.getByText('成员已就绪，可以播放了。')).toBeVisible()
+  act(() =>
+    useAppStore.setState(({ media }) => ({
+      media: { ...media, playback: { ...initial, kind: 'pause', sequence: 3 } },
+    })),
+  )
   expect(screen.getByText('成员已就绪')).toBeVisible()
   act(() =>
     useAppStore.setState(({ media }) => ({

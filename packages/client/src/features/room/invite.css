@@ -72,3 +72,10 @@
 .invite-feedback input:focus-visible {
   outline-offset: -2px;
 }
+@media (max-width: 370px) {
+  .invite-result:not(:empty) {
+    margin-inline-end: 3px;
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+}

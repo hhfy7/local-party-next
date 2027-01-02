@@ -10,9 +10,10 @@ import type { useQuickStart } from './useQuickStart'
 type ArtProps = {
   picker?: ReturnType<typeof useQuickStart> | undefined
   sky?: Ref<SkyRef> | undefined
+  invitation?: boolean | undefined
 }
 
-function EntryArt({ picker, sky }: ArtProps) {
+function EntryArt({ picker, sky, invitation }: ArtProps) {
   const { dragging, handlers } = useFileDrop(files => picker?.drop(files), {
     enabled: !!picker?.enabled,
   })
@@ -26,8 +27,16 @@ function EntryArt({ picker, sky }: ArtProps) {
       <ScreeningArt entry ref={sky} />
       <div className="entry-title">
         <h1>
-          和朋友一起看<span>。</span>
+          {invitation ? '朋友邀你一起看' : '和朋友一起看'}
+          <span>。</span>
         </h1>
+        {picker && (
+          <p className="entry-description">
+            {invitation
+              ? '房主控制播放，大家同步看视频。'
+              : '同步看视频，边看边聊。无需注册。'}
+          </p>
+        )}
         {picker?.creating && (
           <div className="entry-paste">
             <span>把本地影片拖到这里，或</span>
@@ -42,9 +51,6 @@ function EntryArt({ picker, sky }: ArtProps) {
             </button>
             <kbd className="font-sans text-sm">⌘ / Ctrl + V</kbd>
           </div>
-        )}
-        {picker?.creating && (
-          <p className="entry-description">可以先建房，再选片。</p>
         )}
       </div>
       {dragging && (
@@ -61,7 +67,7 @@ export function EntryLayout({
   sky,
   children,
   invitation,
-}: ArtProps & { children: ReactNode; invitation?: boolean }) {
+}: ArtProps & { children: ReactNode }) {
   return (
     <main
       className="cinema-home"
@@ -91,14 +97,14 @@ export function EntryLayout({
                 <path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z" />
                 <path d="m8 11 3 3 5-5" />
               </svg>
-              房间管理
+              站点管理
             </a>
           )}
           <ThemeSwitch />
         </div>
       </header>
       <div className="home-split">
-        <EntryArt picker={picker} sky={sky} />
+        <EntryArt picker={picker} sky={sky} invitation={invitation} />
         <section className="home-content">{children}</section>
       </div>
     </main>

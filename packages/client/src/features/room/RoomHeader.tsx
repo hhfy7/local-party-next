@@ -5,10 +5,12 @@ import { RoomAppearance } from './RoomAppearance'
 import { RoomInviteButton } from './RoomInviteButton'
 
 export function RoomHeader({
+  onInviteCopied,
   onLeave,
   sidebarOpen,
   onToggle,
 }: {
+  onInviteCopied: () => void
   onLeave: () => void
   sidebarOpen: boolean
   onToggle: () => void
@@ -49,7 +51,7 @@ export function RoomHeader({
             {connected ? `${count} 人在线` : '正在恢复连接'}
           </StatusBadge>
         </span>
-        <RoomInviteButton roomId={roomId ?? ''} />
+        <RoomInviteButton roomId={roomId ?? ''} onCopied={onInviteCopied} />
         <RoomAppearance />
         <button
           type="button"

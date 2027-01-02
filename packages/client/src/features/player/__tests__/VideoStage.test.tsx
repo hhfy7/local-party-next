@@ -225,7 +225,7 @@ it('临时暂停后点播放恢复跟随，等待时不误报暂停，误选文�
   renderState({ requiredVideo: '目标.mp4' })
   expect(screen.queryByRole('region', { name: '视频播放器' })).toBeNull()
   expect(screen.getByText(/目标.mp4/)).toBeVisible()
-  fireEvent.click(button('打开同一文件'))
+  fireEvent.click(button('打开同一份视频'))
   expect(props.onPick).toHaveBeenCalledOnce()
 })
 

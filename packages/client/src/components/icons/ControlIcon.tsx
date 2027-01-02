@@ -20,7 +20,6 @@ const paths = {
   collapse: 'M9 3v6H3m12-6v6h6m0 6h-6v6m-6 0v-6H3',
   pip: 'M3 5h18v14H3zM12 11h6v5h-6z',
   cast: 'M3 6V4h18v15h-4M3 11a10 10 0 0 1 10 10M3 16a5 5 0 0 1 5 5m-5 0h.01',
-  pencil: 'm14.5 5.5 4 4M4 20l4.9-1.2L20 7.7a2.8 2.8 0 0 0-4-4L4.9 14.8 4 20Z',
   film: 'M4 5h16v14H4zM7 5v14m10-14v14M4 9h3m-3 6h3m10-6h3m-3 6h3',
   replace: 'M3 9h13l-3-3m3 3-3 3M21 15H8l3-3m-3 3 3 3',
   captions: 'M3 5h18v14H3zM10 10a2.5 2.5 0 1 0 0 4m7-4a2.5 2.5 0 1 0 0 4',

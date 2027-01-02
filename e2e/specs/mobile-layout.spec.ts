@@ -44,9 +44,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
 }, testInfo) => {
   await new RoomHelper(page).createRoom('移动端用户')
   const chat = page.getByRole('button', { name: '聊天', exact: true })
-  await expect(
-    page.getByRole('button', { name: '邀请朋友' }),
-  ).toBeInViewport()
+  await expect(page.getByRole('button', { name: '邀请朋友' })).toBeInViewport()
   await expect(page.getByRole('textbox', { name: '聊天消息' })).toBeVisible()
   await testInfo.attach('候场首屏', {
     body: await page.screenshot(),
@@ -61,11 +59,11 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
   await expect(draft).toHaveValue('稍后再发')
   const tabTop = (await chat.boundingBox())!.y
   await expect(
-    page.getByPlaceholder('聊天或粘贴链接').filter({ visible: true }),
+    page.getByPlaceholder('聊天，或粘贴链接推荐视频').filter({ visible: true }),
   ).toBeInViewport()
   await expect(
     page
-      .getByText('暂无消息，打个招呼吧！', { exact: true })
+      .getByText('点右上角「邀请朋友」复制链接', { exact: true })
       .filter({ visible: true }),
   ).toBeInViewport()
   await expect(page.getByRole('textbox', { name: '聊天消息' })).toHaveCount(1)
@@ -90,9 +88,7 @@ test('手机在聊天与成员之间切换，草稿保留且可修改昵称', as
   expect(Math.abs((await chat.boundingBox())!.y - tabTop)).toBeLessThanOrEqual(
     1,
   )
-  await expect(
-    page.getByRole('button', { name: '邀请朋友' }),
-  ).toBeInViewport()
+  await expect(page.getByRole('button', { name: '邀请朋友' })).toBeInViewport()
   await expect(page.getByRole('button', { name: '修改昵称' })).toBeInViewport()
 })
 
@@ -181,7 +177,7 @@ test('首片发布晚到时保留已打开的换片面板和输入', async ({ pa
   await expect.poll(() => !!publish).toBe(true)
   const change = page.getByRole('button', { name: '换片' })
   await change.press('Enter')
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   const field = page.getByRole('textbox', { name: '视频链接' })
   await field.fill('https://www.bilibili.com/video/')
   publish!()

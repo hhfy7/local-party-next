@@ -8,7 +8,7 @@ test('从管理登录页和房间记录都能返回首页，返回不会退出�
   page,
 }) => {
   await page.goto('/')
-  const enter = page.getByRole('link', { name: '房间管理' })
+  const enter = page.getByRole('link', { name: '站点管理' })
   const home = page.getByRole('link', { name: '返回首页' })
   await enter.click()
   await expect(page.getByLabel('管理口令')).toBeVisible()
@@ -447,7 +447,7 @@ test('房间管理入口与本场深链接，登录保留场次，原房间不�
   page,
 }) => {
   await page.goto('/')
-  await page.getByRole('link', { name: '房间管理' }).click()
+  await page.getByRole('link', { name: '站点管理' }).click()
   await expect(page.getByLabel('管理口令')).toBeVisible()
   const { url, roomId } = await new RoomHelper(page).createRoom('入口房主')
   const id = new URL(url).searchParams.get('session')

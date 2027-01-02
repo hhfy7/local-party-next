@@ -132,7 +132,7 @@ test('缩短手机视口后，输入框仍在可操作的安全区域', async ({
   await new RoomHelper(page).createRoom('手机成员')
   await page.getByRole('button', { name: '聊天', exact: true }).tap()
   const input = page
-    .getByPlaceholder('聊天或粘贴链接')
+    .getByPlaceholder('聊天，或粘贴链接推荐视频')
     .filter({ visible: true })
   const size = devices['Pixel 5'].viewport
   for (const { width, height } of [
@@ -155,7 +155,7 @@ test('连续发送消息后最新消息和输入框仍可见', async ({ page }, 
   await new RoomHelper(page).createRoom('手机成员')
   await page.getByRole('button', { name: '聊天', exact: true }).tap()
   const input = page
-    .getByPlaceholder('聊天或粘贴链接')
+    .getByPlaceholder('聊天，或粘贴链接推荐视频')
     .filter({ visible: true })
   for (let i = 1; i <= 15; i++) {
     await input.fill(`消息 ${i}`)
@@ -447,7 +447,7 @@ for (const paused of [true, false]) {
     })
     await page.reload()
     await expect(
-      page.getByRole('button', { name: '打开同一文件' }),
+      page.getByRole('button', { name: '打开同一份视频' }),
     ).toBeVisible()
     await expect(draft).toHaveValue('')
     await expect(video).toHaveCount(0)

@@ -127,7 +127,7 @@ test('同名分集置顶移动原条目和焦点，移除后相邻项接手，�
   await expect(rows.first()).toContainText('第一集')
   await rows.first().getByRole('button', { name: /移除/ }).press('Enter')
   await expect(panel).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '粘贴选片' })).toBeFocused()
+  await expect(page.getByRole('button', { name: '粘贴视频链接' })).toBeFocused()
 })
 
 test('手机待播只滚动列表，极短屏仍可置顶、返回和确认，减少动效不跳行', async ({
@@ -149,7 +149,7 @@ test('手机待播只滚动列表，极短屏仍可置顶、返回和确认，�
   const list = panel.getByRole('list', { name: '待播影片' })
   const rows = list.getByRole('listitem')
   const close = panel.getByRole('button', { name: '关闭' })
-  const confirm = panel.getByRole('button', { name: '放入房间' })
+  const confirm = panel.getByRole('button', { name: '选这部' })
   for (const [width, height] of [
     [390, 844],
     [600, 960],
@@ -189,7 +189,7 @@ test('有下一集先连播，末集片尾才询问，稍后再说不消费本�
 }) => {
   await serveVideo(page)
   await addFile(page, '番外.mp4')
-  await page.getByRole('button', { name: '粘贴选片' }).click()
+  await page.getByRole('button', { name: '粘贴视频链接' }).click()
   await page.getByLabel('视频链接', { exact: true }).fill(seriesLink)
   await page.getByRole('button', { name: '从第 2 集连播' }).click()
   const video = page.locator('video')

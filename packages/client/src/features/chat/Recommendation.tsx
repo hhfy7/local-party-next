@@ -381,7 +381,7 @@ function RecommendationActions({
                   disabled={disabled}
                   onClick={select}
                 >
-                  {busy === id ? '正在确认…' : source ? '换片' : '放入房间'}
+                  {busy === id ? '正在确认…' : source ? '换片' : '选这部'}
                 </Button>
               </>
             )}
@@ -424,7 +424,9 @@ function RecommendationSummary({
 
 export function Recommendation({
   message,
+  own,
 }: {
+  own: boolean
   message: RecommendationMessage
 }) {
   const { state, provider, videoId, content, appTitle } = message
@@ -524,7 +526,13 @@ export function Recommendation({
               part={video.part}
               multiPart={video.multiPart}
             />
-            {current && <ScreeningStatus host={false} />}
+            {current ? (
+              <ScreeningStatus host={false} />
+            ) : (
+              own && (
+                <p className="text-muted text-xs">已推荐给大家 · 由房主选片</p>
+              )
+            )}
           </>
         )
       ) : state.status === 'loading' ? (

@@ -225,7 +225,7 @@ print("构建代理", "已配置" if args.get("HTTP_PROXY") and args.get("HTTPS_
 
 ## 服务端日志
 
-首页「房间管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。可[按房号和昵称检索](#按房号和昵称检索)，再用任务编号追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
+首页「站点管理」进入实时看板，房内「管理本场」打开当前场次。管理口令与房主权限独立。可[按房号和昵称检索](#按房号和昵称检索)，再用任务编号追查全过程。历史搜索词会进入管理地址的查询参数，反向代理和日志采集器应避免记录这些参数。
 
 - `room.renamed` 保留新旧昵称。`media.issue` 与 `media.recovered` 标记播放异常变化。
 - `transfer.queued`、`transfer.started`、`transfer.retry`、`transfer.first_write` 依次标记排队、分配槽位、重试与首次写入。`transfer.retry` 的可选 `reason` 是发送端报告的[重试触发条件](COMMUNICATION_PROTOCOL.md#webrtc-文件)，无法单凭它定位网络故障。`transfer.stalled` 和 `transfer.resumed` 对应写入停滞和恢复，`transfer.feedback_missing` 和 `transfer.feedback_received` 只说明是否收到反馈。
