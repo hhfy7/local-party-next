@@ -14,6 +14,8 @@ import type {
   TransferStep,
 } from './types'
 
+export const adminSearchLimit = 2048
+
 export const problems = [
   ...playbackIssues,
   'stalled',

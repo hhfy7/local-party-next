@@ -6,6 +6,7 @@ import {
   type HistoryPage,
 } from '@local-party/shared/admin'
 import { Button, StatusBadge } from '@/components/ui/CinemaUI'
+import { RoomSearch, type Search } from './RoomSearch'
 import { labels, date } from './labels'
 import { diagnosticNumber, selectSession } from './historyQuery'
 
@@ -122,21 +123,25 @@ function HistoryFilters({
   params: URLSearchParams
   change: (params: URLSearchParams) => void
 }) {
+  const [search, setSearch] = useState<Search>({
+    value: params.get('query') ?? params.get('sessionId') ?? '',
+    session: params.has('sessionId') && !params.has('query'),
+  })
   const [problem, setProblem] = useState(params.get('problem') ?? '')
   return (
     <form
       className="adm-filter"
-      onReset={() => setProblem('')}
+      onReset={() => {
+        setProblem('')
+        setSearch({ value: '' })
+      }}
       onSubmit={event => {
         event.preventDefault()
+        if (search.invalid) return
         const next = new URLSearchParams({ view: 'history' })
         for (const [key, value] of new FormData(event.currentTarget)) {
           const input = String(value).trim()
-          if (input)
-            next.set(
-              key,
-              key === 'query' ? (diagnosticNumber(input) ?? input) : input,
-            )
+          if (input) next.set(key, input)
         }
         change(next)
       }}
@@ -159,22 +164,7 @@ function HistoryFilters({
           defaultValue={params.get('to') ?? ''}
         />
       </label>
-      <input
-        name="query"
-        maxLength={64}
-        aria-label="搜索历史房间"
-        placeholder="房号、房间名、昵称、场次或任务编号"
-        onPaste={e => {
-          const number = diagnosticNumber(e.clipboardData.getData('text'))
-          if (number) {
-            e.preventDefault()
-            e.currentTarget.value = number
-          }
-        }}
-        defaultValue={params.get('query') ?? params.get('sessionId') ?? ''}
-        className="cinema-field col-span-2"
-        type="search"
-      />
+      <RoomSearch history search={search} change={setSearch} />
       <input type="hidden" name="problem" value={problem} />
       <ChoiceMenu
         label="异常类型"

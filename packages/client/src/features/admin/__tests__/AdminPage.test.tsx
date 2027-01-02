@@ -358,6 +358,106 @@ const history = {
   operations: [],
 }
 
+function invite(suffix: string) {
+  return new URL(
+    import.meta.env.BASE_URL + 'room/abcde' + suffix,
+    location.href,
+  ).href
+}
+
+it('历史粘贴长邀请只提交场次，保留异常筛选，清掉详情和分页', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    Response.json(history),
+  )
+  openAdmin(
+    fetch,
+    'view=history&problem=failed&offset=50&selected=' + room.sessionId,
+  )
+  const field = await screen.findByLabelText('搜索历史房间')
+  const id = 'b'.repeat(20)
+  const link = invite('?session=' + id + '#token=' + 'secret'.repeat(400))
+  fireEvent.paste(field, { clipboardData: { getData: () => link } })
+  expect(field).toHaveValue(id)
+  expect(fetch).toHaveBeenCalledOnce()
+  expect(field).toHaveAttribute('maxlength', '2048')
+  await act(async () => {
+    fireEvent.click(screen.getByText('查询'))
+  })
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    '/api/admin/history?sessionId=' + id + '&problem=failed&summaryOnly=1',
+  )
+  const current = screen.getByLabelText('搜索历史房间')
+  fireEvent.change(current, { target: { value: invite('#token=private') } })
+  expect(current).toHaveValue(room.code)
+  await act(async () => {
+    fireEvent.click(screen.getByText('查询'))
+  })
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    '/api/admin/history?query=ABCDE&problem=failed&summaryOnly=1',
+  )
+})
+
+it('实时粘贴旧邀请不匹配同号新房或同名房间，转查历史仍限定原场次', async () => {
+  const id = 'b'.repeat(20)
+  const fetch = vi.fn<typeof globalThis.fetch>(async url =>
+    Response.json(
+      String(url).includes('history?')
+        ? history
+        : { ...board, rooms: [{ ...room, name: id }] },
+    ),
+  )
+  openAdmin(fetch, '')
+  const field = await screen.findByLabelText('搜索实时房间')
+  fireEvent.change(field, {
+    target: { value: invite('?session=' + room.sessionId) },
+  })
+  expect(field).toHaveValue(room.sessionId)
+  expect(field).toHaveAttribute('placeholder', '房号、房间名、昵称或邀请链接')
+  expect(await screen.findByText(id)).toBeVisible()
+  fireEvent.paste(field, {
+    clipboardData: {
+      getData: () => invite('?session=' + id + '#token=secret'),
+    },
+  })
+  expect(field).toHaveValue(id)
+  expect(screen.queryByText(id)).toBeNull()
+  expect(fetch.mock.lastCall?.[0]).toBe('/api/admin/live?number=' + id)
+  fireEvent.click(await screen.findByText('按此编号查房间记录'))
+  expect(await screen.findByLabelText('搜索历史房间')).toHaveValue(id)
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    '/api/admin/history?sessionId=' + id + '&summaryOnly=1',
+  )
+})
+
+it('外站邀请和残缺的场次不能提交原链接或退回房号，改搜昵称后可继续查', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    Response.json(history),
+  )
+  openAdmin(fetch, 'view=history')
+  const field = await screen.findByLabelText('搜索历史房间')
+  for (const value of [
+    invite('?session=bad#token=private'),
+    invite('?session='),
+    invite('?session=' + room.sessionId).replace(
+      location.origin,
+      'https://example.invalid',
+    ),
+  ]) {
+    fireEvent.change(field, { target: { value } })
+    expect(screen.getByRole('alert')).toHaveTextContent('本站邀请链接')
+    fireEvent.click(screen.getByText('查询'))
+    expect(fetch).toHaveBeenCalledOnce()
+  }
+  fireEvent.change(field, { target: { value: '小明' } })
+  await act(async () => {
+    fireEvent.click(screen.getByText('查询'))
+  })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(fetch.mock.lastCall?.[0]).toBe(
+    '/api/admin/history?query=' + encodeURIComponent('小明') + '&summaryOnly=1',
+  )
+})
+
 it('按旧分享编号找回最近列表之外的失败任务，换编号时迟到的空结果不能覆盖新查询', async () => {
   const reference = 'd'.repeat(12)
   const recent = { ...transfer, status: 'failed', transferLogRef: reference }

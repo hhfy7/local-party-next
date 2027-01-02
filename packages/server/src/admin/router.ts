@@ -3,7 +3,12 @@ import { createLogin } from './login'
 import { log } from '../logger'
 import { clientAddress } from '../utils/clientAddress'
 import express from 'express'
-import { closeReasons, problems, type Problem } from '@local-party/shared/admin'
+import {
+  adminSearchLimit,
+  closeReasons,
+  problems,
+  type Problem,
+} from '@local-party/shared/admin'
 import { closeRoom, dashboard } from './rooms'
 import type { Journal } from '../storage/journal'
 
@@ -127,7 +132,7 @@ export function adminRouter(
     const { summaryOnly } = req.query
     if (
       (query !== undefined &&
-        (typeof query !== 'string' || query.length > 64)) ||
+        (typeof query !== 'string' || query.length > adminSearchLimit)) ||
       (sessionId !== undefined && !isId(sessionId)) ||
       (selected !== undefined && !isId(selected)) ||
       (problem !== undefined && !isProblem(problem)) ||

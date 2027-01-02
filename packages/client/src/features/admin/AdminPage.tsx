@@ -10,6 +10,7 @@ import day from '@/assets/stills/day.webp'
 import night from '@/assets/stills/night.webp'
 import { PlatformSummary } from './PlaybackQuality'
 import { HistoryDetails, RoomDetails } from './Details'
+import { RoomSearch, type Search } from './RoomSearch'
 import { HistoryList } from './HistoryList'
 import { diagnosticNumber, historyPath, selectSession } from './historyQuery'
 import { useAdminSnapshot } from './useAdminSnapshot'
@@ -91,18 +92,20 @@ function LiveList({
   selected,
   select,
 }: {
-  query: string
-  setQuery: (value: string) => void
+  query: Search
+  setQuery: (value: Search) => void
   searchHistory: (number: string) => void
   rooms: LiveRoom[]
   selected: string
   select: Select
 }) {
   const [source, setSource] = useState('')
-  const q = query.trim()
+  const q = query.value.trim()
   const number = diagnosticNumber(q)
-  const matching = rooms.filter(
-    r =>
+  const matching = rooms.filter(r => {
+    if (query.invalid) return false
+    if (query.session) return r.sessionId === q
+    return (
       !q ||
       r.code === q.toUpperCase() ||
       r.name.includes(q) ||
@@ -112,8 +115,9 @@ function LiveList({
           [...r.tasks, ...(r.recentTasks ?? [])].some(
             t => t.taskId === number || t.transferLogRef === number,
           ))) ||
-      r.members.some(m => m.name.includes(q)),
-  )
+      r.members.some(m => m.name.includes(q))
+    )
+  })
   const active = matching.filter(
     r =>
       r.stage !== 'empty' &&
@@ -174,14 +178,10 @@ function LiveList({
         />
       </div>
       <div className="px-4 py-2">
-        <input
-          aria-label="搜索实时房间"
-          className="cinema-field w-full"
-          type="search"
-          placeholder="房号、房间名、昵称、场次或任务编号"
-          value={query}
-          onChange={e => {
-            setQuery(diagnosticNumber(e.target.value) ?? e.target.value)
+        <RoomSearch
+          search={query}
+          change={value => {
+            setQuery(value)
             if (selected) select('')
           }}
         />
@@ -191,7 +191,7 @@ function LiveList({
           按此编号查房间记录
         </Button>
       )}
-      {!active.length && (
+      {!query.invalid && !active.length && (
         <p className="adm-empty">
           {source || q ? '暂无匹配房间' : '当前无人观影'}
         </p>
@@ -244,8 +244,8 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const history = params.get('view') === 'history'
   const id = params.get('selected') ?? ''
-  const [query, setQuery] = useState('')
-  const number = diagnosticNumber(query)
+  const [query, setQuery] = useState<Search>({ value: '' })
+  const number = diagnosticNumber(query.value)
   const path = history
     ? historyPath(params)
     : number
@@ -356,7 +356,10 @@ export default function AdminPage() {
                     query={query}
                     setQuery={setQuery}
                     searchHistory={value =>
-                      setParams({ view: 'history', query: value })
+                      setParams({
+                        view: 'history',
+                        [query.session ? 'sessionId' : 'query']: value,
+                      })
                     }
                   />
                 )}

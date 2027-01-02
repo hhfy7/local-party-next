@@ -17,6 +17,7 @@
 
 | 编号 | 提案 | 开发进度 | 验收与待办 |
 | --- | --- | --- | --- |
+| 0018 | [用邀请链接查房间](0018-admin-invite-search.md) | 已实施 | [验收场景](0018-admin-invite-search.md#验收场景) |
 | 0017 | [弱网下的连续观看与同步](0017-playback-continuity.md) | 连续观看与成员状态已实施，主动等人和低码率未完成 | [未完成事项](0017-playback-continuity.md#未完成事项) · [验收矩阵](0017-playback-continuity.md#验收矩阵) · [复测](../research/playback/2026-12-31-bilibili/implementation.md) |
 | 0016 | [夜景视觉优化](0016-night-scene.md) | 晴海入夜已实施 | [设计原则](0016-night-scene.md#设计原则) · [候选比较](0016-night-scene.md#如何比较) · [白鸥飞远](0016-night-scene.md#正式客户端) |
 | 0015 | [限时等待与更新提醒](0015-scheduled-deploy.md) | 已上线，房间回归通过 | [计划发布记录](0015-scheduled-deploy.md#进度) · [验收场景](0015-scheduled-deploy.md#验收场景) |

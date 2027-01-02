@@ -357,13 +357,14 @@ it('历史接口只接受安全的分页范围和已知查询模式', async () =
     const { cookie } = await loginAdmin(base)
     const query = (filter: string) =>
       fetch(base + '/api/admin/history?' + filter, { headers: { cookie } })
+    expect((await query('query=' + 'a'.repeat(2048))).status).toBe(200)
     for (const filter of [
       'offset=-1',
       'taskOffset=2.5',
       'eventOffset=-4',
       'eventOffset=9007199254740992',
       'summaryOnly=true',
-      'query=' + '字'.repeat(65),
+      'query=' + 'a'.repeat(2049),
       'query=one&query=two',
       'sessionId=invalid',
       'from=1.5',

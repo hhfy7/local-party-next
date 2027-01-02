@@ -232,7 +232,25 @@ test('@quick 管理员确认关房，所有成员退出，窄屏筛选和场次�
     ).toBe(375)
     await page.getByText('← 返回列表').click()
     await expect(page.getByRole('button', { name: /峰值 2 人/ })).toBeFocused()
-    await expect(page.getByLabel('搜索历史房间')).toHaveValue('专场访客')
+    const search = page.getByLabel('搜索历史房间')
+    await expect(search).toHaveValue('专场访客')
+
+    // Paste into an occupied field using the browser's actual clipboard.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.evaluate(
+      link => navigator.clipboard.writeText(link),
+      url + '#token=' + 'private'.repeat(50),
+    )
+    await search.press('ControlOrMeta+v')
+    await expect(search).toHaveValue(sessionId)
+    await expect(page).not.toHaveURL(/sessionId=/)
+    await page.getByRole('button', { name: '查询' }).click()
+    await expect(page).toHaveURL('/admin?view=history&sessionId=' + sessionId)
+    await page.reload()
+    await expect(search).toHaveValue(sessionId)
+    await expect(page.getByRole('button', { name: /峰值 2 人/ })).toContainText(
+      sessionId,
+    )
   } finally {
     await Promise.all([hostContext.close(), guest.close()])
   }
