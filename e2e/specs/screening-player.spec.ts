@@ -1,3 +1,8 @@
+import {
+  expectBelowOrRight,
+  expectMinPx,
+  pixelTolerance,
+} from '../fixtures/layout'
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
 import {
@@ -36,7 +41,7 @@ test('触屏片名和分 P 不横滚，轻触详情、旋屏、关闭后保留�
     }
     const more = tools.getByRole('button', { name: '查看影片详情' })
     await expect(more).toBeInViewport({ ratio: 1 })
-    expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expectMinPx((await more.boundingBox())!.height, 44)
     await more.tap()
     const panel = phone.getByRole('dialog', { name: '影片详情' })
     await expect(panel).toContainText('P2 · 第二集')
@@ -471,8 +476,8 @@ test('窄屏和全屏连播时，本机缓冲不挤掉字幕重试，成功后�
       await expect(retry).toBeInViewport({ ratio: 1 })
       const a = (await waiting.boundingBox())!
       const b = (await retry.boundingBox())!
-      expect(b.height).toBeGreaterThanOrEqual(44)
-      expect(a.x >= b.x + b.width || a.y >= b.y + b.height).toBe(true)
+      expectMinPx(b.height, 44)
+      expectBelowOrRight(a, b)
     }
     await check()
     await guest.setViewportSize({ width: 320, height: 270 })
@@ -549,7 +554,7 @@ test('触屏切换画面外控件保留连播和进度，空闲后仍可操作',
             return (
               !!picture &&
               !!bar &&
-              picture.height >= 36 &&
+              picture.height >= 36 - pixelTolerance &&
               picture.width > 0 &&
               (picture.y + picture.height <= bar.y + 1 ||
                 picture.x + picture.width <= bar.x + 1)

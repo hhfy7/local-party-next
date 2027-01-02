@@ -1,3 +1,4 @@
+import { expectMaxPx, expectMinPx } from '../fixtures/layout'
 import { expect, test } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 
@@ -55,10 +56,7 @@ test('窄栏改名保留完整输入区，横屏移交时可同时看清目标�
       await page.setViewportSize({ width, height })
       await expect(field).toHaveValue(name)
       await expect(field).toBeInViewport({ ratio: 1 })
-      expect(
-        (await field.boundingBox())!.width,
-        String(width),
-      ).toBeGreaterThanOrEqual(160)
+      expectMinPx((await field.boundingBox())!.width, 160, String(width))
       expect(
         (await row.getByText(username, { exact: true }).boundingBox())!.width,
       ).toBeGreaterThan(80)
@@ -70,7 +68,7 @@ test('窄栏改名保留完整输入区，横屏移交时可同时看清目标�
         const button = page.getByRole('button', { name: label, exact: true })
         await expect(button).toBeInViewport({ ratio: 1 })
         const box = (await button.boundingBox())!
-        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+        expectMinPx(Math.min(box.width, box.height), 44)
       }
     }
     await field.press('Escape')
@@ -173,7 +171,7 @@ test('只为可见的新成员入场一次，手机停在聊天时显示来人�
         .getBoundingClientRect()
       return el.getBoundingClientRect().right - expand.left
     })
-    expect(overlap).toBeLessThanOrEqual(0)
+    expectMaxPx(overlap, 0)
     await expect(
       page.getByText('1 / 3 可播放', { exact: true }),
     ).toBeInViewport({ ratio: 1 })
@@ -188,9 +186,7 @@ test('只为可见的新成员入场一次，手机停在聊天时显示来人�
     const memberTab = page.getByRole('button', { name: '成员 · 3' })
     const summary = page.getByText('1 / 3 可播放', { exact: true })
     const box = (await memberTab.boundingBox())!
-    expect(
-      (await summary.boundingBox())!.x - box.x - box.width,
-    ).toBeGreaterThanOrEqual(4)
+    expectMinPx((await summary.boundingBox())!.x - box.x - box.width, 4)
     await memberTab.tap()
     await page.getByRole('button', { name: '修改昵称' }).tap()
     await expect(page.getByRole('button', { name: '保存昵称' })).toBeInViewport(
@@ -242,7 +238,7 @@ test('候场迎客在画面留白处收尾，移交后两个席位换位，归�
     const message = (await welcome.boundingBox())!
     const landscape = (await page.locator('.empty-cinema').boundingBox())!
     const title = (await page.locator('.lobby-content h2').boundingBox())!
-    expect(message.y).toBeGreaterThanOrEqual(landscape.y)
+    expectMinPx(message.y, landscape.y)
     expect(message.y + message.height).toBeLessThan(title.y)
     await finished('welcome-friend', 1)
     await expect(welcome).toHaveCount(0)

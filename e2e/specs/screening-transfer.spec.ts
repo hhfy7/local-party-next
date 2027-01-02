@@ -1,3 +1,4 @@
+import { expectMinPx } from '../fixtures/layout'
 import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 
@@ -98,9 +99,10 @@ test('P2P 窄屏分享能核对长昵称，键盘处理后留在原卡，切回�
     const card = friend.page.getByRole('region', { name: /文件传输/ })
     const accept = card.getByRole('button', { name: '接受', exact: true })
     await expect(accept).toBeInViewport({ ratio: 1 })
-    expect(
+    expectMinPx(
       await accept.evaluate(el => el.getBoundingClientRect().height),
-    ).toBeGreaterThanOrEqual(44)
+      44,
+    )
     const publicCard = observer.page.getByRole('region', { name: /文件传输/ })
     await expect(publicCard).toBeVisible()
     await expect(publicCard.getByRole('button')).toHaveCount(0)

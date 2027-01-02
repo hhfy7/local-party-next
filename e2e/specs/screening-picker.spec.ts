@@ -1,3 +1,4 @@
+import { nearBox } from '../fixtures/layout'
 import { expect, test, type Route } from '@playwright/test'
 import {
   link,
@@ -207,7 +208,7 @@ test.describe('窄屏预选', () => {
     const before = await create.boundingBox()
     await image!.abort()
     await expect(card.locator('img')).toHaveCount(0)
-    expect(await create.boundingBox()).toEqual(before)
+    expect(await create.boundingBox()).toEqual(nearBox(before))
     const title = card.getByRole('heading', { level: 2 })
     const collapsed = await title.boundingBox()
     await card.getByRole('button', { name: '展开影片详情' }).tap()

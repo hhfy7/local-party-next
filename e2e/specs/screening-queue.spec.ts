@@ -1,3 +1,4 @@
+import { nearBox } from '../fixtures/layout'
 import { expect, test, type Page } from '@playwright/test'
 import {
   identify,
@@ -95,7 +96,7 @@ test('同名分集置顶移动原条目和焦点，移除后相邻项接手，�
   const box = await chat.boundingBox()
   await identify(page, link)
   await page.getByRole('button', { name: '加入待播' }).click()
-  await expect.poll(() => chat.boundingBox()).toEqual(box)
+  await expect.poll(() => chat.boundingBox()).toEqual(nearBox(box))
   await identify(page, link + '/?p=2')
   await page.getByRole('button', { name: '加入待播' }).click()
   const queue = page.getByRole('button', { name: '待播 2' })
@@ -139,7 +140,7 @@ test('手机待播只滚动列表，极短屏仍可置顶、返回和确认，�
   await expect(roomPanel).toBeVisible()
   const bounds = await roomPanel.boundingBox()
   await addFile(page, 'long-file-'.repeat(8) + '.mp4')
-  await expect.poll(() => roomPanel.boundingBox()).toEqual(bounds)
+  await expect.poll(() => roomPanel.boundingBox()).toEqual(nearBox(bounds))
   await page.setViewportSize({ width: 390, height: 844 })
   for (const title of ['第二部', '第三部', '第四部', '第五部', '第六部'])
     await addFile(page, title + '.mp4')

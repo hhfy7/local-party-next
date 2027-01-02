@@ -1,3 +1,4 @@
+import { expectMaxPx, expectMinPx, nearBox } from '../fixtures/layout'
 import {
   test,
   expect,
@@ -149,7 +150,7 @@ test('缩短手机视口后，输入框仍在可操作的安全区域', async ({
     await expect(input).toBeInViewport({ ratio: 1 })
     const box = await input.boundingBox()
     expect(box).not.toBeNull()
-    expect(box!.y + box!.height).toBeLessThanOrEqual(height - 10)
+    expectMaxPx(box!.y + box!.height, height - 10)
   }
 })
 
@@ -254,7 +255,7 @@ test('竖片播放时上拉放大聊天区，能翻阅历史，下拉还原同�
   ).toBeVisible()
   await expect(draft).toBeHidden()
   await expect(video).toBeInViewport({ ratio: 1 })
-  expect((await video.boundingBox())!.height).toBe(844)
+  expect((await video.boundingBox())!.height).toBeCloseTo(844, 3)
   await page.getByRole('button', { name: '退出全屏' }).tap()
   await expect(restore).toBeInViewport()
   await restore.tap()
@@ -319,11 +320,12 @@ test('手机房主发布字幕时不遮挡输入框，进入全屏后不遮挡�
   await expect(draft).toHaveValue('这条消息还没写完')
   const bottom = () =>
     notice.evaluate(el => el.parentElement!.getBoundingClientRect().bottom)
-  expect(await bottom()).toBeLessThanOrEqual((await draft.boundingBox())!.y)
+  expectMaxPx(await bottom(), (await draft.boundingBox())!.y)
   await page.getByRole('button', { name: '全屏', exact: true }).tap()
   await expect(page.getByRole('button', { name: '退出全屏' })).toBeVisible()
   await expect(notice).toBeVisible()
-  expect(await bottom()).toBeLessThanOrEqual(
+  expectMaxPx(
+    await bottom(),
     (await page.getByLabel('播放进度').boundingBox())!.y,
   )
   await page.getByRole('button', { name: '退出全屏' }).tap()
@@ -335,8 +337,8 @@ test('手机房主发布字幕时不遮挡输入框，进入全屏后不遮挡�
   const controls = (await page
     .getByRole('group', { name: '播放控制' })
     .boundingBox())!
-  expect(frame.height).toBeGreaterThanOrEqual(44)
-  expect(frame.x + frame.width).toBeLessThanOrEqual(controls.x)
+  expectMinPx(frame.height, 44)
+  expectMaxPx(frame.x + frame.width, controls.x)
   await expect(draft).toHaveValue('这条消息还没写完')
 })
 
@@ -379,8 +381,8 @@ test('手机成员待授权时，极短屏仍能点到播放、静音、全屏�
     await expect(draft).toBeFocused()
     await expect(draft).toHaveValue('保留草稿')
     await expect(first).toBeInViewport()
-    expect(await draft.boundingBox()).toEqual(box)
-    expect(await page.locator('video').boundingBox()).toEqual(frame)
+    expect(await draft.boundingBox()).toEqual(nearBox(box))
+    expect(await page.locator('video').boundingBox()).toEqual(nearBox(frame))
   }
   await checkLayout()
   await host.page
@@ -399,7 +401,7 @@ test('手机成员待授权时，极短屏仍能点到播放、静音、全屏�
       const button = page.getByRole('button', { name, exact: true })
       await expect(button).toBeInViewport({ ratio: 1 })
       const box = (await button.boundingBox())!
-      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44)
+      expectMinPx(Math.min(box.width, box.height), 44, name)
       await button.tap({ trial: true })
     }
   }

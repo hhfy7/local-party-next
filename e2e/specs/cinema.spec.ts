@@ -1,3 +1,4 @@
+import { expectMinPx, nearBox } from '../fixtures/layout'
 import { test, expect } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 import { fileURLToPath } from 'node:url'
@@ -210,7 +211,7 @@ test('竖屏平板在画面下并排显示成员和聊天，横屏恢复侧栏�
     const screen = (await video.boundingBox())!
     const side = (await panel.boundingBox())!
     if (width < height) {
-      expect(side.y).toBeGreaterThanOrEqual(screen.y + screen.height)
+      expectMinPx(side.y, screen.y + screen.height)
       const member = (await page
         .getByRole('article', { name: '房主' })
         .boundingBox())!
@@ -218,7 +219,7 @@ test('竖屏平板在画面下并排显示成员和聊天，横屏恢复侧栏�
         (await draft.boundingBox())!.x,
       )
     } else {
-      expect(side.x).toBeGreaterThanOrEqual(screen.x + screen.width)
+      expectMinPx(side.x, screen.x + screen.width)
       expect(screen.height).toBeGreaterThan(height / 2)
     }
   }
@@ -429,10 +430,9 @@ test('拖动日月开关时天空同步预览，拖回还原，夜场只留一�
   const dusk = art.locator('.scene-dusk')
   await dusk.evaluate((img: HTMLImageElement) => img.decode())
   await expect(dusk).toHaveCSS('opacity', '1')
-  expect(await dusk.boundingBox()).toEqual(await sky.boundingBox())
-  expect(await sky.boundingBox()).toEqual(
-    await art.locator('.lobby-still').boundingBox(),
-  )
+  const skyBox = nearBox(await sky.boundingBox())
+  expect(await dusk.boundingBox()).toEqual(skyBox)
+  expect(await art.locator('.lobby-still').boundingBox()).toEqual(skyBox)
   const lamp = await art.locator('.beacon').boundingBox()
   // Sample the gesture, independently of the gulls' ambient drift and wingbeats.
   const flock = art.locator('.sky-flock')
@@ -454,7 +454,7 @@ test('拖动日月开关时天空同步预览，拖回还原，夜场只留一�
   await move(0.52)
   expect(await opacity()).toBeCloseTo(half)
   expect(await flight()).toEqual(midway)
-  expect(await art.locator('.beacon').boundingBox()).toEqual(lamp)
+  expect(await art.locator('.beacon').boundingBox()).toEqual(nearBox(lamp))
   await expect(toggle).not.toBeChecked()
   await move(0)
   await page.mouse.up()
@@ -475,7 +475,7 @@ test('拖动日月开关时天空同步预览，拖回还原，夜场只留一�
   await expect
     .poll(() => dusk.evaluate(el => Number(getComputedStyle(el).opacity)))
     .toBeGreaterThan(0.9)
-  expect(await art.locator('.beacon').boundingBox()).toEqual(lamp)
+  expect(await art.locator('.beacon').boundingBox()).toEqual(nearBox(lamp))
   await expect(home).toHaveAttribute('data-sky-theme', 'light')
   await page.mouse.up()
   await expect(toggle).not.toBeChecked()

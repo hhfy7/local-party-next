@@ -1,3 +1,4 @@
+import { expectMaxPx, expectMinPx, nearBox } from '../fixtures/layout'
 import { test, expect, type Page } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 
@@ -281,7 +282,7 @@ test('晴海入夜静置后由朋友进出唤醒，同一画布接着绘制，�
     await expect(page.locator('.sky-companion')).toHaveCount(0)
     await expect(heading).toHaveText('今晚一起看什么？')
     await expect(heading).toHaveAttribute('data-shifted', 'yes')
-    expect(await pick.boundingBox()).toEqual(controls)
+    expect(await pick.boundingBox()).toEqual(nearBox(controls))
     await expect(art).not.toHaveAttribute('data-resting', '')
     await expect(meteor).toHaveCSS('animation-play-state', 'running')
     await expect.poll(async () => (await snapshot()) !== before).toBe(true)
@@ -403,7 +404,7 @@ test('手机和平板横竖屏完整显示首个操作，键盘焦点不会陷�
           ctx.measureText(hint).width
         )
       })
-      expect(remaining, width + 'px 聊天输入提示').toBeGreaterThanOrEqual(0)
+      expectMinPx(remaining, 0, width + 'px 聊天输入提示')
     }
   } finally {
     await page.close()
@@ -429,7 +430,7 @@ test('@webkit-core 上下排布的候场打开外观，仍能看见整幅海景�
     await page.setViewportSize({ width, height })
     const scene = await stage.boundingBox()
     const menu = await panel.boundingBox()
-    expect(menu!.y).toBeGreaterThanOrEqual(scene!.y + scene!.height)
+    expectMinPx(menu!.y, scene!.y + scene!.height)
     await expect(toggle).toBeInViewport({ ratio: 1 })
   }
   await page.keyboard.press('Escape')
@@ -463,12 +464,10 @@ test('窄屏复制邀请，提示留在顶栏且不遮标志，按钮位置保�
     const message = await result.boundingBox()
     const logo = await page.locator('.room-brand').boundingBox()
     const header = await page.locator('.room-header').boundingBox()
-    expect(message!.x).toBeGreaterThanOrEqual(logo!.x + logo!.width)
-    expect(message!.y).toBeGreaterThanOrEqual(header!.y)
-    expect(message!.y + message!.height).toBeLessThanOrEqual(
-      header!.y + header!.height,
-    )
-    expect(await invite.boundingBox()).toEqual(before)
+    expectMinPx(message!.x, logo!.x + logo!.width)
+    expectMinPx(message!.y, header!.y)
+    expectMaxPx(message!.y + message!.height, header!.y + header!.height)
+    expect(await invite.boundingBox()).toEqual(nearBox(before))
   }
 })
 

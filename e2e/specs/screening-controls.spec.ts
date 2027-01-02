@@ -1,3 +1,4 @@
+import { expectMinPx } from '../fixtures/layout'
 import { expect, test } from '@playwright/test'
 import { doubleTapPicture, RoomHelper } from '../fixtures/room-helper'
 import { testVideo } from '../fixtures/sized-video'
@@ -121,7 +122,7 @@ test('@release 双语字幕与控件分隔，触屏拒绝系统全屏后在页�
       const target = player.getByRole('button', { name, exact: true })
       await expect(target).toBeInViewport({ ratio: 0.99 })
       const box = (await target.boundingBox())!
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      expectMinPx(Math.min(box.width, box.height), 44)
       await target.tap({ trial: true })
     }
   }

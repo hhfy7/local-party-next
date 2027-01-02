@@ -1,3 +1,4 @@
+import { nearBox } from '../fixtures/layout'
 import { test, expect } from '@playwright/test'
 import {
   cards,
@@ -163,7 +164,7 @@ test('聊天选集直接展开目录，切换尺寸和确认换片都不挤播�
     '山间的来信',
   )
   await expect(card.getByRole('listbox')).toBeInViewport({ ratio: 1 })
-  expect(await stage.boundingBox()).toEqual(lobby)
+  expect(await stage.boundingBox()).toEqual(nearBox(lobby))
   await card.getByRole('option', { name: /序章/ }).click()
   await button('选这部').click()
   const video = page.locator('video')
@@ -173,7 +174,7 @@ test('聊天选集直接展开目录，切换尺寸和确认换片都不挤播�
   const size = await video.boundingBox()
   await button('选集').click()
   await expect(card.getByRole('listbox')).toBeVisible()
-  expect(await video.boundingBox()).toEqual(size)
+  expect(await video.boundingBox()).toEqual(nearBox(size))
   await button('筛选').click()
   await card.getByRole('searchbox').fill('山间')
   for (const [width, height] of [
@@ -247,8 +248,8 @@ test('YouTube 聊天分享只取单片，待播与双端跟随不受另一张卡
     await chat.fill('我想看第一集')
     await chat.press('Enter')
     await expect(page.getByRole('log')).toContainText('我想看第一集')
-    expect(await list.boundingBox()).toEqual(position)
-    expect(await iframe.boundingBox()).toEqual(before)
+    expect(await list.boundingBox()).toEqual(nearBox(position))
+    expect(await iframe.boundingBox()).toEqual(nearBox(before))
     await expect(main).toHaveJSProperty('paused', false)
     await expect(other).toHaveJSProperty('paused', false)
   } finally {

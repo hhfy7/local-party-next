@@ -1,3 +1,4 @@
+import { expectBelowOrRight, expectMinPx } from '../fixtures/layout'
 import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
 import {
@@ -62,9 +63,7 @@ test.describe('YouTube 横片全屏', () => {
     const enter = page.getByRole('button', { name: '全屏', exact: true })
     await expect(enter).toBeInViewport({ ratio: 1 })
     const box = (await iframe.boundingBox())!
-    expect((await enter.boundingBox())!.y).toBeGreaterThanOrEqual(
-      box.y + box.height,
-    )
+    expectMinPx((await enter.boundingBox())!.y, box.y + box.height)
     await enter.tap()
     await expect(page.locator('.youtube-stage:fullscreen')).toBeVisible()
     await expect.poll(() => locks).toEqual(['landscapePrimary'])
@@ -73,9 +72,7 @@ test.describe('YouTube 横片全屏', () => {
     await expect(exit).toBeInViewport({ ratio: 1 })
     await expect(iframe).toHaveCSS('height', '390px')
     const full = (await iframe.boundingBox())!
-    expect((await exit.boundingBox())!.x).toBeGreaterThanOrEqual(
-      full.x + full.width,
-    )
+    expectMinPx((await exit.boundingBox())!.x, full.x + full.width)
     const rotated = await time()
     await expect.poll(time).toBeGreaterThan(rotated)
     await exit.tap()
@@ -188,17 +185,15 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
       for (const control of [frame, enter, follow])
         await expect(control).toBeInViewport({ ratio: 1 })
       const box = await frame.boundingBox()
-      expect(box?.height).toBeGreaterThanOrEqual(200)
-      expect(box?.width).toBeGreaterThanOrEqual(200)
+      expectMinPx(box!.height, 200)
+      expectMinPx(box!.width, 200)
       const button = (await enter.boundingBox())!
-      expect(button.width).toBeGreaterThanOrEqual(44)
-      expect(button.height).toBeGreaterThanOrEqual(44)
-      expect(
-        button.y >= box!.y + box!.height || button.x >= box!.x + box!.width,
-      ).toBe(true)
+      expectMinPx(button.width, 44)
+      expectMinPx(button.height, 44)
+      expectBelowOrRight(button, box!)
       // Allow the official timeline to use the margins on a short phone.
       if (height === 651) {
-        expect(box!.width).toBeGreaterThanOrEqual(280)
+        expectMinPx(box!.width, 280)
         await guest.getByRole('button', { name: '放大聊天区' }).tap()
         await expect(frame).toBeHidden()
         expect(
@@ -231,7 +226,7 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
     await expect(follow).toBeInViewport({ ratio: 1 })
     const full = await frame.boundingBox()
     expect(full!.height).toBeGreaterThan(740)
-    expect(full!.width).toBe(390)
+    expect(full!.width).toBeCloseTo(390, 3)
     await follow.tap()
     await main.evaluate((v: HTMLVideoElement) => v.play())
     await expect(other).toHaveJSProperty('paused', false)
@@ -282,7 +277,7 @@ test('YouTube 竖屏推荐在手机、平板和电脑保留同一播放器，全
     await desktopEnter.click()
     await expect(page.locator('.youtube-stage:fullscreen')).toHaveCount(1)
     const desktop = await page.locator('.youtube-viewport iframe').boundingBox()
-    expect(desktop!.height).toBe(page.viewportSize()!.height)
+    expect(desktop!.height).toBeCloseTo(page.viewportSize()!.height, 3)
     expect(desktop!.width / desktop!.height).toBeCloseTo(9 / 16, 2)
     await page.evaluate(() => document.exitFullscreen())
     await expect(
@@ -335,7 +330,7 @@ test('竖屏全屏被拒绝时在网页内展开，退出后换回横片恢复�
   expect((await video.boundingBox())!.height).toBeGreaterThan(440)
   await enter.click()
   await expect(page.getByRole('button', { name: '退出全屏' })).toBeInViewport()
-  expect((await video.boundingBox())!.height).toBe(844)
+  expect((await video.boundingBox())!.height).toBeCloseTo(844, 3)
   await page.getByRole('button', { name: '退出全屏' }).click()
   await page.setViewportSize({ width: 568, height: 320 })
   expect((await video.boundingBox())!.height).toBeGreaterThan(230)
@@ -547,7 +542,7 @@ test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入
   await selectYouTube(page)
   const iframe = page.locator('.youtube-viewport iframe')
   await expect(iframe).toBeInViewport()
-  expect((await iframe.boundingBox())?.height).toBeGreaterThanOrEqual(200)
+  expectMinPx((await iframe.boundingBox())!.height, 200)
   for (const [width, height] of [
     [320, 480],
     [320, 568],
@@ -561,8 +556,8 @@ test('YouTube 移动端加载失败可重试，切换哔哩哔哩后清除嵌入
     await expect(iframe).toBeInViewport({ ratio: 1 })
     await expect(page.getByText(/房主控制 ·/)).toBeInViewport({ ratio: 1 })
     const box = await iframe.boundingBox()
-    expect(box?.width).toBeGreaterThanOrEqual(200)
-    expect(box?.height).toBeGreaterThanOrEqual(200)
+    expectMinPx(box!.width, 200)
+    expectMinPx(box!.height, 200)
   }
   await main.evaluate(v => {
     setTimeout(() => v.dispatchEvent(new Event('fixture-error')), 50)

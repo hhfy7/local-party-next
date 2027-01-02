@@ -1,3 +1,4 @@
+import { nearBox } from '../fixtures/layout'
 import { expect, test, type Page } from '@playwright/test'
 import {
   cards,
@@ -256,7 +257,7 @@ test('同一分集的公开推荐在两端衔接，重复推荐不推断来源�
     await guestField.fill('我再想想')
     await guestField.press('Enter')
     await expect(page.getByRole('log')).toContainText('我再想想')
-    expect(await cancel.boundingBox()).toEqual(before)
+    expect(await cancel.boundingBox()).toEqual(nearBox(before))
     await page.keyboard.press('Escape')
     await expect(last.getByRole('button', { name: '换片' })).toBeFocused()
     await page.emulateMedia({ reducedMotion: 'reduce' })

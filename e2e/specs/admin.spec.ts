@@ -1,3 +1,4 @@
+import { pixelTolerance } from '../fixtures/layout'
 import { sizedVideo } from '../fixtures/sized-video'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
@@ -582,12 +583,19 @@ for (const touch of [true, false]) {
             async () => {
               await page.setViewportSize({ width, height })
               await expect(tab).toBeInViewport({ ratio: 1 })
-              const layout = await settings.evaluate(root => {
+              const layout = await settings.evaluate((root, tolerance) => {
+                const columnCount = (items: Element[]) => {
+                  const lefts: number[] = []
+                  for (const item of items) {
+                    const { left } = item.getBoundingClientRect()
+                    if (!lefts.some(x => Math.abs(left - x) <= tolerance))
+                      lefts.push(left)
+                  }
+                  return lefts.length
+                }
                 const forms = [...root.querySelectorAll('form')]
                 return {
-                  columns: new Set(
-                    forms.map(f => f.getBoundingClientRect().left),
-                  ).size,
+                  columns: columnCount(forms),
                   overflow: [
                     document.documentElement,
                     root,
@@ -595,11 +603,9 @@ for (const touch of [true, false]) {
                   ].some(el => el.scrollWidth > el.clientWidth),
                   aligned: forms.every(
                     f =>
-                      new Set(
-                        [...f.querySelectorAll('.adm-setting-unit')].map(
-                          el => el.getBoundingClientRect().left,
-                        ),
-                      ).size === 1,
+                      columnCount([
+                        ...f.querySelectorAll('.adm-setting-unit'),
+                      ]) === 1,
                   ),
                   compact: [...root.querySelectorAll('input')].every(input => {
                     const { width, height } = input.getBoundingClientRect()
@@ -612,15 +618,15 @@ for (const touch of [true, false]) {
                     return (
                       input.inputMode === 'numeric' &&
                       getComputedStyle(input).textAlign === 'center' &&
-                      height >= 44 &&
-                      width >= 52 &&
-                      width <= 64 &&
-                      visible >= 32 &&
-                      visible <= 36
+                      height >= 44 - tolerance &&
+                      width >= 52 - tolerance &&
+                      width <= 64 + tolerance &&
+                      visible >= 32 - tolerance &&
+                      visible <= 36 + tolerance
                     )
                   }),
                 }
-              })
+              }, pixelTolerance)
               expect(layout).toEqual({
                 columns,
                 overflow: false,

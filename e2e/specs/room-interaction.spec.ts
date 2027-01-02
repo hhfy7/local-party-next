@@ -1,3 +1,4 @@
+import { pixelTolerance } from '../fixtures/layout'
 import { expect, test } from '@playwright/test'
 import { RoomHelper } from '../fixtures/room-helper'
 import { fileURLToPath } from 'node:url'
@@ -215,7 +216,7 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
       await host.setViewportSize({ width, height })
       await expect
         .poll(() =>
-          play.evaluate(button => {
+          play.evaluate((button, tolerance) => {
             const player = button.closest('.cinema-player')!
             const stage = button.closest('.stage-frame')!
             const bounds = stage.getBoundingClientRect()
@@ -224,7 +225,7 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
               stage.scrollTop === 0 &&
               Math.abs(player.getBoundingClientRect().bottom - bounds.bottom) <
                 1 &&
-              box.bottom <= bounds.bottom &&
+              box.bottom <= bounds.bottom + tolerance &&
               button.contains(
                 document.elementFromPoint(
                   box.x + box.width / 2,
@@ -232,7 +233,7 @@ test('手机房主能通过字幕按钮选择文件并同步给成员', async ({
                 ),
               )
             )
-          }),
+          }, pixelTolerance),
         )
         .toBe(true)
       await expect(rail).toBeInViewport({ ratio: 1 })

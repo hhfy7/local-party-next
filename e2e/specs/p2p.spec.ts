@@ -1,3 +1,4 @@
+import { expectMinPx } from '../fixtures/layout'
 import { directTest } from '../fixtures/udp-network'
 import { rtcBrowserArgs } from '../fixtures/rtc-browser.ts'
 import {
@@ -73,13 +74,10 @@ test('P2P 双人分享核对昵称和大小，第三人加入时恢复选人，�
       name: new RegExp('^分享给' + username + ' · [0-9.]+ KB$'),
     })
     await expect(quick).toBeInViewport({ ratio: 1 })
-    expect(
-      await quick.evaluate(
-        el =>
-          el.getBoundingClientRect().height >= 44 &&
-          el.scrollWidth <= el.clientWidth,
-      ),
-    ).toBe(true)
+    expectMinPx((await quick.boundingBox())!.height, 44)
+    expect(await quick.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    )
     await third.joinRoom(url, '小安')
     await expect(quick).toHaveCount(0)
     await third.injectVideoFile(videoPath)

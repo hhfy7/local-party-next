@@ -13,7 +13,7 @@
     "build": "pnpm -r run build",
     "lsp": "node scripts/lsp.mts",
     "typecheck": "pnpm -r run typecheck && tsc -p scripts/tsconfig.json && tsc -p e2e/tsconfig.json",
-    "lint": "node --test scripts/admin-key.test.mts scripts/check-contracts.test.mts scripts/verification.test.mts scripts/test-selection.test.mts && node scripts/check-doc-links.mts && pnpm typecheck && oxlint packages e2e playwright.config.ts playwright.webkit.config.ts scripts && bash -n e2e/smoke/deploy-guards.sh && bash -n e2e/smoke/container.sh && bash -n deploy.sh",
+    "lint": "node --test scripts/admin-key.test.mts scripts/check-contracts.test.mts scripts/verification.test.mts scripts/test-selection.test.mts e2e/fixtures/layout.test.mts && node scripts/check-doc-links.mts && pnpm typecheck && oxlint packages e2e playwright.config.ts playwright.webkit.config.ts scripts && bash -n e2e/smoke/deploy-guards.sh && bash -n e2e/smoke/container.sh && bash -n deploy.sh",
     "format": "prettier --write .",
     "clean": "rm -rf node_modules packages/*/node_modules packages/*/dist",
     "test": "node scripts/test.mts",
